@@ -2,6 +2,7 @@ package rotp.core.gametest;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import java.util.function.Consumer;
 
 import rotp.core.api.power.PowerSkillUnlocks;
@@ -20,6 +21,7 @@ import rotp.core.impl.stands.goldexperience.GELifeshotState;
 import rotp.core.impl.stands.goldexperience.GETransformationEntity;
 import rotp.core.impl.stands.magiciansred.MRDetectorEntity;
 import rotp.core.impl.stands.silverchariot.SCRapierEntity;
+import rotp.core.impl.stands.silverchariot.SilverChariotState;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.ModEntityTypeTags;
 import rotp.core.init.ModEntityTypes;
@@ -27,15 +29,18 @@ import rotp.core.init.ModStatusEffects;
 import rotp.core.init.power.ModStandAbilities;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.Ability;
+import rotp.core.powersystem.standpower.ArmoredStandStats;
 import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.effect.StandEffectInstance;
+import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.type.StandType;
 import rotp.core.subsystems.entity_grab.LivingComponentGrab;
 import rotp.core.subsystems.entity_possessionv2.LivingComponentPossession;
 import rotp.core.subsystems.entity_puppetcontrol.EntityComponentController;
 import rotp.core.subsystems.timestop.TimeStopLearning;
 import rotp.core.subsystems.timestop.TimeStopState;
+import com.mojang.authlib.GameProfile;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -58,6 +63,7 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.common.util.FakePlayerFactory;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
@@ -342,6 +348,51 @@ public final class StandNullificationGameTests {
 	}
 
 	/*
+	 * Silver Chariot (R773, by the G1 rules): another user's Chariot in range puts its armor back on and gets its launched
+	 * rapier back, as a fresh summon has both; a Chariot above the range keeps its armor off.
+	 */
+	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
+	public static void anotherUsersSilverChariotPutsItsArmorBackOnAndGetsItsRapierBack(GameTestHelper helper) {
+		Scene scene = new Scene(helper);
+		try {
+			Player caster = scene.standUser(new Vec3(0.5D, 2.0D, 0.5D), "star_platinum");
+			Player chariot = scene.chariotUser(new Vec3(1.5D, 2.0D, 1.5D));
+			Player chariotAbove = scene.chariotUser(new Vec3(1.5D, OUT_OF_RANGE_Y, 1.5D));
+			StandEntity stand = StandPower.get(chariot).getSummonedStandEntity();
+			StandEntity standAbove = StandPower.get(chariotAbove).getSummonedStandEntity();
+			SilverChariotState state = SilverChariotState.get(chariot);
+			SilverChariotState stateAbove = SilverChariotState.get(chariotAbove);
+			scene.takeArmorOff(chariot, stand);
+			scene.takeArmorOff(chariotAbove, standAbove);
+			SCRapierEntity rapier = scene.place(new SCRapierEntity(stand, scene.level), new Vec3(2.5D, 3.0D, 2.5D));
+			state.setHasRapier(false);
+			stand.refreshSilverChariotStateAfterMutation(chariot);
+			AABB range = new AABB(helper.absoluteVec(CENTRE), helper.absoluteVec(CENTRE)).inflate(RADIUS);
+			helper.assertTrue(!stand.isSilverChariotArmorVisible() && !stand.isSilverChariotRapierVisible()
+							&& stand.getBoundingBox().intersects(range) && !standAbove.getBoundingBox().intersects(range),
+					"NULLIFY premise: the Chariots' armor and rapier were not taken off, or a Stand stood on the wrong side"
+							+ " of the range: in range=" + stand.getBoundingBox().intersects(range) + " above="
+							+ standAbove.getBoundingBox().intersects(range));
+
+			scene.nullify(caster);
+
+			helper.assertTrue(state.hasArmor() && state.ticksAfterArmorRemoval() == 0 && state.armoredStats() == null
+							&& stand.isSilverChariotArmorVisible(),
+					"Another user's Silver Chariot in range did not put its armor back on: armor=" + state.hasArmor()
+							+ " shown=" + stand.isSilverChariotArmorVisible() + " ticks=" + state.ticksAfterArmorRemoval());
+			helper.assertTrue(rapier.isRemoved() && state.hasRapier() && stand.isSilverChariotRapierVisible(),
+					"Another user's launched rapier in range did not come back to its Chariot: removed=" + rapier.isRemoved()
+							+ " rapier=" + state.hasRapier() + " shown=" + stand.isSilverChariotRapierVisible());
+			helper.assertTrue(!stateAbove.hasArmor() && !standAbove.isSilverChariotArmorVisible(),
+					"A Silver Chariot above the range put its armor back on");
+			helper.succeed();
+		}
+		finally {
+			scene.close();
+		}
+	}
+
+	/*
 	 * The caster's own power is never touched (owner, 2026-11-08): his projectile, Stand effect, possession, puppet
 	 * control, grab, detector, Life Shot and status effects stay, while another user's projectile next to them goes.
 	 */
@@ -512,6 +563,7 @@ public final class StandNullificationGameTests {
 		private final List<Entity> entities = new ArrayList<>();
 		private final List<Object> listeners = new ArrayList<>();
 		private final List<Integer> stops = new ArrayList<>();
+		private final List<Player> summoned = new ArrayList<>();
 		private boolean closed;
 
 		private Scene(GameTestHelper helper) {
@@ -549,6 +601,31 @@ public final class StandNullificationGameTests {
 							&& timeStop != null && timeStop.isAbilityUnlocked(power),
 					"NULLIFY premise: could not unlock the time stop: " + unlocked);
 			return player;
+		}
+
+		// a fake server player, as the Silver Chariot equipment tests summon it
+		private Player chariotUser(Vec3 relative) {
+			Player user = FakePlayerFactory.get(level, new GameProfile(UUID.randomUUID(), "NullifiedChariot"));
+			user.getAbilities().instabuild = false;
+			Vec3 pos = helper.absoluteVec(relative);
+			user.moveTo(pos.x, pos.y, pos.z, 0.0F, 0.0F);
+			helper.assertTrue(level.addFreshEntity(user), "NULLIFY premise: could not add a Silver Chariot user");
+			summoned.add(user);
+			StandType standType = JojoRegistries.DEFAULT_STANDS_REG.get(JojoMod.resLoc("silver_chariot"));
+			StandPower power = PowerClass.STAND.attachGet(user);
+			helper.assertTrue(standType != null && StandPowerTransitions.insert(power, new StandInstance(standType)).status()
+							== StandPowerTransitions.Status.APPLIED && standType.summon(user, power)
+							&& power.getSummonedStandEntity() != null,
+					"NULLIFY premise: could not summon Silver Chariot");
+			return user;
+		}
+
+		private void takeArmorOff(Player user, StandEntity stand) {
+			SilverChariotState state = SilverChariotState.get(user);
+			state.setHasArmor(false);
+			state.incrementTicksAfterArmorRemoval();
+			state.setArmoredStats(new ArmoredStandStats(StandPower.get(user).getPowerType().getStandStats(), 0.0D, false));
+			stand.refreshSilverChariotStateAfterMutation(user);
 		}
 
 		private Pig pig(Vec3 relative) {
@@ -632,6 +709,9 @@ public final class StandNullificationGameTests {
 			finally {
 				for (Object listener : listeners) {
 					NeoForge.EVENT_BUS.unregister(listener);
+				}
+				for (Player user : summoned) {
+					GameTestPlayers.discardAfterFailedSetup(user);
 				}
 				for (Entity entity : entities) {
 					entity.discard();
