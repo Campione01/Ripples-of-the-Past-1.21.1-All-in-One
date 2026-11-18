@@ -173,6 +173,7 @@
 	"client.render.LevelRendererSkyPresentationMixin",
 	"client.render.IrisCelestialSkyPresentationMixin",
 	"client.render.IrisWorldTimeSkyPresentationMixin",
+	"client.render.CosmosIrisCompositeMixin",
 	"client.time.AbstractSoundInstanceRegionalTimeDilationAccessor",
 	"client.time.DeltaTrackerTimerRegionalTimeDilationMixin",
 	"client.time.ParticleEngineRegionalTimeDilationMixin",
