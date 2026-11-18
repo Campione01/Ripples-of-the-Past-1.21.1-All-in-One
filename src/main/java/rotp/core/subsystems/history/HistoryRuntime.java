@@ -17,6 +17,8 @@ import org.slf4j.Logger;
 
 import com.mojang.logging.LogUtils;
 
+import rotp.core.api.history.ChainRequest;
+import rotp.core.api.history.ChainSession;
 import rotp.core.api.history.HistoryCloseReason;
 import rotp.core.api.history.HistoryRefusal;
 import rotp.core.api.history.HistorySession;
@@ -33,6 +35,7 @@ import rotp.core.subsystems.history.journal.SavedDataJournal;
 import rotp.core.subsystems.history.pending.PendingStore;
 import rotp.core.subsystems.history.pending.PendingWork;
 import rotp.core.subsystems.history.session.AbstractSession;
+import rotp.core.subsystems.history.session.ChainSessionImpl;
 import rotp.core.subsystems.history.session.EntityLedger;
 import rotp.core.subsystems.history.session.RangedMarkSessionImpl;
 import rotp.core.subsystems.history.session.WholeWorldSessionImpl;
@@ -65,9 +68,19 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 	/** Whether a whole-world session is open whose rewind reaches only chunks near players. */
 	public static volatile boolean anyNearPlayers;
 
+	/** How many checkpoint chains may run at once: each samples the world every step. */
+	private static final int MAX_CHAINS = 2;
+
 	public final MinecraftServer server;
+	/** Whole-world sessions, the checkpoints of the chains among them. */
 	private final List<WholeWorldSessionImpl> wholeWorld = new ArrayList<>();
 	private final List<RangedMarkSessionImpl> ranged = new ArrayList<>();
+	private final List<ChainSessionImpl> chains = new ArrayList<>();
+	/**
+	 * The world's own time in ticks: it goes on with the server and is set back by a whole-world rewind to what it was
+	 * at the mark. The game time is not rewound, so it cannot say how old a checkpoint's state is.
+	 */
+	private long worldClock;
 	private final ArrayDeque<Runnable> safePointWork = new ArrayDeque<>();
 	private boolean atSafePoint;
 	private int safePointSerial;
@@ -130,6 +143,9 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 	}
 
 	public void serverStopping() {
+		for (ChainSessionImpl chain : List.copyOf(chains)) {
+			closeChain(chain, HistoryCloseReason.SERVER_STOPPING);
+		}
 		for (AbstractSession session : sessions()) {
 			close(session, HistoryCloseReason.SERVER_STOPPING);
 		}
@@ -146,8 +162,17 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 		return all;
 	}
 
+	/** What add-ons opened: a chain is listed as itself, not as its checkpoints. */
 	public List<HistorySession> openSessions() {
-		return List.copyOf(sessions());
+		List<HistorySession> open = new ArrayList<>();
+		for (WholeWorldSessionImpl session : wholeWorld) {
+			if (!session.chained()) {
+				open.add(session);
+			}
+		}
+		open.addAll(ranged);
+		open.addAll(chains);
+		return List.copyOf(open);
 	}
 
 	public List<WholeWorldSessionImpl> wholeWorldSessions() {
@@ -155,12 +180,44 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 	}
 
 	public Optional<HistorySession> find(UUID id) {
-		for (AbstractSession session : sessions()) {
+		for (HistorySession session : openSessions()) {
 			if (session.id().equals(id)) {
 				return Optional.of(session);
 			}
 		}
 		return Optional.empty();
+	}
+
+	public long worldClock() {
+		return worldClock;
+	}
+
+	/** A rewind of the session was committed: the world's own time is the mark's again. */
+	public void rewoundTo(WholeWorldSessionImpl session) {
+		worldClock = session.worldClockAtMark();
+	}
+
+	/** The whole-world sessions add-ons hold, without the chains' checkpoints. */
+	public int ownSessionCount() {
+		int count = 0;
+		for (WholeWorldSessionImpl session : wholeWorld) {
+			if (!session.chained()) {
+				count++;
+			}
+		}
+		return count;
+	}
+
+	public int entityCount() {
+		int entities = 0;
+		for (ServerLevel level : server.getAllLevels()) {
+			entities += InMemoryEntities.count(level);
+		}
+		return entities;
+	}
+
+	public void sessionsChanged() {
+		refreshFlags();
 	}
 
 	@Nullable
@@ -177,17 +234,52 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 		if (!HistorySettings.wholeWorldEnabled()) {
 			return HistoryRefusal.DISABLED;
 		}
-		if (wholeWorld.size() >= HistorySettings.maxSessions()) {
+		if (ownSessionCount() >= HistorySettings.maxSessions()) {
 			return HistoryRefusal.SESSION_LIMIT;
 		}
 		if (wholeWorldBytes() >= HistorySettings.maxMemoryBytes()) {
 			return HistoryRefusal.BUDGET;
 		}
-		int entities = 0;
-		for (ServerLevel level : server.getAllLevels()) {
-			entities += InMemoryEntities.count(level);
+		return entityCount() > HistorySettings.maxEntitiesAtMark() ? HistoryRefusal.ENTITY_LIMIT : HistoryRefusal.NONE;
+	}
+
+	public OpenResult<ChainSession> openChain(ChainRequest request) {
+		if (!HistorySettings.wholeWorldEnabled()) {
+			return OpenResult.refused(HistoryRefusal.DISABLED);
 		}
-		return entities > HistorySettings.maxEntitiesAtMark() ? HistoryRefusal.ENTITY_LIMIT : HistoryRefusal.NONE;
+		if (chains.size() >= MAX_CHAINS) {
+			return OpenResult.refused(HistoryRefusal.SESSION_LIMIT);
+		}
+		ChainSessionImpl chain = new ChainSessionImpl(this, request);
+		chains.add(chain);
+		return OpenResult.opened(chain);
+	}
+
+	/** A checkpoint of a chain: a whole-world session that is marked at this tick's end like any other. */
+	public WholeWorldSessionImpl openChained(ChainSessionImpl chain, WholeWorldRequest request, long clock) {
+		WholeWorldSessionImpl session = new WholeWorldSessionImpl(this, request, chain, clock);
+		wholeWorld.add(session);
+		refreshFlags();
+		return session;
+	}
+
+	public void closeChain(ChainSessionImpl chain, HistoryCloseReason reason) {
+		if (!chains.remove(chain)) {
+			return;
+		}
+		chain.closed(reason);
+		postClosed(chain, reason);
+	}
+
+	/** What the chains' checkpoints hold together. */
+	public long chainBytes() {
+		long bytes = 0L;
+		for (WholeWorldSessionImpl session : wholeWorld) {
+			if (session.chained()) {
+				bytes += session.bytes();
+			}
+		}
+		return bytes;
 	}
 
 	public OpenResult<WholeWorldSession> openWholeWorld(WholeWorldRequest request) {
@@ -218,11 +310,19 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 			afterApply.add(() -> close(session, reason));
 			return;
 		}
+		// a chain's checkpoint is its chain's business: nobody else is told that one came or went
+		boolean checkpoint = session instanceof WholeWorldSessionImpl whole && whole.chained();
 		wholeWorld.remove(session);
 		ranged.remove(session);
 		BlockJournal.remove(session);
 		session.closed(reason);
 		refreshFlags();
+		if (!checkpoint) {
+			postClosed(session, reason);
+		}
+	}
+
+	private void postClosed(HistorySession session, HistoryCloseReason reason) {
 		try {
 			NeoForge.EVENT_BUS.post(new HistorySessionClosedEvent(server, session, reason));
 		}
@@ -235,13 +335,16 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 	/** Closes every whole-world session: the world passed a point no rewind may cross. */
 	public int barrier(ResourceLocation cause) {
 		List<WholeWorldSessionImpl> open = List.copyOf(wholeWorld);
+		int own = ownSessionCount();
+		// a chain's checkpoints go too; the chain itself goes on and takes new ones on this side of the barrier
 		for (WholeWorldSessionImpl session : open) {
 			close(session, HistoryCloseReason.BARRIER);
 		}
 		if (!open.isEmpty()) {
-			LOGGER.info("World history: {} closed {} whole-world session(s)", cause, open.size());
+			LOGGER.info("World history: {} closed {} whole-world session(s) and {} checkpoint(s)", cause, own,
+					open.size() - own);
 		}
-		return open.size();
+		return own;
 	}
 
 	/** After a session rewound: a mark set later lies in a future that is gone. */
@@ -263,10 +366,13 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 		anyNearPlayers = near;
 	}
 
+	/** What the whole-world sessions add-ons hold take together; the chains have a cap of their own. */
 	public long wholeWorldBytes() {
 		long bytes = 0L;
 		for (WholeWorldSessionImpl session : wholeWorld) {
-			bytes += session.bytes();
+			if (!session.chained()) {
+				bytes += session.bytes();
+			}
 		}
 		return bytes;
 	}
@@ -281,10 +387,17 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 		BlockJournal.generating = 0;
 		EntityLedger.generated = 0;
 		ticks++;
+		worldClock++;
+		for (ChainSessionImpl chain : List.copyOf(chains)) {
+			chain.tick();
+		}
 		for (WholeWorldSessionImpl session : List.copyOf(wholeWorld)) {
 			if (session.state() == HistorySession.State.OPENING) {
 				mark(session);
 			}
+		}
+		for (ChainSessionImpl chain : List.copyOf(chains)) {
+			chain.keepToCap();
 		}
 		if (budgetCheck) {
 			budgetCheck = false;

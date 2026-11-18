@@ -2405,6 +2405,8 @@
   "jojo.config.history.maxEntitiesAtMark.tooltip": "已加载的实体数超过此值时，不开启整个世界回溯记录。",
   "jojo.config.history.maxSessions": "同时存在的整个世界回溯记录数",
   "jojo.config.history.maxSessions.tooltip": "同一时间最多可开启多少个整个世界回溯记录。",
+  "jojo.config.history.chainMaxMemoryMiB": "检查点链的内存上限（MiB）",
+  "jojo.config.history.chainMaxMemoryMiB.tooltip": "所有检查点链合计可占用的存档数据量，单位为MiB（败者食尘无需标记、回溯四分之一天的用法）。超出上限时，检查点链会丢弃最早的检查点，并在重新累积到足够深度之前无法回溯。",
   "jojo.config.history.pendingMaxMiB": "待处理区块补丁上限（MiB）",
   "jojo.config.history.pendingMaxMiB.tooltip": "未加载区块的补丁存储可达到的大小，单位为MiB。超出后，每秒加载一个区块来套用最早的补丁。",
   "jojo.config.history.rewindSavedData": "回溯其他模组的世界数据",

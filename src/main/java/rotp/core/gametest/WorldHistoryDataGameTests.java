@@ -195,13 +195,14 @@ public final class WorldHistoryDataGameTests {
 				"three blocks and one block entity: " + restore.blocks() + ", " + restore.blockEntities());
 		helper.assertTrue(session.changedBlocks().isEmpty(), "after its restore the journal starts from the mark");
 
-		// its block cap closes it at the tick's end
+		// its block cap closes it at the tick's end. The three blocks stand in a column: the session covers one chunk,
+		// and blocks side by side lie in two chunks where the test grid puts the cell on a chunk's edge
 		OpenResult<RangedMarkSession> small = WorldHistory.openRangedMark(level, new RangedMarkRequest(
 				JojoMod.resLoc("gametest_ranged_small"), null, new ChunkPos(stone), 0, 2, false));
 		scene.track(small.session());
 		level.setBlockAndUpdate(scene.at(1, 3, 1), Blocks.STONE.defaultBlockState());
-		level.setBlockAndUpdate(scene.at(2, 3, 1), Blocks.STONE.defaultBlockState());
-		level.setBlockAndUpdate(scene.at(3, 3, 1), Blocks.STONE.defaultBlockState());
+		level.setBlockAndUpdate(scene.at(1, 4, 1), Blocks.STONE.defaultBlockState());
+		level.setBlockAndUpdate(scene.at(1, 5, 1), Blocks.STONE.defaultBlockState());
 		helper.runAfterDelay(1, () -> {
 			helper.assertTrue(small.session().state() == HistorySession.State.CLOSED
 					&& small.session().closeReason() == HistoryCloseReason.BUDGET,
@@ -539,9 +540,10 @@ public final class WorldHistoryDataGameTests {
 		helper.succeed();
 	}
 
-	// The range the owner set for Bites the Dust: a rewind reaches the chunks a player has had in his view since the
-	// mark, and what stands in them. A loaded chunk no player has been near keeps what it holds, and still goes back to
-	// the mark once a player has come to it. Players, the time and the world's saved data go back whatever the range.
+	// The range the owner set for Bites the Dust: a session records, and its rewind reaches, the chunks a player has
+	// had in his view since the mark and what stands in them. A loaded chunk no player has been near keeps what it
+	// holds and costs the session nothing; once a player has come to it, it goes back to what it held when he first saw
+	// it. Players, the time and the world's saved data go back whatever the range.
 	@GameTest(template = "empty", timeoutTicks = 100, batch = BATCH + "range")
 	public static void aRewindWithARangeReachesOnlyWhatPlayersHaveBeenNear(GameTestHelper helper) {
 		WorldHistoryScene scene = new WorldHistoryScene(helper);
@@ -566,7 +568,7 @@ public final class WorldHistoryDataGameTests {
 		UUID playerId = player.getUUID();
 		Vec3 playerPlace = player.position();
 		WholeWorldSession[] session = new WholeWorldSession[1];
-		UUID[] late = new UUID[2];
+		UUID[] late = new UUID[3];
 
 		// a player's view follows him with the chunk map's next tick: the mark waits for it
 		helper.runAfterDelay(2, () -> session[0] = scene.open(WholeWorldRequest.of(JojoMod.resLoc("gametest_range"), null)
@@ -594,23 +596,29 @@ public final class WorldHistoryDataGameTests {
 			helper.assertTrue(level.getEntity(farPigId) == farPig && farPig.hasCustomName(),
 					"out of reach: the pig keeps its object and what it became");
 			helper.assertTrue(level.getEntity(late[1]) != null, "out of reach: what was created after the mark stays");
-			helper.assertTrue(summary.blocksRestored() == 1 && summary.entitiesLeft() >= 2,
-					"one block written back, the far pig and the far stand left: " + summary);
-			helper.assertTrue(session[0].usage().journalledBlocks() == 1,
-					"the far block's state at the mark is kept for later: " + session[0].usage().journalledBlocks());
+			helper.assertTrue(summary.blocksRestored() == 1, "one block written back: " + summary);
+			helper.assertTrue(session[0].usage().journalledBlocks() == 0,
+					"the far block's change was not recorded: " + session[0].usage().journalledBlocks());
 			BlockPos farPlace = far.getBlockAt(8, y + 2, 4);
 			scene.online(playerId).teleportTo(level, farPlace.getX() + 0.5, farPlace.getY(), farPlace.getZ() + 0.5, 0.0F, 0.0F);
 		});
 		helper.runAfterDelay(7, () -> {
 			helper.assertTrue(session[0].reaches(level.dimension(), far), "a chunk a player has come to is in reach from then on");
-			scene.rewind(session[0], RewindRequest.EVERYTHING);
+			// what it held when he first saw it: no stone, the pig as it became, the first stand
+			level.setBlockAndUpdate(farStone, Blocks.GOLD_BLOCK.defaultBlockState());
+			farPig.setCustomName(Component.literal("later"));
+			late[2] = stand(level, far.getBlockAt(12, y + 2, 8)).getUUID();
 		});
-		helper.runAfterDelay(8, () -> {
+		helper.runAfterDelay(8, () -> scene.rewind(session[0], RewindRequest.EVERYTHING));
+		helper.runAfterDelay(9, () -> {
 			RewindSummary summary = scene.rewound();
-			helper.assertTrue(level.getBlockState(farStone).is(Blocks.STONE), "now in reach: the far block is the mark's");
+			helper.assertTrue(level.getBlockState(farStone).isAir(),
+					"now in reach: the far block is what it was at first sight, not at the mark");
 			Entity farPigNow = level.getEntity(farPigId);
-			helper.assertTrue(farPigNow != null && farPigNow != farPig && !farPigNow.hasCustomName(), "the far pig too");
-			helper.assertTrue(level.getEntity(late[1]) == null, "and the stand created there after the mark is gone");
+			helper.assertTrue(farPigNow != null && farPigNow != farPig && farPigNow.hasCustomName()
+					&& "after".equals(farPigNow.getCustomName().getString()), "the far pig is as it was at first sight");
+			helper.assertTrue(level.getEntity(late[1]) != null, "the stand that stood there at first sight stays");
+			helper.assertTrue(level.getEntity(late[2]) == null, "and the one created there since is gone");
 			ServerPlayer now = scene.online(playerId);
 			helper.assertTrue(now != null && now.position().distanceToSqr(playerPlace) < 1.0E-6,
 					"the player is back at his place of the mark, as with any range: " + (now != null ? now.position() : null));

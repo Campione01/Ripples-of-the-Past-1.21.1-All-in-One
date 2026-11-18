@@ -2396,6 +2396,8 @@
   "jojo.config.history.maxEntitiesAtMark.tooltip": "A whole-world session is not opened while more entities than this are loaded.",
   "jojo.config.history.maxSessions": "Whole-world sessions at once",
   "jojo.config.history.maxSessions.tooltip": "How many whole-world sessions may be open at the same time.",
+  "jojo.config.history.chainMaxMemoryMiB": "Checkpoint chain memory (MiB)",
+  "jojo.config.history.chainMaxMemoryMiB.tooltip": "Memory the checkpoint chains together may hold, in MiB of saved data (Bites the Dust's rewind of a quarter day with no mark). Over it a chain drops its oldest checkpoints and cannot rewind until it is deep enough again.",
   "jojo.config.history.pendingMaxMiB": "Pending chunk patches (MiB)",
   "jojo.config.history.pendingMaxMiB.tooltip": "Size the store of patches for unloaded chunks may reach, in MiB. Above it the oldest patches are applied by loading one chunk a second.",
   "jojo.config.history.rewindSavedData": "Rewind other mods' world data",

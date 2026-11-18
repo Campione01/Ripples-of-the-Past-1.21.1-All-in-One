@@ -519,6 +519,7 @@ public final class WholeWorldRewind implements RewindTransaction {
 		blockEntityUndo.clear();
 		attachmentUndo.clear();
 		participantInverses.clear();
+		runtime.rewoundTo(session);
 		runtime.closeMarksAfter(session);
 
 		// the rewind stands from here on: what follows may fail without taking it back

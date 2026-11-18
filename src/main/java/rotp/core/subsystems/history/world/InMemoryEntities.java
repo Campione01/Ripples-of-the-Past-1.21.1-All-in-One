@@ -27,6 +27,16 @@ public final class InMemoryEntities {
 		}
 	}
 
+	/** The entities a level holds in memory in one chunk. */
+	public static void forEachInChunk(ServerLevel level, long chunk, Consumer<Entity> action) {
+		PersistentEntitySectionManager<Entity> manager = ((ServerLevelHistoryAccessor) level).jojo_ripples$entityManager();
+		@SuppressWarnings("unchecked")
+		EntitySectionStorage<Entity> sections =
+				((PersistentEntitySectionManagerHistoryAccessor<Entity>) manager).jojo_ripples$sectionStorage();
+		// copied first: the action may be the reason an entity leaves its section
+		sections.getExistingSectionsInChunk(chunk).flatMap(section -> section.getEntities()).toList().forEach(action);
+	}
+
 	public static int count(ServerLevel level) {
 		int[] count = new int[1];
 		forEach(level, entity -> count[0]++);

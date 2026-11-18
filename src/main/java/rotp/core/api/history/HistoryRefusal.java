@@ -20,5 +20,7 @@ public enum HistoryRefusal {
 	SESSION_NOT_SAMPLED,
 	/** A whole-world rewind replaces players and entities, so it runs only from {@link WorldHistory#runAtSafePoint}. */
 	NOT_AT_SAFE_POINT,
-	REWIND_IN_PROGRESS
+	REWIND_IN_PROGRESS,
+	/** A chain has no checkpoint as old as its depth yet: it began, or last rewound, less than that long ago. */
+	NO_CHECKPOINT
 }
