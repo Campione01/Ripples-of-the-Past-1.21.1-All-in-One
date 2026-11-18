@@ -440,6 +440,14 @@ public final class RotpAddonApi {
 	public static final String FEATURE_WORLD_HISTORY_V1 =
 			"world_history_v1";
 
+	/**
+	 * rotp.core.api.phantom: a recorded moment (PhantomMoment, its ticks written by PacketBytes) shown to one player as a
+	 * phantom in a registered look shortly before it comes again (PhantomMoments#show), at most 8 at once on a client;
+	 * PhantomMoments#GOLD is the gold of a fated moment.
+	 */
+	public static final String FEATURE_PHANTOM_MOMENTS_V1 =
+			"phantom_moments_v1";
+
 	public static final Set<String> FEATURES = Set.of(
 			FEATURE_ABILITY_RESOURCE_NAMESPACE_V1,
 			FEATURE_STAND_VISUAL_CONTEXT_V1,
@@ -541,7 +549,8 @@ public final class RotpAddonApi {
 			FEATURE_STAND_ABILITY_FATIGUE_V1,
 			FEATURE_DAILY_CLOCK_V1,
 			FEATURE_STAND_NULLIFICATION_V1,
-			FEATURE_WORLD_HISTORY_V1);
+			FEATURE_WORLD_HISTORY_V1,
+			FEATURE_PHANTOM_MOMENTS_V1);
 
 	private RotpAddonApi() {}
 
