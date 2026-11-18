@@ -49,6 +49,9 @@ public final class StandLeftBehindGameTests {
 	private static final TicketType<ChunkPos> LOADED_NOT_TICKING = TicketType.create("jojo_ripples_test_left_behind",
 			Comparator.comparingLong(ChunkPos::toLong));
 
+	// GameTestChunkTickets lane for the chunk-edge scene; the lanes in use are listed there
+	private static final int EDGE_LANE = 40;
+
 	private StandLeftBehindGameTests() {}
 
 	@GameTest(template = "empty", timeoutTicks = 400, batch = "stand_left_behind_far_teleport")
@@ -151,6 +154,60 @@ public final class StandLeftBehindGameTests {
 		});
 	}
 
+	/*
+	 * A lone user at the edge of his ticking area: only his chunk ticks entities, the ones around it are loaded and idle. The
+	 * place beside him (0.75 behind) is in the chunk before, so a Stand set there never ticked, and bringAlongIfLeftBehind
+	 * placed it back into it. The scene holds one chunk off the test grid, where the framework's margin does not reach, and
+	 * stands the user 0.2 blocks inside its north edge, facing south.
+	 */
+	@GameTest(template = "empty", timeoutTicks = 100, batch = "stand_left_behind_chunk_edge")
+	public static void aStandSummonedAtTheEdgeOfTheTickingAreaStandsInATickingChunkAndItsKeyAnswers(GameTestHelper helper) {
+		BlockPos cell = GameTestChunkTickets.offGridCell(helper, EDGE_LANE);
+		ChunkPos chunk = new ChunkPos(cell);
+		new GameTestChunkTickets(helper).holdChunk(chunk);
+		Vec3 edge = new Vec3(chunk.getMinBlockX() + 8.5D, cell.getY() + 3.0D, chunk.getMinBlockZ() + 0.2D);
+		Scene scene = new Scene(helper, "star_platinum", edge, Vec3.ZERO, false);
+		StandEntity[] stand = new StandEntity[1];
+		EntityActionInstance[] pressed = new EntityActionInstance[1];
+		ActionPhase[] phase = new ActionPhase[1];
+		float[] ticksLeft = new float[1];
+		scene.step(1, () -> {
+			helper.assertTrue(scene.level.isPositionEntityTicking(BlockPos.containing(edge)),
+					"Fixture: the user's own chunk does not tick entities");
+			helper.assertTrue(scene.level.hasChunk(chunk.x, chunk.z - 1) && !scene.level.isPositionEntityTicking(
+					BlockPos.containing(edge.x, edge.y, edge.z - 1.0D)),
+					"Fixture: the chunk north of the user's is not loaded and idle");
+			stand[0] = scene.summonHere();
+			Vec3 wanted = stand[0].offsetFromUser.getPosition(scene.user);
+			helper.assertTrue(!scene.level.isPositionEntityTicking(BlockPos.containing(wanted)),
+					"Fixture: the Stand's place beside its user, " + wanted + ", ticks entities");
+			assertTicking(helper, scene, stand[0], "just summoned");
+		});
+		scene.step(3, () -> {
+			assertTicking(helper, scene, stand[0], "after three ticks");
+			helper.assertTrue(scene.power.getSummonedStandEntity() == stand[0], "The summoned Stand is no longer its user's");
+			stand[0].summonLockTicks = 0;
+			scene.power.setStamina(scene.power.getMaxStamina());
+			Ability punch = scene.power.getAbility("punch");
+			helper.assertTrue(punch != null, "Missing Star Platinum's punch");
+			punch.onKeyPress(helper.getLevel(), scene.user, null, InputMethod.CLICK, 0.0F, BufferingState.clickOnly());
+			pressed[0] = stand[0].getCurStandAction();
+			helper.assertTrue(pressed[0] != null, "Fixture: the punch key handed nothing to the Stand");
+			phase[0] = pressed[0].getPhase();
+			ticksLeft[0] = pressed[0].getPhaseTicksLeft();
+		});
+		scene.step(14, () -> {
+			assertTicking(helper, scene, stand[0], "ten ticks after the punch key");
+			checkActed(helper, scene, stand, pressed, phase, ticksLeft);
+		});
+	}
+
+	private static void assertTicking(GameTestHelper helper, Scene scene, StandEntity stand, String when) {
+		helper.assertTrue(stand.isAddedToLevel() && scene.level.isPositionEntityTicking(stand.blockPosition()),
+				"Star Platinum, " + when + ", is at " + stand.position() + " in a chunk that does not tick entities, "
+						+ stand.position().distanceTo(scene.user.position()) + " blocks from its user at " + scene.user.position());
+	}
+
 	private static final class Scene {
 		final GameTestHelper helper;
 		final ServerLevel level;
@@ -170,9 +227,13 @@ public final class StandLeftBehindGameTests {
 		}
 
 		Scene(GameTestHelper helper, String standId, Vec3 offset, boolean forceFar) {
+			this(helper, standId, helper.absoluteVec(new Vec3(1.5D, 3.0D, 1.5D)), offset, forceFar);
+		}
+
+		Scene(GameTestHelper helper, String standId, Vec3 origin, Vec3 offset, boolean forceFar) {
 			this.helper = helper;
 			level = helper.getLevel();
-			origin = helper.absoluteVec(new Vec3(1.5D, 3.0D, 1.5D));
+			this.origin = origin;
 			far = origin.add(offset);
 			farChunk = new ChunkPos(BlockPos.containing(far));
 			user = GameTestPlayers.makeServerMockPlayer(helper, GameType.SURVIVAL);
