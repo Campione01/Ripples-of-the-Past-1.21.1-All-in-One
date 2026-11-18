@@ -52,6 +52,9 @@ final class GameTestBatches {
 	/** The world-history rewind beside two stops held over its cells; a whole-world rewind acts on every level. */
 	static final String HELD_TIME_STOP_WORLD_HISTORY = "jojo_ripples_world_history_time_stop";
 
+	/** The world-history rewind beside a stop a creature keeps up over its cells. */
+	static final String KEPT_UP_TIME_STOP_WORLD_HISTORY = "jojo_ripples_world_history_kept_up_time_stop";
+
 	/** A level's tick rates act on the whole level, so the test that sets them runs alone. */
 	static final String LEVEL_TICK_RATES = "jojo_ripples_level_tick_rates";
 

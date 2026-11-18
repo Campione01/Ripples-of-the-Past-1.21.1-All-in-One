@@ -1,5 +1,8 @@
 package rotp.core.gametest;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -42,6 +45,7 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.storage.LevelResource;
 import net.minecraft.world.phys.AABB;
 import net.neoforged.neoforge.event.EventHooks;
 
@@ -57,6 +61,8 @@ final class WorldHistoryScene implements GameTestListener {
 	private final List<HistorySession> sessions = new ArrayList<>();
 	private final List<UUID> players = new ArrayList<>();
 	private final List<Runnable> afterTest = new ArrayList<>();
+	/** What the scene's players were sent, in order: their connections drop it, and a test may look at it. */
+	final List<Packet<?>> sentToPlayers = new ArrayList<>();
 
 	/** What the last rewind queued through {@link #rewind} came to; null until it ran. */
 	@Nullable RewindSummary summary;
@@ -67,6 +73,8 @@ final class WorldHistoryScene implements GameTestListener {
 		this.level = helper.getLevel();
 		this.server = level.getServer();
 		helper.testInfo.addListener(this);
+		// what an earlier batch left at this place (a dropped item, a mob) would be part of this scene's mark
+		takeOutEntities();
 	}
 
 	BlockPos at(int x, int y, int z) {
@@ -97,8 +105,12 @@ final class WorldHistoryScene implements GameTestListener {
 				level.setBlock(pos, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
 			}
 		}
-		for (Entity entity : level.getEntities((Entity) null, AABB.encapsulatingFullBlocks(low, high).inflate(2.0),
-				entity -> !(entity instanceof Player))) {
+		takeOutEntities();
+	}
+
+	private void takeOutEntities() {
+		AABB box = AABB.encapsulatingFullBlocks(at(-1, 0, -1), at(5, 5, 5)).inflate(2.0);
+		for (Entity entity : level.getEntities((Entity) null, box, entity -> !(entity instanceof Player))) {
 			entity.discard();
 		}
 	}
@@ -139,7 +151,7 @@ final class WorldHistoryScene implements GameTestListener {
 	// sent, and the game's own respawn puts him into the player list.
 	private ServerPlayer online(GameProfile profile, boolean fromFile) {
 		ServerPlayer seed = new ServerPlayer(server, level, profile, ClientInformation.createDefault());
-		seed.connection = new SilentConnection(server, seed);
+		seed.connection = new SilentConnection(server, seed, sentToPlayers);
 		if (fromFile) {
 			server.getPlayerList().load(seed);
 		}
@@ -151,8 +163,11 @@ final class WorldHistoryScene implements GameTestListener {
 	}
 
 	private static final class SilentConnection extends ServerGamePacketListenerImpl {
-		SilentConnection(MinecraftServer server, ServerPlayer player) {
+		private final List<Packet<?>> sent;
+
+		SilentConnection(MinecraftServer server, ServerPlayer player, List<Packet<?>> sent) {
 			super(server, openConnection(), player, CommonListenerCookie.createInitial(player.getGameProfile(), false));
+			this.sent = sent;
 		}
 
 		// as GameTestHelper.makeMockServerPlayerInLevel: a live channel, so channel lookups do not fail
@@ -164,6 +179,7 @@ final class WorldHistoryScene implements GameTestListener {
 
 		@Override
 		public void send(Packet<?> packet, @Nullable PacketSendListener listener) {
+			sent.add(packet);
 		}
 	}
 
@@ -225,11 +241,27 @@ final class WorldHistoryScene implements GameTestListener {
 			if (player != null) {
 				server.getPlayerList().remove(player);
 			}
+			forgetFiles(uuid);
 		}
 		players.clear();
 		afterTest.forEach(Runnable::run);
 		afterTest.clear();
 		wipe();
+	}
+
+	// the game test world is kept between runs: a player who left wrote his files into it
+	private void forgetFiles(UUID uuid) {
+		Path playerData = server.getWorldPath(LevelResource.PLAYER_DATA_DIR);
+		for (Path file : List.of(playerData.resolve(uuid + ".dat"), playerData.resolve(uuid + ".dat_old"),
+				server.getWorldPath(LevelResource.PLAYER_STATS_DIR).resolve(uuid + ".json"),
+				server.getWorldPath(LevelResource.PLAYER_ADVANCEMENTS_DIR).resolve(uuid + ".json"))) {
+			try {
+				Files.deleteIfExists(file);
+			}
+			catch (IOException exception) {
+				// left for the next run
+			}
+		}
 	}
 
 	@Override
