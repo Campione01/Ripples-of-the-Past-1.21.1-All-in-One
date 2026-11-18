@@ -1,9 +1,14 @@
 package rotp.core.api.stand;
 
+import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 
 import javax.annotation.Nullable;
+
+import org.jetbrains.annotations.ApiStatus;
 
 import rotp.core.core.JojoMod;
 import rotp.core.powersystem.standpower.StandUtil;
@@ -60,7 +65,9 @@ import net.neoforged.neoforge.common.NeoForge;
  * personal buff or defence (owner decision 1). An add-on's answers run before the core's generic ones: it ends its own
  * possessions, projectiles and Stand effects by its own paths first, and whatever it leaves the core ends generically.
  * It removes its own status effects from creatures that are not players; the players' go in the core's clear, which an
- * add-on whose effect must not end plainly (its end kills, or must give something back) answers first.</p>
+ * add-on whose effect must not end plainly (its end kills, or must give something back) answers first. For the same
+ * reason an answer that lets a creature go in the air asks the core to see it land ({@link #protectLanding}) instead of
+ * giving it Slow Falling itself.</p>
  */
 public abstract class StandNullificationEvent extends Event {
 	private final LivingEntity caster;
@@ -69,9 +76,17 @@ public abstract class StandNullificationEvent extends Event {
 	private final double radius;
 	private final AABB region;
 	private final ResourceLocation source;
+	// one set for both phases of a nullification, which the core's last step reads
+	private final Set<LivingEntity> landings;
 
 	protected StandNullificationEvent(LivingEntity caster, ServerLevel level, Vec3 centre, double radius,
 			ResourceLocation source) {
+		this(caster, level, centre, radius, source, new LinkedHashSet<>());
+	}
+
+	private StandNullificationEvent(LivingEntity caster, ServerLevel level, Vec3 centre, double radius,
+			ResourceLocation source, Set<LivingEntity> landings) {
+		this.landings = landings;
 		this.caster = Objects.requireNonNull(caster, "caster");
 		this.level = Objects.requireNonNull(level, "level");
 		this.centre = Objects.requireNonNull(centre, "centre");
@@ -96,10 +111,11 @@ public abstract class StandNullificationEvent extends Event {
 		if (!(caster.level() instanceof ServerLevel level)) {
 			throw new IllegalArgumentException("A Stand nullification runs on the server: " + caster);
 		}
-		Time time = new Time(caster, level, centre, radius, source);
+		Set<LivingEntity> landings = new LinkedHashSet<>();
+		Time time = new Time(caster, level, centre, radius, source, landings);
 		StandNullificationAnswers.endTimeStops(time);
 		postGuarded(time);
-		Others others = new Others(caster, level, centre, radius, source);
+		Others others = new Others(caster, level, centre, radius, source, landings);
 		postGuarded(others);
 		StandNullificationAnswers.answerOthers(others);
 	}
@@ -193,10 +209,30 @@ public abstract class StandNullificationEvent extends Event {
 		return null;
 	}
 
+	/**
+	 * For an answer that lets a creature go in the air (a hold, a field or a ride it ended): after the status clear, which
+	 * would take away a Slow Falling given now, the core resets the creature's fall and, when more than 3 blocks of air
+	 * wait under it, gives it Slow Falling to land.
+	 */
+	public void protectLanding(LivingEntity entity) {
+		landings.add(Objects.requireNonNull(entity, "entity"));
+	}
+
+	/** The creatures whose landing the answers so far asked the core to protect. */
+	@ApiStatus.Internal
+	public Set<LivingEntity> getLandingsToProtect() {
+		return Collections.unmodifiableSet(landings);
+	}
+
 	/** The time answers, posted first, once the core has ended the time stops of other users. */
 	public static final class Time extends StandNullificationEvent {
 		public Time(LivingEntity caster, ServerLevel level, Vec3 centre, double radius, ResourceLocation source) {
 			super(caster, level, centre, radius, source);
+		}
+
+		private Time(LivingEntity caster, ServerLevel level, Vec3 centre, double radius, ResourceLocation source,
+				Set<LivingEntity> landings) {
+			super(caster, level, centre, radius, source, landings);
 		}
 	}
 
@@ -204,6 +240,11 @@ public abstract class StandNullificationEvent extends Event {
 	public static final class Others extends StandNullificationEvent {
 		public Others(LivingEntity caster, ServerLevel level, Vec3 centre, double radius, ResourceLocation source) {
 			super(caster, level, centre, radius, source);
+		}
+
+		private Others(LivingEntity caster, ServerLevel level, Vec3 centre, double radius, ResourceLocation source,
+				Set<LivingEntity> landings) {
+			super(caster, level, centre, radius, source, landings);
 		}
 	}
 }

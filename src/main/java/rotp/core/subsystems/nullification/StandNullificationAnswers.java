@@ -1,7 +1,6 @@
 package rotp.core.subsystems.nullification;
 
 import java.util.ArrayList;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Predicate;
@@ -69,15 +68,14 @@ public final class StandNullificationAnswers {
 	/** The generic answers, in this order: each one may let go of what a later one would find. */
 	public static void answerOthers(StandNullificationEvent event) {
 		List<LivingEntity> living = livingEntities(event.getLevel());
-		Set<LivingEntity> letGo = new LinkedHashSet<>();
 		endStandEffects(event, living);
-		releasePossessions(event, living, letGo);
+		releasePossessions(event, living);
 		releaseControls(event, living);
-		releaseGrabs(event, living, letGo);
+		releaseGrabs(event, living);
 		discardProjectiles(event);
-		answerCoreStands(event, letGo);
+		answerCoreStands(event);
 		clearStatusEffects(event);
-		protectLanding(letGo);
+		protectLandings(event.getLandingsToProtect());
 	}
 
 	// every user in the level: a Stand effect counts where its target is, wherever its user stands (owner Q1)
@@ -125,7 +123,7 @@ public final class StandNullificationAnswers {
 		return target != null && event.isInRange(target);
 	}
 
-	static void releasePossessions(StandNullificationEvent event, List<LivingEntity> living, Set<LivingEntity> letGo) {
+	static void releasePossessions(StandNullificationEvent event, List<LivingEntity> living) {
 		for (LivingEntity possessor : living) {
 			Entity target = LivingComponentPossession.getEntityPossessedBy(possessor);
 			if (target == null || possessor.isRemoved() || !isStandOrStandUser(possessor)
@@ -139,7 +137,7 @@ public final class StandNullificationAnswers {
 				continue;
 			}
 			possession.stopPossession();
-			letGo.add(possessor);
+			event.protectLanding(possessor);
 		}
 	}
 
@@ -162,14 +160,14 @@ public final class StandNullificationAnswers {
 		}
 	}
 
-	static void releaseGrabs(StandNullificationEvent event, List<LivingEntity> living, Set<LivingEntity> letGo) {
+	static void releaseGrabs(StandNullificationEvent event, List<LivingEntity> living) {
 		for (LivingEntity grabber : living) {
 			LivingEntity grabbed = LivingComponentGrab.getEntityGrabbedBy(grabber);
 			if (grabbed == null || grabber.isRemoved() || event.isCastersOwn(grabber) || !event.isInRange(grabbed)) {
 				continue;
 			}
 			grabber.getData(ModDataAttachmentTypes.LIVING_GRAB.get()).setGrabTarget(null);
-			letGo.add(grabbed);
+			event.protectLanding(grabbed);
 		}
 	}
 
@@ -191,7 +189,7 @@ public final class StandNullificationAnswers {
 	}
 
 	// the core's own Stands' rows that no generic answer reaches
-	static void answerCoreStands(StandNullificationEvent event, Set<LivingEntity> letGo) {
+	static void answerCoreStands(StandNullificationEvent event) {
 		ServerLevel level = event.getLevel();
 		AABB region = event.getRegion();
 		for (MRDetectorEntity detector : level.getEntitiesOfClass(MRDetectorEntity.class, region,
@@ -206,7 +204,7 @@ public final class StandNullificationAnswers {
 			for (Entity passenger : List.copyOf(carrier.getPassengers())) {
 				passenger.stopRiding();
 				if (passenger instanceof LivingEntity livingPassenger) {
-					letGo.add(livingPassenger);
+					event.protectLanding(livingPassenger);
 				}
 			}
 			carrier.discard();
@@ -248,8 +246,8 @@ public final class StandNullificationAnswers {
 	}
 
 	// after the status clear, which would take the Slow Falling away again
-	static void protectLanding(Set<LivingEntity> letGo) {
-		for (LivingEntity living : letGo) {
+	static void protectLandings(Set<LivingEntity> landings) {
+		for (LivingEntity living : landings) {
 			if (!living.isAlive()) {
 				continue;
 			}

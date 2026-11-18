@@ -222,6 +222,7 @@ public final class AddonFeatureApiSurfaceSmokeTest {
 		requirePublic(nullification, "isCaster", anyEntity);
 		requirePublic(nullification, "isCaster", java.util.UUID.class);
 		requirePublic(nullification, "isCastersOwn", anyEntity);
+		requirePublic(nullification, "protectLanding", living);
 		for (String phase : new String[] { "Time", "Others" }) {
 			requirePhase(nullification, phase, living, "net.minecraft.server.level.ServerLevel", vec3, double.class,
 					resourceLocation);

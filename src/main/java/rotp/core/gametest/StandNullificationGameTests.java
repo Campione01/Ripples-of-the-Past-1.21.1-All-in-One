@@ -246,7 +246,8 @@ public final class StandNullificationGameTests {
 
 	/*
 	 * Status effects (owner decisions 1 and 3): a player in range loses every effect, a hostile creature its beneficial
-	 * ones; the caster's, a passive creature's and a player's above the range stay.
+	 * ones; the caster's, a passive creature's and a player's above the range stay. A creature an answer let go of high in
+	 * the air lands under the Slow Falling the core gives after the clear.
 	 */
 	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
 	public static void playersInRangeLoseEveryEffectAndHostileCreaturesTheirBuffs(GameTestHelper helper) {
@@ -255,6 +256,7 @@ public final class StandNullificationGameTests {
 			Player caster = scene.standUser(new Vec3(0.5D, 2.0D, 0.5D), "star_platinum");
 			Player player = scene.player(new Vec3(2.5D, 2.0D, 0.5D));
 			Player playerAbove = scene.player(new Vec3(2.5D, OUT_OF_RANGE_Y, 0.5D));
+			Player letGoHigh = scene.player(new Vec3(0.5D, OUT_OF_RANGE_Y, 2.5D));
 			Zombie zombie = scene.mob(EntityType.ZOMBIE, new Vec3(1.5D, 2.0D, 1.5D));
 			Pig pig = scene.pig(new Vec3(1.5D, 2.0D, 2.5D));
 			for (LivingEntity living : List.<LivingEntity>of(caster, player, playerAbove, zombie, pig)) {
@@ -262,8 +264,18 @@ public final class StandNullificationGameTests {
 				living.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 400, 0));
 				living.addEffect(new MobEffectInstance(MobEffects.GLOWING, 400, 0));
 			}
+			letGoHigh.fallDistance = 6.0F;
+			scene.listen(StandNullificationEvent.Others.class, EventPriority.NORMAL, event -> {
+				if (event.getCaster() == caster) {
+					event.protectLanding(letGoHigh);
+				}
+			});
 
 			scene.nullify(caster);
+
+			helper.assertTrue(letGoHigh.hasEffect(MobEffects.SLOW_FALLING) && letGoHigh.fallDistance == 0.0F,
+					"A creature an answer let go of in the air did not get its landing: slow falling="
+							+ letGoHigh.hasEffect(MobEffects.SLOW_FALLING) + " fall=" + letGoHigh.fallDistance);
 
 			helper.assertTrue(player.getActiveEffects().isEmpty(),
 					"A player in range kept effects: " + player.getActiveEffects());
