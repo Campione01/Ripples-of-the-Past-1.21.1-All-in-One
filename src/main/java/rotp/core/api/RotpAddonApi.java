@@ -418,6 +418,13 @@ public final class RotpAddonApi {
 	 */
 	public static final String FEATURE_DAILY_CLOCK_V1 =
 			"daily_clock_v1";
+	/**
+	 * rotp.core.api.stand.StandNullificationEvent: a press that returns other users' running Stand abilities to zero
+	 * (Gold Experience Requiem's Disabler), with its phases Time and Others, its range and owner checks, the core's
+	 * answers, StandEffectInstance#endsOnNullification and the entity type tag jojo_ripples:nullification_exempt.
+	 */
+	public static final String FEATURE_STAND_NULLIFICATION_V1 =
+			"stand_nullification_v1";
 
 	public static final Set<String> FEATURES = Set.of(
 			FEATURE_ABILITY_RESOURCE_NAMESPACE_V1,
@@ -518,7 +525,8 @@ public final class RotpAddonApi {
 			FEATURE_ABILITY_CONDITION_REFUSALS_V1,
 			FEATURE_STAND_OFFSET_NO_LERP_V1,
 			FEATURE_STAND_ABILITY_FATIGUE_V1,
-			FEATURE_DAILY_CLOCK_V1);
+			FEATURE_DAILY_CLOCK_V1,
+			FEATURE_STAND_NULLIFICATION_V1);
 
 	private RotpAddonApi() {}
 

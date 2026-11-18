@@ -200,6 +200,55 @@ public final class AddonFeatureApiSurfaceSmokeTest {
 		}
 		requirePublicStaticField(clock, "DAY_LENGTH");
 		requirePublicStaticField(clock, "SPAN_GAP_TICKS");
+
+		check(RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_STAND_NULLIFICATION_V1),
+				"the Stand nullification is not advertised");
+		String nullification = "rotp.core.api.stand.StandNullificationEvent";
+		String anyEntity = "net.minecraft.world.entity.Entity";
+		String vec3 = "net.minecraft.world.phys.Vec3";
+		String resourceLocation = "net.minecraft.resources.ResourceLocation";
+		for (Method method : new Method[] {
+				find(nullification, "post", living, vec3, double.class, resourceLocation),
+				find(nullification, "standUserOf", anyEntity) }) {
+			check(Modifier.isPublic(method.getModifiers()) && Modifier.isStatic(method.getModifiers()),
+					nullification + "#" + method.getName() + " must stay public static");
+		}
+		for (String getter : new String[] { "getCaster", "getLevel", "getCentre", "getRadius", "getRegion", "getSource" }) {
+			requirePublic(nullification, getter);
+		}
+		requirePublic(nullification, "isInRange", anyEntity);
+		requirePublic(nullification, "isInRange", vec3);
+		requirePublic(nullification, "isInRange", "net.minecraft.core.BlockPos");
+		requirePublic(nullification, "isCaster", anyEntity);
+		requirePublic(nullification, "isCaster", java.util.UUID.class);
+		requirePublic(nullification, "isCastersOwn", anyEntity);
+		requirePublic(nullification, "protectLanding", living);
+		for (String phase : new String[] { "Time", "Others" }) {
+			requirePhase(nullification, phase, living, "net.minecraft.server.level.ServerLevel", vec3, double.class,
+					resourceLocation);
+		}
+		requireOverridable("rotp.core.powersystem.standpower.effect.StandEffectInstance", "endsOnNullification");
+		requirePublicStaticField("rotp.core.init.ModEntityTypeTags", "NULLIFICATION_EXEMPT");
+	}
+
+	// a public subclass an add-on subscribes to, with the public constructor its own tests post one phase by
+	private static void requirePhase(String base, String phase, Object... constructorParameters) {
+		String name = base + "$" + phase;
+		try {
+			ClassLoader loader = AddonFeatureApiSurfaceSmokeTest.class.getClassLoader();
+			Class<?> type = Class.forName(name, false, loader);
+			check(Modifier.isPublic(type.getModifiers()) && Class.forName(base, false, loader).isAssignableFrom(type),
+					name + " must stay a public phase of " + base);
+			Class<?>[] types = new Class<?>[constructorParameters.length];
+			for (int i = 0; i < constructorParameters.length; i++) {
+				types[i] = constructorParameters[i] instanceof Class<?> parameterType ? parameterType
+						: Class.forName((String) constructorParameters[i], false, loader);
+			}
+			check(Modifier.isPublic(type.getConstructor(types).getModifiers()), name + " must keep its public constructor");
+		}
+		catch (ReflectiveOperationException e) {
+			throw new AssertionError("advertised add-on API is missing: " + name, e);
+		}
 	}
 
 	private static void requirePublicStaticField(String owner, String name) {
