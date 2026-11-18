@@ -259,6 +259,11 @@
 	"client.keybindui.KeyEntryMixin",
 	"client.keybindui.AbstractSelectionListMixin",
 
-	"client.HumanoidArmorLayerMixin"
+	"client.HumanoidArmorLayerMixin",
+
+	"client.phantom.ClientLevelPhantomMixin",
+	"client.phantom.EntityPhantomMarkMixin",
+	"client.phantom.ParticleEnginePhantomMixin",
+	"client.phantom.SoundManagerPhantomMixin"
   ]
 }

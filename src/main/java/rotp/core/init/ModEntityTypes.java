@@ -653,6 +653,17 @@ public final class ModEntityTypes {
 			.setUpdateInterval(10)
 			.build(createIDFor(key)));
 
+	// What a phantom of a moment is drawn through on the client that is shown it. No server ever makes one.
+	public static final DeferredHolder<EntityType<?>, EntityType<rotp.core.customobjects.PhantomCarrierEntity>> PHANTOM_CARRIER =
+			ENTITY_TYPES.register("phantom_carrier", key ->
+			EntityType.Builder.<rotp.core.customobjects.PhantomCarrierEntity>of(rotp.core.customobjects.PhantomCarrierEntity::new, MobCategory.MISC)
+			.sized(0.6F, 1.8F)
+			.noSummon()
+			.noSave()
+			.setShouldReceiveVelocityUpdates(false)
+			.setUpdateInterval(Integer.MAX_VALUE)
+			.build(createIDFor(key)));
+
 	public static final DeferredHolder<EntityType<?>, EntityType<SoulEntity>> SOUL = ENTITY_TYPES.register("soul", key ->
 			EntityType.Builder.<SoulEntity>of(SoulEntity::new, MobCategory.MISC)
 			// 1.16: player-sized, so the camera of the dead player on it sits at a standing eye height

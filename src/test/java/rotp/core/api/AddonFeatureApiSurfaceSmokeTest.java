@@ -241,6 +241,22 @@ public final class AddonFeatureApiSurfaceSmokeTest {
 		}
 		requireOverridable("rotp.core.powersystem.standpower.effect.StandEffectInstance", "endsOnNullification");
 		requirePublicStaticField("rotp.core.init.ModEntityTypeTags", "NULLIFICATION_EXEMPT");
+
+		check(RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_PHANTOM_MOMENTS_V1),
+				"the phantom moments are not advertised");
+		String moments = "rotp.core.api.phantom.PhantomMoments";
+		String bytes = "rotp.core.api.phantom.PacketBytes";
+		for (Method method : new Method[] {
+				find(moments, "show", "net.minecraft.server.level.ServerPlayer", "rotp.core.api.phantom.PhantomMoment",
+						resourceLocation, int.class),
+				find(moments, "registerLook", resourceLocation),
+				find(bytes, "encode", "net.minecraft.network.protocol.Packet", "net.minecraft.core.RegistryAccess"),
+				find(bytes, "decode", byte[].class, "net.minecraft.core.RegistryAccess") }) {
+			check(Modifier.isPublic(method.getModifiers()) && Modifier.isStatic(method.getModifiers()),
+					method.getDeclaringClass().getName() + "#" + method.getName() + " must stay public static");
+		}
+		requirePublicStaticField(moments, "GOLD");
+		requirePublicStaticField(moments, "DEFAULT_LEAD_TICKS");
 	}
 
 	// a public subclass an add-on subscribes to, with the public constructor its own tests post one phase by

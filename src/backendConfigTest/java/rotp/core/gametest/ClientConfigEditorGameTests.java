@@ -181,6 +181,11 @@ public final class ClientConfigEditorGameTests {
 						? entry.bounds().maximum() : entry.bounds().minimum();
 				yield new JsonPrimitive((float) bound);
 			}
+			case INTEGER -> {
+				int bound = entry.defaultValue().getAsInt() == (int) entry.bounds().minimum()
+						? (int) entry.bounds().maximum() : (int) entry.bounds().minimum();
+				yield new JsonPrimitive(bound);
+			}
 			default -> throw new AssertionError("Unexpected client entry kind: " + entry.kind());
 		};
 	}

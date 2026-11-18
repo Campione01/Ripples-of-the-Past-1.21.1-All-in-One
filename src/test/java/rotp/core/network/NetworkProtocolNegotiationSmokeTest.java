@@ -89,6 +89,9 @@ public final class NetworkProtocolNegotiationSmokeTest {
 		// a v17 peer lacks the jojo_pose special action of the synced registry and the explorer map and pose payloads
 		check(Integer.parseInt(PacketsRegister.NETWORK_PROTOCOL_VERSION) >= 18,
 				"the synced jojo_pose special action and the clmaptable, clmapdata and cljjpose payloads need core protocol v18 or later");
+		// a v18 peer has no phantommoment payload to read a moment with
+		check(Integer.parseInt(PacketsRegister.NETWORK_PROTOCOL_VERSION) >= 19,
+				"the clientbound phantommoment payload needs core protocol v19 or later");
 
 		var matching = NetworkComponentNegotiator.validateComponent(
 				requiredComponent(PacketsRegister.NETWORK_PROTOCOL_VERSION),
