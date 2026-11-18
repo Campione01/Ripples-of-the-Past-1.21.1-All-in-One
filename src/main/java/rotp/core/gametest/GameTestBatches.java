@@ -49,6 +49,9 @@ final class GameTestBatches {
 	/** The stop GameTestTimeStops holds with no user stays over its cells for several ticks. */
 	static final String HELD_TIME_STOP_NO_USER = "jojo_ripples_held_time_stop_no_user";
 
+	/** The world-history rewind beside two stops held over its cells; a whole-world rewind acts on every level. */
+	static final String HELD_TIME_STOP_WORLD_HISTORY = "jojo_ripples_world_history_time_stop";
+
 	/** A level's tick rates act on the whole level, so the test that sets them runs alone. */
 	static final String LEVEL_TICK_RATES = "jojo_ripples_level_tick_rates";
 
