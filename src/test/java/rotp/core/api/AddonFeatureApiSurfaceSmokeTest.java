@@ -15,6 +15,18 @@ public final class AddonFeatureApiSurfaceSmokeTest {
 	}
 
 	public static void run() {
+		check(RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_CLIENT_SKY_MOTION_V1),
+				"the client sky motion hook is not advertised");
+		String skyMotions = "rotp.core.api.client.render.ClientSkyMotions";
+		String provider = "rotp.core.api.client.render.ClientSkyMotionProvider";
+		String motionOwner = "net.minecraft.resources.ResourceLocation";
+		requirePublic(skyMotions, "register", motionOwner, provider);
+		requirePublic(skyMotions, "register", motionOwner, int.class, provider);
+		requirePublicStaticField(skyMotions, "MAX_TRAIL_DEGREES");
+		requireOverridable("rotp.core.api.client.render.ClientSkyMotion", "cloudTimeOffsetTicks", float.class);
+		requireOverridable("rotp.core.api.client.render.ClientSkyMotion", "starTrailDegrees", float.class);
+		requirePublic(provider, "motion", "rotp.core.api.client.render.ClientSkyMotionQuery");
+
 		check(RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_TIME_STOP_ABILITY_TUNING_V1),
 				"time-stop ability tuning is not advertised");
 		requirePublic("rotp.core.impl.stands.theworld.TimeStopBlinkAbility", "setBaseTimeStopStaminaCosts",
