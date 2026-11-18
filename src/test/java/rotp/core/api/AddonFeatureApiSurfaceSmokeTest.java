@@ -189,6 +189,17 @@ public final class AddonFeatureApiSurfaceSmokeTest {
 		requirePublic(uniqueness, "release", server, java.util.UUID.class, String.class);
 		requirePublic(uniqueness, "isHeldByAPlayer", server, standId);
 		requirePublic(uniqueness, "resyncFromPlayerData", server);
+		check(RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_DAILY_CLOCK_V1),
+				"the daily clock is not advertised");
+		String clock = "rotp.core.api.time.DailyClock";
+		for (Method method : new Method[] {
+				find(clock, "day", "net.minecraft.world.level.Level"),
+				find(clock, "isHeld", "net.minecraft.world.level.Level") }) {
+			check(Modifier.isPublic(method.getModifiers()) && Modifier.isStatic(method.getModifiers()),
+					clock + "#" + method.getName() + " must stay public static");
+		}
+		requirePublicStaticField(clock, "DAY_LENGTH");
+		requirePublicStaticField(clock, "SPAN_GAP_TICKS");
 	}
 
 	private static void requirePublicStaticField(String owner, String name) {
