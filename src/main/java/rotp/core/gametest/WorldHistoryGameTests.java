@@ -25,6 +25,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
@@ -36,11 +37,14 @@ import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.entity.animal.Pig;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.vehicle.Minecart;
+import net.minecraft.world.entity.vehicle.MinecartChest;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.BarrelBlockEntity;
 import net.minecraft.world.level.block.entity.ChestBlockEntity;
+import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.gametest.GameTestHolder;
@@ -233,6 +237,82 @@ public final class WorldHistoryGameTests {
 			helper.assertTrue(now.position().distanceToSqr(place) < 1.0E-6, "he stands at the mark's place: "
 					+ now.position());
 			helper.assertTrue(summary.playersRestored() == 1, "one player was restored: " + summary.playersRestored());
+			helper.succeed();
+		});
+	}
+
+	// A rider goes back together with what it rides, and a container cart that is taken out drops nothing: the cart
+	// created from the mark holds those items again.
+	@GameTest(template = "empty", timeoutTicks = 40, batch = BATCH + "riders")
+	public static void ridersStayTogetherAndAContainerCartDropsNothing(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		scene.floor(2);
+		Minecart cart = helper.spawn(EntityType.MINECART, new BlockPos(1, 2, 1));
+		cart.setNoGravity(true);
+		Pig rider = helper.spawnWithNoFreeWill(EntityType.PIG, new BlockPos(1, 2, 1));
+		rider.setNoAi(true);
+		helper.assertTrue(rider.startRiding(cart, true), "the pig rides the cart");
+		MinecartChest chestCart = helper.spawn(EntityType.CHEST_MINECART, new BlockPos(3, 2, 3));
+		chestCart.setNoGravity(true);
+		chestCart.setItem(0, new ItemStack(Items.DIAMOND, 5));
+		UUID cartId = cart.getUUID();
+		UUID riderId = rider.getUUID();
+		UUID chestCartId = chestCart.getUUID();
+		WholeWorldSession session = scene.open("riders");
+
+		helper.runAfterDelay(1, () -> {
+			rider.setCustomName(Component.literal("after"));
+			chestCart.setItem(1, new ItemStack(Items.IRON_INGOT, 9));
+		});
+		helper.runAfterDelay(2, () -> scene.rewind(session, RewindRequest.EVERYTHING));
+		helper.runAfterDelay(3, () -> {
+			scene.rewound();
+			Entity riderNow = scene.level.getEntity(riderId);
+			helper.assertTrue(riderNow != null && riderNow != rider && !riderNow.hasCustomName(), "the rider is the mark's");
+			helper.assertTrue(riderNow.getVehicle() != null && riderNow.getVehicle().getUUID().equals(cartId)
+					&& riderNow.getVehicle() == scene.level.getEntity(cartId), "and rides its cart again");
+			Entity chestCartNow = scene.level.getEntity(chestCartId);
+			helper.assertTrue(chestCartNow instanceof MinecartChest && chestCartNow != chestCart, "the chest cart is replaced");
+			MinecartChest restored = (MinecartChest) chestCartNow;
+			helper.assertTrue(restored.getItem(0).is(Items.DIAMOND) && restored.getItem(0).getCount() == 5
+					&& restored.getItem(1).isEmpty(), "and holds what it held at the mark");
+			helper.assertTrue(scene.itemsAround() == 0, "the cart that was taken out dropped nothing: " + scene.itemsAround());
+			helper.succeed();
+		});
+	}
+
+	// A chunk's and a level's data attachments go back to the mark, and one added since goes.
+	@GameTest(template = "empty", timeoutTicks = 40, batch = BATCH + "attachments")
+	public static void chunkAndLevelAttachmentsReturn(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		ServerLevel level = scene.level;
+		LevelChunk chunk = level.getChunkAt(scene.at(1, 1, 1));
+		// any saved attachment type will do: on a chunk or a level these two have no behaviour of their own
+		chunk.setData(ModDataAttachmentTypes.STANDS_GOT_FROM_ARROW, 3);
+		level.setData(ModDataAttachmentTypes.STANDS_GOT_FROM_ARROW, 4);
+		scene.afterTest(() -> {
+			chunk.removeData(ModDataAttachmentTypes.STANDS_GOT_FROM_ARROW);
+			level.removeData(ModDataAttachmentTypes.STANDS_GOT_FROM_ARROW);
+		});
+		WholeWorldSession session = scene.open("attachments");
+
+		helper.runAfterDelay(1, () -> {
+			chunk.setData(ModDataAttachmentTypes.STANDS_GOT_FROM_ARROW, 9);
+			chunk.setData(ModDataAttachmentTypes.TIME_STOP_PREV_NO_AI, true);
+			level.setData(ModDataAttachmentTypes.STANDS_GOT_FROM_ARROW, 8);
+			level.setData(ModDataAttachmentTypes.TIME_STOP_PREV_NO_AI, true);
+		});
+		helper.runAfterDelay(2, () -> scene.rewind(session, RewindRequest.EVERYTHING));
+		helper.runAfterDelay(3, () -> {
+			RewindSummary summary = scene.rewound();
+			helper.assertTrue(chunk.getData(ModDataAttachmentTypes.STANDS_GOT_FROM_ARROW) == 3
+					&& !chunk.hasData(ModDataAttachmentTypes.TIME_STOP_PREV_NO_AI),
+					"the chunk's attachment has the mark's value and the later one is gone");
+			helper.assertTrue(level.getData(ModDataAttachmentTypes.STANDS_GOT_FROM_ARROW) == 4
+					&& !level.hasData(ModDataAttachmentTypes.TIME_STOP_PREV_NO_AI),
+					"the level's attachment has the mark's value and the later one is gone");
+			helper.assertTrue(summary.chunkAttachmentsRestored() == 1 && summary.savedDataRestored() >= 1,
+					"one chunk's attachments and the level's were put back: " + summary);
 			helper.succeed();
 		});
 	}

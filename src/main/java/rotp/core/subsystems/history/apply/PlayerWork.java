@@ -32,6 +32,7 @@ import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.portal.DimensionTransition;
 import net.minecraft.world.phys.Vec3;
@@ -104,6 +105,11 @@ public final class PlayerWork {
 		if (player.isSleeping()) {
 			player.stopSleepInBed(true, false);
 		}
+		// what he carries on the cursor and in the crafting grid would be dropped or kept by the removal; it is
+		// replaced with the rest of what he holds
+		player.containerMenu.setCarried(ItemStack.EMPTY);
+		player.inventoryMenu.setCarried(ItemStack.EMPTY);
+		player.inventoryMenu.getCraftSlots().clearContent();
 		Reload reload = new Reload(player, level, pos, yRot, xRot, saved, session, request);
 		Reload outer = runtime.reloading;
 		runtime.reloading = reload;

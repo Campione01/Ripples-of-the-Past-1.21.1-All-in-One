@@ -195,8 +195,17 @@ public final class EntityWork {
 			if (entity instanceof LivingEntity living && StandLinks.callBack(living)) {
 				plan.standsCalledBack.add(entity.getUUID());
 			}
-			entity.discard();
-			plan.discarded++;
+		}
+		runtime.guardJoins(true);
+		try {
+			for (Removal removal : plan.removals) {
+				runtime.ownWork(removal.entity());
+				removal.entity().discard();
+				plan.discarded++;
+			}
+		}
+		finally {
+			runtime.guardJoins(false);
 		}
 		Map<UUID, Entity> made = new HashMap<>();
 		for (Creation creation : plan.creations) {
@@ -216,8 +225,15 @@ public final class EntityWork {
 
 	/** Takes the apply back as far as it got: the created entities go, the removed ones return as they were. */
 	public static void undo(HistoryRuntime runtime, Plan plan) {
-		for (int index = plan.created.size() - 1; index >= 0; index--) {
-			plan.created.get(index).discard();
+		runtime.guardJoins(true);
+		try {
+			for (int index = plan.created.size() - 1; index >= 0; index--) {
+				runtime.ownWork(plan.created.get(index));
+				plan.created.get(index).discard();
+			}
+		}
+		finally {
+			runtime.guardJoins(false);
 		}
 		plan.created.clear();
 		Map<UUID, Entity> made = new HashMap<>();
@@ -244,7 +260,7 @@ public final class EntityWork {
 		if (fresh == null) {
 			return null;
 		}
-		runtime.expectJoin(fresh);
+		runtime.ownWork(fresh);
 		if (!((ServerLevel) fresh.level()).addFreshEntity(fresh)) {
 			LOGGER.warn("World history: {} could not join its level again", fresh);
 			return null;

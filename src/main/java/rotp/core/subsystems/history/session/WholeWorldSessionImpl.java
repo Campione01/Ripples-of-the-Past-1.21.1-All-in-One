@@ -67,8 +67,11 @@ public final class WholeWorldSessionImpl extends AbstractSession implements Whol
 	/** Users, players and others, whose Stand was out at the mark. */
 	public final Set<UUID> standsOut = new HashSet<>();
 	public final Map<ResourceLocation, CompoundTag> participantData = new LinkedHashMap<>();
-	/** Set while this session's own rewind runs: what it does to entities is not a change since the mark. */
-	public boolean ledgerSuspended;
+	/**
+	 * Set while this session's own rewind runs: the entities that rewind takes out and puts in are no change since the
+	 * mark. What other code creates or destroys meanwhile still is.
+	 */
+	public boolean rewinding;
 	private int blockEntities;
 	private int savedData;
 
@@ -214,10 +217,9 @@ public final class WholeWorldSessionImpl extends AbstractSession implements Whol
 		Map<String, SavedDataJournal.Entry> entries = storage.jojo_ripples$historyEntries();
 		Map<String, SavedData> cache = storage.jojo_ripples$historyCache();
 		for (String name : List.copyOf(cache.keySet())) {
-			SavedDataJournal.Entry entry = entries.get(name);
-			// a name never fetched with a factory cannot be read back
-			if (entry != null && entry.factory != null && !leaves(name)) {
-				sampleSavedData(image, name, cache.get(name), entry.fetches, registries);
+			if (!leaves(name)) {
+				SavedDataJournal.Entry entry = entries.get(name);
+				sampleSavedData(image, name, cache.get(name), entry != null ? entry.fetches : 0, registries);
 			}
 		}
 	}
@@ -289,7 +291,8 @@ public final class WholeWorldSessionImpl extends AbstractSession implements Whol
 	}
 
 	public void entityJoined(Entity entity, boolean fromDisk) {
-		if (state != State.OPEN || ledgerSuspended || entity instanceof Player || !EntityImages.concerns(entity)) {
+		if (state != State.OPEN || entity instanceof Player || !EntityImages.concerns(entity)
+				|| (rewinding && runtime.isOwnWork(entity))) {
 			return;
 		}
 		UUID uuid = entity.getUUID();
@@ -310,7 +313,8 @@ public final class WholeWorldSessionImpl extends AbstractSession implements Whol
 	}
 
 	public void entityLeft(Entity entity) {
-		if (state != State.OPEN || ledgerSuspended || entity instanceof Player || !EntityImages.concerns(entity)) {
+		if (state != State.OPEN || entity instanceof Player || !EntityImages.concerns(entity)
+				|| (rewinding && runtime.isOwnWork(entity))) {
 			return;
 		}
 		Entity.RemovalReason reason = entity.getRemovalReason();

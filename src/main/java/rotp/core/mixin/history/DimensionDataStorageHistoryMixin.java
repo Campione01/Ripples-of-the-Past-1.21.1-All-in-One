@@ -21,7 +21,9 @@ import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraft.world.level.storage.DimensionDataStorage;
 
 /**
- * Remembers how each world saved data is read, so that a whole-world rewind can read the mark's copy the same way.
+ * While a whole-world session is open: remembers how each world saved data is fetched and how often, so that a rewind
+ * can read the mark's copy the way its mod reads it, and only for a mod that fetches it again. With no such session
+ * open each hook reads one flag.
  */
 @Mixin(DimensionDataStorage.class)
 public abstract class DimensionDataStorageHistoryMixin implements SavedDataJournal.Storage {
@@ -39,6 +41,9 @@ public abstract class DimensionDataStorageHistoryMixin implements SavedDataJourn
 	@Inject(method = "get", at = @At("RETURN"))
 	private void jojo_ripples$afterFetch(SavedData.Factory<?> factory, String name,
 			CallbackInfoReturnable<SavedData> cir, @Share("jojo_ripples$cached") LocalBooleanRef cached) {
+		if (!SavedDataJournal.active) {
+			return;
+		}
 		SavedDataJournal.Entry entry = jojo_ripples$historyEntries.get(name);
 		if (entry == null) {
 			entry = jojo_ripples$historyEntries.computeIfAbsent(name, key -> new SavedDataJournal.Entry());
@@ -46,11 +51,9 @@ public abstract class DimensionDataStorageHistoryMixin implements SavedDataJourn
 		if (entry.factory != factory) {
 			entry.factory = factory;
 		}
-		if (SavedDataJournal.active) {
-			entry.fetches++;
-			if (!cached.get()) {
-				SavedDataJournal.firstFetch((DimensionDataStorage) (Object) this, name, cir.getReturnValue());
-			}
+		entry.fetches++;
+		if (!cached.get()) {
+			SavedDataJournal.firstFetch((DimensionDataStorage) (Object) this, name, cir.getReturnValue());
 		}
 	}
 

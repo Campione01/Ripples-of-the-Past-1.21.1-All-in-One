@@ -71,7 +71,7 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 	private int safePointSerial;
 	private boolean applying;
 	private final List<Runnable> afterApply = new ArrayList<>();
-	private final Set<Entity> expectedJoins = Collections.newSetFromMap(new IdentityHashMap<>());
+	private final Set<Entity> ownWork = Collections.newSetFromMap(new IdentityHashMap<>());
 	/** The player reload in flight; the respawn listeners read it. */
 	@Nullable public PlayerWork.Reload reloading;
 	/** Saved data names whose mod was seen to hold the object: never replaced again in this run. */
@@ -356,7 +356,8 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 
 	public void endApply() {
 		applying = false;
-		guardJoins(false);
+		guardingJoins = false;
+		ownWork.clear();
 		if (!afterApply.isEmpty()) {
 			List<Runnable> deferred = List.copyOf(afterApply);
 			afterApply.clear();
@@ -365,24 +366,28 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 	}
 
 	/**
-	 * While on, an entity that joins a level without the rewind having asked for it is stopped: the drops of a removed
-	 * container cart, the experience of nothing. Players, entities read from a chunk and a new chunk's own entities
-	 * are never stopped.
+	 * While on, an entity that joins a level is stopped. It is on only while a rewind takes entities out, where what
+	 * joins is what they drop on removal (a container cart's contents): the mark's copy holds those items again.
+	 * Players, entities read from a chunk and a new chunk's own entities are never stopped.
 	 */
 	public void guardJoins(boolean on) {
 		guardingJoins = on;
-		if (!on) {
-			expectedJoins.clear();
-		}
-	}
-
-	public void expectJoin(Entity entity) {
-		expectedJoins.add(entity);
 	}
 
 	public boolean stopsJoin(Entity entity, boolean fromDisk) {
-		return guardingJoins && !fromDisk && EntityLedger.generated == 0 && !(entity instanceof ServerPlayer)
-				&& !expectedJoins.contains(entity);
+		return guardingJoins && !fromDisk && EntityLedger.generated == 0 && !(entity instanceof ServerPlayer);
+	}
+
+	/**
+	 * An entity the rewind in progress takes out or puts in. To the session that rewinds this is no change since its
+	 * mark; to every other session it is one.
+	 */
+	public void ownWork(Entity entity) {
+		ownWork.add(entity);
+	}
+
+	public boolean isOwnWork(Entity entity) {
+		return ownWork.contains(entity);
 	}
 
 	// ---- what the event handlers pass on

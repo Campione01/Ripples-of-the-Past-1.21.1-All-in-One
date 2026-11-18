@@ -306,7 +306,7 @@ public final class WholeWorldRewind implements RewindTransaction {
 		started = true;
 		NeoForge.EVENT_BUS.post(new WorldRewindEvent.Pre(server, session, request));
 		runtime.beginApply();
-		session.ledgerSuspended = true;
+		session.rewinding = true;
 		try {
 			epoch = PendingStore.global(server).nextEpoch();
 			for (HistoryParticipant participant : HistoryParticipants.all()) {
@@ -325,7 +325,6 @@ public final class WholeWorldRewind implements RewindTransaction {
 					}
 				}
 			}
-			runtime.guardJoins(true);
 			applyChunks();
 			EntityWork.apply(runtime, entities, epoch);
 			for (PlayerStep step : players) {
@@ -339,7 +338,7 @@ public final class WholeWorldRewind implements RewindTransaction {
 			applied = true;
 		}
 		finally {
-			session.ledgerSuspended = false;
+			session.rewinding = false;
 			runtime.endApply();
 			applyNanos = System.nanoTime() - start;
 		}
@@ -397,8 +396,7 @@ public final class WholeWorldRewind implements RewindTransaction {
 		MinecraftServer server = runtime.server;
 		List<RuntimeException> failures = new ArrayList<>();
 		runtime.beginApply();
-		session.ledgerSuspended = true;
-		runtime.guardJoins(true);
+		session.rewinding = true;
 		try {
 			attempt(failures, () -> WorldDataWork.undo(worldData));
 			for (int index = playersReloaded.size() - 1; index >= 0; index--) {
@@ -424,7 +422,7 @@ public final class WholeWorldRewind implements RewindTransaction {
 			attempt(failures, () -> BlockWork.undo(blockUndo, session));
 		}
 		finally {
-			session.ledgerSuspended = false;
+			session.rewinding = false;
 			runtime.endApply();
 		}
 		List<UUID> stands = new ArrayList<>(playerStandsCalledBack);

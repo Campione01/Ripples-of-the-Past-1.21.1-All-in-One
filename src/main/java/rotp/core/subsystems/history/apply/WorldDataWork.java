@@ -124,7 +124,7 @@ public final class WorldDataWork {
 			SavedImage marked = entry.getValue();
 			SavedDataJournal.Entry journal = storage.jojo_ripples$historyEntries().get(name);
 			SavedData now = cache.get(name);
-			if (now == null || journal == null || journal.factory == null || session.leaves(name)) {
+			if (now == null || session.leaves(name)) {
 				// no object now: nothing has been changed that a fetch would not read from the file again
 				continue;
 			}
@@ -133,11 +133,17 @@ public final class WorldDataWork {
 				plan.skipped.add(where + name + ": cannot be written");
 				continue;
 			}
+			SavedData.Factory<?> factory = journal != null ? journal.factory : null;
 			SavedData fresh = null;
-			if (marked.data() == null) {
+			if (marked.data() != null) {
+				if (marked.data().sameData(saved)) {
+					continue;
+				}
+			}
+			else if (factory != null) {
 				// it did not exist at the mark: what it was then is what its mod creates
 				try {
-					fresh = journal.factory.constructor().get();
+					fresh = factory.constructor().get();
 				}
 				catch (RuntimeException exception) {
 					plan.skipped.add(where + name + ": cannot be created");
@@ -148,14 +154,12 @@ public final class WorldDataWork {
 					continue;
 				}
 			}
-			else if (marked.data().sameData(saved)) {
-				continue;
-			}
-			if (journal.fetches <= marked.fetchesAtMark()) {
+			// the factory is known only for a name fetched while the session was open
+			if (factory == null || journal.fetches <= marked.fetchesAtMark()) {
 				plan.skipped.add(where + name + ": held by its mod, not fetched since the mark");
 				continue;
 			}
-			plan.replacements.add(new Replacement(level, name, journal.factory, marked, fresh, now));
+			plan.replacements.add(new Replacement(level, name, factory, marked, fresh, now));
 		}
 	}
 
