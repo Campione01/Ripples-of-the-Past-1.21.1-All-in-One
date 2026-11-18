@@ -39,6 +39,7 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.attachment.AttachmentHolder;
 import net.neoforged.neoforge.attachment.AttachmentSync;
 import net.neoforged.neoforge.attachment.AttachmentType;
+import net.neoforged.neoforge.event.EventHooks;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerRespawnPositionEvent;
 
@@ -124,6 +125,11 @@ public final class PlayerWork {
 		fresh.connection.player = fresh;
 		if (!reload.loaded) {
 			load(fresh, reload);
+		}
+		// Whoever watches him was sent his data when he was added, before it was the saved data. Mods send theirs when
+		// a player starts tracking an entity; that is due again, now that every respawn listener has run.
+		for (ServerPlayer watcher : fresh.serverLevel().getChunkSource().chunkMap.getPlayersWatching(fresh)) {
+			EventHooks.onStartEntityTracking(fresh, watcher);
 		}
 		return fresh;
 	}

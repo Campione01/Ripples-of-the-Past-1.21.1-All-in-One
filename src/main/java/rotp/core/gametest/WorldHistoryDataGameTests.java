@@ -7,6 +7,7 @@ import java.util.UUID;
 
 import com.mojang.authlib.GameProfile;
 
+import rotp.core.api.history.BlockEntityRecord;
 import rotp.core.api.history.BlockRestore;
 import rotp.core.api.history.HistoryCloseReason;
 import rotp.core.api.history.HistorySession;
@@ -15,6 +16,7 @@ import rotp.core.api.history.RangedMarkRequest;
 import rotp.core.api.history.RangedMarkSession;
 import rotp.core.api.history.RewindRequest;
 import rotp.core.api.history.RewindSummary;
+import rotp.core.api.history.SilentBlocks;
 import rotp.core.api.history.WholeWorldRequest;
 import rotp.core.api.history.WholeWorldSession;
 import rotp.core.api.history.WorldHistory;
@@ -46,7 +48,9 @@ import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.entity.BarrelBlockEntity;
 import net.minecraft.world.level.block.entity.ChestBlockEntity;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.saveddata.SavedData;
@@ -199,6 +203,62 @@ public final class WorldHistoryDataGameTests {
 					"a ranged session over its block cap is closed: " + small.session().closeReason());
 			helper.succeed();
 		});
+	}
+
+	// For an add-on with a block history of its own: a silent write changes the block and nothing else (a container
+	// drops nothing, what stands on a removed block does not break into an item), and a ranged session tells which
+	// blocks and which block entities changed since its mark, whatever changed them.
+	@GameTest(template = "empty", timeoutTicks = 40, batch = BATCH + "silent")
+	public static void silentWritesDropNothingAndTheSessionTellsWhatChanged(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		ServerLevel level = scene.level;
+		scene.floor(1);
+		BlockPos chest = scene.at(1, 1, 1);
+		BlockPos support = scene.at(3, 1, 1);
+		BlockPos torch = support.above();
+		BlockPos barrel = scene.at(1, 1, 3);
+		level.setBlockAndUpdate(chest, Blocks.CHEST.defaultBlockState());
+		((ChestBlockEntity) level.getBlockEntity(chest)).setItem(0, new ItemStack(Items.DIAMOND, 5));
+		level.setBlockAndUpdate(support, Blocks.STONE.defaultBlockState());
+		level.setBlockAndUpdate(torch, Blocks.TORCH.defaultBlockState());
+		level.setBlockAndUpdate(barrel, Blocks.BARREL.defaultBlockState());
+		RangedMarkSession session = WorldHistory.openRangedMark(level, new RangedMarkRequest(
+				JojoMod.resLoc("gametest_silent"), null, new ChunkPos(chest), 1, 64, true)).session();
+		scene.track(session);
+
+		// a change no block event is posted for, and a container filled without any block change
+		level.setBlock(support.east(), Blocks.GOLD_BLOCK.defaultBlockState(), Block.UPDATE_CLIENTS);
+		((BarrelBlockEntity) level.getBlockEntity(barrel)).setItem(4, new ItemStack(Items.IRON_INGOT, 9));
+		helper.assertTrue(session.changedBlocks().size() == 1
+				&& session.changedBlocks().get(0).pos().equals(support.east())
+				&& session.changedBlocks().get(0).stateAtMark().isAir(),
+				"the session journals a block change that posts no event: " + session.changedBlocks());
+		List<BlockEntityRecord> changed = session.changedBlockEntities(level);
+		helper.assertTrue(changed.size() == 1 && changed.get(0).pos().equals(barrel)
+				&& !changed.get(0).dataAtMark().toString().contains("iron_ingot"),
+				"and names the container whose contents changed, with what it held at the mark: " + changed);
+		CompoundTag chestAtMark = session.blockEntityAtMark(chest);
+		helper.assertTrue(chestAtMark != null && chestAtMark.toString().contains("minecraft:diamond")
+				&& session.blockEntityAtMark(support) == null, "it holds each block entity's data at the mark");
+
+		helper.assertTrue(SilentBlocks.set(level, chest, Blocks.AIR.defaultBlockState())
+				&& SilentBlocks.set(level, support, Blocks.AIR.defaultBlockState()),
+				"a silent write changes the block");
+		helper.assertTrue(level.getBlockState(chest).isAir() && level.getBlockEntity(chest) == null,
+				"the chest and its block entity are gone");
+		helper.assertTrue(level.getBlockState(torch).is(Blocks.TORCH), "what stood on the removed block is not broken");
+		helper.assertTrue(scene.itemsAround() == 0, "and nothing dropped: " + scene.itemsAround());
+		helper.assertTrue(!SilentBlocks.set(level, chest, Blocks.AIR.defaultBlockState()), "a write that changes nothing says so");
+
+		helper.assertTrue(SilentBlocks.set(level, chest, Blocks.CHEST.defaultBlockState())
+				&& SilentBlocks.loadBlockEntity(level, chest, chestAtMark), "the chest is put back with its saved data");
+		ItemStack diamonds = ((ChestBlockEntity) level.getBlockEntity(chest)).getItem(0);
+		helper.assertTrue(diamonds.is(Items.DIAMOND) && diamonds.getCount() == 5, "it holds its diamonds: " + diamonds);
+		SilentBlocks.set(level, torch, Blocks.AIR.defaultBlockState());
+		SilentBlocks.wake(level, List.of(chest, support, torch));
+		helper.assertTrue(session.changedBlocks().size() == 4,
+				"the session journalled the silent writes as any other change: " + session.changedBlocks().size());
+		helper.succeed();
 	}
 
 	// The memory cap: a session that goes over it stops recording at once and is closed at the tick's end, with what it

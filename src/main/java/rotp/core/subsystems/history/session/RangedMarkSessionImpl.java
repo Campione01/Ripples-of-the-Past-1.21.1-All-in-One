@@ -8,6 +8,9 @@ import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 
+import javax.annotation.Nullable;
+
+import rotp.core.api.history.BlockEntityRecord;
 import rotp.core.api.history.BlockRecord;
 import rotp.core.api.history.BlockRestore;
 import rotp.core.api.history.HistoryUsage;
@@ -17,11 +20,13 @@ import rotp.core.subsystems.history.HistoryRuntime;
 import rotp.core.subsystems.history.apply.RangedBlockRestore;
 import rotp.core.subsystems.history.image.ChunkImage;
 import rotp.core.subsystems.history.image.Sampler;
+import rotp.core.subsystems.history.image.TagBytes;
 import rotp.core.subsystems.history.journal.ChunkPage;
 import rotp.core.subsystems.history.world.LoadedChunks;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
@@ -142,6 +147,36 @@ public final class RangedMarkSessionImpl extends AbstractSession implements Rang
 			}
 		}
 		return records;
+	}
+
+	@Override
+	@Nullable
+	public CompoundTag blockEntityAtMark(BlockPos pos) {
+		ChunkImage image = chunks.get(ChunkPos.asLong(pos));
+		TagBytes saved = image != null ? image.blockEntities.get(pos.asLong()) : null;
+		return saved != null ? saved.decode() : null;
+	}
+
+	@Override
+	public List<BlockEntityRecord> changedBlockEntities(ServerLevel level) {
+		List<BlockEntityRecord> changed = new ArrayList<>();
+		if (state != State.OPEN || !level.dimension().equals(dimension)) {
+			return changed;
+		}
+		for (Long2ObjectMap.Entry<ChunkImage> image : chunks.long2ObjectEntrySet()) {
+			LevelChunk chunk = LoadedChunks.find(level, image.getLongKey());
+			if (chunk == null) {
+				continue;
+			}
+			for (Long2ObjectMap.Entry<TagBytes> blockEntity : image.getValue().blockEntities.long2ObjectEntrySet()) {
+				BlockPos pos = BlockPos.of(blockEntity.getLongKey());
+				CompoundTag marked = blockEntity.getValue().decode();
+				if (!marked.equals(chunk.getBlockEntityNbtForSaving(pos, level.registryAccess()))) {
+					changed.add(new BlockEntityRecord(pos, marked));
+				}
+			}
+		}
+		return changed;
 	}
 
 	@Override

@@ -410,8 +410,10 @@ public final class RotpAddonApi {
 	 * attachments, day time, weather and world saved data, through WholeWorldSession#prepareRewind at
 	 * WorldHistory#runAtSafePoint; RewindRequest#untouched names who is left as he is; a HistoryParticipant carries an
 	 * add-on's own state over; WorldRewindEvent and HistorySessionClosedEvent tell the rest. A ranged mark session
-	 * journals the blocks of a square of chunks (RangedMarkSession#prepareRestore). WorldHistory#barrier closes the
-	 * whole-world sessions at a point no rewind may cross.
+	 * journals the blocks of a square of chunks, whatever changes them (RangedMarkSession#changedBlocks,
+	 * #changedBlockEntities, #prepareRestore). SilentBlocks puts a block back without its reactions, so nothing drops,
+	 * for an add-on that restores by its own rules. WorldHistory#barrier closes the whole-world sessions at a point no
+	 * rewind may cross.
 	 */
 	public static final String FEATURE_WORLD_HISTORY_V1 =
 			"world_history_v1";
