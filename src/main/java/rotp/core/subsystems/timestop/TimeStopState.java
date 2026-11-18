@@ -14,6 +14,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Predicate;
 
 import javax.annotation.Nullable;
 
@@ -562,6 +563,30 @@ public class TimeStopState {
      */
     public boolean endsOnRewind(Instance instance, long rewindPoint, AABB region) {
         return getStartGameTime(instance) > rewindPoint && meetsRegion(instance, region);
+    }
+
+    /**
+     * A Stand nullification (StandNullificationEvent): ends every stop of this level whose chunks meet the region, but
+     * those spared, as an interrupted stop ends and without the owner's early-end refund (owner Q5); its cooldown and
+     * its training still come.
+     * @return how many stops it ended
+     */
+    @ApiStatus.Internal
+    public int interruptWithoutRefund(AABB region, Predicate<Instance> spared) {
+        List<Integer> ended = new ArrayList<>();
+        for (Instance instance : instances.values()) {
+            if (meetsRegion(instance, region) && !spared.test(instance)) {
+                ended.add(instance.id());
+            }
+        }
+        for (int id : ended) {
+            Instance instance = instances.get(id);
+            if (instance != null) {
+                instances.put(id, instance.withRefundUnusedStartCost(false));
+                removeInstance(id, RemovalReason.INTERRUPTED);
+            }
+        }
+        return ended.size();
     }
 
     /**

@@ -223,8 +223,10 @@ public class GoldExperienceEntityLifeshotAbility extends NoPoseStandEntityAbilit
 
     /** A Life Shot as long as the user's Gold Experience gives (MAX_DURATION unless the server changed it; without a user too). */
     public static void giveEffectWithResist(LivingEntity target, LivingEntity user) {
-        int duration = GELifeshotState.get(target).onLifeShot(StandSpecials.GE_LIFESHOT_SECONDS.ticksFor(user));
+        GELifeshotState state = GELifeshotState.get(target);
+        int duration = state.onLifeShot(StandSpecials.GE_LIFESHOT_SECONDS.ticksFor(user));
         if (duration > 0) {
+            state.setShooter(user != null ? StandUtil.getStandUser(user).getUUID() : null);
             target.addEffect(new MobEffectInstance(ModStatusEffects.SENSORY_OVERLOAD, duration, 0, false, false, false));
         }
         else {

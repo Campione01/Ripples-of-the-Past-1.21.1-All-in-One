@@ -161,6 +161,12 @@ public class GECreatedLifeformEffect extends StandEffectInstance {
         return super.removedOnStandChanged() && countsTowardLimit(level.getGameTime());
     }
 
+    // owner decision 2 (R773): one free of its creator is reality and stays
+    @Override
+    public boolean endsOnNullification() {
+        return countsTowardLimit(level.getGameTime());
+    }
+
     @Nullable
     public ResourceKey<Level> getLastDimension() {
         return lastDimension;

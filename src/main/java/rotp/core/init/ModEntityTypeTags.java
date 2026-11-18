@@ -14,6 +14,10 @@ public class ModEntityTypeTags {
 	public static final TagKey<EntityType<?>> NO_HAMON_DAMAGE = create("no_hamon_damage");
 	// MobAiPause: types never paused
 	public static final TagKey<EntityType<?>> NEVER_AI_PAUSED = create("never_ai_paused");
+	// StandNullificationEvent: what the core's answer must not discard: the non-Stand powers' projectiles (owner Q8), and
+	// Whitesnake's thrown disc, whose disc stays (owner decision 2) and which only its own end drops
+	// (rotp_whitesnake:disc, optional)
+	public static final TagKey<EntityType<?>> NULLIFICATION_EXEMPT = create("nullification_exempt");
 
 	private static TagKey<EntityType<?>> create(String path) {
 		return TagKey.create(Registries.ENTITY_TYPE, JojoMod.resLoc(path));

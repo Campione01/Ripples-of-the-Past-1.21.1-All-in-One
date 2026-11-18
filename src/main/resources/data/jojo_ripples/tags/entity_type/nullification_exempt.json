@@ -1,0 +1,26 @@
+{
+  "replace": false,
+  "values": [
+    "jojo_ripples:clackers",
+    "jojo_ripples:tommy_gun_bullet",
+    "jojo_ripples:aja_stone_beam",
+    "jojo_ripples:space_ripper_stingy_eyes",
+    "jojo_ripples:hamon_cutter",
+    "jojo_ripples:zoom_punch",
+    "jojo_ripples:turquoise_blue_overdrive",
+    "jojo_ripples:hamon_bubble",
+    "jojo_ripples:hamon_bubble_barrier",
+    "jojo_ripples:hamon_bubble_cutter",
+    "jojo_ripples:satiporoja_scarf",
+    "jojo_ripples:satiporoja_scarf_binding",
+    "jojo_ripples:snake_muffler",
+    "jojo_ripples:pm_horn",
+    "jojo_ripples:pillarman_ribs",
+    "jojo_ripples:pillarman_veins",
+    "jojo_ripples:pillarman_divine_sandstorm",
+    {
+      "id": "rotp_whitesnake:disc",
+      "required": false
+    }
+  ]
+}

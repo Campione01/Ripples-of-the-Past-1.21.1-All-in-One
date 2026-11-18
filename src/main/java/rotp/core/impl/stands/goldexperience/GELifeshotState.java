@@ -1,5 +1,9 @@
 package rotp.core.impl.stands.goldexperience;
 
+import java.util.UUID;
+
+import javax.annotation.Nullable;
+
 import rotp.core.entityattachment.TickingEntityData;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.ModStatusEffects;
@@ -18,10 +22,21 @@ public class GELifeshotState implements TickingEntityData, INBTSerializable<Comp
 	private float lifeShotResist;
 	private int lifeShotResistTicks;
 	private int sendLifeshotKBTicks;
+	@Nullable private UUID shooter;
 
 	public GELifeshotState(LivingEntity entity) {
 		this.entity = entity;
 		addTicking(entity);
+	}
+
+	/** Whose Life Shot the last Sensory Overload was, null when no Stand user gave it: a nullification spares its caster's. */
+	@Nullable
+	public UUID getShooter() {
+		return shooter;
+	}
+
+	public void setShooter(@Nullable UUID shooter) {
+		this.shooter = shooter;
 	}
 
 	public int onLifeShot(int maxDuration) {
@@ -69,6 +84,9 @@ public class GELifeshotState implements TickingEntityData, INBTSerializable<Comp
 		CompoundTag tag = new CompoundTag();
 		tag.putInt("LifeShotTicks", lifeShotResistTicks);
 		tag.putFloat("LifeShotResist", lifeShotResist);
+		if (shooter != null) {
+			tag.putUUID("Shooter", shooter);
+		}
 		return tag;
 	}
 
@@ -76,6 +94,7 @@ public class GELifeshotState implements TickingEntityData, INBTSerializable<Comp
 	public void deserializeNBT(HolderLookup.Provider provider, CompoundTag tag) {
 		lifeShotResistTicks = tag.getInt("LifeShotTicks");
 		lifeShotResist = tag.getFloat("LifeShotResist");
+		shooter = tag.hasUUID("Shooter") ? tag.getUUID("Shooter") : null;
 	}
 
 	public static GELifeshotState get(LivingEntity entity) {

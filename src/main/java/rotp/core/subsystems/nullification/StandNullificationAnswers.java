@@ -1,0 +1,271 @@
+package rotp.core.subsystems.nullification;
+
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.function.Predicate;
+
+import org.jetbrains.annotations.ApiStatus;
+
+import rotp.core.api.stand.StandNullificationEvent;
+import rotp.core.customobjects.entity_projectile.DamagingEntity;
+import rotp.core.entityattachment.ComponentUtil;
+import rotp.core.impl.stands.crazydiamond.AngeloRockEntity;
+import rotp.core.impl.stands.crazydiamond.CrazyDEyeOfEnderInsideEntity;
+import rotp.core.impl.stands.crazydiamond.CrazyDFireworkInsideEntity;
+import rotp.core.impl.stands.crazydiamond.MisshapenEffect;
+import rotp.core.impl.stands.goldexperience.GELifeshotState;
+import rotp.core.impl.stands.magiciansred.MRDetectorEntity;
+import rotp.core.init.ModDataAttachmentTypes;
+import rotp.core.init.ModEntityTypeTags;
+import rotp.core.init.ModStatusEffects;
+import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.powersystem.standpower.StandUtil;
+import rotp.core.powersystem.standpower.effect.StandEffectInstance;
+import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.subsystems.entity_grab.LivingComponentGrab;
+import rotp.core.subsystems.entity_possessionv2.LivingComponentPossession;
+import rotp.core.subsystems.entity_puppetcontrol.EntityComponentController;
+import rotp.core.subsystems.timestop.TimeStopState;
+
+import net.minecraft.core.Holder;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.effect.MobEffect;
+import net.minecraft.world.effect.MobEffectCategory;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.monster.Enemy;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.phys.AABB;
+
+/**
+ * The core's answers to a Stand nullification (StandNullificationEvent), at the two points of its order: the time stops
+ * before the time phase, the rest after the others phase.
+ */
+@ApiStatus.Internal
+public final class StandNullificationAnswers {
+	static final String ANGELO_ROCK_POSSESSION = "angelo_rock";
+	// Slow Falling for a creature let go of in the air: a firework's height takes about 5 seconds under it
+	static final int LANDING_TICKS = 200;
+	// a fall shorter than this does no harm
+	private static final double SAFE_FALL = 3.0D;
+
+	private StandNullificationAnswers() {}
+
+	/** Every stop of another user whose chunks meet the range ends, without its early-end refund (owner Q5). */
+	public static int endTimeStops(StandNullificationEvent event) {
+		ServerLevel level = event.getLevel();
+		var type = ModDataAttachmentTypes.TIME_STOP.get();
+		if (!level.hasData(type)) {
+			return 0;
+		}
+		int casterId = event.getCaster().getId();
+		return level.getData(type).interruptWithoutRefund(event.getRegion(), instance -> instance.userId() == casterId);
+	}
+
+	/** The generic answers, in this order: each one may let go of what a later one would find. */
+	public static void answerOthers(StandNullificationEvent event) {
+		List<LivingEntity> living = livingEntities(event.getLevel());
+		Set<LivingEntity> letGo = new LinkedHashSet<>();
+		endStandEffects(event, living);
+		releasePossessions(event, living, letGo);
+		releaseControls(event, living);
+		releaseGrabs(event, living, letGo);
+		discardProjectiles(event);
+		answerCoreStands(event, letGo);
+		clearStatusEffects(event);
+		protectLanding(letGo);
+	}
+
+	// every user in the level: a Stand effect counts where its target is, wherever its user stands (owner Q1)
+	private static List<LivingEntity> livingEntities(ServerLevel level) {
+		List<LivingEntity> living = new ArrayList<>();
+		for (Entity entity : level.getAllEntities()) {
+			if (entity instanceof LivingEntity livingEntity) {
+				living.add(livingEntity);
+			}
+		}
+		return living;
+	}
+
+	static void endStandEffects(StandNullificationEvent event, List<LivingEntity> living) {
+		for (LivingEntity user : living) {
+			if (user.isRemoved() || event.isCaster(user)) {
+				continue;
+			}
+			StandPower power = StandPower.get(user);
+			if (power == null) {
+				continue;
+			}
+			List<StandEffectInstance> ending = new ArrayList<>();
+			for (StandEffectInstance effect : power.userStandEffects.getEffects()) {
+				if (!effect.isStopped() && effect.endsOnNullification() && affectsRange(event, effect, user)) {
+					ending.add(effect);
+				}
+			}
+			// at once, by its stop(), so that what it held is let go before the answers below look
+			for (StandEffectInstance effect : ending) {
+				power.userStandEffects.removeEffect(effect);
+			}
+		}
+	}
+
+	// owner Q1: the effect's target, its user only for an effect without one
+	static boolean affectsRange(StandNullificationEvent event, StandEffectInstance effect, LivingEntity user) {
+		if (effect.getTargetUUID() == null) {
+			return event.isInRange(user);
+		}
+		Entity target = effect.getTarget();
+		if (target == null) {
+			target = event.getLevel().getEntity(effect.getTargetUUID());
+		}
+		return target != null && event.isInRange(target);
+	}
+
+	static void releasePossessions(StandNullificationEvent event, List<LivingEntity> living, Set<LivingEntity> letGo) {
+		for (LivingEntity possessor : living) {
+			Entity target = LivingComponentPossession.getEntityPossessedBy(possessor);
+			if (target == null || possessor.isRemoved() || !isStandOrStandUser(possessor)
+					|| event.isCastersOwn(possessor) || !event.isInRange(target)) {
+				continue;
+			}
+			LivingComponentPossession possession = possessor.getData(ModDataAttachmentTypes.ENTITY_POSSESSION.get());
+			// an Angelo Rock is reality (owner decision 2), a Pillar Man's hiding no Stand's (Q8)
+			if (target instanceof AngeloRockEntity || ANGELO_ROCK_POSSESSION.equals(possession.possessionType)
+					|| LivingComponentPossession.PILLARMAN_HIDE_IN_ENTITY.equals(possession.possessionType)) {
+				continue;
+			}
+			possession.stopPossession();
+			letGo.add(possessor);
+		}
+	}
+
+	static void releaseControls(StandNullificationEvent event, List<LivingEntity> living) {
+		for (LivingEntity controller : living) {
+			Entity target = EntityComponentController.getControlTarget(controller);
+			if (target == null || controller.isRemoved() || !isStandOrStandUser(controller)
+					|| event.isCastersOwn(controller) || !event.isInRange(target)) {
+				continue;
+			}
+			// a user who steers his own Stand drives his Stand and holds no one
+			if (target instanceof StandEntity stand && StandUtil.getStandUser(stand) == StandUtil.getStandUser(controller)) {
+				continue;
+			}
+			EntityComponentController component = ComponentUtil.getExistingDataOrNull(controller,
+					ModDataAttachmentTypes.CONTROLLER);
+			if (component != null) {
+				component.stopControlling();
+			}
+		}
+	}
+
+	static void releaseGrabs(StandNullificationEvent event, List<LivingEntity> living, Set<LivingEntity> letGo) {
+		for (LivingEntity grabber : living) {
+			LivingEntity grabbed = LivingComponentGrab.getEntityGrabbedBy(grabber);
+			if (grabbed == null || grabber.isRemoved() || event.isCastersOwn(grabber) || !event.isInRange(grabbed)) {
+				continue;
+			}
+			grabber.getData(ModDataAttachmentTypes.LIVING_GRAB.get()).setGrabTarget(null);
+			letGo.add(grabbed);
+		}
+	}
+
+	static void discardProjectiles(StandNullificationEvent event) {
+		ServerLevel level = event.getLevel();
+		List<DamagingEntity> projectiles = level.getEntitiesOfClass(DamagingEntity.class, event.getRegion(),
+				projectile -> projectile.isAlive() && isAnotherUsersStandProjectile(event, projectile));
+		for (DamagingEntity projectile : projectiles) {
+			projectile.discard();
+		}
+	}
+
+	// owner-less ones stay (Q9), so do the non-Stand powers' (Q8, by the exempt tag)
+	static boolean isAnotherUsersStandProjectile(StandNullificationEvent event, DamagingEntity projectile) {
+		LivingEntity owner = projectile.getOwner();
+		return owner != null && !event.isCastersOwn(owner)
+				&& !projectile.getType().is(ModEntityTypeTags.NULLIFICATION_EXEMPT)
+				&& isStandOrStandUser(owner);
+	}
+
+	// the core's own Stands' rows that no generic answer reaches
+	static void answerCoreStands(StandNullificationEvent event, Set<LivingEntity> letGo) {
+		ServerLevel level = event.getLevel();
+		AABB region = event.getRegion();
+		for (MRDetectorEntity detector : level.getEntitiesOfClass(MRDetectorEntity.class, region,
+				detector -> detector.isAlive() && !event.isCastersOwn(detector.getOwnerEntity()))) {
+			detector.discard();
+		}
+		// Crazy Diamond's eye of ender and firework with a creature inside: they keep no owner, and only that punch makes them
+		List<Entity> carriers = new ArrayList<>();
+		carriers.addAll(level.getEntitiesOfClass(CrazyDEyeOfEnderInsideEntity.class, region, Entity::isAlive));
+		carriers.addAll(level.getEntitiesOfClass(CrazyDFireworkInsideEntity.class, region, Entity::isAlive));
+		for (Entity carrier : carriers) {
+			for (Entity passenger : List.copyOf(carrier.getPassengers())) {
+				passenger.stopRiding();
+				if (passenger instanceof LivingEntity livingPassenger) {
+					letGo.add(livingPassenger);
+				}
+			}
+			carrier.discard();
+		}
+		for (LivingEntity living : level.getEntitiesOfClass(LivingEntity.class, region,
+				entity -> entity.isAlive() && !event.isCaster(entity))) {
+			MisshapenEffect.cure(living);
+			if (living.hasEffect(ModStatusEffects.SENSORY_OVERLOAD) && !isCastersLifeShot(event, living)) {
+				living.removeEffect(ModStatusEffects.SENSORY_OVERLOAD);
+			}
+		}
+	}
+
+	private static boolean isCastersLifeShot(StandNullificationEvent event, LivingEntity target) {
+		GELifeshotState state = ComponentUtil.getExistingDataOrNull(target, ModDataAttachmentTypes.GE_LIFESHOT_STATE);
+		return state != null && event.isCaster(state.getShooter());
+	}
+
+	// owner decision 3: the players' every effect but the caster's; decision 1: the hostile creatures' buffs
+	static void clearStatusEffects(StandNullificationEvent event) {
+		for (LivingEntity living : event.getLevel().getEntitiesOfClass(LivingEntity.class, event.getRegion(),
+				entity -> entity.isAlive() && !event.isCaster(entity))) {
+			if (living instanceof Player) {
+				removeEffects(living, effect -> true);
+			}
+			else if (living instanceof Enemy && !event.isCastersOwn(living)) {
+				removeEffects(living, effect -> effect.value().getCategory() == MobEffectCategory.BENEFICIAL);
+			}
+		}
+	}
+
+	// each as LivingEntity#removeAllEffects ends it (its remove event, then its end), from a copy: one end may change another
+	private static void removeEffects(LivingEntity living, Predicate<Holder<MobEffect>> which) {
+		for (Holder<MobEffect> effect : List.copyOf(living.getActiveEffectsMap().keySet())) {
+			if (which.test(effect)) {
+				living.removeEffect(effect);
+			}
+		}
+	}
+
+	// after the status clear, which would take the Slow Falling away again
+	static void protectLanding(Set<LivingEntity> letGo) {
+		for (LivingEntity living : letGo) {
+			if (!living.isAlive()) {
+				continue;
+			}
+			living.resetFallDistance();
+			if (!living.onGround() && living.level().noCollision(living,
+					living.getBoundingBox().expandTowards(0.0D, -SAFE_FALL, 0.0D))) {
+				living.addEffect(new MobEffectInstance(MobEffects.SLOW_FALLING, LANDING_TICKS, 0, false, false, true));
+			}
+		}
+	}
+
+	private static boolean isStandOrStandUser(LivingEntity entity) {
+		if (entity instanceof StandEntity) {
+			return true;
+		}
+		StandPower power = StandPower.get(entity);
+		return power != null && power.hasPower();
+	}
+}
