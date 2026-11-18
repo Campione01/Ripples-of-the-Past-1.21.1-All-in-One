@@ -168,6 +168,27 @@ public final class AddonFeatureApiSurfaceSmokeTest {
 		requirePublic(fatigue, "enterUse", "net.minecraft.world.entity.LivingEntity", abilityClass);
 		requirePublic(fatigue, "enterUse", "rotp.core.powersystem.entityaction.EntityActionInstance");
 		requirePublic(fatigue + "$UseScope", "close");
+
+		check(RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_STAND_UNIQUENESS_V1),
+				"the Stand uniqueness rules are not advertised");
+		String uniqueness = "rotp.core.api.stand.StandUniquenessApi";
+		String serverPlayer = "net.minecraft.server.level.ServerPlayer";
+		String server = "net.minecraft.server.MinecraftServer";
+		String standId = "net.minecraft.resources.ResourceLocation";
+		String source = uniqueness + "$MobStandSource";
+		requirePublic(uniqueness, "isMultiplayer", server);
+		requirePublic(uniqueness, "identityOf", standId);
+		requirePublic(uniqueness, "canPlayerGain", serverPlayer, standId);
+		requirePublic(uniqueness, "refusal", serverPlayer, standId);
+		requirePublic(uniqueness, "filterForPlayer", serverPlayer, java.util.List.class, java.util.function.Function.class);
+		requirePublic(uniqueness, "canMobGain", server, standId, source);
+		requirePublic(uniqueness, "canFixedStandMobGain", server, standId, source);
+		requirePublic(uniqueness, "fixedStandMobPolicy");
+		requirePublic(uniqueness, "filterForMob", server, java.util.List.class, java.util.function.Function.class, source);
+		requirePublic(uniqueness, "reserve", serverPlayer, standId, String.class);
+		requirePublic(uniqueness, "release", server, java.util.UUID.class, String.class);
+		requirePublic(uniqueness, "isHeldByAPlayer", server, standId);
+		requirePublic(uniqueness, "resyncFromPlayerData", server);
 	}
 
 	private static void requirePublicStaticField(String owner, String name) {

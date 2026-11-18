@@ -1,0 +1,511 @@
+package rotp.core.subsystems.uniqueness;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Stream;
+
+import javax.annotation.Nullable;
+
+import rotp.core.JojoModConfig;
+import rotp.core.api.stand.StandPowerTransitions;
+import rotp.core.api.stand.StandPowerTransitions.MutationQuery;
+import rotp.core.api.stand.StandUniquenessApi.FixedStandMobPolicy;
+import rotp.core.api.stand.StandUniquenessApi.MobRuleScope;
+import rotp.core.api.stand.StandUniquenessApi.MobStandSource;
+import rotp.core.core.JojoMod;
+import rotp.core.init.ModDataAttachmentTypes;
+import rotp.core.init.ModEntityTypes;
+import rotp.core.powersystem.standpower.StandInstance;
+import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.powersystem.standpower.StandUtil;
+import rotp.core.powersystem.standpower.type.StandType;
+import rotp.core.subsystems.uniqueness.PlayerStandRegistry.Holding;
+import rotp.core.subsystems.uniqueness.PlayerStandRegistry.Reservation;
+import rotp.core.subsystems.uniqueness.PlayerStandRegistry.Snapshot;
+
+import net.minecraft.Util;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtAccounter;
+import net.minecraft.nbt.NbtIo;
+import net.minecraft.nbt.Tag;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.storage.LevelResource;
+import net.neoforged.bus.api.EventPriority;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
+import net.neoforged.neoforge.attachment.AttachmentHolder;
+import net.neoforged.neoforge.common.util.FakePlayer;
+import net.neoforged.neoforge.event.AddReloadListenerEvent;
+import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.registries.NeoForgeRegistries;
+
+/**
+ * The owner's uniqueness rules (R773). Rule 1: arrows and Stand-bearing mobs never give a mob a Stand a player holds.
+ * Rule 2: in multiplayer no two players hold the same Stand, by any means. Players who already share one keep it until
+ * one of them changes; a Stand of their own family (a form, an act, an evolution) is never a new one.
+ */
+public final class StandUniqueness {
+	public static final ResourceLocation VETO_ID = JojoMod.resLoc("stand_uniqueness");
+	private static final StandPowerTransitions.MutationVeto VETO = StandUniqueness::vetoes;
+	private static final ThreadLocal<int[]> OVERRIDES = ThreadLocal.withInitial(() -> new int[1]);
+	private static final long DAY_MILLIS = 24L * 60L * 60L * 1000L;
+
+	private StandUniqueness() {}
+
+	private static JojoModConfig.Common config() {
+		return JojoModConfig.getCommonConfigInstance(false);
+	}
+
+	public static void registerVeto() {
+		StandPowerTransitions.registerMutationVeto(VETO_ID, VETO);
+	}
+
+	public static boolean isMultiplayer(MinecraftServer server) {
+		return switch (config().multiplayerMode.get()) {
+			case ALWAYS -> true;
+			case NEVER -> false;
+			case AUTO -> server.isDedicatedServer() || server.isPublished();
+		};
+	}
+
+	/** A player the rules count: a server player on the server's player list (by UUID, so a respawn's clone too), never a fake one. */
+	public static boolean isCounted(@Nullable Entity entity) {
+		return entity instanceof ServerPlayer player && !(entity instanceof FakePlayer)
+				&& player.getServer() != null && player.getServer().getPlayerList().getPlayer(player.getUUID()) != null;
+	}
+
+	/** Another player whose Stand of this family keeps it from others; null when there is none. */
+	@Nullable
+	public static UUID otherHolder(MinecraftServer server, ResourceLocation standId, @Nullable UUID except) {
+		if (StandFamilies.isExempt(standId)) {
+			return null;
+		}
+		ResourceLocation identity = StandFamilies.identityOf(standId);
+		Snapshot snapshot = PlayerStandRegistry.get(server).snapshot();
+		boolean reservations = config().reservationsCountAsHeld.get();
+		long now = System.currentTimeMillis();
+		for (Map.Entry<UUID, Holding> entry : snapshot.holdings().entrySet()) {
+			if (entry.getKey().equals(except) || !blocks(entry.getKey(), entry.getValue(), snapshot, now)) {
+				continue;
+			}
+			if (entry.getValue().heldIds(reservations).anyMatch(id -> !StandFamilies.isExempt(id)
+					&& StandFamilies.identityOf(id).equals(identity))) {
+				return entry.getKey();
+			}
+		}
+		return null;
+	}
+
+	private static boolean blocks(UUID player, Holding holding, Snapshot snapshot, long now) {
+		if (snapshot.online().contains(player)) {
+			return true;
+		}
+		if (!config().offlinePlayersHold.get()) {
+			return false;
+		}
+		int expiryDays = config().offlineHoldExpiryDays.get();
+		return expiryDays <= 0 || now - holding.lastSeen() <= expiryDays * DAY_MILLIS;
+	}
+
+	/** Whether the player's own entries (equipped or reserved) are of this Stand's family. */
+	public static boolean holdsFamily(MinecraftServer server, UUID player, ResourceLocation standId) {
+		Holding holding = PlayerStandRegistry.get(server).holding(player);
+		if (holding == null) {
+			return false;
+		}
+		ResourceLocation identity = StandFamilies.identityOf(standId);
+		return holding.heldIds(true).anyMatch(id -> StandFamilies.identityOf(id).equals(identity));
+	}
+
+	/** Rule 2: the player who keeps this Stand from him, or null when he may get it. */
+	@Nullable
+	public static UUID blockingHolder(ServerPlayer player, ResourceLocation standId) {
+		if (!config().uniquePlayerStands.get() || OVERRIDES.get()[0] > 0 || StandFamilies.isExempt(standId) || !isCounted(player)) {
+			return null;
+		}
+		MinecraftServer server = player.getServer();
+		if (!isMultiplayer(server) || holdsFamily(server, player.getUUID(), standId)) {
+			return null;
+		}
+		return otherHolder(server, standId, player.getUUID());
+	}
+
+	public static boolean canPlayerGain(ServerPlayer player, ResourceLocation standId) {
+		return blockingHolder(player, standId) == null;
+	}
+
+	public static Optional<Component> refusal(ServerPlayer player, ResourceLocation standId) {
+		UUID holder = blockingHolder(player, standId);
+		return holder == null ? Optional.empty()
+				: Optional.of(heldMessage(player.getServer(), standId, holder, revealsHolderTo(player)));
+	}
+
+	public static <T> List<T> filterForPlayer(Player player, List<T> pool, Function<T, ResourceLocation> standId) {
+		if (!(player instanceof ServerPlayer serverPlayer) || !config().uniquePlayerStands.get() || !isCounted(player)
+				|| !isMultiplayer(serverPlayer.getServer())) {
+			return pool;
+		}
+		return pool.stream().filter(entry -> canPlayerGain(serverPlayer, standId.apply(entry))).toList();
+	}
+
+	/** Rule 1, which holds in single player and multiplayer alike. */
+	public static boolean canMobGain(MinecraftServer server, ResourceLocation standId, MobStandSource source) {
+		JojoModConfig.Common config = config();
+		if (!config.mobsAvoidPlayerStands.get() || !inScope(config.mobRuleScope.get(), source)) {
+			return true;
+		}
+		return otherHolder(server, standId, null) == null;
+	}
+
+	static boolean inScope(MobRuleScope scope, MobStandSource source) {
+		return switch (source) {
+			case ARROW, SPAWN -> true;
+			case RANDOM_COMMAND -> scope != MobRuleScope.ARROW_AND_SPAWN;
+			case STAND_ABILITY -> scope == MobRuleScope.ALL_RANDOM;
+		};
+	}
+
+	public static FixedStandMobPolicy fixedStandMobPolicy() {
+		return config().fixedStandMobsWhenBlocked.get();
+	}
+
+	public static boolean canFixedStandMobGain(MinecraftServer server, ResourceLocation standId, MobStandSource source) {
+		return fixedStandMobPolicy() == FixedStandMobPolicy.EXEMPT || canMobGain(server, standId, source);
+	}
+
+	/** A mob whose Stand is fixed: may it get it now. True off the server. */
+	public static boolean fixedStandMobMayGet(LivingEntity mob, StandType stand, MobStandSource source) {
+		MinecraftServer server = mob.getServer();
+		return server == null || mob.level().isClientSide() || canFixedStandMobGain(server, stand.getId(), source);
+	}
+
+	public static <T> List<T> filterForMob(MinecraftServer server, List<T> pool, Function<T, ResourceLocation> standId,
+			MobStandSource source) {
+		JojoModConfig.Common config = config();
+		if (!config.mobsAvoidPlayerStands.get() || !inScope(config.mobRuleScope.get(), source)) {
+			return pool;
+		}
+		return pool.stream().filter(entry -> otherHolder(server, standId.apply(entry), null) == null).toList();
+	}
+
+	/**
+	 * The Stand an arrow gives at the end of its virus, which it chose minutes before: that one while it is still allowed,
+	 * else another roll for a player, else null.
+	 */
+	@Nullable
+	public static StandType standAtArrowGrant(LivingEntity entity, StandType chosen) {
+		if (entity instanceof ServerPlayer player) {
+			if (canPlayerGain(player, chosen.getId())) {
+				return chosen;
+			}
+			return StandUtil.randomStandOrError(player, player.getRandom()).left().orElse(null);
+		}
+		if (entity instanceof Player || entity.getServer() == null) {
+			return chosen;
+		}
+		return (isFixedStandMob(entity) ? canFixedStandMobGain(entity.getServer(), chosen.getId(), MobStandSource.ARROW)
+				: canMobGain(entity.getServer(), chosen.getId(), MobStandSource.ARROW)) ? chosen : null;
+	}
+
+	/** The core's mobs whose Stand is fixed: the Coco Jumbo turtle (Mr. President) and the kid (Boy II Man). */
+	public static boolean isFixedStandMob(Entity entity) {
+		return entity.getType() == ModEntityTypes.COCO_JUMBO_TURTLE.get() || entity.getType() == ModEntityTypes.RPS_KID.get();
+	}
+
+	/** The last check inside StandPower: a direct grant no path above refused. Logged, not shown. */
+	public static boolean refusesDirectGain(@Nullable LivingEntity user, ResourceLocation standId) {
+		if (!(user instanceof ServerPlayer player) || player.level().isClientSide()) {
+			return false;
+		}
+		UUID holder = blockingHolder(player, standId);
+		if (holder == null) {
+			return false;
+		}
+		JojoMod.getLogger().info("Stand uniqueness: kept {} from {}, {} holds it", standId, player.getGameProfile().getName(),
+				holderName(player.getServer(), holder).getString());
+		return true;
+	}
+
+	private static boolean vetoes(MutationQuery query) {
+		if (!(query.target() instanceof ServerPlayer player)) {
+			return false;
+		}
+		ResourceLocation standId = query.replacement().getStandId();
+		UUID holder = blockingHolder(player, standId);
+		if (holder == null) {
+			return false;
+		}
+		MinecraftServer server = player.getServer();
+		player.displayClientMessage(heldMessage(server, standId, holder, revealsHolderTo(player)), true);
+		if (query.context().actor() instanceof ServerPlayer actor && actor != player) {
+			actor.displayClientMessage(heldMessage(server, standId, holder, revealsHolderTo(actor)), true);
+		}
+		return true;
+	}
+
+	/** Players read "another player", operators the name, unless revealHolderToPlayers. */
+	public static boolean revealsHolderTo(ServerPlayer viewer) {
+		return config().revealHolderToPlayers.get() || viewer.hasPermissions(2);
+	}
+
+	public static Component heldMessage(MinecraftServer server, ResourceLocation standId, UUID holder, boolean reveal) {
+		return reveal
+				? Component.translatable("jojo.uniqueness.held_by", standName(standId), holderName(server, holder))
+				: Component.translatable("jojo.uniqueness.held", standName(standId));
+	}
+
+	public static Component standName(ResourceLocation standId) {
+		StandType type = StandType.fromId(standId);
+		return type != null ? type.name.get() : Component.translatable(Util.makeDescriptionId("stand", standId));
+	}
+
+	public static Component holderName(MinecraftServer server, UUID holder) {
+		ServerPlayer online = server.getPlayerList().getPlayer(holder);
+		if (online != null) {
+			return online.getDisplayName();
+		}
+		Holding holding = PlayerStandRegistry.get(server).holding(holder);
+		return Component.literal(holding != null && !holding.name().isEmpty() ? holding.name() : holder.toString());
+	}
+
+	/** Lets the Stand changes made inside it skip rule 2: an operator's forced grant. */
+	public static OverrideScope override() {
+		OVERRIDES.get()[0]++;
+		return new OverrideScope();
+	}
+
+	public static final class OverrideScope implements AutoCloseable {
+		private boolean closed;
+
+		private OverrideScope() {}
+
+		@Override
+		public void close() {
+			if (!closed) {
+				closed = true;
+				OVERRIDES.get()[0]--;
+			}
+		}
+	}
+
+	/** Records the player's Stands as his power has them now. A dead player whose Stand does not stay with him holds none. */
+	public static void sync(ServerPlayer player) {
+		if (!isCounted(player)) {
+			return;
+		}
+		StandPower power = StandPower.get(player);
+		ResourceLocation equipped = null;
+		ResourceLocation loanReserved = null;
+		if (power != null) {
+			Optional<StandInstance> stand = power.getStandInstance();
+			if (stand.isPresent() && !losesStandAtDeath(player, power)) {
+				equipped = stand.get().getStandId();
+			}
+			loanReserved = power.reservedStandDuringLoan();
+		}
+		PlayerStandRegistry.get(player.getServer()).update(player.getUUID(), player.getGameProfile().getName(),
+				System.currentTimeMillis(), equipped, loanReserved, StandFamilies::identityOf);
+	}
+
+	/**
+	 * Rebuilds every player's entry from the players' own data: an online player's from his power, an offline one's from
+	 * his saved player file, and adds the holders of a file the registry did not know. For whatever restores or edits the
+	 * players' data behind the registry's back, such as a rewind of the whole world; call it on the server thread once the
+	 * data is back. Reservations stay, except those of a player who now holds a Stand of another family. A registry entry
+	 * whose player has no file is kept. Returns the players whose entry changed.
+	 */
+	public static int resyncFromPlayerData(MinecraftServer server) {
+		PlayerStandRegistry registry = PlayerStandRegistry.get(server);
+		Map<UUID, Holding> before = registry.snapshot().holdings();
+		Set<UUID> seen = new LinkedHashSet<>();
+		Set<UUID> online = new LinkedHashSet<>(registry.snapshot().online());
+		server.getPlayerList().getPlayers().forEach(player -> online.add(player.getUUID()));
+		for (UUID uuid : online) {
+			ServerPlayer player = server.getPlayerList().getPlayer(uuid);
+			if (isCounted(player)) {
+				seen.add(uuid);
+				sync(player);
+			}
+		}
+		Path playerData = server.getWorldPath(LevelResource.PLAYER_DATA_DIR);
+		if (Files.isDirectory(playerData)) {
+			try (Stream<Path> files = Files.list(playerData)) {
+				for (Path file : files.filter(path -> path.getFileName().toString().endsWith(".dat")).toList()) {
+					UUID player = uuidOf(file);
+					if (player == null || !seen.add(player)) {
+						continue;
+					}
+					try {
+						CompoundTag saved = NbtIo.readCompressed(file, NbtAccounter.unlimitedHeap());
+						rederive(registry, player, saved, Files.getLastModifiedTime(file).toMillis());
+					}
+					catch (IOException | RuntimeException e) {
+						JojoMod.getLogger().warn("Stand uniqueness: could not read the player file {}", file, e);
+					}
+				}
+			}
+			catch (IOException e) {
+				JojoMod.getLogger().warn("Stand uniqueness: could not list {}", playerData, e);
+			}
+		}
+		Map<UUID, Holding> after = registry.snapshot().holdings();
+		Set<UUID> changed = new LinkedHashSet<>();
+		before.forEach((player, holding) -> {
+			Holding now = after.get(player);
+			if (now == null || !Objects.equals(holding.equipped(), now.equipped()) || !Objects.equals(holding.loanReserved(), now.loanReserved())
+					|| !holding.reservations().equals(now.reservations())) {
+				changed.add(player);
+			}
+		});
+		after.keySet().stream().filter(player -> !before.containsKey(player)).forEach(changed::add);
+		if (!changed.isEmpty()) {
+			JojoMod.getLogger().info("Stand uniqueness: resynced from the players' data, {} entries changed", changed.size());
+		}
+		return changed.size();
+	}
+
+	/** The Stands a saved player file holds, as sync reads them from a live power. */
+	static void rederive(PlayerStandRegistry registry, UUID player, CompoundTag saved, long fileTime) {
+		ResourceLocation attachment = NeoForgeRegistries.ATTACHMENT_TYPES.getKey(ModDataAttachmentTypes.STAND_POWER.get());
+		CompoundTag power = saved.getCompound(AttachmentHolder.ATTACHMENTS_NBT_KEY).getCompound(String.valueOf(attachment));
+		ResourceLocation equipped = standId(power.getCompound("StandInstance"));
+		ResourceLocation loanReserved = standId(power.getCompound("TemporaryStandLoan").getCompound("OriginalStand"));
+		// saved on the death screen with a Stand that does not stay: it is gone at the respawn
+		if (equipped != null && saved.getFloat("Health") <= 0.0F && saved.contains("Health", Tag.TAG_ANY_NUMERIC)) {
+			StandType type = StandType.fromId(equipped);
+			if (type == null || !config().keepStandOnDeath.get()) {
+				equipped = null;
+			}
+		}
+		registry.rederive(player, fileTime, equipped, loanReserved, StandFamilies::identityOf);
+	}
+
+	@Nullable
+	private static ResourceLocation standId(CompoundTag stand) {
+		return stand.contains("stand_type", Tag.TAG_STRING) ? ResourceLocation.tryParse(stand.getString("stand_type")) : null;
+	}
+
+	@Nullable
+	private static UUID uuidOf(Path file) {
+		String name = file.getFileName().toString();
+		try {
+			return UUID.fromString(name.substring(0, name.length() - ".dat".length()));
+		}
+		catch (IllegalArgumentException e) {
+			return null;
+		}
+	}
+
+	private static boolean losesStandAtDeath(ServerPlayer player, StandPower power) {
+		if (!player.isDeadOrDying()) {
+			return false;
+		}
+		StandType type = power.getPowerType();
+		return type == null || !type.keepOnDeath(power);
+	}
+
+	public static void reserve(ServerPlayer owner, ResourceLocation standId, String key) {
+		if (isCounted(owner)) {
+			PlayerStandRegistry.get(owner.getServer()).reserve(owner.getUUID(), owner.getGameProfile().getName(),
+					System.currentTimeMillis(), new Reservation(key, standId));
+		}
+	}
+
+	public static boolean release(MinecraftServer server, UUID owner, String key) {
+		return PlayerStandRegistry.get(server).releaseReservation(owner, key);
+	}
+
+	/** An operator's release of an offline player's every entry. Null if he had none. */
+	@Nullable
+	public static Holding releaseAll(MinecraftServer server, UUID player) {
+		return PlayerStandRegistry.get(server).remove(player);
+	}
+
+	/** The families more than one player holds, with their holders: duplicates from before the rules, or from single player. */
+	public static Map<ResourceLocation, List<UUID>> duplicates(MinecraftServer server) {
+		boolean reservations = config().reservationsCountAsHeld.get();
+		Map<ResourceLocation, Set<UUID>> holders = new LinkedHashMap<>();
+		PlayerStandRegistry.get(server).snapshot().holdings().forEach((player, holding) ->
+				holding.heldIds(reservations).filter(id -> !StandFamilies.isExempt(id))
+						.forEach(id -> holders.computeIfAbsent(StandFamilies.identityOf(id), __ -> new LinkedHashSet<>()).add(player)));
+		Map<ResourceLocation, List<UUID>> shared = new LinkedHashMap<>();
+		holders.forEach((family, players) -> {
+			if (players.size() > 1) {
+				shared.put(family, new ArrayList<>(players));
+			}
+		});
+		return shared;
+	}
+
+	@EventBusSubscriber(modid = JojoMod.MOD_ID)
+	public static final class Events {
+		private Events() {}
+
+		@SubscribeEvent
+		public static void onCommonSetup(FMLCommonSetupEvent event) {
+			registerVeto();
+		}
+
+		@SubscribeEvent
+		public static void onAddReloadListeners(AddReloadListenerEvent event) {
+			event.addListener(new StandFamilies.Loader());
+		}
+
+		@SubscribeEvent
+		public static void onLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
+			if (event.getEntity() instanceof ServerPlayer player && isCounted(player)) {
+				PlayerStandRegistry.get(player.getServer()).setOnline(player.getUUID(), true, System.currentTimeMillis());
+				sync(player);
+			}
+		}
+
+		@SubscribeEvent
+		public static void onLoggedOut(PlayerEvent.PlayerLoggedOutEvent event) {
+			if (event.getEntity() instanceof ServerPlayer player && !(player instanceof FakePlayer) && player.getServer() != null) {
+				PlayerStandRegistry.get(player.getServer()).setOnline(player.getUUID(), false, System.currentTimeMillis());
+			}
+		}
+
+		// after EventHandler.onPlayerClone has copied the power, or left it empty
+		@SubscribeEvent(priority = EventPriority.LOWEST)
+		public static void onClone(PlayerEvent.Clone event) {
+			if (event.getEntity() instanceof ServerPlayer player) {
+				sync(player);
+			}
+		}
+
+		// a death that takes the Stand frees it at once, not at the respawn
+		@SubscribeEvent(priority = EventPriority.LOWEST)
+		public static void onDeath(LivingDeathEvent event) {
+			if (event.getEntity() instanceof ServerPlayer player) {
+				sync(player);
+			}
+		}
+
+		@SubscribeEvent
+		public static void onRespawn(PlayerEvent.PlayerRespawnEvent event) {
+			if (event.getEntity() instanceof ServerPlayer player) {
+				sync(player);
+			}
+		}
+	}
+}

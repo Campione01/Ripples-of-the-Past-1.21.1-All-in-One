@@ -3,7 +3,9 @@ package rotp.core.command.commands;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.UUID;
 
+import rotp.core.JojoModConfig;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.command.MultipleTargetsCommandResult;
 import rotp.core.command.argument.StandArgument;
@@ -14,6 +16,7 @@ import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.datapack.DataDrivenStandsLoader;
 import rotp.core.powersystem.standpower.type.StandType;
+import rotp.core.subsystems.uniqueness.StandUniqueness;
 import com.google.common.collect.ImmutableList;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.BoolArgumentType;
@@ -72,6 +75,19 @@ public class StandCommand {
 									BoolArgumentType.getBool(src, "replace")
 									)
 								)
+								.then(
+								Commands.literal("force")
+									.requires(src -> src.hasPermission(4))
+									.executes(
+									src -> setStand(
+										src.getSource(),
+										EntityArgument.getEntities(src, "targets"),
+										StandArgument.getStand(src, "stand"),
+										BoolArgumentType.getBool(src, "replace"),
+										true
+										)
+									)
+								)
 							)
 						)
 					)
@@ -120,20 +136,60 @@ public class StandCommand {
 	}
 	
 	private static int setStand(CommandSourceStack src, Collection<? extends Entity> targets, StandType standType, boolean replace) throws CommandSyntaxException {
+		return setStand(src, targets, standType, replace, false);
+	}
+
+	private static int setStand(CommandSourceStack src, Collection<? extends Entity> targets, StandType standType, boolean replace,
+			boolean force) throws CommandSyntaxException {
+		if (force && !JojoModConfig.getCommonConfigInstance(false).operatorOverride.get()) {
+			src.sendFailure(Component.translatable("rotp.commands.stand.give.force_disabled"));
+			return 0;
+		}
 		int i = 0;
-		for (Entity entity : targets) {
-			if (entity instanceof LivingEntity living) {
-				PowerClass.STAND.attachPower(living);
-				StandPower stand = PowerClass.STAND.get(living);
-				if (stand != null && (replace || !holdsAStand(stand))) {
-					clearBeforeReplace(stand);
-					stand.setStand(standType);
-					i++;
+		int held = 0;
+		// a forced grant skips rule 2 for every target, logged
+		try (StandUniqueness.OverrideScope scope = force ? StandUniqueness.override() : null) {
+			for (Entity entity : targets) {
+				if (entity instanceof LivingEntity living) {
+					PowerClass.STAND.attachPower(living);
+					StandPower stand = PowerClass.STAND.get(living);
+					// before the clear, so a refusal leaves the target's Stand as it was
+					if (stand != null && (replace || !holdsAStand(stand)) && !force && refusedAsHeld(src, living, standType)) {
+						held++;
+						continue;
+					}
+					if (stand != null && (replace || !holdsAStand(stand))) {
+						clearBeforeReplace(stand);
+						stand.setStand(standType);
+						i++;
+						if (force) {
+							JojoMod.getLogger().info("{} forced {} on {} past the Stand uniqueness rules", src.getTextName(),
+									standType.getId(), living.getName().getString());
+						}
+					}
 				}
 			}
 		}
-		
+
+		// each refusal said why; "already has a Stand" would not be true
+		if (i == 0 && held > 0) {
+			return 0;
+		}
 		return GIVE_MSG.trySend(src, true, targets, i, standType.name.get());
+	}
+
+	// rule 2: an operator learns who holds it, the first target given the Stand blocks the rest
+	private static boolean refusedAsHeld(CommandSourceStack src, LivingEntity target, StandType standType) {
+		if (!(target instanceof ServerPlayer player)) {
+			return false;
+		}
+		UUID holder = StandUniqueness.blockingHolder(player, standType.getId());
+		if (holder == null) {
+			return false;
+		}
+		src.sendFailure(Component.translatable("rotp.commands.stand.give.failed.held", player.getDisplayName(),
+				StandUniqueness.heldMessage(src.getServer(), standType.getId(), holder, src.hasPermission(2))));
+		return true;
 	}
 	
 	/**

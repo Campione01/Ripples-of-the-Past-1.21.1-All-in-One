@@ -72,6 +72,12 @@ public final class RotpAddonApi {
 			"stand_virus_mob_givers_v1";
 	public static final String FEATURE_AUTOMATED_STAND_GRANT_VETOES_V1 =
 			"automated_stand_grant_vetoes_v1";
+	/**
+	 * rotp.core.api.stand.StandUniquenessApi: the uniqueness rules' checks, pool filters and reservations, the Stand
+	 * families of data/&lt;namespace&gt;/stand_families, and the mutation veto jojo_ripples:stand_uniqueness.
+	 */
+	public static final String FEATURE_STAND_UNIQUENESS_V1 =
+			"stand_uniqueness_v1";
 	public static final String FEATURE_STONE_MASK_EXTENSIONS_V1 =
 			"stone_mask_extensions_v1";
 	public static final String
@@ -436,6 +442,7 @@ public final class RotpAddonApi {
 			FEATURE_STAND_LEAP_UNLOCK_PROVIDERS_V1,
 			FEATURE_STAND_VIRUS_MOB_GIVERS_V1,
 			FEATURE_AUTOMATED_STAND_GRANT_VETOES_V1,
+			FEATURE_STAND_UNIQUENESS_V1,
 			FEATURE_STONE_MASK_EXTENSIONS_V1,
 			FEATURE_PLAYER_POWER_TEMPORARY_TRANSITIONS_V1,
 			FEATURE_PLAYER_POWER_TEMPORARY_TRANSITIONS_V2,
