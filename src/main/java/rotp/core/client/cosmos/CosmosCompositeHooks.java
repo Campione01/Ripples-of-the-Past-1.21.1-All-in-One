@@ -2,6 +2,8 @@ package rotp.core.client.cosmos;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 import org.slf4j.Logger;
 
@@ -19,6 +21,7 @@ import net.neoforged.api.distmarker.OnlyIn;
 @OnlyIn(Dist.CLIENT)
 public final class CosmosCompositeHooks {
     private static final Logger LOGGER = LogUtils.getLogger();
+    private static final Set<ResourceLocation> FAILED = ConcurrentHashMap.newKeySet();
     private static volatile List<Hook> hooks = List.of();
 
     private record Hook(ResourceLocation id, Runnable run) {}
@@ -35,13 +38,17 @@ public final class CosmosCompositeHooks {
         hooks = List.copyOf(next);
     }
 
-    /** Called by the core's mixin; a hook that throws is logged and the others still run. */
+    /** Called by the core's mixin; a hook that throws is logged (with its trace the first time) and the others still run. */
     public static void beforeComposites() {
         for (Hook hook : hooks) {
             try {
                 hook.run().run();
             } catch (RuntimeException | LinkageError failure) {
-                LOGGER.warn("The pre-composite hook {} failed this frame.", hook.id(), failure);
+                if (FAILED.add(hook.id())) {
+                    LOGGER.warn("The pre-composite hook {} failed; later failures are logged at debug level.", hook.id(), failure);
+                } else {
+                    LOGGER.debug("The pre-composite hook {} failed again: {}", hook.id(), failure.toString());
+                }
             }
         }
     }

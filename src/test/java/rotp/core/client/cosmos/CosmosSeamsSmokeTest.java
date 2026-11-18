@@ -128,6 +128,9 @@ public final class CosmosSeamsSmokeTest {
 		CosmosCompositeHooks.register(id("cosmos_last"), () -> ran.add("last"));
 		CosmosCompositeHooks.beforeComposites();
 		check(ran.equals(List.of("first", "last")), "pre-composite hooks must run in order and past one that fails: " + ran);
+		CosmosCompositeHooks.beforeComposites();
+		check(ran.equals(List.of("first", "last", "first", "last")),
+				"a hook that failed once must not stop the others the next frame: " + ran);
 		expectIllegalArgument(() -> CosmosCompositeHooks.register(id("cosmos_first"), () -> {}),
 				"a pre-composite hook id must not be registered twice");
 	}
