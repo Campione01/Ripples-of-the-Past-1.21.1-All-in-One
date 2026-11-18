@@ -21,6 +21,19 @@ final class StandAuraRenderRequests {
     }
 
     static Decision decisionFor(Entity entity) {
+        return decisionFor(entity, true);
+    }
+
+    /** A Stand whose skin draws no aura gets none, whoever asked: the request is still consumed. */
+    static Decision decisionFor(Entity entity, boolean skinDrawsAura) {
+        return withSkinOptOut(rawDecisionFor(entity), skinDrawsAura);
+    }
+
+    static Decision withSkinOptOut(Decision decision, boolean skinDrawsAura) {
+        return skinDrawsAura ? decision : new Decision(false, null);
+    }
+
+    private static Decision rawDecisionFor(Entity entity) {
         FrameRequestQueue.Request request = REQUESTS.consume(entity);
         StandAuraSettings settings = settings();
         if (!settings.enabled) {
