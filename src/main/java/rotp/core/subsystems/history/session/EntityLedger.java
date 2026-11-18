@@ -8,6 +8,9 @@ import java.util.UUID;
 
 import rotp.core.subsystems.history.image.EntityImage;
 
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.level.Level;
+
 /**
  * What a whole-world session knows about entities: the image of each one that existed at the mark, and which have
  * been created or destroyed since. Keyed by UUID, so an entity is followed through chunk unloads and levels.
@@ -18,6 +21,11 @@ public final class EntityLedger {
 
 	/** What a created entry is counted as against the memory cap. */
 	public static final int BYTES_PER_CREATED = 64;
+	/** What a last place is counted as against the memory cap. */
+	public static final int BYTES_PER_PLACE = 72;
+
+	/** A chunk of a level. */
+	public record Place(ResourceKey<Level> dimension, long chunk) {}
 
 	public final Map<UUID, EntityImage> marked = new HashMap<>();
 	/** Created after the mark and not destroyed since: in a level, or stored with an unloaded chunk. */
@@ -29,11 +37,18 @@ public final class EntityLedger {
 	 * with the chunk needs nothing. An entity that is out of sight and not in here differs, or was not compared.
 	 */
 	public final Set<UUID> storedAsMarked = new HashSet<>();
+	/**
+	 * Where a followed entity was when it went out of memory or was destroyed; gone again when it comes back. Kept
+	 * only by a session whose rewind has a range: it is how the rewind tells whether an entity it cannot see is its
+	 * business.
+	 */
+	public final Map<UUID, Place> lastPlace = new HashMap<>();
 
 	public void clear() {
 		marked.clear();
 		created.clear();
 		destroyed.clear();
 		storedAsMarked.clear();
+		lastPlace.clear();
 	}
 }

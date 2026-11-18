@@ -4,6 +4,7 @@ import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.LongPredicate;
 
 import javax.annotation.Nullable;
 
@@ -132,13 +133,13 @@ public final class PendingStore extends SavedData {
 		}
 	}
 
-	/** The chunk of the patch that has waited longest; null if there is none. */
+	/** Among the chunks the test accepts, the chunk of the patch that has waited longest; null if there is none. */
 	@Nullable
-	public ChunkPos oldestPatch() {
+	public ChunkPos oldestPatch(LongPredicate chunks) {
 		long oldest = Long.MAX_VALUE;
 		ChunkPos pos = null;
 		for (Long2ObjectMap.Entry<ChunkPatch> entry : patches.long2ObjectEntrySet()) {
-			if (entry.getValue().sequence < oldest) {
+			if (entry.getValue().sequence < oldest && chunks.test(entry.getLongKey())) {
 				oldest = entry.getValue().sequence;
 				pos = new ChunkPos(entry.getLongKey());
 			}
@@ -242,7 +243,8 @@ public final class PendingStore extends SavedData {
 		return tag;
 	}
 
-	private static PendingStore load(CompoundTag tag, HolderLookup.Provider registries) {
+	/** Reads a store as the world's storage does when a level comes up. */
+	public static PendingStore load(CompoundTag tag, HolderLookup.Provider registries) {
 		PendingStore store = new PendingStore();
 		store.nextSequence = Math.max(1L, tag.getLong("nextSequence"));
 		store.epoch = tag.getLong("epoch");
@@ -268,8 +270,9 @@ public final class PendingStore extends SavedData {
 			ResourceLocation dimension = ResourceLocation.tryParse(saved.getString("dimension"));
 			if (saved.hasUUID("uuid") && dimension != null) {
 				ResourceKey<Level> key = ResourceKey.create(Registries.DIMENSION, dimension);
+				// a player's data goes back wherever he stood: his image's chunk is not asked for
 				store.players.put(saved.getUUID("uuid"), new EntityImage(TagBytes.of(saved.getCompound("data")), key,
-						saved.hasUUID("vehicle") ? saved.getUUID("vehicle") : null));
+						saved.hasUUID("vehicle") ? saved.getUUID("vehicle") : null, ChunkPos.ZERO.toLong()));
 			}
 		}
 		return store;

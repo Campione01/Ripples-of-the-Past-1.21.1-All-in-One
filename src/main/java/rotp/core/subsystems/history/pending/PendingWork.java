@@ -18,6 +18,7 @@ import rotp.core.subsystems.history.HistorySettings;
 import rotp.core.subsystems.history.image.EntityImage;
 import rotp.core.subsystems.history.image.EntityImages;
 import rotp.core.subsystems.history.journal.BlockJournal;
+import rotp.core.subsystems.history.world.LoadedChunks;
 
 import net.minecraft.Util;
 import net.minecraft.nbt.CompoundTag;
@@ -117,14 +118,15 @@ public final class PendingWork {
 
 	/**
 	 * Once a second while the store is over its cap: loads the chunk whose patch has waited longest, which applies
-	 * it. The only chunk loading the service does.
+	 * it. The only chunk loading the service does. A patch whose chunk is loaded is applied already and leaves the
+	 * store with that chunk's next save, so it is passed over: the next oldest gets its turn meanwhile.
 	 */
 	public static void relieve(MinecraftServer server) {
 		long cap = HistorySettings.pendingMaxBytes();
 		for (ServerLevel level : server.getAllLevels()) {
 			PendingStore store = PendingStore.existing(level);
 			if (store != null && store.patchBytes() > cap) {
-				ChunkPos oldest = store.oldestPatch();
+				ChunkPos oldest = store.oldestPatch(chunk -> LoadedChunks.find(level, chunk) == null);
 				if (oldest != null) {
 					level.getChunk(oldest.x, oldest.z);
 					return;

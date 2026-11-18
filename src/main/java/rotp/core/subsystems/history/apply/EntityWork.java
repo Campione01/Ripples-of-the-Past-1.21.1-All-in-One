@@ -21,6 +21,7 @@ import rotp.core.subsystems.history.HistoryRuntime;
 import rotp.core.subsystems.history.image.EntityImage;
 import rotp.core.subsystems.history.image.EntityImages;
 import rotp.core.subsystems.history.session.EntityLedger;
+import rotp.core.subsystems.history.session.WholeWorldSessionImpl;
 import rotp.core.subsystems.history.world.InMemoryEntities;
 
 import net.minecraft.nbt.CompoundTag;
@@ -67,8 +68,10 @@ public final class EntityWork {
 		public final List<UUID> standsCalledBack = new ArrayList<>();
 	}
 
-	public static Plan stage(EntityLedger ledger, RewindRequest request, MinecraftServer server,
+	public static Plan stage(WholeWorldSessionImpl session, RewindRequest request, MinecraftServer server,
 			Map<ResourceKey<Level>, HeldByTimeStop> held) {
+		EntityLedger ledger = session.ledger;
+		boolean ranged = session.ranged();
 		Plan plan = new Plan();
 		Map<UUID, Entity> live = new HashMap<>();
 		for (ServerLevel level : server.getAllLevels()) {
@@ -87,6 +90,11 @@ public final class EntityWork {
 				continue;
 			}
 			Entity now = live.get(uuid);
+			if (ranged && !session.reaches(image.dimension(), image.chunk()) && !reachesNow(session, uuid, now, false)) {
+				// neither where it stood at the mark nor where it is now has been near a player
+				plan.left++;
+				continue;
+			}
 			if (now == null && ledger.storedAsMarked.contains(uuid)) {
 				// stored with an unloaded chunk as it was at the mark
 				plan.unchanged++;
@@ -125,7 +133,10 @@ public final class EntityWork {
 				continue;
 			}
 			Entity now = live.get(uuid);
-			if (now == null) {
+			if (ranged && !reachesNow(session, uuid, now, true)) {
+				plan.left++;
+			}
+			else if (now == null) {
 				plan.tombstones.add(uuid);
 				plan.settled.add(uuid);
 			}
@@ -140,6 +151,20 @@ public final class EntityWork {
 		}
 		keepRidersTogether(plan, riders);
 		return plan;
+	}
+
+	/**
+	 * Whether the session's range reaches the entity where it is: in memory, its chunk; out of memory, the chunk it
+	 * left from or was destroyed in.
+	 *
+	 * @param ifUnknown the answer for an entity that is not in memory and left no place behind
+	 */
+	private static boolean reachesNow(WholeWorldSessionImpl session, UUID uuid, @Nullable Entity now, boolean ifUnknown) {
+		if (now != null) {
+			return session.reaches(now.level().dimension(), now.chunkPosition().toLong());
+		}
+		EntityLedger.Place place = session.ledger.lastPlace.get(uuid);
+		return place != null ? session.reaches(place.dimension(), place.chunk()) : ifUnknown;
 	}
 
 	// taking a vehicle out drops its riders, so an unchanged rider or vehicle of a replaced one is replaced with it

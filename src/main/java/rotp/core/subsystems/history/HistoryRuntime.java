@@ -62,6 +62,8 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 	public static volatile boolean anySession;
 	/** Whether a rewind is stopping entities that nobody asked for from joining. */
 	public static volatile boolean guardingJoins;
+	/** Whether a whole-world session is open whose rewind reaches only chunks near players. */
+	public static volatile boolean anyNearPlayers;
 
 	public final MinecraftServer server;
 	private final List<WholeWorldSessionImpl> wholeWorld = new ArrayList<>();
@@ -111,6 +113,7 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 		PendingStore.clearFlags();
 		anySession = false;
 		guardingJoins = false;
+		anyNearPlayers = false;
 	}
 
 	/** The runtime of the running server, on its thread; null for any other server, thread or time. */
@@ -253,6 +256,11 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 	private void refreshFlags() {
 		anySession = !wholeWorld.isEmpty() || !ranged.isEmpty();
 		SavedDataJournal.active = !wholeWorld.isEmpty();
+		boolean near = false;
+		for (WholeWorldSessionImpl session : wholeWorld) {
+			near |= session.ranged();
+		}
+		anyNearPlayers = near;
 	}
 
 	public long wholeWorldBytes() {
@@ -404,6 +412,12 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 	public void chunkUnloaded(ServerLevel level, LevelChunk chunk) {
 		for (WholeWorldSessionImpl session : wholeWorld) {
 			session.chunkUnloaded(level, chunk);
+		}
+	}
+
+	public void chunkWatched(ServerLevel level, long chunk) {
+		for (WholeWorldSessionImpl session : wholeWorld) {
+			session.chunkWatched(level, chunk);
 		}
 	}
 

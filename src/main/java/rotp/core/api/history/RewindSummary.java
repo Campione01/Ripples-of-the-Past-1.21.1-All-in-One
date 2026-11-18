@@ -14,7 +14,8 @@ import java.util.Objects;
  * @param entitiesReloaded       entities re-created from the mark's data in place of a changed one
  * @param entitiesReturned       entities re-created that were gone
  * @param entitiesUnchanged      entities whose saved data equals the mark's
- * @param entitiesLeft           entities left as they are (untouched by request, or held by a time stop that goes on)
+ * @param entitiesLeft           entities left as they are (untouched by request, held by a time stop that goes on,
+ *                               or outside the range of the session)
  * @param playersRestored        online players restored
  * @param playersLater           offline players whose marked data waits for their login or the next world save
  * @param savedDataRestored      world saved data and level attachments restored

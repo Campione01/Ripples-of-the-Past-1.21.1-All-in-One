@@ -18,20 +18,39 @@ import net.minecraft.resources.ResourceLocation;
  * @param keptSavedData       names of world saved data (as in the data folder, without ".dat") this session never
  *                            samples or rewinds: the opening add-on's own control records. A trailing "*" matches any
  *                            ending.
+ * @param range               which chunks, with what stands in them, a rewind of this session puts back
  */
 public record WholeWorldRequest(
 		ResourceLocation source,
 		@Nullable UUID owner,
 		boolean closeOnOwnerLogout,
-		Set<String> keptSavedData) {
+		Set<String> keptSavedData,
+		Range range) {
+
+	/**
+	 * How far a rewind reaches into the levels. Players, day time, weather, level attachments and world saved data
+	 * belong to the world as a whole and go back under either.
+	 */
+	public enum Range {
+		/** Every chunk that was loaded at some time since the mark. */
+		ALL_LOADED,
+		/**
+		 * Only chunks a player has had in his view at some time since the mark, the mark's tick included. A chunk
+		 * that was loaded with no player near (the spawn chunks, a forced chunk, a mod's chunk loader) is left as it is,
+		 * with its blocks, block entities and entities, until a player has it in view; from then on a rewind puts it
+		 * back to the mark like the others.
+		 */
+		NEAR_PLAYERS
+	}
 
 	public WholeWorldRequest {
 		Objects.requireNonNull(source, "source");
 		keptSavedData = Set.copyOf(Objects.requireNonNull(keptSavedData, "keptSavedData"));
+		Objects.requireNonNull(range, "range");
 	}
 
 	public static WholeWorldRequest of(ResourceLocation source, @Nullable UUID owner) {
-		return new WholeWorldRequest(source, owner, owner != null, Set.of());
+		return new WholeWorldRequest(source, owner, owner != null, Set.of(), Range.ALL_LOADED);
 	}
 
 	public WholeWorldRequest keepSavedData(String... names) {
@@ -39,10 +58,14 @@ public record WholeWorldRequest(
 		for (String name : names) {
 			kept.add(Objects.requireNonNull(name, "name"));
 		}
-		return new WholeWorldRequest(source, owner, closeOnOwnerLogout, kept);
+		return new WholeWorldRequest(source, owner, closeOnOwnerLogout, kept, range);
 	}
 
 	public WholeWorldRequest withCloseOnOwnerLogout(boolean close) {
-		return new WholeWorldRequest(source, owner, close, keptSavedData);
+		return new WholeWorldRequest(source, owner, close, keptSavedData, range);
+	}
+
+	public WholeWorldRequest withRange(Range reach) {
+		return new WholeWorldRequest(source, owner, closeOnOwnerLogout, keptSavedData, reach);
 	}
 }

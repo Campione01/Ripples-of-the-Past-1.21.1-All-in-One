@@ -27,6 +27,8 @@ import rotp.core.api.history.RewindTransaction;
 import rotp.core.api.history.event.WorldRewindEvent;
 import rotp.core.api.rollback.AtomicRollbackJournal;
 import rotp.core.api.time.event.RewindAppliedEvent;
+import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.subsystems.history.HistoryRuntime;
 import rotp.core.subsystems.history.image.ChunkImage;
 import rotp.core.subsystems.history.image.EntityImage;
@@ -40,6 +42,7 @@ import rotp.core.subsystems.history.pending.PendingStore;
 import rotp.core.subsystems.history.session.WholeWorldSessionImpl;
 import rotp.core.subsystems.history.world.LoadedChunks;
 import rotp.core.subsystems.timestop.TimeStopState;
+import rotp.core.subsystems.uniqueness.StandUniqueness;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
@@ -158,7 +161,7 @@ public final class WholeWorldRewind implements RewindTransaction {
 			held.put(level.dimension(), HeldByTimeStop.of(level, image.gameTime, WHOLE_LEVEL));
 			planChunks(level, image);
 		}
-		entities = EntityWork.stage(session.ledger, request, server, held);
+		entities = EntityWork.stage(session, request, server, held);
 		for (ServerPlayer player : server.getPlayerList().getPlayers()) {
 			UUID uuid = player.getUUID();
 			EntityImage marked = session.players.get(uuid);
@@ -169,7 +172,8 @@ public final class WholeWorldRewind implements RewindTransaction {
 			}
 			CompoundTag saved = EntityImages.savePlayer(player);
 			EntityImage before = EntityImages.image(player, saved);
-			if (EntityImages.same(marked, before, saved)) {
+			// a Stand that is out is no saved data: a player is as at the mark only if his Stand is out or away as then
+			if (EntityImages.same(marked, before, saved) && StandLinks.isOut(player) == session.standsOut.contains(uuid)) {
 				playersLeft++;
 				continue;
 			}
@@ -184,6 +188,8 @@ public final class WholeWorldRewind implements RewindTransaction {
 		stageNanos = System.nanoTime() - start;
 	}
 
+	// A chunk the session's range does not reach is not planned: it keeps what it holds, and its page and its sample
+	// stay with the session, so that it still goes back to the mark once it is reached.
 	private void planChunks(ServerLevel level, LevelImage image) {
 		LongOpenHashSet planned = new LongOpenHashSet();
 		Long2ObjectOpenHashMap<ChunkPage> pages = session.pages().get(level.dimension());
@@ -191,7 +197,7 @@ public final class WholeWorldRewind implements RewindTransaction {
 			for (Long2ObjectMap.Entry<ChunkPage> entry : pages.long2ObjectEntrySet()) {
 				long pos = entry.getLongKey();
 				ChunkPage page = entry.getValue();
-				if (page.isEmpty()) {
+				if (page.isEmpty() || !session.reaches(level.dimension(), pos)) {
 					continue;
 				}
 				planned.add(pos);
@@ -207,13 +213,13 @@ public final class WholeWorldRewind implements RewindTransaction {
 		}
 		// unloaded with other block entities or attachments than at the mark
 		for (long pos : image.unloadedChanged) {
-			if (planned.add(pos) && LoadedChunks.find(level, pos) == null) {
+			if (session.reaches(level.dimension(), pos) && planned.add(pos) && LoadedChunks.find(level, pos) == null) {
 				later.add(new PatchWork(level, pos, null, image.chunks.get(pos)));
 			}
 		}
 		// loaded: a block entity or an attachment can differ without any block having changed
 		for (long pos : image.seen) {
-			if (planned.contains(pos)) {
+			if (planned.contains(pos) || !session.reaches(level.dimension(), pos)) {
 				continue;
 			}
 			ChunkImage marked = image.chunks.get(pos);
@@ -530,6 +536,20 @@ public final class WholeWorldRewind implements RewindTransaction {
 				safely("calling a Stand out again", () -> StandLinks.callOut(living));
 			}
 		}
+		// The records of who holds which Stand (the taken count and the uniqueness rules' registry) went back with the
+		// world's saved data, or stayed where a server leaves that data alone. Either way they must say what each
+		// player's data says now: a player the rewind left alone holds what he holds, and one who is offline gets the
+		// mark's data with the world's next save.
+		safely("recording the players' Stands", () -> {
+			for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+				StandPower power = StandPower.get(player);
+				StandUtil.trackTakenStand(player, power != null ? power.getPowerType() : null);
+				StandUniqueness.sync(player);
+			}
+			for (Map.Entry<UUID, EntityImage> player : offline) {
+				StandUniqueness.syncOffline(server, player.getKey(), player.getValue().data().decode());
+			}
+		});
 		if (worldData.changesTime()) {
 			safely("sending the time", server::forceTimeSynchronization);
 		}

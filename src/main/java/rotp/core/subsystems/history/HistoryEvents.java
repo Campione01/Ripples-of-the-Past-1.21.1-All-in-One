@@ -20,6 +20,7 @@ import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerRespawnPositionEvent;
 import net.neoforged.neoforge.event.level.ChunkDataEvent;
 import net.neoforged.neoforge.event.level.ChunkEvent;
+import net.neoforged.neoforge.event.level.ChunkWatchEvent;
 import net.neoforged.neoforge.event.level.LevelEvent;
 import net.neoforged.neoforge.event.server.ServerAboutToStartEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
@@ -109,6 +110,16 @@ public final class HistoryEvents {
 			HistoryRuntime runtime = runtimeOf(level);
 			if (runtime != null) {
 				runtime.chunkUnloaded(level, chunk);
+			}
+		}
+	}
+
+	@SubscribeEvent
+	public static void onChunkWatched(ChunkWatchEvent.Watch event) {
+		if (HistoryRuntime.anyNearPlayers) {
+			HistoryRuntime runtime = runtimeOf(event.getLevel());
+			if (runtime != null) {
+				runtime.chunkWatched(event.getLevel(), event.getPos().toLong());
 			}
 		}
 	}
