@@ -87,6 +87,52 @@ public final class CreativeTabSectionsGameTests {
 		helper.succeed();
 	}
 
+	/**
+	 * The core's game server loads no add-on, so the tag cannot hold an add-on's armour here: the layout takes the tag as a
+	 * predicate and the test stands two namespaces in for two add-ons (vanilla leather armour and a core scarf).
+	 */
+	@GameTest(template = "empty", timeoutTicks = 20)
+	public static void aTaggedOutfitGoesToTheClothesSectionGroupedByNamespace(GameTestHelper helper) {
+		helper.assertTrue(SectionedCreativeTab.CLOTHES_TAG.location().equals(JojoMod.resLoc("creative_tab_clothes")),
+				"the tag is not jojo_ripples:creative_tab_clothes: " + SectionedCreativeTab.CLOTHES_TAG.location());
+		ItemStack helmet = new ItemStack(Items.LEATHER_HELMET);
+		ItemStack chestplate = new ItemStack(Items.LEATHER_CHESTPLATE);
+		ItemStack boots = new ItemStack(Items.LEATHER_BOOTS);
+		ItemStack scarf = new ItemStack(ModItems.SATIPOROJA_SCARF.get());
+		ItemStack needle = new ItemStack(ModItems.SEWING_NEEDLE.get());
+		ItemStack apple = new ItemStack(Items.APPLE);
+		java.util.function.Predicate<ItemStack> tagged = stack -> stack.is(Items.LEATHER_HELMET) || stack.is(Items.LEATHER_CHESTPLATE)
+				|| stack.is(Items.LEATHER_BOOTS) || stack.is(ModItems.SATIPOROJA_SCARF.get());
+
+		helper.assertTrue(SectionedCreativeTab.sectionOf(helmet, tagged) == ItemSection.CLOTHES, "a tagged item is not in the clothes section");
+		helper.assertTrue(SectionedCreativeTab.sectionOf(apple, tagged) == ItemSection.ITEMS, "an untagged item left the items section");
+		helper.assertTrue(SectionedCreativeTab.sectionOf(helmet) == ItemSection.ITEMS,
+				"an item that is in no tag changed section: the default must stay");
+
+		// interleaved on purpose: the two namespaces must not mix
+		CreativeTabSections.Layout<ItemStack, Component> layout = SectionedCreativeTab.layoutOf(
+				List.of(helmet, scarf, apple, chestplate, needle, boots), tagged);
+		List<ItemStack> slots = layout.slots();
+		int clothesFrom = layout.headers().get(0).row() * CreativeTabSections.ROW_LENGTH;
+		helper.assertTrue(layout.headers().size() == 1 && key(layout.headers().get(0).name()).equals("jojo_ripples.creative_tab.clothes"),
+				"the layout has sections other than clothes: " + layout.headers());
+		int at = slots.indexOf(apple);
+		helper.assertTrue(at >= 0 && at < clothesFrom, "the untagged item is not above the clothes section");
+		int tool = slots.indexOf(needle);
+		int scarfAt = slots.indexOf(scarf);
+		int helmetAt = slots.indexOf(helmet);
+		int chestplateAt = slots.indexOf(chestplate);
+		int bootsAt = slots.indexOf(boots);
+		helper.assertTrue(tool >= clothesFrom && tool < scarfAt, "the sewing needle is not first in the clothes section: " + tool);
+		helper.assertTrue(scarfAt > tool && helmetAt > scarfAt, "the namespaces are not in order: jojo_ripples then minecraft");
+		helper.assertTrue(chestplateAt == helmetAt + 1 && bootsAt == helmetAt + 2,
+				"one namespace's outfit is not together: " + helmetAt + ", " + chestplateAt + ", " + bootsAt);
+		boolean gap = helmetAt - scarfAt >= 2 && slots.get(helmetAt - 1).isEmpty();
+		boolean ownRow = helmetAt / CreativeTabSections.ROW_LENGTH > scarfAt / CreativeTabSections.ROW_LENGTH;
+		helper.assertTrue(gap || ownRow, "two add-ons' outfits run into each other with no gap");
+		helper.succeed();
+	}
+
 	private static boolean isHeaderRow(int slot, List<Header<Component>> headers) {
 		return headers.stream().anyMatch(header -> header.row() == slot / CreativeTabSections.ROW_LENGTH);
 	}
