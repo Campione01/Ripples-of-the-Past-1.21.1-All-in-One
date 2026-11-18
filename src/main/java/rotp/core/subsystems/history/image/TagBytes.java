@@ -1,0 +1,73 @@
+package rotp.core.subsystems.history.image;
+
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.util.Arrays;
+
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtAccounter;
+import net.minecraft.nbt.NbtIo;
+
+/**
+ * Saved data kept as its serialized bytes: a fifth to a tenth of the heap a tag tree takes, and the unit the session's
+ * memory cap counts.
+ */
+public final class TagBytes {
+	private final byte[] bytes;
+
+	private TagBytes(byte[] bytes) {
+		this.bytes = bytes;
+	}
+
+	public static TagBytes of(CompoundTag tag) {
+		ByteArrayOutputStream out = new ByteArrayOutputStream(512);
+		try (DataOutputStream data = new DataOutputStream(out)) {
+			NbtIo.write(tag, data);
+		}
+		catch (IOException exception) {
+			throw new UncheckedIOException(exception);
+		}
+		return new TagBytes(out.toByteArray());
+	}
+
+	public static TagBytes ofRaw(byte[] bytes) {
+		return new TagBytes(bytes.clone());
+	}
+
+	public CompoundTag decode() {
+		try (DataInputStream data = new DataInputStream(new ByteArrayInputStream(bytes))) {
+			return NbtIo.read(data, NbtAccounter.unlimitedHeap());
+		}
+		catch (IOException exception) {
+			throw new UncheckedIOException(exception);
+		}
+	}
+
+	public int size() {
+		return bytes.length;
+	}
+
+	public byte[] raw() {
+		return bytes.clone();
+	}
+
+	public boolean sameBytes(TagBytes other) {
+		return Arrays.equals(bytes, other.bytes);
+	}
+
+	/**
+	 * Whether both hold the same data. Equal bytes say yes at once; unequal bytes can still be the same data written in
+	 * another key order, so the tags decide.
+	 */
+	public boolean sameData(TagBytes other) {
+		return Arrays.equals(bytes, other.bytes) || decode().equals(other.decode());
+	}
+
+	public boolean sameData(CompoundTag other) {
+		return decode().equals(other);
+	}
+}

@@ -1,0 +1,118 @@
+package rotp.core.api.history;
+
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.UUID;
+
+import rotp.core.subsystems.history.HistoryRuntime;
+
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+
+/**
+ * The core's world-history service: sessions that remember the world from a mark on and can put it back.
+ *
+ * <ul>
+ * <li>A <b>whole-world</b> session samples every level and player at its mark and can rewind all of it: blocks, block
+ * entities, entities, players, chunk and level attachments, day time and weather, and world saved data.</li>
+ * <li>A <b>ranged mark</b> session journals the blocks of a square of chunks; entities are its add-on's business.</li>
+ * </ul>
+ *
+ * <p>A session lives in memory and in this server process only. With no session open the service costs one flag read
+ * per block change, entity join and chunk load. Every method must be called on the server thread; on another thread,
+ * or for a server that is not running, an open is refused and the other methods do nothing.</p>
+ *
+ * <p>Advertised as {@link rotp.core.api.RotpAddonApi#FEATURE_WORLD_HISTORY_V1}.</p>
+ */
+public final class WorldHistory {
+	private WorldHistory() {}
+
+	/**
+	 * Opens a whole-world session. Its mark is the end of the present server tick: the sample is taken then, and
+	 * until then the session is {@link HistorySession.State#OPENING}.
+	 */
+	public static OpenResult<WholeWorldSession> openWholeWorld(MinecraftServer server, WholeWorldRequest request) {
+		Objects.requireNonNull(request, "request");
+		HistoryRuntime runtime = runtime(server);
+		if (runtime == null) {
+			return OpenResult.refused(refusalWithoutRuntime(server));
+		}
+		return runtime.openWholeWorld(request);
+	}
+
+	/** Whether a whole-world session could be opened now, and if not, why. */
+	public static HistoryRefusal canOpenWholeWorld(MinecraftServer server) {
+		HistoryRuntime runtime = runtime(server);
+		return runtime != null ? runtime.canOpenWholeWorld() : refusalWithoutRuntime(server);
+	}
+
+	/** Opens a ranged mark session. Its mark is now. */
+	public static OpenResult<RangedMarkSession> openRangedMark(ServerLevel level, RangedMarkRequest request) {
+		Objects.requireNonNull(request, "request");
+		HistoryRuntime runtime = runtime(level.getServer());
+		if (runtime == null) {
+			return OpenResult.refused(refusalWithoutRuntime(level.getServer()));
+		}
+		return runtime.openRangedMark(level, request);
+	}
+
+	public static Optional<HistorySession> find(MinecraftServer server, UUID sessionId) {
+		HistoryRuntime runtime = runtime(server);
+		return runtime != null ? runtime.find(sessionId) : Optional.empty();
+	}
+
+	public static List<HistorySession> sessions(MinecraftServer server) {
+		HistoryRuntime runtime = runtime(server);
+		return runtime != null ? runtime.openSessions() : List.of();
+	}
+
+	/**
+	 * Queues work for the safe point: the end of the present server tick, after every level, player and listener has
+	 * finished it. A whole-world rewind replaces player and entity objects and may only run there. Work queued from
+	 * inside the safe point runs in the same one.
+	 *
+	 * @return false if the server is not running or this is not its thread; the work is dropped then
+	 */
+	public static boolean runAtSafePoint(MinecraftServer server, Runnable work) {
+		Objects.requireNonNull(work, "work");
+		HistoryRuntime runtime = runtime(server);
+		if (runtime == null) {
+			return false;
+		}
+		runtime.runAtSafePoint(work);
+		return true;
+	}
+
+	public static boolean atSafePoint(MinecraftServer server) {
+		HistoryRuntime runtime = runtime(server);
+		return runtime != null && runtime.atSafePoint();
+	}
+
+	/**
+	 * Closes every whole-world session with {@link HistoryCloseReason#BARRIER}: the world has passed a point no rewind
+	 * may cross (Made in Heaven's universe cut, its completion, its second reset).
+	 *
+	 * @return how many sessions were closed
+	 */
+	public static int barrier(MinecraftServer server, ResourceLocation cause) {
+		Objects.requireNonNull(cause, "cause");
+		HistoryRuntime runtime = runtime(server);
+		return runtime != null ? runtime.barrier(cause) : 0;
+	}
+
+	/** Whether a whole-world rewind is being applied or taken back right now. */
+	public static boolean isApplying(MinecraftServer server) {
+		HistoryRuntime runtime = runtime(server);
+		return runtime != null && runtime.applying();
+	}
+
+	private static HistoryRuntime runtime(MinecraftServer server) {
+		return HistoryRuntime.of(Objects.requireNonNull(server, "server"));
+	}
+
+	private static HistoryRefusal refusalWithoutRuntime(MinecraftServer server) {
+		return server.isSameThread() ? HistoryRefusal.SERVER_UNAVAILABLE : HistoryRefusal.NOT_SERVER_THREAD;
+	}
+}

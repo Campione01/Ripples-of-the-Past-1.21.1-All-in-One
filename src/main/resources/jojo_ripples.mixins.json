@@ -144,6 +144,14 @@
 	
 	"debughelper.CodecErrorMessageMixin",
 
+	"history.LevelChunkHistoryMixin",
+	"history.ChunkMapHistoryAccessor",
+	"history.ServerLevelHistoryMixin",
+	"history.ServerLevelHistoryAccessor",
+	"history.PersistentEntitySectionManagerHistoryAccessor",
+	"history.DimensionDataStorageHistoryMixin",
+	"history.SavedDataHistoryMixin",
+
 	"RegistryDataLoaderLoaderMixin"
   ],
   "client": [

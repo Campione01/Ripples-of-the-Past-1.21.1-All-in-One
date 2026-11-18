@@ -426,6 +426,20 @@ public final class RotpAddonApi {
 	public static final String FEATURE_STAND_NULLIFICATION_V1 =
 			"stand_nullification_v1";
 
+	/**
+	 * The world-history service (rotp.core.api.history.WorldHistory): sessions that remember the world from a mark on
+	 * and put it back. A whole-world session rewinds blocks, block entities, entities, players, chunk and level
+	 * attachments, day time, weather and world saved data, through WholeWorldSession#prepareRewind at
+	 * WorldHistory#runAtSafePoint; RewindRequest#untouched names who is left as he is; a HistoryParticipant carries an
+	 * add-on's own state over; WorldRewindEvent and HistorySessionClosedEvent tell the rest. A ranged mark session
+	 * journals the blocks of a square of chunks, whatever changes them (RangedMarkSession#changedBlocks,
+	 * #changedBlockEntities, #prepareRestore). SilentBlocks puts a block back without its reactions, so nothing drops,
+	 * for an add-on that restores by its own rules. WorldHistory#barrier closes the whole-world sessions at a point no
+	 * rewind may cross.
+	 */
+	public static final String FEATURE_WORLD_HISTORY_V1 =
+			"world_history_v1";
+
 	public static final Set<String> FEATURES = Set.of(
 			FEATURE_ABILITY_RESOURCE_NAMESPACE_V1,
 			FEATURE_STAND_VISUAL_CONTEXT_V1,
@@ -526,7 +540,8 @@ public final class RotpAddonApi {
 			FEATURE_STAND_OFFSET_NO_LERP_V1,
 			FEATURE_STAND_ABILITY_FATIGUE_V1,
 			FEATURE_DAILY_CLOCK_V1,
-			FEATURE_STAND_NULLIFICATION_V1);
+			FEATURE_STAND_NULLIFICATION_V1,
+			FEATURE_WORLD_HISTORY_V1);
 
 	private RotpAddonApi() {}
 

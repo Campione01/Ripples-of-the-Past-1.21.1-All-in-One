@@ -1,0 +1,184 @@
+package rotp.core.subsystems.history.pending;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+import javax.annotation.Nullable;
+
+import org.slf4j.Logger;
+
+import com.mojang.logging.LogUtils;
+
+import rotp.core.init.ModDataAttachmentTypes;
+import rotp.core.subsystems.history.HistorySettings;
+import rotp.core.subsystems.history.image.EntityImage;
+import rotp.core.subsystems.history.image.EntityImages;
+import rotp.core.subsystems.history.journal.BlockJournal;
+
+import net.minecraft.Util;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtAccounter;
+import net.minecraft.nbt.NbtIo;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.chunk.ChunkAccess;
+import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.storage.LevelResource;
+
+/**
+ * Settles what the pending store holds, each at the moment the game itself touches that part of the world: a chunk's
+ * patch when the chunk loads, an entity's stale copy when it loads, an offline player's data when the world is saved.
+ */
+public final class PendingWork {
+	private static final Logger LOGGER = LogUtils.getLogger();
+	// what a rewind leaves alone in a player's file
+	private static final List<String> KEPT_PLAYER_KEYS = List.of("recipeBook", "playerGameType", "previousPlayerGameType");
+
+	private PendingWork() {}
+
+	/** A level came up: its store, if it has one, is read and counted. */
+	public static void levelLoaded(ServerLevel level) {
+		PendingStore store = PendingStore.existing(level);
+		if (store != null) {
+			PendingStore.refreshFlags(level.getServer());
+		}
+	}
+
+	/**
+	 * In the chunk's load event, before any session looks at the chunk and before a client gets it.
+	 *
+	 * @param writerOf finds the open session that made a patch, if any
+	 */
+	public static void chunkLoaded(ServerLevel level, LevelChunk chunk,
+			java.util.function.Function<UUID, BlockJournal.Source> writerOf) {
+		PendingStore store = PendingStore.existing(level);
+		long pos = chunk.getPos().toLong();
+		ChunkPatch patch = store != null ? store.patch(pos) : null;
+		if (patch == null) {
+			return;
+		}
+		if (stampOf(chunk) >= patch.sequence) {
+			// applied and saved with the chunk already; only the store's own save was missed
+			store.removePatch(pos);
+			return;
+		}
+		try {
+			patch.apply(level, chunk, patch.session != null ? writerOf.apply(patch.session) : null);
+		}
+		catch (RuntimeException exception) {
+			LOGGER.error("World history: the pending patch of chunk {} in {} failed and is dropped", chunk.getPos(),
+					level.dimension().location(), exception);
+		}
+		// the stamp is saved with the chunk's blocks, so the patch is never applied twice to the same saved chunk
+		chunk.setData(ModDataAttachmentTypes.HISTORY_PATCH_SEQ.get(), patch.sequence);
+		chunk.setUnsaved(true);
+	}
+
+	/** The chunk's data was written: a patch it already holds is done with. */
+	public static void chunkSaved(ServerLevel level, ChunkAccess chunk) {
+		PendingStore store = PendingStore.existing(level);
+		long pos = chunk.getPos().toLong();
+		ChunkPatch patch = store != null ? store.patch(pos) : null;
+		if (patch != null && stampOf(chunk) >= patch.sequence) {
+			store.removePatch(pos);
+			if (store.patchCount() == 0) {
+				PendingStore.refreshFlags(level.getServer());
+			}
+		}
+	}
+
+	private static long stampOf(ChunkAccess chunk) {
+		Long stamp = chunk.getExistingDataOrNull(ModDataAttachmentTypes.HISTORY_PATCH_SEQ.get());
+		return stamp != null ? stamp : 0L;
+	}
+
+	/**
+	 * Whether an entity loading from a chunk is a copy a rewind has replaced; such a copy must not join.
+	 */
+	public static boolean isStaleCopy(MinecraftServer server, Entity entity) {
+		PendingStore store = PendingStore.existingGlobal(server);
+		if (store == null || !store.hasTombstone(entity.getUUID())) {
+			return false;
+		}
+		CompoundTag persistent = entity.getPersistentData();
+		long stamp = persistent.contains(EntityImages.STAMP) ? persistent.getLong(EntityImages.STAMP) : -1L;
+		boolean stale = store.stops(entity.getUUID(), stamp);
+		if (stale && store.tombstoneCount() == 0) {
+			PendingStore.refreshFlags(server);
+		}
+		return stale;
+	}
+
+	/**
+	 * Once a second while the store is over its cap: loads the chunk whose patch has waited longest, which applies
+	 * it. The only chunk loading the service does.
+	 */
+	public static void relieve(MinecraftServer server) {
+		long cap = HistorySettings.pendingMaxBytes();
+		for (ServerLevel level : server.getAllLevels()) {
+			PendingStore store = PendingStore.existing(level);
+			if (store != null && store.patchBytes() > cap) {
+				ChunkPos oldest = store.oldestPatch();
+				if (oldest != null) {
+					level.getChunk(oldest.x, oldest.z);
+					return;
+				}
+			}
+		}
+	}
+
+	/**
+	 * With the world's save: the players who were offline at their rewind get its data in their files, so a player's
+	 * file and the world change together.
+	 */
+	public static void worldSaved(MinecraftServer server) {
+		PendingStore store = PendingStore.existingGlobal(server);
+		if (store == null || store.players().isEmpty()) {
+			return;
+		}
+		Path directory = server.getWorldPath(LevelResource.PLAYER_DATA_DIR);
+		for (Map.Entry<UUID, EntityImage> entry : List.copyOf(store.players().entrySet())) {
+			UUID uuid = entry.getKey();
+			if (server.getPlayerList().getPlayer(uuid) != null) {
+				// online: he is put back at the end of his login's tick
+				continue;
+			}
+			try {
+				writePlayerFile(directory, uuid, entry.getValue());
+				store.removePlayer(uuid);
+			}
+			catch (IOException | RuntimeException exception) {
+				LOGGER.error("World history: the rewound data of offline player {} could not be written", uuid, exception);
+			}
+		}
+		PendingStore.refreshFlags(server);
+	}
+
+	private static void writePlayerFile(Path directory, UUID uuid, EntityImage image) throws IOException {
+		Path file = directory.resolve(uuid + ".dat");
+		CompoundTag saved = image.data().decode();
+		CompoundTag current = read(file);
+		if (current != null) {
+			for (String key : KEPT_PLAYER_KEYS) {
+				if (current.contains(key)) {
+					saved.put(key, current.get(key).copy());
+				}
+			}
+		}
+		Files.createDirectories(directory);
+		Path temp = Files.createTempFile(directory, uuid + "-", ".dat");
+		NbtIo.writeCompressed(saved, temp);
+		Util.safeReplaceFile(file, temp, directory.resolve(uuid + ".dat_old"));
+	}
+
+	@Nullable
+	private static CompoundTag read(Path file) throws IOException {
+		return Files.isRegularFile(file) ? NbtIo.readCompressed(file, NbtAccounter.unlimitedHeap()) : null;
+	}
+}

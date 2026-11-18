@@ -4,6 +4,8 @@ import java.util.function.Supplier;
 
 import org.jetbrains.annotations.ApiStatus;
 
+import com.mojang.serialization.Codec;
+
 import rotp.core.JojoModLivingVariables;
 import rotp.core.adventure.npc.PowerUserMobEntity;
 import rotp.core.api.gravity.DirectionalGravityData;
@@ -202,5 +204,12 @@ public final class ModDataAttachmentTypes {
 
 	public static final Supplier<AttachmentType<BrokenBlocksChunkData>> BROKEN_BLOCKS = ATTACHMENT_TYPES.register("broken_blocks",
 			() -> AttachmentType.serializable(obj -> obj instanceof LevelChunk chunk ? new BrokenBlocksChunkData(chunk) : null).build());
-	
+
+	/**
+	 * The number of the last pending patch the world-history service applied to a chunk. Saved with the chunk's blocks,
+	 * so a patch is never applied twice to the same saved chunk.
+	 */
+	public static final Supplier<AttachmentType<Long>> HISTORY_PATCH_SEQ = ATTACHMENT_TYPES.register("history_patch_seq",
+			() -> AttachmentType.builder(() -> 0L).serialize(Codec.LONG).build());
+
 }

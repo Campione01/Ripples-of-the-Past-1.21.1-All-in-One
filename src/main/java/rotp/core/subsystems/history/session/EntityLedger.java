@@ -1,0 +1,39 @@
+package rotp.core.subsystems.history.session;
+
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+
+import rotp.core.subsystems.history.image.EntityImage;
+
+/**
+ * What a whole-world session knows about entities: the image of each one that existed at the mark, and which have
+ * been created or destroyed since. Keyed by UUID, so an entity is followed through chunk unloads and levels.
+ */
+public final class EntityLedger {
+	/** Above zero while a new chunk's generated entities join their level. Server thread only. */
+	public static int generated;
+
+	/** What a created entry is counted as against the memory cap. */
+	public static final int BYTES_PER_CREATED = 64;
+
+	public final Map<UUID, EntityImage> marked = new HashMap<>();
+	/** Created after the mark and not destroyed since: in a level, or stored with an unloaded chunk. */
+	public final Set<UUID> created = new HashSet<>();
+	/** In {@link #marked} and destroyed since. */
+	public final Set<UUID> destroyed = new HashSet<>();
+	/**
+	 * In {@link #marked} and gone out of sight (its chunk unloaded) exactly as it was at the mark: the copy stored
+	 * with the chunk needs nothing. An entity that is out of sight and not in here differs, or was not compared.
+	 */
+	public final Set<UUID> storedAsMarked = new HashSet<>();
+
+	public void clear() {
+		marked.clear();
+		created.clear();
+		destroyed.clear();
+		storedAsMarked.clear();
+	}
+}

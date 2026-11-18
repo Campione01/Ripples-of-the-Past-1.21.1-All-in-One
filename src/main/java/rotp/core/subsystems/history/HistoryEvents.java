@@ -1,0 +1,212 @@
+package rotp.core.subsystems.history;
+
+import rotp.core.core.JojoMod;
+import rotp.core.subsystems.history.apply.PlayerWork;
+import rotp.core.subsystems.history.pending.PendingStore;
+import rotp.core.subsystems.history.pending.PendingWork;
+
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.chunk.LevelChunk;
+import net.neoforged.bus.api.EventPriority;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
+import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerRespawnPositionEvent;
+import net.neoforged.neoforge.event.level.ChunkDataEvent;
+import net.neoforged.neoforge.event.level.ChunkEvent;
+import net.neoforged.neoforge.event.level.LevelEvent;
+import net.neoforged.neoforge.event.server.ServerAboutToStartEvent;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
+import net.neoforged.neoforge.event.server.ServerStoppingEvent;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
+
+/**
+ * What the world-history service hears from the game. Every handler reads one static flag first and returns while no
+ * session is open and nothing is pending.
+ */
+@EventBusSubscriber(modid = JojoMod.MOD_ID)
+public final class HistoryEvents {
+	private HistoryEvents() {}
+
+	@SubscribeEvent
+	public static void onServerAboutToStart(ServerAboutToStartEvent event) {
+		HistoryRuntime.serverStarting(event.getServer());
+	}
+
+	@SubscribeEvent
+	public static void onServerStopping(ServerStoppingEvent event) {
+		HistoryRuntime runtime = HistoryRuntime.current();
+		if (runtime != null && runtime.server == event.getServer()) {
+			runtime.serverStopping();
+		}
+	}
+
+	@SubscribeEvent
+	public static void onServerStopped(ServerStoppedEvent event) {
+		HistoryRuntime.serverStopped(event.getServer());
+	}
+
+	// last: the tick is over for every other listener too
+	@SubscribeEvent(priority = EventPriority.LOWEST)
+	public static void onServerTickEnd(ServerTickEvent.Post event) {
+		HistoryRuntime runtime = HistoryRuntime.current();
+		if (runtime != null && runtime.server == event.getServer()) {
+			runtime.tickEnd();
+		}
+	}
+
+	@SubscribeEvent
+	public static void onLevelLoad(LevelEvent.Load event) {
+		if (event.getLevel() instanceof ServerLevel level) {
+			PendingWork.levelLoaded(level);
+		}
+	}
+
+	@SubscribeEvent
+	public static void onLevelUnload(LevelEvent.Unload event) {
+		if (HistoryRuntime.anySession && event.getLevel() instanceof ServerLevel level) {
+			HistoryRuntime runtime = HistoryRuntime.of(level.getServer());
+			if (runtime != null) {
+				runtime.levelUnloaded(level);
+			}
+		}
+	}
+
+	@SubscribeEvent
+	public static void onLevelSave(LevelEvent.Save event) {
+		if (PendingStore.anyPlayer && event.getLevel() instanceof ServerLevel level
+				&& level.dimension() == Level.OVERWORLD) {
+			PendingWork.worldSaved(level.getServer());
+		}
+	}
+
+	@SubscribeEvent
+	public static void onChunkLoad(ChunkEvent.Load event) {
+		if (!(PendingStore.anyPatch || HistoryRuntime.anySession)
+				|| !(event.getLevel() instanceof ServerLevel level) || !(event.getChunk() instanceof LevelChunk chunk)) {
+			return;
+		}
+		HistoryRuntime runtime = runtimeOf(level);
+		// the patch first: a session that samples the chunk has to see it as the rewind left it
+		if (PendingStore.anyPatch) {
+			PendingWork.chunkLoaded(level, chunk, id -> runtime != null ? runtime.journalOf(id) : null);
+		}
+		if (runtime != null && HistoryRuntime.anySession) {
+			runtime.chunkLoaded(level, chunk);
+		}
+	}
+
+	@SubscribeEvent
+	public static void onChunkUnload(ChunkEvent.Unload event) {
+		if (HistoryRuntime.anySession && event.getLevel() instanceof ServerLevel level
+				&& event.getChunk() instanceof LevelChunk chunk) {
+			HistoryRuntime runtime = runtimeOf(level);
+			if (runtime != null) {
+				runtime.chunkUnloaded(level, chunk);
+			}
+		}
+	}
+
+	@SubscribeEvent
+	public static void onChunkSave(ChunkDataEvent.Save event) {
+		if (PendingStore.anyPatch && event.getLevel() instanceof ServerLevel level) {
+			PendingWork.chunkSaved(level, event.getChunk());
+		}
+	}
+
+	// first: an entity this stops is one no other listener should meet
+	@SubscribeEvent(priority = EventPriority.HIGHEST)
+	public static void onEntityJoining(EntityJoinLevelEvent event) {
+		if (!(PendingStore.anyTombstone || HistoryRuntime.guardingJoins)
+				|| !(event.getLevel() instanceof ServerLevel level)) {
+			return;
+		}
+		Entity entity = event.getEntity();
+		if (entity instanceof Player) {
+			return;
+		}
+		if (PendingStore.anyTombstone && event.loadedFromDisk() && PendingWork.isStaleCopy(level.getServer(), entity)) {
+			event.setCanceled(true);
+			// so that what rode it or what it rode does not wait for it
+			entity.setRemoved(Entity.RemovalReason.DISCARDED);
+			return;
+		}
+		if (HistoryRuntime.guardingJoins) {
+			HistoryRuntime runtime = runtimeOf(level);
+			if (runtime != null && runtime.stopsJoin(entity, event.loadedFromDisk())) {
+				event.setCanceled(true);
+			}
+		}
+	}
+
+	// last, and not for a join another listener stopped
+	@SubscribeEvent(priority = EventPriority.LOWEST)
+	public static void onEntityJoined(EntityJoinLevelEvent event) {
+		if (HistoryRuntime.anySession && event.getLevel() instanceof ServerLevel level) {
+			HistoryRuntime runtime = runtimeOf(level);
+			if (runtime != null) {
+				runtime.entityJoined(event.getEntity(), event.loadedFromDisk());
+			}
+		}
+	}
+
+	@SubscribeEvent
+	public static void onEntityLeft(EntityLeaveLevelEvent event) {
+		if (HistoryRuntime.anySession && event.getLevel() instanceof ServerLevel level) {
+			HistoryRuntime runtime = runtimeOf(level);
+			if (runtime != null) {
+				runtime.entityLeft(event.getEntity());
+			}
+		}
+	}
+
+	@SubscribeEvent(priority = EventPriority.HIGHEST)
+	public static void onPlayerLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
+		if ((HistoryRuntime.anySession || PendingStore.anyPlayer) && event.getEntity() instanceof ServerPlayer player) {
+			HistoryRuntime runtime = HistoryRuntime.of(player.getServer());
+			if (runtime != null) {
+				runtime.playerLoggedIn(player);
+			}
+		}
+	}
+
+	@SubscribeEvent
+	public static void onPlayerLoggedOut(PlayerEvent.PlayerLoggedOutEvent event) {
+		if (HistoryRuntime.anySession && event.getEntity() instanceof ServerPlayer player) {
+			HistoryRuntime runtime = HistoryRuntime.of(player.getServer());
+			if (runtime != null) {
+				runtime.playerLoggedOut(player);
+			}
+		}
+	}
+
+	// last: where a rewind sends a player is not for another listener to change
+	@SubscribeEvent(priority = EventPriority.LOWEST)
+	public static void onRespawnPosition(PlayerRespawnPositionEvent event) {
+		HistoryRuntime runtime = HistoryRuntime.current();
+		if (runtime != null && runtime.reloading != null) {
+			PlayerWork.onRespawnPosition(runtime, event);
+		}
+	}
+
+	// first: every other listener of the respawn has to find the player's rewound data
+	@SubscribeEvent(priority = EventPriority.HIGHEST)
+	public static void onRespawn(PlayerEvent.PlayerRespawnEvent event) {
+		HistoryRuntime runtime = HistoryRuntime.current();
+		if (runtime != null && runtime.reloading != null) {
+			PlayerWork.onRespawn(runtime, event);
+		}
+	}
+
+	// a chunk event can come while the server stops (its last saves), when the public lookup already refuses
+	private static HistoryRuntime runtimeOf(ServerLevel level) {
+		HistoryRuntime runtime = HistoryRuntime.current();
+		return runtime != null && runtime.server == level.getServer() && level.getServer().isSameThread() ? runtime : null;
+	}
+}

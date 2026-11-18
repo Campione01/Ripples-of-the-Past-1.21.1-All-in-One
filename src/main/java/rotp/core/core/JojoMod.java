@@ -38,6 +38,7 @@ import rotp.core.init.power.ModStands;
 import rotp.core.mechanics.TempleMapTradeHandler;
 import rotp.core.impl.powers.hamon.ModHamonSkills;
 import rotp.core.powersystem.standpower.type.StandType;
+import rotp.core.subsystems.history.HistorySettings;
 import com.mojang.logging.LogUtils;
 
 import net.minecraft.resources.ResourceLocation;
@@ -69,6 +70,7 @@ public class JojoMod {
 						: "development");
 		modEventBus.register(this);
 		modContainer.registerConfig(ModConfig.Type.COMMON, JojoModConfig.COMMON_SPEC);
+		modContainer.registerConfig(ModConfig.Type.COMMON, HistorySettings.SPEC, HistorySettings.FILE_NAME);
 		modEventBus.addListener(JojoModConfig::onConfigReloading);
 
 		ModBlocks.BLOCKS.register(modEventBus);

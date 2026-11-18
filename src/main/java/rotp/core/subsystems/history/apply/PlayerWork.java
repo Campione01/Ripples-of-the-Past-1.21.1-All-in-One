@@ -1,0 +1,217 @@
+package rotp.core.subsystems.history.apply;
+
+import java.util.List;
+
+import javax.annotation.Nullable;
+
+import org.slf4j.Logger;
+
+import com.mojang.logging.LogUtils;
+
+import rotp.core.api.history.HistoryParticipant;
+import rotp.core.api.history.HistoryParticipants;
+import rotp.core.api.history.HistorySession;
+import rotp.core.api.history.RewindRequest;
+import rotp.core.subsystems.history.HistoryRuntime;
+import rotp.core.subsystems.history.image.EntityImage;
+
+import net.minecraft.core.Holder;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.Tag;
+import net.minecraft.network.protocol.game.ClientboundRemoveMobEffectPacket;
+import net.minecraft.network.protocol.game.ClientboundSetCarriedItemPacket;
+import net.minecraft.network.protocol.game.ClientboundSetExperiencePacket;
+import net.minecraft.network.protocol.game.ClientboundUpdateAttributesPacket;
+import net.minecraft.network.protocol.game.ClientboundUpdateMobEffectPacket;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.ai.attributes.Attribute;
+import net.minecraft.world.entity.ai.attributes.AttributeInstance;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.portal.DimensionTransition;
+import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.attachment.AttachmentHolder;
+import net.neoforged.neoforge.attachment.AttachmentSync;
+import net.neoforged.neoforge.attachment.AttachmentType;
+import net.neoforged.neoforge.event.EventHooks;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerRespawnPositionEvent;
+
+/**
+ * Puts a player back to saved data the way the game itself replaces a player: a respawn that keeps everything, sent
+ * to the saved place, with the saved data loaded into the new player before any other mod hears of the respawn. Every
+ * mod then brings its own state in line as it does after any respawn. Loading into the live player instead would leave
+ * what the data does not name: effects, attribute modifiers, attachments added since.
+ */
+public final class PlayerWork {
+	private static final Logger LOGGER = LogUtils.getLogger();
+
+	private PlayerWork() {}
+
+	/** The reload in flight, read by the two respawn listeners. */
+	public static final class Reload {
+		private final ServerPlayer old;
+		private final ServerLevel level;
+		private final Vec3 pos;
+		private final float yRot;
+		private final float xRot;
+		private final CompoundTag saved;
+		@Nullable private final HistorySession session;
+		@Nullable private final RewindRequest request;
+		private boolean loaded;
+
+		private Reload(ServerPlayer old, ServerLevel level, Vec3 pos, float yRot, float xRot, CompoundTag saved,
+				@Nullable HistorySession session, @Nullable RewindRequest request) {
+			this.old = old;
+			this.level = level;
+			this.pos = pos;
+			this.yRot = yRot;
+			this.xRot = xRot;
+			this.saved = saved;
+			this.session = session;
+			this.request = request;
+		}
+	}
+
+	/**
+	 * @param session with its request: the rewind this belongs to, for the participants; both null when the reload
+	 *                takes a rewind back or serves a player who was offline at his rewind
+	 * @return the player's new object, or the same one if his level is gone
+	 */
+	public static ServerPlayer reload(HistoryRuntime runtime, ServerPlayer player, EntityImage image,
+			@Nullable HistorySession session, @Nullable RewindRequest request) {
+		MinecraftServer server = runtime.server;
+		ServerLevel level = server.getLevel(image.dimension());
+		if (level == null) {
+			LOGGER.warn("World history: {} is left as he is, his level {} is gone", player.getGameProfile().getName(),
+					image.dimension().location());
+			return player;
+		}
+		CompoundTag saved = image.data().decode();
+		ListTag place = saved.getList("Pos", Tag.TAG_DOUBLE);
+		ListTag rotation = saved.getList("Rotation", Tag.TAG_FLOAT);
+		Vec3 pos = place.size() == 3 ? new Vec3(place.getDouble(0), place.getDouble(1), place.getDouble(2))
+				: player.position();
+		float yRot = rotation.size() == 2 ? rotation.getFloat(0) : player.getYRot();
+		float xRot = rotation.size() == 2 ? rotation.getFloat(1) : player.getXRot();
+
+		player.stopRiding();
+		player.ejectPassengers();
+		if (player.isSleeping()) {
+			player.stopSleepInBed(true, false);
+		}
+		// what he carries on the cursor and in the crafting grid would be dropped or kept by the removal; it is
+		// replaced with the rest of what he holds
+		player.containerMenu.setCarried(ItemStack.EMPTY);
+		player.inventoryMenu.setCarried(ItemStack.EMPTY);
+		player.inventoryMenu.getCraftSlots().clearContent();
+		Reload reload = new Reload(player, level, pos, yRot, xRot, saved, session, request);
+		Reload outer = runtime.reloading;
+		runtime.reloading = reload;
+		ServerPlayer fresh;
+		try {
+			// the reason the game uses when it replaces a living player (the return from the End)
+			fresh = server.getPlayerList().respawn(player, true, Entity.RemovalReason.CHANGED_DIMENSION);
+		}
+		finally {
+			runtime.reloading = outer;
+		}
+		fresh.connection.player = fresh;
+		if (!reload.loaded) {
+			load(fresh, reload);
+		}
+		// Whoever watches him was sent his data when he was added, before it was the saved data. Mods send theirs when
+		// a player starts tracking an entity; that is due again, now that every respawn listener has run.
+		for (ServerPlayer watcher : fresh.serverLevel().getChunkSource().chunkMap.getPlayersWatching(fresh)) {
+			EventHooks.onStartEntityTracking(fresh, watcher);
+		}
+		return fresh;
+	}
+
+	/** Listener of PlayerRespawnPositionEvent: sends the reloaded player to his saved place. */
+	public static void onRespawnPosition(HistoryRuntime runtime, PlayerRespawnPositionEvent event) {
+		Reload reload = runtime.reloading;
+		if (reload != null && event.getEntity() == reload.old) {
+			event.setDimensionTransition(new DimensionTransition(reload.level, reload.pos, Vec3.ZERO, reload.yRot,
+					reload.xRot, DimensionTransition.DO_NOTHING));
+		}
+	}
+
+	/** Listener of PlayerRespawnEvent, before every other: loads the saved data into the new player. */
+	public static void onRespawn(HistoryRuntime runtime, PlayerEvent.PlayerRespawnEvent event) {
+		Reload reload = runtime.reloading;
+		if (reload != null && !reload.loaded && event.getEntity() instanceof ServerPlayer fresh
+				&& fresh.getUUID().equals(reload.old.getUUID())) {
+			load(fresh, reload);
+		}
+	}
+
+	private static void load(ServerPlayer fresh, Reload reload) {
+		reload.loaded = true;
+		CompoundTag saved = reload.saved;
+		GameType mode = fresh.gameMode.getGameModeForPlayer();
+
+		// the respawn copied these from the old player; a load only adds to them
+		for (MobEffectInstance effect : List.copyOf(fresh.getActiveEffects())) {
+			fresh.removeEffectNoUpdate(effect.getEffect());
+			effect.getEffect().value().removeAttributeModifiers(fresh.getAttributes());
+			fresh.connection.send(new ClientboundRemoveMobEffectPacket(fresh.getId(), effect.getEffect()));
+		}
+		for (Holder<Attribute> attribute : BuiltInRegistries.ATTRIBUTE.holders().toList()) {
+			if (fresh.getAttributes().hasAttribute(attribute)) {
+				AttributeInstance instance = fresh.getAttributes().getInstance(attribute);
+				if (instance != null) {
+					instance.removeModifiers();
+				}
+			}
+		}
+		CompoundTag attachments = saved.contains(AttachmentHolder.ATTACHMENTS_NBT_KEY, Tag.TAG_COMPOUND)
+				? saved.getCompound(AttachmentHolder.ATTACHMENTS_NBT_KEY) : null;
+		// only the removal: the load below reads every attachment the saved data names
+		AttachmentRestore.removeAbsent(fresh, fresh.serializeAttachments(fresh.registryAccess()), attachments);
+
+		fresh.load(saved);
+
+		// the game mode is not rewound; abilities saved under another mode would contradict it
+		if (!saved.contains("playerGameType", Tag.TAG_ANY_NUMERIC) || saved.getInt("playerGameType") != mode.getId()) {
+			mode.updatePlayerAbilities(fresh.getAbilities());
+		}
+		fresh.onUpdateAbilities();
+
+		fresh.connection.teleport(fresh.getX(), fresh.getY(), fresh.getZ(), fresh.getYRot(), fresh.getXRot());
+		fresh.resetSentInfo();
+		fresh.connection.send(new ClientboundSetExperiencePacket(fresh.experienceProgress, fresh.totalExperience,
+				fresh.experienceLevel));
+		for (MobEffectInstance effect : fresh.getActiveEffects()) {
+			fresh.connection.send(new ClientboundUpdateMobEffectPacket(fresh.getId(), effect, false));
+		}
+		fresh.connection.send(new ClientboundUpdateAttributesPacket(fresh.getId(),
+				fresh.getAttributes().getSyncableAttributes()));
+		fresh.inventoryMenu.broadcastFullState();
+		fresh.connection.send(new ClientboundSetCarriedItemPacket(fresh.getInventory().selected));
+		// the respawn sent the copied attachments just before; the watchers got them when he was added
+		for (AttachmentType<?> type : AttachmentSync.SYNCED_ATTACHMENT_TYPES) {
+			if (fresh.hasData(type)) {
+				fresh.syncData(type);
+			}
+		}
+
+		if (reload.session != null && reload.request != null) {
+			for (HistoryParticipant participant : HistoryParticipants.all()) {
+				try {
+					participant.afterPlayerRestored(fresh, reload.session, reload.request);
+				}
+				catch (RuntimeException exception) {
+					LOGGER.error("World history: participant {} failed after a player was restored", participant.id(),
+							exception);
+				}
+			}
+		}
+	}
+}

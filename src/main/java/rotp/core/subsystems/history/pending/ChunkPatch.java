@@ -1,0 +1,240 @@
+package rotp.core.subsystems.history.pending;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.UUID;
+
+import javax.annotation.Nullable;
+
+import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
+import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
+import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
+
+import rotp.core.subsystems.history.apply.AttachmentRestore;
+import rotp.core.subsystems.history.apply.BlockWork;
+import rotp.core.subsystems.history.image.ChunkImage;
+import rotp.core.subsystems.history.image.Sampler;
+import rotp.core.subsystems.history.image.TagBytes;
+import rotp.core.subsystems.history.journal.BlockJournal;
+import rotp.core.subsystems.history.journal.ChunkPage;
+
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.HolderGetter;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.NbtUtils;
+import net.minecraft.nbt.Tag;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.LevelChunk;
+
+/**
+ * What a committed whole-world rewind still owes a chunk that was not loaded: the blocks, block entities and
+ * attachments it had at the mark. Saved with the world and applied when the chunk next loads.
+ */
+public final class ChunkPatch {
+	public final long sequence;
+	/** The session that rewound; while it is open it must not take the patch for a change. */
+	@Nullable public final UUID session;
+	private final int minY;
+	private int[] positions;
+	private BlockState[] states;
+	private final List<CompoundTag> blockEntities;
+	/** Whether {@link #attachments} is what the chunk shall have (null: none), or attachments are left alone. */
+	private boolean attachmentsKnown;
+	@Nullable private CompoundTag attachments;
+
+	private ChunkPatch(long sequence, @Nullable UUID session, int minY, int[] positions, BlockState[] states,
+			List<CompoundTag> blockEntities, boolean attachmentsKnown, @Nullable CompoundTag attachments) {
+		this.sequence = sequence;
+		this.session = session;
+		this.minY = minY;
+		this.positions = positions;
+		this.states = states;
+		this.blockEntities = blockEntities;
+		this.attachmentsKnown = attachmentsKnown;
+		this.attachments = attachments;
+	}
+
+	public static ChunkPatch of(long sequence, UUID session, int minY, @Nullable ChunkPage page, @Nullable ChunkImage image) {
+		int count = page != null ? page.size() : 0;
+		int[] positions = new int[count];
+		BlockState[] states = new BlockState[count];
+		if (page != null) {
+			int index = 0;
+			for (Int2ObjectMap.Entry<BlockState> record : page.entries()) {
+				positions[index] = record.getIntKey();
+				states[index++] = record.getValue();
+			}
+		}
+		List<CompoundTag> blockEntities = new ArrayList<>();
+		CompoundTag attachments = null;
+		if (image != null) {
+			for (Long2ObjectMap.Entry<TagBytes> entry : image.blockEntities.long2ObjectEntrySet()) {
+				blockEntities.add(entry.getValue().decode());
+			}
+			attachments = image.attachments != null ? image.attachments.decode() : null;
+		}
+		return new ChunkPatch(sequence, session, minY, positions, states, blockEntities, true, attachments);
+	}
+
+	/**
+	 * Takes over what an older patch of the same chunk, not yet applied, holds and this one does not. This one goes
+	 * back at least as far, so where both speak this one is right.
+	 */
+	public void fillFrom(ChunkPatch older) {
+		if (older.positions.length > 0) {
+			IntOpenHashSet own = new IntOpenHashSet(positions);
+			List<Integer> extra = new ArrayList<>();
+			for (int index = 0; index < older.positions.length; index++) {
+				if (!own.contains(older.positions[index])) {
+					extra.add(index);
+				}
+			}
+			if (!extra.isEmpty()) {
+				int[] mergedPositions = Arrays.copyOf(positions, positions.length + extra.size());
+				BlockState[] mergedStates = Arrays.copyOf(states, states.length + extra.size());
+				int at = positions.length;
+				for (int index : extra) {
+					mergedPositions[at] = older.positions[index];
+					mergedStates[at++] = older.states[index];
+				}
+				positions = mergedPositions;
+				states = mergedStates;
+			}
+		}
+		if (!older.blockEntities.isEmpty()) {
+			LongOpenHashSet own = new LongOpenHashSet();
+			for (CompoundTag blockEntity : blockEntities) {
+				own.add(BlockEntity.getPosFromTag(blockEntity).asLong());
+			}
+			for (CompoundTag blockEntity : older.blockEntities) {
+				if (!own.contains(BlockEntity.getPosFromTag(blockEntity).asLong())) {
+					blockEntities.add(blockEntity);
+				}
+			}
+		}
+		if (!attachmentsKnown && older.attachmentsKnown) {
+			attachmentsKnown = true;
+			attachments = older.attachments;
+		}
+	}
+
+	public boolean isEmpty() {
+		return positions.length == 0 && blockEntities.isEmpty() && !attachmentsKnown;
+	}
+
+	public int blocks() {
+		return positions.length;
+	}
+
+	/**
+	 * Writes the patch into its chunk while the chunk loads: only the chunk itself is touched, no neighbour is read.
+	 *
+	 * @param writer the journal of the session that rewound, if it is still open
+	 */
+	public void apply(ServerLevel level, LevelChunk chunk, @Nullable BlockJournal.Source writer) {
+		HolderLookup.Provider registries = level.registryAccess();
+		List<BlockPos> restored = new ArrayList<>();
+		for (int index = 0; index < positions.length; index++) {
+			BlockPos pos = ChunkPage.unpack(positions[index], chunk.getPos(), minY);
+			if (!level.isOutsideBuildHeight(pos) && BlockWork.write(level, chunk, pos, states[index], writer, null, false)) {
+				restored.add(pos);
+			}
+		}
+		for (CompoundTag blockEntity : blockEntities) {
+			BlockPos pos = BlockEntity.getPosFromTag(blockEntity);
+			if (!blockEntity.equals(chunk.getBlockEntityNbtForSaving(pos, registries))) {
+				BlockWork.replaceBlockEntity(chunk, pos, blockEntity, registries);
+			}
+		}
+		if (attachmentsKnown) {
+			AttachmentRestore.restore(chunk, Sampler.chunkAttachments(chunk, registries), attachments,
+					saved -> chunk.readAttachmentsFromNBT(registries, saved), Sampler.PATCH_STAMP_ID::equals);
+		}
+		BlockWork.wakeInChunk(level, restored, chunk);
+		chunk.setUnsaved(true);
+	}
+
+	public CompoundTag save() {
+		CompoundTag tag = new CompoundTag();
+		tag.putLong("seq", sequence);
+		if (session != null) {
+			tag.putUUID("session", session);
+		}
+		tag.putInt("minY", minY);
+		Object2IntOpenHashMap<BlockState> indices = new Object2IntOpenHashMap<>();
+		indices.defaultReturnValue(-1);
+		ListTag palette = new ListTag();
+		int[] index = new int[positions.length];
+		for (int at = 0; at < positions.length; at++) {
+			int known = indices.getInt(states[at]);
+			if (known < 0) {
+				known = palette.size();
+				indices.put(states[at], known);
+				palette.add(NbtUtils.writeBlockState(states[at]));
+			}
+			index[at] = known;
+		}
+		tag.put("palette", palette);
+		tag.putIntArray("pos", positions);
+		tag.putIntArray("idx", index);
+		ListTag saved = new ListTag();
+		saved.addAll(blockEntities);
+		tag.put("bes", saved);
+		tag.putBoolean("attKnown", attachmentsKnown);
+		if (attachments != null) {
+			tag.put("att", attachments);
+		}
+		return tag;
+	}
+
+	public static ChunkPatch load(CompoundTag tag, HolderGetter<Block> blocks) {
+		ListTag palette = tag.getList("palette", Tag.TAG_COMPOUND);
+		BlockState[] known = new BlockState[palette.size()];
+		for (int at = 0; at < known.length; at++) {
+			known[at] = NbtUtils.readBlockState(blocks, palette.getCompound(at));
+		}
+		int[] positions = tag.getIntArray("pos");
+		int[] index = tag.getIntArray("idx");
+		int count = Math.min(positions.length, index.length);
+		List<Integer> usable = new ArrayList<>(count);
+		for (int at = 0; at < count; at++) {
+			if (index[at] >= 0 && index[at] < known.length) {
+				usable.add(at);
+			}
+		}
+		int[] keptPositions = new int[usable.size()];
+		BlockState[] states = new BlockState[usable.size()];
+		for (int at = 0; at < keptPositions.length; at++) {
+			keptPositions[at] = positions[usable.get(at)];
+			states[at] = known[index[usable.get(at)]];
+		}
+		List<CompoundTag> blockEntities = new ArrayList<>();
+		ListTag saved = tag.getList("bes", Tag.TAG_COMPOUND);
+		for (int at = 0; at < saved.size(); at++) {
+			blockEntities.add(saved.getCompound(at));
+		}
+		return new ChunkPatch(tag.getLong("seq"), tag.hasUUID("session") ? tag.getUUID("session") : null,
+				tag.getInt("minY"), keptPositions, states, blockEntities, tag.getBoolean("attKnown"),
+				tag.contains("att", Tag.TAG_COMPOUND) ? tag.getCompound("att") : null);
+	}
+
+	/** An estimate of the saved size, for the store's cap. */
+	public long size() {
+		long size = 64L + positions.length * 8L;
+		for (CompoundTag blockEntity : blockEntities) {
+			size += blockEntity.sizeInBytes();
+		}
+		if (attachments != null) {
+			size += attachments.sizeInBytes();
+		}
+		return size;
+	}
+}
