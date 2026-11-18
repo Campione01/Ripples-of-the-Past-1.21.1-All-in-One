@@ -782,6 +782,7 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 					pos = collideNextPos(pos);
 				}
 				pos = limitStrikeFlight(user, pos);
+				pos = keepInTickingChunk(user, pos);
 				setPos(pos.x, pos.y, pos.z);
 				defaultRotation(user);
 				curAction = standAction.getAction();
@@ -835,6 +836,19 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 			return pos;
 		}
 		return userPos.add(current.add(step.normalize().scale(speed)));
+	}
+
+	/*
+	 * At the edge of a lone user's ticking area his place beside him may lie in a chunk that does not tick entities. A
+	 * Stand set there never ticks, so it stays his summoned Stand and never acts on a key; bringAlongIfLeftBehind put it
+	 * back beside him, into the same chunk. It stands on him instead, where it ticks.
+	 */
+	private Vec3 keepInTickingChunk(LivingEntity user, Vec3 pos) {
+		if (level() instanceof ServerLevel serverLevel && !serverLevel.isPositionEntityTicking(BlockPos.containing(pos))
+				&& serverLevel.isPositionEntityTicking(user.blockPosition())) {
+			return user.position();
+		}
+		return pos;
 	}
 
 	public Vec3 collideNextPos(Vec3 pos) {

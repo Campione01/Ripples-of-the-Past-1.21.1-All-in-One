@@ -311,6 +311,7 @@ public class StandSkinsLoader implements PreparableReloadListener {
 		private float[] scale;
 		private boolean surfaceTranslucency = true;
 		private float[] headLookLimit;
+			private Boolean drawsAura;
 		private List<String> authors = List.of();
 		private Optional<ResourceLocation> storyPart = Optional.empty();
 		private Map<ResourceLocation, LayerDefinition> models;
@@ -345,6 +346,7 @@ public class StandSkinsLoader implements PreparableReloadListener {
 			if (scale != null && scale.length >= 2) skin.withScale(scale[0], scale[1]);
 			skin.withSurfaceTranslucency(surfaceTranslucency);
 			skin.withHeadLookLimit(headLookLimit);
+			skin.withDrawsAura(drawsAura);
 			skin.withAuthors(authors);
 			if (soundEvents != null) skin.withSoundEvents(soundEvents);
 			if (soundFiles != null) skin.withSounds(soundFiles.entrySet().stream().collect(Collectors.toMap(
@@ -359,6 +361,7 @@ public class StandSkinsLoader implements PreparableReloadListener {
 		ResourceLocation.CODEC.decode(JsonOps.INSTANCE, skinInfoJson.get("stand_type")).ifSuccess(res -> builder.standId = res.getFirst());
 		builder.surfaceTranslucency = StandSkin.surfaceTranslucencyFrom(skinInfoJson);
 		builder.headLookLimit = StandSkin.headLookLimitFrom(skinInfoJson);
+		builder.drawsAura = StandSkin.drawsAuraFrom(skinInfoJson);
 		builder.authors = StandSkin.authorsFrom(skinInfoJson);
 		if (skinInfoJson.has("color")) {
 			builder.uiColor = OptionalInt.of(0xff000000 | JSONUtil.parseColor(skinInfoJson.get("color")));

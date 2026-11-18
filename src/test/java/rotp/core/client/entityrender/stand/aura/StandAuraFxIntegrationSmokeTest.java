@@ -15,6 +15,7 @@ public final class StandAuraFxIntegrationSmokeTest {
         verifyModeAndSanitization();
         verifyPersistence();
         verifyIdentityQueue();
+        verifySkinOptOut();
         verifyProductionWiring(Path.of(requiredProperty(
                 "standAuraProjectDir")));
         System.out.println(
@@ -116,6 +117,25 @@ public final class StandAuraFxIntegrationSmokeTest {
         queue.clear();
         check(queue.sizeForTest() == 0,
                 "frame request leaked after cleanup");
+    }
+
+    private static void verifySkinOptOut() {
+        StandAuraRenderRequests.Decision wanted =
+                new StandAuraRenderRequests.Decision(true, 0x123456);
+        StandAuraRenderRequests.Decision kept =
+                StandAuraRenderRequests.withSkinOptOut(wanted, true);
+        check(kept.render() && kept.color() == 0x123456,
+                "a skin that draws an aura lost its decision");
+        StandAuraRenderRequests.Decision refused =
+                StandAuraRenderRequests.withSkinOptOut(wanted, false);
+        check(!refused.render() && refused.color() == null,
+                "a skin with no aura still got a ring");
+        check(!StandAuraRenderRequests.withSkinOptOut(
+                        new StandAuraRenderRequests.Decision(false, null),
+                        true).render(),
+                "the opt-out gate turned an aura on");
+        check(!StandAuraRenderRequests.decisionFor(null, false).render(),
+                "a skin with no aura drew one for an unqueued entity");
     }
 
     private static void verifyPersistence() throws Exception {
@@ -337,6 +357,7 @@ public final class StandAuraFxIntegrationSmokeTest {
         require(screen, "settings.standAura.enabled");
         require(layer, "state.visualContext.effectiveAlpha()");
         require(layer, "ModRenderTypes.standTranslucent(texture)");
+        require(layer, "state.skin == null || state.skin.drawsAura()");
         require(compositor, "EntityMaskPostEffect.register(");
         requireOrder(
                 compositor,

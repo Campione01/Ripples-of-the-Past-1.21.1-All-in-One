@@ -59,7 +59,8 @@ public final class StandAuraLayer<
         }
 
         StandAuraRenderRequests.Decision decision =
-                StandAuraRenderRequests.decisionFor(entity);
+                StandAuraRenderRequests.decisionFor(entity,
+                        state.skin == null || state.skin.drawsAura());
         if (!decision.render()) {
             return;
         }

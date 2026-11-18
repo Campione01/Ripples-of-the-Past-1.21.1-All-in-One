@@ -39,6 +39,16 @@ public final class StandSkinFormatSmokeTest {
 		check(StandSkin.surfaceTranslucencyFrom(info),
 				"an explicit opt-in must stay on");
 
+		// a Stand with no visible body (Achtung Baby) must be able to refuse the aura; every other skin keeps it
+		com.google.gson.JsonObject noAura = new com.google.gson.JsonObject();
+		check(StandSkin.drawsAuraFrom(noAura) == null, "a skin that says nothing about the aura must leave it to the default");
+		noAura.addProperty("aura", false);
+		check(Boolean.FALSE.equals(StandSkin.drawsAuraFrom(noAura)), "\"aura\": false must switch the aura off");
+		noAura.addProperty("aura", true);
+		check(Boolean.TRUE.equals(StandSkin.drawsAuraFrom(noAura)), "\"aura\": true must keep the aura on");
+		noAura.addProperty("aura", "false");
+		check(StandSkin.drawsAuraFrom(noAura) == null, "an aura flag that is no boolean must not refuse the aura");
+
 		// the Echoes author's request: credit in skin.json, and a skin with none shows nothing
 		check(StandSkin.authorsFrom(info).isEmpty(), "a skin that names no authors must have none");
 		com.google.gson.JsonObject credited = com.google.gson.JsonParser.parseString(

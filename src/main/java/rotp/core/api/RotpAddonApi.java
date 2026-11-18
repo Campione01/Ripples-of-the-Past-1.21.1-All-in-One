@@ -161,6 +161,9 @@ public final class RotpAddonApi {
 					"client_sky_presentation_providers_v1";
 	public static final String FEATURE_CLIENT_SKY_RENDERERS_V1 =
 			"client_sky_renderers_v1";
+	/** ClientStarFields: a provider replaces the night sky's star mesh (position, size, roll and ARGB colour per star). */
+	public static final String FEATURE_CLIENT_STAR_FIELDS_V1 =
+			"client_star_fields_v1";
 	/**
 	 * Time stops and blinks tuned to their own 1.16 values: TimeStopBlinkAbility base costs and
 	 * blink sound, TimeStopAbility#shortensChargeAtResolveFour, TimeStopLearning#onBlinkPunchTimeSkip.
@@ -485,6 +488,7 @@ public final class RotpAddonApi {
 			FEATURE_LIVING_ENTITY_MATERIAL_TINT_POLICIES_V1,
 			FEATURE_CLIENT_SKY_PRESENTATION_PROVIDERS_V1,
 			FEATURE_CLIENT_SKY_RENDERERS_V1,
+			FEATURE_CLIENT_STAR_FIELDS_V1,
 			FEATURE_TIME_STOP_ABILITY_TUNING_V1,
 			FEATURE_STAND_ATTACKER_RESOLVE_TIERS_V1,
 			FEATURE_ENTITY_ACTION_HOOKS_V1,

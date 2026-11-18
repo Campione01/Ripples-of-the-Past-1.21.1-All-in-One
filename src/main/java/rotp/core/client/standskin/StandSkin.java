@@ -59,6 +59,7 @@ public class StandSkin {
 	protected float[] renderScale;
 	private boolean surfaceTranslucency = true;
 	@Nullable private float[] headLookLimit;
+	@Nullable private Boolean drawsAura;
 	private List<String> authors = List.of();
 
 	protected Map<ResourceLocation, WeighedSoundEvents> soundEvents = new HashMap<>();
@@ -123,6 +124,27 @@ public class StandSkin {
 	 */
 	public static boolean surfaceTranslucencyFrom(com.google.gson.JsonObject skinInfo) {
 		return !skinInfo.has("surface_translucency") || skinInfo.get("surface_translucency").getAsBoolean();
+	}
+
+	protected void withDrawsAura(@Nullable Boolean drawsAura) {
+		this.drawsAura = drawsAura;
+	}
+
+	/** False for a skin whose Stand has no visible body: the aura mask would draw its silhouette in solid white for every viewer. A skin that says nothing takes the default skin's. */
+	public boolean drawsAura() {
+		if (drawsAura != null) {
+			return drawsAura;
+		}
+		return this == defaultSkin || defaultSkin == null || defaultSkin.drawsAura == null || defaultSkin.drawsAura;
+	}
+
+	/** "aura": false in skin.json; null when the skin says nothing or says something that is no boolean. */
+	@Nullable
+	public static Boolean drawsAuraFrom(com.google.gson.JsonObject skinInfo) {
+		if (skinInfo.get("aura") instanceof com.google.gson.JsonPrimitive flag && flag.isBoolean()) {
+			return flag.getAsBoolean();
+		}
+		return null;
 	}
 
 	protected void withHeadLookLimit(@Nullable float[] limit) {
