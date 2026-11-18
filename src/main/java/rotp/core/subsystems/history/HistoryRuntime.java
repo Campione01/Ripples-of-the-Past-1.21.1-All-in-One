@@ -1,0 +1,536 @@
+package rotp.core.subsystems.history;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+
+import javax.annotation.Nullable;
+
+import org.slf4j.Logger;
+
+import com.mojang.logging.LogUtils;
+
+import rotp.core.api.history.HistoryCloseReason;
+import rotp.core.api.history.HistoryRefusal;
+import rotp.core.api.history.HistorySession;
+import rotp.core.api.history.OpenResult;
+import rotp.core.api.history.RangedMarkRequest;
+import rotp.core.api.history.RangedMarkSession;
+import rotp.core.api.history.WholeWorldRequest;
+import rotp.core.api.history.WholeWorldSession;
+import rotp.core.api.history.event.HistorySessionClosedEvent;
+import rotp.core.subsystems.history.apply.PlayerWork;
+import rotp.core.subsystems.history.image.EntityImage;
+import rotp.core.subsystems.history.journal.BlockJournal;
+import rotp.core.subsystems.history.journal.SavedDataJournal;
+import rotp.core.subsystems.history.pending.PendingStore;
+import rotp.core.subsystems.history.pending.PendingWork;
+import rotp.core.subsystems.history.session.AbstractSession;
+import rotp.core.subsystems.history.session.EntityLedger;
+import rotp.core.subsystems.history.session.RangedMarkSessionImpl;
+import rotp.core.subsystems.history.session.WholeWorldSessionImpl;
+import rotp.core.subsystems.history.world.InMemoryEntities;
+import rotp.core.subsystems.timestop.TimeStopState;
+
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.saveddata.SavedData;
+import net.minecraft.world.level.storage.DimensionDataStorage;
+import net.neoforged.neoforge.common.NeoForge;
+
+/**
+ * The world-history service of one running server: its open sessions, its safe point, and what a rewind in progress
+ * needs from the event handlers. It exists from the server's start to its stop and holds nothing of the server's
+ * world while no session is open. Server thread only.
+ */
+public final class HistoryRuntime implements SavedDataJournal.Listener {
+	private static final Logger LOGGER = LogUtils.getLogger();
+
+	@Nullable private static volatile HistoryRuntime current;
+	/** Whether any session is open. Read by the event handlers before anything else. */
+	public static volatile boolean anySession;
+	/** Whether a rewind is stopping entities that nobody asked for from joining. */
+	public static volatile boolean guardingJoins;
+
+	public final MinecraftServer server;
+	private final List<WholeWorldSessionImpl> wholeWorld = new ArrayList<>();
+	private final List<RangedMarkSessionImpl> ranged = new ArrayList<>();
+	private final ArrayDeque<Runnable> safePointWork = new ArrayDeque<>();
+	private boolean atSafePoint;
+	private int safePointSerial;
+	private boolean applying;
+	private final List<Runnable> afterApply = new ArrayList<>();
+	private final Set<Entity> expectedJoins = Collections.newSetFromMap(new IdentityHashMap<>());
+	/** The player reload in flight; the respawn listeners read it. */
+	@Nullable public PlayerWork.Reload reloading;
+	/** Saved data names whose mod was seen to hold the object: never replaced again in this run. */
+	private final Set<String> heldSavedData = Collections.synchronizedSet(new HashSet<>());
+	private final Set<UUID> pendingLogins = new LinkedHashSet<>();
+	private boolean budgetCheck;
+	private int ticks;
+
+	private HistoryRuntime(MinecraftServer server) {
+		this.server = server;
+	}
+
+	// ---- life
+
+	public static void serverStarting(MinecraftServer server) {
+		HistoryRuntime runtime = new HistoryRuntime(server);
+		current = runtime;
+		reset();
+		SavedDataJournal.setListener(runtime);
+	}
+
+	/** Nothing of a stopped server stays reachable from here. */
+	public static void serverStopped(MinecraftServer server) {
+		HistoryRuntime runtime = current;
+		if (runtime != null && runtime.server == server) {
+			current = null;
+			reset();
+			SavedDataJournal.setListener(null);
+		}
+	}
+
+	private static void reset() {
+		BlockJournal.clear();
+		BlockJournal.generating = 0;
+		EntityLedger.generated = 0;
+		SavedDataJournal.active = false;
+		PendingStore.clearFlags();
+		anySession = false;
+		guardingJoins = false;
+	}
+
+	/** The runtime of the running server, on its thread; null for any other server, thread or time. */
+	@Nullable
+	public static HistoryRuntime of(@Nullable MinecraftServer server) {
+		HistoryRuntime runtime = current;
+		return runtime != null && runtime.server == server && server.isSameThread() && server.isRunning() ? runtime : null;
+	}
+
+	/** For the event handlers, which already know their thread and server. */
+	@Nullable
+	public static HistoryRuntime current() {
+		return current;
+	}
+
+	public void serverStopping() {
+		for (AbstractSession session : sessions()) {
+			close(session, HistoryCloseReason.SERVER_STOPPING);
+		}
+		safePointWork.clear();
+		pendingLogins.clear();
+	}
+
+	// ---- sessions
+
+	private List<AbstractSession> sessions() {
+		List<AbstractSession> all = new ArrayList<>(wholeWorld.size() + ranged.size());
+		all.addAll(wholeWorld);
+		all.addAll(ranged);
+		return all;
+	}
+
+	public List<HistorySession> openSessions() {
+		return List.copyOf(sessions());
+	}
+
+	public List<WholeWorldSessionImpl> wholeWorldSessions() {
+		return wholeWorld;
+	}
+
+	public Optional<HistorySession> find(UUID id) {
+		for (AbstractSession session : sessions()) {
+			if (session.id().equals(id)) {
+				return Optional.of(session);
+			}
+		}
+		return Optional.empty();
+	}
+
+	@Nullable
+	public BlockJournal.Source journalOf(UUID sessionId) {
+		for (AbstractSession session : sessions()) {
+			if (session.id().equals(sessionId)) {
+				return session;
+			}
+		}
+		return null;
+	}
+
+	public HistoryRefusal canOpenWholeWorld() {
+		if (!HistorySettings.wholeWorldEnabled()) {
+			return HistoryRefusal.DISABLED;
+		}
+		if (wholeWorld.size() >= HistorySettings.maxSessions()) {
+			return HistoryRefusal.SESSION_LIMIT;
+		}
+		if (wholeWorldBytes() >= HistorySettings.maxMemoryBytes()) {
+			return HistoryRefusal.BUDGET;
+		}
+		int entities = 0;
+		for (ServerLevel level : server.getAllLevels()) {
+			entities += InMemoryEntities.count(level);
+		}
+		return entities > HistorySettings.maxEntitiesAtMark() ? HistoryRefusal.ENTITY_LIMIT : HistoryRefusal.NONE;
+	}
+
+	public OpenResult<WholeWorldSession> openWholeWorld(WholeWorldRequest request) {
+		HistoryRefusal refusal = canOpenWholeWorld();
+		if (refusal != HistoryRefusal.NONE) {
+			return OpenResult.refused(refusal);
+		}
+		WholeWorldSessionImpl session = new WholeWorldSessionImpl(this, request);
+		wholeWorld.add(session);
+		refreshFlags();
+		return OpenResult.opened(session);
+	}
+
+	public OpenResult<RangedMarkSession> openRangedMark(ServerLevel level, RangedMarkRequest request) {
+		RangedMarkSessionImpl session = new RangedMarkSessionImpl(this, level, request);
+		ranged.add(session);
+		BlockJournal.add(session);
+		refreshFlags();
+		return OpenResult.opened(session);
+	}
+
+	public void close(AbstractSession session, HistoryCloseReason reason) {
+		if (session.state() == HistorySession.State.CLOSED) {
+			return;
+		}
+		if (applying) {
+			// a rewind is writing from this session's data, or into another session's journal
+			afterApply.add(() -> close(session, reason));
+			return;
+		}
+		wholeWorld.remove(session);
+		ranged.remove(session);
+		BlockJournal.remove(session);
+		session.closed(reason);
+		refreshFlags();
+		try {
+			NeoForge.EVENT_BUS.post(new HistorySessionClosedEvent(server, session, reason));
+		}
+		catch (RuntimeException exception) {
+			LOGGER.error("World history: a listener failed when session {} of {} closed", session.id(), session.source(),
+					exception);
+		}
+	}
+
+	/** Closes every whole-world session: the world passed a point no rewind may cross. */
+	public int barrier(ResourceLocation cause) {
+		List<WholeWorldSessionImpl> open = List.copyOf(wholeWorld);
+		for (WholeWorldSessionImpl session : open) {
+			close(session, HistoryCloseReason.BARRIER);
+		}
+		if (!open.isEmpty()) {
+			LOGGER.info("World history: {} closed {} whole-world session(s)", cause, open.size());
+		}
+		return open.size();
+	}
+
+	/** After a session rewound: a mark set later lies in a future that is gone. */
+	public void closeMarksAfter(AbstractSession rewound) {
+		for (AbstractSession session : sessions()) {
+			if (session != rewound && session.markGameTime() > rewound.markGameTime()) {
+				close(session, HistoryCloseReason.MARK_UNDONE);
+			}
+		}
+	}
+
+	private void refreshFlags() {
+		anySession = !wholeWorld.isEmpty() || !ranged.isEmpty();
+		SavedDataJournal.active = !wholeWorld.isEmpty();
+	}
+
+	public long wholeWorldBytes() {
+		long bytes = 0L;
+		for (WholeWorldSessionImpl session : wholeWorld) {
+			bytes += session.bytes();
+		}
+		return bytes;
+	}
+
+	public void wentOverBudget(AbstractSession session) {
+		budgetCheck = true;
+	}
+
+	// ---- the tick's end
+
+	public void tickEnd() {
+		BlockJournal.generating = 0;
+		EntityLedger.generated = 0;
+		ticks++;
+		for (WholeWorldSessionImpl session : List.copyOf(wholeWorld)) {
+			if (session.state() == HistorySession.State.OPENING) {
+				mark(session);
+			}
+		}
+		if (budgetCheck) {
+			budgetCheck = false;
+			for (AbstractSession session : sessions()) {
+				if (session.overBudget()) {
+					close(session, HistoryCloseReason.BUDGET);
+				}
+			}
+		}
+		if (!pendingLogins.isEmpty()) {
+			servePendingLogins();
+		}
+		if (PendingStore.anyPatch && ticks % 20 == 0) {
+			PendingWork.relieve(server);
+		}
+		if (safePointWork.isEmpty()) {
+			return;
+		}
+		atSafePoint = true;
+		try {
+			Runnable work;
+			while ((work = safePointWork.poll()) != null) {
+				safePointSerial++;
+				try {
+					work.run();
+				}
+				catch (RuntimeException exception) {
+					LOGGER.error("World history: work queued for the safe point failed", exception);
+				}
+			}
+		}
+		finally {
+			atSafePoint = false;
+		}
+	}
+
+	private void mark(WholeWorldSessionImpl session) {
+		long start = System.nanoTime();
+		try {
+			session.sample(server);
+		}
+		catch (RuntimeException exception) {
+			LOGGER.error("World history: the mark of session {} of {} failed", session.id(), session.source(), exception);
+			close(session, HistoryCloseReason.FAILED);
+			return;
+		}
+		if (session.overBudget()) {
+			close(session, HistoryCloseReason.BUDGET);
+			return;
+		}
+		BlockJournal.add(session);
+		LOGGER.debug("World history: session {} of {} marked in {} ms: {}", session.id(), session.source(),
+				(System.nanoTime() - start) / 1_000_000L, session.usage());
+	}
+
+	public void runAtSafePoint(Runnable work) {
+		safePointWork.add(work);
+	}
+
+	public boolean atSafePoint() {
+		return atSafePoint;
+	}
+
+	public int safePointSerial() {
+		return safePointSerial;
+	}
+
+	// ---- a rewind in progress
+
+	public boolean applying() {
+		return applying;
+	}
+
+	public void beginApply() {
+		applying = true;
+	}
+
+	public void endApply() {
+		applying = false;
+		guardJoins(false);
+		if (!afterApply.isEmpty()) {
+			List<Runnable> deferred = List.copyOf(afterApply);
+			afterApply.clear();
+			deferred.forEach(Runnable::run);
+		}
+	}
+
+	/**
+	 * While on, an entity that joins a level without the rewind having asked for it is stopped: the drops of a removed
+	 * container cart, the experience of nothing. Players, entities read from a chunk and a new chunk's own entities
+	 * are never stopped.
+	 */
+	public void guardJoins(boolean on) {
+		guardingJoins = on;
+		if (!on) {
+			expectedJoins.clear();
+		}
+	}
+
+	public void expectJoin(Entity entity) {
+		expectedJoins.add(entity);
+	}
+
+	public boolean stopsJoin(Entity entity, boolean fromDisk) {
+		return guardingJoins && !fromDisk && EntityLedger.generated == 0 && !(entity instanceof ServerPlayer)
+				&& !expectedJoins.contains(entity);
+	}
+
+	// ---- what the event handlers pass on
+
+	public void chunkLoaded(ServerLevel level, LevelChunk chunk) {
+		for (WholeWorldSessionImpl session : wholeWorld) {
+			session.chunkLoaded(level, chunk);
+		}
+		for (RangedMarkSessionImpl session : ranged) {
+			session.chunkLoaded(level, chunk);
+		}
+	}
+
+	public void chunkUnloaded(ServerLevel level, LevelChunk chunk) {
+		for (WholeWorldSessionImpl session : wholeWorld) {
+			session.chunkUnloaded(level, chunk);
+		}
+	}
+
+	public void entityJoined(Entity entity, boolean fromDisk) {
+		for (WholeWorldSessionImpl session : wholeWorld) {
+			session.entityJoined(entity, fromDisk);
+		}
+	}
+
+	public void entityLeft(Entity entity) {
+		for (WholeWorldSessionImpl session : wholeWorld) {
+			session.entityLeft(entity);
+		}
+	}
+
+	public void playerLoggedIn(ServerPlayer player) {
+		if (PendingStore.anyPlayer) {
+			PendingStore store = PendingStore.existingGlobal(server);
+			if (store != null && store.player(player.getUUID()) != null) {
+				// he is put back first, at this tick's end; the sessions sample him then
+				pendingLogins.add(player.getUUID());
+				return;
+			}
+		}
+		for (WholeWorldSessionImpl session : wholeWorld) {
+			session.playerLoggedIn(player);
+		}
+	}
+
+	public void playerLoggedOut(ServerPlayer player) {
+		pendingLogins.remove(player.getUUID());
+		for (WholeWorldSessionImpl session : List.copyOf(wholeWorld)) {
+			if (session.request().closeOnOwnerLogout() && player.getUUID().equals(session.owner())) {
+				close(session, HistoryCloseReason.OWNER_LOGOUT);
+			}
+		}
+	}
+
+	public void levelUnloaded(ServerLevel level) {
+		for (WholeWorldSessionImpl session : List.copyOf(wholeWorld)) {
+			if (session.levels.containsKey(level.dimension())) {
+				close(session, HistoryCloseReason.LEVEL_UNLOADED);
+			}
+		}
+		for (RangedMarkSessionImpl session : List.copyOf(ranged)) {
+			if (session.dimension().equals(level.dimension())) {
+				close(session, HistoryCloseReason.LEVEL_UNLOADED);
+			}
+		}
+	}
+
+	// a player who was offline when the world was rewound, and logs in before the world's next save
+	private void servePendingLogins() {
+		List<UUID> logins = List.copyOf(pendingLogins);
+		pendingLogins.clear();
+		PendingStore store = PendingStore.existingGlobal(server);
+		for (UUID uuid : logins) {
+			ServerPlayer player = server.getPlayerList().getPlayer(uuid);
+			EntityImage image = store != null ? store.player(uuid) : null;
+			if (player == null) {
+				continue;
+			}
+			if (image != null) {
+				try {
+					player = PlayerWork.reload(this, player, image, null, null);
+					store.removePlayer(uuid);
+					TimeStopState.repinOrReleaseOnServer(player);
+				}
+				catch (RuntimeException exception) {
+					LOGGER.error("World history: {} could not be put back to the rewound world at his login",
+							player.getGameProfile().getName(), exception);
+				}
+			}
+			for (WholeWorldSessionImpl session : wholeWorld) {
+				session.playerLoggedIn(player);
+			}
+		}
+		PendingStore.refreshFlags(server);
+	}
+
+	// ---- world saved data
+
+	public boolean isHeldSavedData(String name) {
+		return heldSavedData.contains(name);
+	}
+
+	@Nullable
+	private ServerLevel levelOf(DimensionDataStorage storage) {
+		for (ServerLevel level : server.getAllLevels()) {
+			if (level.getDataStorage() == storage) {
+				return level;
+			}
+		}
+		return null;
+	}
+
+	@Override
+	public void firstFetch(DimensionDataStorage storage, String name, @Nullable SavedData loaded) {
+		if (wholeWorld.isEmpty() || !server.isSameThread()) {
+			return;
+		}
+		ServerLevel level = levelOf(storage);
+		SavedDataJournal.Entry entry = ((SavedDataJournal.Storage) storage).jojo_ripples$historyEntries().get(name);
+		if (level != null && entry != null) {
+			for (WholeWorldSessionImpl session : wholeWorld) {
+				session.savedDataFirstFetched(level, name, loaded, entry.fetches);
+			}
+		}
+	}
+
+	@Override
+	public void created(DimensionDataStorage storage, String name) {
+		firstFetch(storage, name, null);
+	}
+
+	@Override
+	public void retiredChanged(SavedData object, SavedDataJournal.Retired retired) {
+		if (!server.isSameThread()) {
+			server.execute(() -> retiredChanged(object, retired));
+			return;
+		}
+		SavedDataJournal.Retirable mark = (SavedDataJournal.Retirable) object;
+		if (mark.jojo_ripples$retired() != retired) {
+			return;
+		}
+		// its mod goes on with the object it holds: give that object back to the storage so that it is saved, and
+		// leave the name alone from now on
+		mark.jojo_ripples$retire(null);
+		((SavedDataJournal.Storage) retired.storage()).jojo_ripples$historyCache().put(retired.name(), object);
+		if (heldSavedData.add(retired.name())) {
+			LOGGER.warn("World history: saved data {} is held by its mod and cannot be rewound; its present state is"
+					+ " kept. Add it to savedDataDenyList in {} to silence this.", retired.name(), HistorySettings.FILE_NAME);
+		}
+	}
+}

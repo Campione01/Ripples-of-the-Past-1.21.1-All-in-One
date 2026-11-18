@@ -1,0 +1,392 @@
+package rotp.core.gametest;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+
+import rotp.core.api.history.HistoryCloseReason;
+import rotp.core.api.history.HistoryRefusal;
+import rotp.core.api.history.HistorySession;
+import rotp.core.api.history.OpenResult;
+import rotp.core.api.history.RewindRequest;
+import rotp.core.api.history.RewindSummary;
+import rotp.core.api.history.RewindTransaction;
+import rotp.core.api.history.WholeWorldRequest;
+import rotp.core.api.history.WholeWorldSession;
+import rotp.core.api.history.WorldHistory;
+import rotp.core.api.history.event.HistorySessionClosedEvent;
+import rotp.core.api.rollback.AtomicRollbackJournal;
+import rotp.core.core.JojoMod;
+import rotp.core.init.ModDataAttachmentTypes;
+import rotp.core.subsystems.history.HistoryRuntime;
+import rotp.core.subsystems.history.journal.BlockJournal;
+
+import net.minecraft.core.BlockPos;
+import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.Marker;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.animal.Cow;
+import net.minecraft.world.entity.animal.Pig;
+import net.minecraft.world.entity.decoration.ArmorStand;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.entity.BarrelBlockEntity;
+import net.minecraft.world.level.block.entity.ChestBlockEntity;
+import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.gametest.GameTestHolder;
+import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+
+/**
+ * The world-history service's whole-world session: what a rewind puts back, what it leaves, how it is taken back, and
+ * when a session opens and closes. Each test opens its session, lets the tick end (the mark is the tick's end),
+ * changes the world in the next tick, rewinds at that tick's safe point and looks at the world one tick later.
+ */
+@GameTestHolder(JojoMod.MOD_ID)
+@PrefixGameTestTemplate(false)
+public final class WorldHistoryGameTests {
+	private static final String BATCH = "jojo_ripples_world_history_";
+
+	private WorldHistoryGameTests() {}
+
+	// A broken chest drops its contents, and the rewind puts the chest back with its contents: the drops must go, or
+	// every item exists twice. A barrel filled without any block change differs only in its block entity.
+	@GameTest(template = "empty", timeoutTicks = 40, batch = BATCH + "blocks")
+	public static void blocksAndContainersReturnAndNothingIsDoubled(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		scene.floor(1);
+		BlockPos stone = scene.at(1, 1, 1);
+		BlockPos empty = scene.at(2, 1, 1);
+		BlockPos chest = scene.at(1, 1, 3);
+		BlockPos barrel = scene.at(3, 1, 3);
+		scene.level.setBlockAndUpdate(stone, Blocks.STONE.defaultBlockState());
+		scene.level.setBlockAndUpdate(chest, Blocks.CHEST.defaultBlockState());
+		scene.level.setBlockAndUpdate(barrel, Blocks.BARREL.defaultBlockState());
+		((ChestBlockEntity) scene.level.getBlockEntity(chest)).setItem(0, new ItemStack(Items.DIAMOND, 5));
+		WholeWorldSession session = scene.open("blocks");
+		helper.assertTrue(session.state() == HistorySession.State.OPENING && session.markGameTime() == -1L,
+				"a whole-world session is sampled at the end of the tick that opened it");
+
+		helper.runAfterDelay(1, () -> {
+			helper.assertTrue(session.state() == HistorySession.State.OPEN, "the mark was taken at the tick's end");
+			helper.assertTrue(session.markGameTime() == scene.level.getGameTime() - 1L,
+					"the mark is the tick the session was opened in");
+			scene.level.setBlockAndUpdate(stone, Blocks.AIR.defaultBlockState());
+			scene.level.setBlockAndUpdate(empty, Blocks.GOLD_BLOCK.defaultBlockState());
+			((ChestBlockEntity) scene.level.getBlockEntity(chest)).removeItem(0, 2);
+			scene.level.destroyBlock(chest, true);
+			((BarrelBlockEntity) scene.level.getBlockEntity(barrel)).setItem(4, new ItemStack(Items.IRON_INGOT, 9));
+			helper.assertTrue(scene.itemsAround() >= 2, "the broken chest dropped itself and its diamonds: "
+					+ scene.itemsAround());
+			helper.assertTrue(session.usage().journalledBlocks() == 3, "three blocks changed since the mark, journalled "
+					+ session.usage().journalledBlocks());
+		});
+		helper.runAfterDelay(2, () -> scene.rewind(session, RewindRequest.EVERYTHING));
+		helper.runAfterDelay(3, () -> {
+			RewindSummary summary = scene.rewound();
+			helper.assertTrue(scene.level.getBlockState(stone).is(Blocks.STONE), "the removed stone is back");
+			helper.assertTrue(scene.level.getBlockState(empty).isAir(), "the placed gold block is gone");
+			helper.assertTrue(scene.level.getBlockState(chest).is(Blocks.CHEST), "the broken chest is back");
+			ItemStack diamonds = ((ChestBlockEntity) scene.level.getBlockEntity(chest)).getItem(0);
+			helper.assertTrue(diamonds.is(Items.DIAMOND) && diamonds.getCount() == 5,
+					"the chest holds its five diamonds again, holds " + diamonds);
+			helper.assertTrue(((BarrelBlockEntity) scene.level.getBlockEntity(barrel)).isEmpty(),
+					"the barrel is empty as at the mark");
+			helper.assertTrue(scene.itemsAround() == 0, "what the chest dropped is gone with the rewind, left: "
+					+ scene.itemsAround());
+			helper.assertTrue(summary.blocksRestored() == 3, "three blocks were written back, " + summary.blocksRestored());
+			helper.assertTrue(summary.blockEntitiesRestored() == 2,
+					"the chest's and the barrel's block entities were replaced, " + summary.blockEntitiesRestored());
+			helper.assertTrue(summary.entitiesRemoved() >= 2, "the drops were removed, " + summary.entitiesRemoved());
+			helper.assertTrue(session.usage().journalledBlocks() == 0, "after its rewind the journal starts from the mark");
+			session.close();
+			helper.assertTrue(session.state() == HistorySession.State.CLOSED && session.usage().bytes() == 0L,
+					"a closed session holds nothing");
+			helper.assertTrue(!HistoryRuntime.anySession && !BlockJournal.active,
+					"with no session open the block hook is off");
+			helper.succeed();
+		});
+	}
+
+	// An entity that changed is replaced by one created from the mark's data, a dead one returns, one created since
+	// goes, and one that did not change keeps its object.
+	@GameTest(template = "empty", timeoutTicks = 40, batch = BATCH + "entities")
+	public static void entitiesAreReloadedReturnedRemovedOrLeft(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		scene.floor(2);
+		// a marker never ticks, so its saved data is the same from one tick to the next
+		Marker still = helper.spawn(EntityType.MARKER, new BlockPos(1, 2, 1));
+		Pig pig = helper.spawnWithNoFreeWill(EntityType.PIG, new BlockPos(3, 2, 1));
+		pig.setNoGravity(true);
+		pig.setNoAi(true);
+		pig.setCustomName(Component.literal("before"));
+		Vec3 pigPlace = pig.position();
+		Cow cow = helper.spawnWithNoFreeWill(EntityType.COW, new BlockPos(1, 2, 3));
+		cow.setNoGravity(true);
+		cow.setNoAi(true);
+		UUID pigId = pig.getUUID();
+		UUID cowId = cow.getUUID();
+		WholeWorldSession session = scene.open("entities");
+		List<UUID> created = new ArrayList<>();
+
+		helper.runAfterDelay(1, () -> {
+			pig.setCustomName(Component.literal("after"));
+			pig.setHealth(3.0F);
+			pig.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SPEED, 600, 1));
+			pig.setData(ModDataAttachmentTypes.TIME_STOP_PREV_NO_AI, true);
+			pig.teleportTo(pigPlace.x + 1.0, pigPlace.y + 1.0, pigPlace.z);
+			cow.remove(Entity.RemovalReason.KILLED);
+			ArmorStand late = helper.spawn(EntityType.ARMOR_STAND, new BlockPos(3, 2, 3));
+			late.setNoGravity(true);
+			ItemEntity dropped = helper.spawnItem(Items.STICK, 2.5F, 2.5F, 2.5F);
+			created.add(late.getUUID());
+			created.add(dropped.getUUID());
+		});
+		helper.runAfterDelay(2, () -> scene.rewind(session, RewindRequest.EVERYTHING));
+		helper.runAfterDelay(3, () -> {
+			RewindSummary summary = scene.rewound();
+			helper.assertTrue(scene.level.getEntity(still.getUUID()) == still && still.isAlive(),
+					"an entity that did not change keeps its object");
+			helper.assertTrue(pig.isRemoved(), "the changed pig's object was taken out");
+			Entity pigNow = scene.level.getEntity(pigId);
+			helper.assertTrue(pigNow instanceof Pig && pigNow != pig, "a pig created from the mark's data took its place");
+			Pig restored = (Pig) pigNow;
+			helper.assertTrue("before".equals(restored.getCustomName().getString()), "with the mark's name");
+			helper.assertTrue(restored.getHealth() == restored.getMaxHealth(), "the mark's health: " + restored.getHealth());
+			helper.assertTrue(!restored.hasEffect(MobEffects.MOVEMENT_SPEED), "without the effect it got later");
+			helper.assertTrue(restored.getAttribute(Attributes.MOVEMENT_SPEED).getModifiers().isEmpty(),
+					"and without that effect's attribute modifier");
+			helper.assertTrue(!restored.hasData(ModDataAttachmentTypes.TIME_STOP_PREV_NO_AI),
+					"without the attachment it got later");
+			helper.assertTrue(restored.position().distanceToSqr(pigPlace) < 1.0E-6, "at the mark's place: "
+					+ restored.position());
+			Entity cowNow = scene.level.getEntity(cowId);
+			helper.assertTrue(cowNow instanceof Cow && cowNow.isAlive(), "the cow that died after the mark lives again");
+			for (UUID uuid : created) {
+				helper.assertTrue(scene.level.getEntity(uuid) == null, "what was created after the mark is gone");
+			}
+			// other tests' entities may still be in the world, so the counts have a floor only
+			helper.assertTrue(summary.entitiesReloaded() >= 1 && summary.entitiesReturned() >= 1
+					&& summary.entitiesRemoved() >= 2 && summary.entitiesUnchanged() >= 1,
+					"at least one reloaded, one returned, two removed, one unchanged: " + summary);
+			helper.succeed();
+		});
+	}
+
+	// A player is replaced by a new player object holding the mark's data: items, health, experience, effects and
+	// their attribute modifiers, attachments, place.
+	@GameTest(template = "empty", timeoutTicks = 40, batch = BATCH + "player")
+	public static void aPlayerReturnsToTheMarkAsANewPlayerObject(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		scene.floor(2);
+		ServerPlayer player = scene.player(2.5, 2.0, 2.5);
+		UUID uuid = player.getUUID();
+		Vec3 place = player.position();
+		player.getInventory().setItem(0, new ItemStack(Items.DIAMOND, 7));
+		player.getEnderChestInventory().setItem(0, new ItemStack(Items.EMERALD, 2));
+		player.setData(ModDataAttachmentTypes.STANDS_GOT_FROM_ARROW, 3);
+		player.setHealth(18.0F);
+		int playersBefore = scene.server.getPlayerList().getPlayerCount();
+		WholeWorldSession session = scene.open("player");
+
+		helper.runAfterDelay(1, () -> {
+			player.getInventory().clearContent();
+			player.getInventory().setItem(1, new ItemStack(Items.DIRT, 3));
+			player.getEnderChestInventory().clearContent();
+			player.setData(ModDataAttachmentTypes.STANDS_GOT_FROM_ARROW, 9);
+			player.setData(ModDataAttachmentTypes.TIME_STOP_PREV_NO_AI, true);
+			player.setHealth(6.0F);
+			player.giveExperienceLevels(5);
+			player.addEffect(new MobEffectInstance(MobEffects.DAMAGE_BOOST, 600, 1));
+			player.teleportTo(place.x + 1.0, place.y, place.z + 1.0);
+		});
+		helper.runAfterDelay(2, () -> scene.rewind(session, RewindRequest.EVERYTHING));
+		helper.runAfterDelay(3, () -> {
+			RewindSummary summary = scene.rewound();
+			ServerPlayer now = scene.online(uuid);
+			helper.assertTrue(now != null && now != player, "the player list holds a new object for him");
+			helper.assertTrue(player.isRemoved() && scene.level.getEntity(uuid) == now, "which is the one in the level");
+			helper.assertTrue(now.connection.player == now, "and the one his connection speaks for");
+			helper.assertTrue(scene.server.getPlayerList().getPlayerCount() == playersBefore, "he is online once");
+			ItemStack first = now.getInventory().getItem(0);
+			helper.assertTrue(first.is(Items.DIAMOND) && first.getCount() == 7 && now.getInventory().getItem(1).isEmpty(),
+					"his inventory is the mark's: " + first + ", " + now.getInventory().getItem(1));
+			helper.assertTrue(now.getEnderChestInventory().getItem(0).is(Items.EMERALD), "his ender chest too");
+			helper.assertTrue(now.getData(ModDataAttachmentTypes.STANDS_GOT_FROM_ARROW) == 3,
+					"an attachment has the mark's value: " + now.getData(ModDataAttachmentTypes.STANDS_GOT_FROM_ARROW));
+			helper.assertTrue(!now.hasData(ModDataAttachmentTypes.TIME_STOP_PREV_NO_AI),
+					"an attachment he got after the mark is gone");
+			helper.assertTrue(now.getHealth() == 18.0F, "his health is the mark's: " + now.getHealth());
+			helper.assertTrue(now.experienceLevel == 0, "his experience is the mark's: " + now.experienceLevel);
+			helper.assertTrue(!now.hasEffect(MobEffects.DAMAGE_BOOST), "the effect he got after the mark is gone");
+			helper.assertTrue(now.getAttribute(Attributes.ATTACK_DAMAGE).getModifiers().isEmpty(),
+					"with its attribute modifier: " + now.getAttribute(Attributes.ATTACK_DAMAGE).getModifiers());
+			helper.assertTrue(now.position().distanceToSqr(place) < 1.0E-6, "he stands at the mark's place: "
+					+ now.position());
+			helper.assertTrue(summary.playersRestored() == 1, "one player was restored: " + summary.playersRestored());
+			helper.succeed();
+		});
+	}
+
+	// Who the request names is left exactly as he is, entity or player; everything else still goes back.
+	@GameTest(template = "empty", timeoutTicks = 40, batch = BATCH + "untouched")
+	public static void whoTheRequestLeavesIsNotTouched(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		scene.floor(2);
+		Pig left = helper.spawnWithNoFreeWill(EntityType.PIG, new BlockPos(1, 2, 1));
+		left.setNoGravity(true);
+		left.setNoAi(true);
+		Pig other = helper.spawnWithNoFreeWill(EntityType.PIG, new BlockPos(3, 2, 1));
+		other.setNoGravity(true);
+		other.setNoAi(true);
+		ServerPlayer player = scene.player(2.5, 2.0, 3.5);
+		player.getInventory().setItem(0, new ItemStack(Items.DIAMOND, 7));
+		WholeWorldSession session = scene.open("untouched");
+
+		helper.runAfterDelay(1, () -> {
+			left.setCustomName(Component.literal("after"));
+			other.setCustomName(Component.literal("after"));
+			player.getInventory().setItem(0, new ItemStack(Items.DIRT, 1));
+		});
+		helper.runAfterDelay(2, () -> scene.rewind(session,
+				RewindRequest.EVERYTHING.leaving(left.getUUID(), player.getUUID())));
+		helper.runAfterDelay(3, () -> {
+			RewindSummary summary = scene.rewound();
+			helper.assertTrue(scene.level.getEntity(left.getUUID()) == left && left.hasCustomName(),
+					"the entity the request leaves keeps its object and what it became");
+			helper.assertTrue(scene.online(player.getUUID()) == player && player.getInventory().getItem(0).is(Items.DIRT),
+					"the player the request leaves keeps his object and his items");
+			Entity otherNow = scene.level.getEntity(other.getUUID());
+			helper.assertTrue(otherNow != other && otherNow != null && !otherNow.hasCustomName(),
+					"an entity it does not name goes back to the mark");
+			helper.assertTrue(summary.playersRestored() == 0 && summary.entitiesLeft() >= 1,
+					"no player restored, an entity left: " + summary);
+			helper.succeed();
+		});
+	}
+
+	// The apply and its inverse are one journal entry: when a later entry of the caller's journal fails, the world is
+	// as it was before the rewind, and the session can rewind again.
+	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "inverse")
+	public static void aFailedJournalTakesTheRewindBack(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		scene.floor(2);
+		BlockPos chest = scene.at(1, 2, 3);
+		BlockPos placed = scene.at(3, 2, 3);
+		scene.level.setBlockAndUpdate(chest, Blocks.CHEST.defaultBlockState());
+		((ChestBlockEntity) scene.level.getBlockEntity(chest)).setItem(0, new ItemStack(Items.DIAMOND, 5));
+		Pig pig = helper.spawnWithNoFreeWill(EntityType.PIG, new BlockPos(3, 2, 1));
+		pig.setNoGravity(true);
+		pig.setNoAi(true);
+		UUID pigId = pig.getUUID();
+		ServerPlayer player = scene.player(1.5, 2.0, 1.5);
+		UUID playerId = player.getUUID();
+		player.getInventory().setItem(0, new ItemStack(Items.DIAMOND, 7));
+		WholeWorldSession session = scene.open("inverse");
+		AtomicRollbackJournal.Outcome[] outcome = new AtomicRollbackJournal.Outcome[1];
+		boolean[] standsAfterRollback = new boolean[1];
+
+		helper.runAfterDelay(1, () -> {
+			((ChestBlockEntity) scene.level.getBlockEntity(chest)).setItem(0, new ItemStack(Items.COAL, 1));
+			scene.level.setBlockAndUpdate(placed, Blocks.GOLD_BLOCK.defaultBlockState());
+			pig.setCustomName(Component.literal("after"));
+			player.getInventory().setItem(0, new ItemStack(Items.DIRT, 3));
+		});
+		helper.runAfterDelay(2, () -> WorldHistory.runAtSafePoint(scene.server, () -> {
+			RewindTransaction rewind = session.prepareRewind(RewindRequest.EVERYTHING);
+			outcome[0] = AtomicRollbackJournal.apply(List.of(rewind.asJournalEntry("gametest.rewind"),
+					AtomicRollbackJournal.entry("gametest.fails", () -> {
+						throw new IllegalStateException("a later step of the caller fails");
+					}, () -> {})));
+			rewind.commit();
+			standsAfterRollback[0] = rewind.applied() || rewind.committed();
+		}));
+		helper.runAfterDelay(3, () -> {
+			helper.assertTrue(outcome[0] != null && outcome[0].fullyRestored(),
+					"the journal rolled back cleanly: " + (outcome[0] != null ? outcome[0].status() : "not run"));
+			helper.assertTrue(!standsAfterRollback[0], "a rewind taken back cannot be committed");
+			helper.assertTrue(((ChestBlockEntity) scene.level.getBlockEntity(chest)).getItem(0).is(Items.COAL),
+					"the chest holds what it held before the rewind");
+			helper.assertTrue(scene.level.getBlockState(placed).is(Blocks.GOLD_BLOCK), "the placed block is there again");
+			Entity pigNow = scene.level.getEntity(pigId);
+			helper.assertTrue(pigNow != null && pigNow.hasCustomName(), "the pig is what it was before the rewind");
+			ServerPlayer now = scene.online(playerId);
+			helper.assertTrue(now != null && now.getInventory().getItem(0).is(Items.DIRT),
+					"the player holds what he held before the rewind");
+			helper.assertTrue(session.state() == HistorySession.State.OPEN && session.usage().journalledBlocks() == 1,
+					"the session is open and its journal is whole: " + session.usage());
+			scene.rewind(session, RewindRequest.EVERYTHING);
+		});
+		helper.runAfterDelay(4, () -> {
+			scene.rewound();
+			helper.assertTrue(((ChestBlockEntity) scene.level.getBlockEntity(chest)).getItem(0).is(Items.DIAMOND),
+					"the second rewind puts the chest back to the mark");
+			helper.assertTrue(scene.level.getBlockState(placed).isAir(), "and removes the placed block");
+			Entity pigNow = scene.level.getEntity(pigId);
+			helper.assertTrue(pigNow != null && !pigNow.hasCustomName(), "the pig is the mark's");
+			ServerPlayer now = scene.online(playerId);
+			helper.assertTrue(now != null && now.getInventory().getItem(0).is(Items.DIAMOND), "the player's items too");
+			helper.succeed();
+		});
+	}
+
+	// When a session opens, is refused, may rewind, and closes; and who is told.
+	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "sessions")
+	public static void sessionsOpenAreRefusedAndClose(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		List<String> closed = new ArrayList<>();
+		String mark = "gametest_sessions_";
+		NeoForge.EVENT_BUS.addListener(HistorySessionClosedEvent.class, event -> {
+			if (event.getSession().source().getPath().startsWith(mark)) {
+				closed.add(event.getSession().source().getPath().substring(mark.length()) + ":" + event.getReason());
+			}
+		});
+		ServerPlayer owner = scene.player(2.5, 2.0, 2.5);
+		WholeWorldSession first = scene.open("sessions_first");
+		WholeWorldSession owned = scene.open(WholeWorldRequest.of(JojoMod.resLoc("gametest_sessions_owned"), owner.getUUID()));
+		OpenResult<WholeWorldSession> third = WorldHistory.openWholeWorld(scene.server,
+				WholeWorldRequest.of(JojoMod.resLoc("gametest_sessions_third"), null));
+		helper.assertTrue(!third.opened() && third.refusal() == HistoryRefusal.SESSION_LIMIT,
+				"a third whole-world session is refused: " + third.refusal());
+		helper.assertTrue(WorldHistory.canOpenWholeWorld(scene.server) == HistoryRefusal.SESSION_LIMIT,
+				"and the question says so beforehand");
+		helper.assertTrue(first.prepareRewind(RewindRequest.EVERYTHING).refusal() == HistoryRefusal.SESSION_NOT_SAMPLED,
+				"a session cannot rewind before its mark is taken");
+		helper.assertTrue(WorldHistory.sessions(scene.server).size() == 2
+				&& WorldHistory.find(scene.server, owned.id()).orElse(null) == owned, "open sessions can be found");
+
+		helper.runAfterDelay(1, () -> {
+			RewindTransaction outside = first.prepareRewind(RewindRequest.EVERYTHING);
+			helper.assertTrue(!outside.ready() && outside.refusal() == HistoryRefusal.NOT_AT_SAFE_POINT && !outside.run(),
+					"outside the safe point a rewind is refused: " + outside.refusal());
+			scene.server.getPlayerList().remove(owner);
+			helper.assertTrue(owned.state() == HistorySession.State.CLOSED
+					&& owned.closeReason() == HistoryCloseReason.OWNER_LOGOUT, "its owner's logout closes a session");
+			// a mark set later than the first session's
+			WholeWorldSession later = scene.open("sessions_later");
+			helper.runAfterDelay(2, () -> scene.rewind(first, RewindRequest.EVERYTHING));
+			helper.runAfterDelay(3, () -> {
+				scene.rewound();
+				helper.assertTrue(later.state() == HistorySession.State.CLOSED
+						&& later.closeReason() == HistoryCloseReason.MARK_UNDONE,
+						"a rewind to an earlier mark ends the session whose mark it undid: " + later.closeReason());
+				helper.assertTrue(first.state() == HistorySession.State.OPEN, "the session that rewound goes on");
+				helper.assertTrue(WorldHistory.barrier(scene.server, JojoMod.resLoc("gametest_barrier")) == 1
+						&& first.closeReason() == HistoryCloseReason.BARRIER, "a barrier closes every whole-world session");
+				first.close();
+				helper.assertTrue(closed.equals(List.of("owned:OWNER_LOGOUT", "later:MARK_UNDONE", "first:BARRIER")),
+						"each close was told once, with its reason: " + closed);
+				helper.succeed();
+			});
+		});
+	}
+}

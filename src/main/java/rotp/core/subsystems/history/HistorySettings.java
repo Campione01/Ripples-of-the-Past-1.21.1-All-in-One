@@ -1,0 +1,128 @@
+package rotp.core.subsystems.history;
+
+import java.util.List;
+
+import javax.annotation.Nullable;
+
+import net.neoforged.neoforge.common.ModConfigSpec;
+
+/**
+ * The server's settings of the world-history service, in a file of their own (jojo_ripples-history.toml).
+ */
+public final class HistorySettings {
+	public static final String FILE_NAME = "jojo_ripples-history.toml";
+	public static final ModConfigSpec SPEC;
+
+	private static final ModConfigSpec.BooleanValue WHOLE_WORLD_ENABLED;
+	private static final ModConfigSpec.IntValue MAX_MEMORY_MIB;
+	private static final ModConfigSpec.IntValue MAX_ENTITIES_AT_MARK;
+	private static final ModConfigSpec.IntValue MAX_SESSIONS;
+	private static final ModConfigSpec.IntValue PENDING_MAX_MIB;
+	private static final ModConfigSpec.BooleanValue REWIND_SAVED_DATA;
+	private static final ModConfigSpec.ConfigValue<List<? extends String>> SAVED_DATA_DENY;
+
+	/** A memory cap in bytes in place of the setting, for a game test that has to reach it; null for the setting. */
+	@Nullable private static volatile Long memoryCapForTest;
+
+	/**
+	 * Vanilla world data that cannot be put back by replacing its cached object: each is held by a live object of the
+	 * server (the raids of a level, the scoreboard, the command storage, the random sequences, the forced chunks), or
+	 * is the service's own. Maps and their counter are left out because a map made after the mark cannot be unmade.
+	 */
+	public static final List<String> BUILT_IN_SAVED_DATA_DENY = List.of(
+			"raids", "raids_*", "scoreboard", "chunks", "random_sequences", "idcounts", "map_*",
+			"command_storage_*", "neoforge_data_attachments", "rotp_history_pending", "jojo_ripples-server_data");
+
+	static {
+		ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
+		builder.push("Whole-world rewind");
+		WHOLE_WORLD_ENABLED = builder
+				.comment("Whether an ability may rewind the whole world (Bites the Dust).",
+						"Off: such an ability falls back to its own smaller scope.")
+				.translation("jojo.config.history.wholeWorldEnabled")
+				.define("wholeWorldEnabled", true);
+		MAX_MEMORY_MIB = builder
+				.comment("Memory all whole-world sessions together may hold, in MiB of saved data.",
+						"A session that would go over it ends and frees what it holds.")
+				.translation("jojo.config.history.maxMemoryMiB")
+				.defineInRange("maxMemoryMiB", 64, 1, 4096);
+		MAX_ENTITIES_AT_MARK = builder
+				.comment("A whole-world session is not opened while more entities than this are loaded.")
+				.translation("jojo.config.history.maxEntitiesAtMark")
+				.defineInRange("maxEntitiesAtMark", 20_000, 1, 1_000_000);
+		MAX_SESSIONS = builder
+				.comment("How many whole-world sessions may be open at once.")
+				.translation("jojo.config.history.maxSessions")
+				.defineInRange("maxSessions", 2, 1, 16);
+		PENDING_MAX_MIB = builder
+				.comment("Size the store of patches for unloaded chunks may reach, in MiB.",
+						"Above it the oldest patches are applied by loading one chunk a second.")
+				.translation("jojo.config.history.pendingMaxMiB")
+				.defineInRange("pendingMaxMiB", 32, 1, 1024);
+		REWIND_SAVED_DATA = builder
+				.comment("Whether a whole-world rewind also puts back the world saved data of every mod (the files of the",
+						"world's data folders) and the levels' data attachments.",
+						"Off: only what is listed as a participant by its own mod is put back.")
+				.translation("jojo.config.history.rewindSavedData")
+				.define("rewindSavedData", true);
+		SAVED_DATA_DENY = builder
+				.comment("World saved data and level attachments a whole-world rewind leaves alone, for mods that break.",
+						"A saved data name is its file name in the data folder without \".dat\"; a level attachment is its id.",
+						"A trailing * matches any ending, e.g. \"somemod_*\" or \"somemod:*\".")
+				.translation("jojo.config.history.savedDataDenyList")
+				.defineListAllowEmpty("savedDataDenyList", List.<String>of(), () -> "somemod_*",
+						entry -> entry instanceof String text && !text.isBlank());
+		builder.pop();
+		SPEC = builder.build();
+	}
+
+	private HistorySettings() {}
+
+	public static boolean wholeWorldEnabled() {
+		return !SPEC.isLoaded() || WHOLE_WORLD_ENABLED.get();
+	}
+
+	public static long maxMemoryBytes() {
+		Long forTest = memoryCapForTest;
+		if (forTest != null) {
+			return forTest;
+		}
+		return (SPEC.isLoaded() ? MAX_MEMORY_MIB.get() : 64) * 1_048_576L;
+	}
+
+	public static void setMemoryCapForTest(@Nullable Long bytes) {
+		memoryCapForTest = bytes;
+	}
+
+	public static int maxEntitiesAtMark() {
+		return SPEC.isLoaded() ? MAX_ENTITIES_AT_MARK.get() : 20_000;
+	}
+
+	public static int maxSessions() {
+		return SPEC.isLoaded() ? MAX_SESSIONS.get() : 2;
+	}
+
+	public static long pendingMaxBytes() {
+		return (SPEC.isLoaded() ? PENDING_MAX_MIB.get() : 32) * 1_048_576L;
+	}
+
+	public static boolean rewindSavedData() {
+		return !SPEC.isLoaded() || REWIND_SAVED_DATA.get();
+	}
+
+	public static List<? extends String> savedDataDenyList() {
+		return SPEC.isLoaded() ? SAVED_DATA_DENY.get() : List.of();
+	}
+
+	/** Whether a name is on a deny list: equal to an entry, or beginning with an entry that ends in "*". */
+	public static boolean matches(Iterable<? extends String> patterns, String name) {
+		for (String pattern : patterns) {
+			if (pattern.endsWith("*")
+					? name.startsWith(pattern.substring(0, pattern.length() - 1))
+					: pattern.equals(name)) {
+				return true;
+			}
+		}
+		return false;
+	}
+}

@@ -1,0 +1,155 @@
+package rotp.core.subsystems.history.apply;
+
+import java.util.ArrayList;
+import java.util.List;
+
+import javax.annotation.Nullable;
+
+import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+
+import rotp.core.api.history.BlockRestore;
+import rotp.core.api.history.HistorySession;
+import rotp.core.api.rollback.AtomicRollbackJournal;
+import rotp.core.subsystems.history.image.ChunkImage;
+import rotp.core.subsystems.history.journal.BlockJournal;
+import rotp.core.subsystems.history.journal.ChunkPage;
+import rotp.core.subsystems.history.session.RangedMarkSessionImpl;
+import rotp.core.subsystems.history.world.LoadedChunks;
+
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.chunk.LevelChunk;
+
+/**
+ * A ranged mark session's blocks and sampled block entities put back in one step, with its inverse.
+ */
+public final class RangedBlockRestore implements BlockRestore {
+	private record Work(LevelChunk chunk, @Nullable ChunkPage page, @Nullable ChunkImage image) {}
+
+	private final RangedMarkSessionImpl session;
+	private final ServerLevel level;
+	private final List<Work> work = new ArrayList<>();
+	private final List<ChunkPos> unloaded = new ArrayList<>();
+	private final List<BlockWork.Undo> blockUndo = new ArrayList<>();
+	private final List<BlockWork.BlockEntityUndo> blockEntityUndo = new ArrayList<>();
+	private final List<BlockPos> restored = new ArrayList<>();
+	private final int[] blockEntityCounts = new int[2];
+	private int stagedBlocks;
+	private int blocks;
+	private boolean applied;
+	private boolean committed;
+
+	public RangedBlockRestore(RangedMarkSessionImpl session, ServerLevel level) {
+		this.session = session;
+		this.level = level;
+		if (session.state() != HistorySession.State.OPEN || !level.dimension().equals(session.dimension())) {
+			return;
+		}
+		LongOpenHashSet planned = new LongOpenHashSet();
+		Long2ObjectOpenHashMap<ChunkPage> pages = session.pages().get(session.dimension());
+		if (pages != null) {
+			for (Long2ObjectMap.Entry<ChunkPage> entry : pages.long2ObjectEntrySet()) {
+				if (entry.getValue().isEmpty()) {
+					continue;
+				}
+				LevelChunk chunk = LoadedChunks.find(level, entry.getLongKey());
+				if (chunk == null) {
+					unloaded.add(new ChunkPos(entry.getLongKey()));
+				}
+				else {
+					planned.add(entry.getLongKey());
+					work.add(new Work(chunk, entry.getValue(), session.chunkImages().get(entry.getLongKey())));
+					stagedBlocks += entry.getValue().size();
+				}
+			}
+		}
+		// a container emptied without a block change differs only in its block entity
+		for (Long2ObjectMap.Entry<ChunkImage> entry : session.chunkImages().long2ObjectEntrySet()) {
+			if (!planned.contains(entry.getLongKey())) {
+				LevelChunk chunk = LoadedChunks.find(level, entry.getLongKey());
+				if (chunk != null) {
+					work.add(new Work(chunk, null, entry.getValue()));
+				}
+			}
+		}
+	}
+
+	@Override
+	public boolean ready() {
+		return session.state() == HistorySession.State.OPEN && level.dimension().equals(session.dimension())
+				&& unloaded.isEmpty();
+	}
+
+	@Override
+	public List<ChunkPos> unloaded() {
+		return List.copyOf(unloaded);
+	}
+
+	@Override
+	public int blocks() {
+		return applied ? blocks : stagedBlocks;
+	}
+
+	@Override
+	public int blockEntities() {
+		return blockEntityCounts[0];
+	}
+
+	@Override
+	public AtomicRollbackJournal.Entry asJournalEntry(String id) {
+		return AtomicRollbackJournal.entry(id, this::apply, this::undo);
+	}
+
+	private void apply() {
+		if (!ready()) {
+			throw new IllegalStateException("The block restore of session " + session.id() + " is not ready");
+		}
+		if (applied || committed) {
+			throw new IllegalStateException("A block restore applies once");
+		}
+		BlockJournal.Source writer = session;
+		for (Work step : work) {
+			if (step.page() != null) {
+				blocks += BlockWork.restore(level, step.chunk(), step.page(), writer, blockUndo, restored, true);
+			}
+		}
+		for (Work step : work) {
+			if (step.image() != null) {
+				BlockWork.restoreBlockEntities(level, step.chunk(), step.image(), blockEntityUndo, blockEntityCounts);
+			}
+		}
+		applied = true;
+	}
+
+	private void undo() {
+		if (committed) {
+			return;
+		}
+		BlockWork.undoBlockEntities(blockEntityUndo);
+		BlockWork.undo(blockUndo, session);
+		restored.clear();
+		blocks = 0;
+		blockEntityCounts[0] = 0;
+		blockEntityCounts[1] = 0;
+		applied = false;
+	}
+
+	@Override
+	public void commit() {
+		if (!applied || committed) {
+			return;
+		}
+		committed = true;
+		blockUndo.clear();
+		blockEntityUndo.clear();
+		if (session.state() == HistorySession.State.OPEN) {
+			session.restarted();
+			BlockJournal.changed();
+		}
+		BlockWork.wake(level, restored);
+		restored.clear();
+	}
+}
