@@ -292,7 +292,7 @@ public final class WholeWorldSessionImpl extends AbstractSession implements Whol
 
 	public void entityJoined(Entity entity, boolean fromDisk) {
 		if (state != State.OPEN || entity instanceof Player || !EntityImages.concerns(entity)
-				|| (rewinding && runtime.isOwnWork(entity))) {
+				|| (rewinding && runtime.isOwnWork(entity)) || !levels.containsKey(entity.level().dimension())) {
 			return;
 		}
 		UUID uuid = entity.getUUID();
@@ -344,10 +344,21 @@ public final class WholeWorldSessionImpl extends AbstractSession implements Whol
 		}
 	}
 
-	/** A player who was offline at the mark: what he logs in with is what he was then. */
+	/** A player who was offline at the mark: what he logs in with is what he was then, and so is what he rides. */
 	public void playerLoggedIn(ServerPlayer player) {
-		if (state == State.OPEN) {
-			samplePlayer(player);
+		if (state != State.OPEN || players.containsKey(player.getUUID())) {
+			return;
+		}
+		samplePlayer(player);
+		// his mount was stored in his file and joined like a new entity a moment ago
+		Entity root = player.getRootVehicle();
+		if (root != player) {
+			root.getSelfAndPassengers().forEach(ridden -> {
+				if (!(ridden instanceof Player) && ledger.created.remove(ridden.getUUID())) {
+					grow(-EntityLedger.BYTES_PER_CREATED);
+					sampleEntity(ridden);
+				}
+			});
 		}
 	}
 
