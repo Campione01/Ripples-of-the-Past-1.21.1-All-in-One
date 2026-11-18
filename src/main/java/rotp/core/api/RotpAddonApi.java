@@ -403,6 +403,12 @@ public final class RotpAddonApi {
 	 */
 	public static final String FEATURE_STAND_ABILITY_FATIGUE_V1 =
 			"stand_ability_fatigue_v1";
+	/**
+	 * rotp.core.api.time.DailyClock: the day count of daily hooks, which an accelerated span (a level's TIME rate
+	 * above 1, gaps under DailyClock#SPAN_GAP_TICKS included) holds on the day it began, so it counts as one day change.
+	 */
+	public static final String FEATURE_DAILY_CLOCK_V1 =
+			"daily_clock_v1";
 
 	public static final Set<String> FEATURES = Set.of(
 			FEATURE_ABILITY_RESOURCE_NAMESPACE_V1,
@@ -500,7 +506,8 @@ public final class RotpAddonApi {
 			FEATURE_ACTION_STAND_OFFSET_HOOK_V1,
 			FEATURE_ABILITY_CONDITION_REFUSALS_V1,
 			FEATURE_STAND_OFFSET_NO_LERP_V1,
-			FEATURE_STAND_ABILITY_FATIGUE_V1);
+			FEATURE_STAND_ABILITY_FATIGUE_V1,
+			FEATURE_DAILY_CLOCK_V1);
 
 	private RotpAddonApi() {}
 

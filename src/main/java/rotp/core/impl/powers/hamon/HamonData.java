@@ -20,6 +20,7 @@ import java.util.function.BooleanSupplier;
 import javax.annotation.Nullable;
 
 import rotp.core.api.hamon.HamonEfficiencyFactors;
+import rotp.core.api.time.DailyClock;
 import rotp.core.JojoModConfig;
 import rotp.core.client.ClientProxy;
 import rotp.core.client.ui.hud_power.PowerHud;
@@ -1402,8 +1403,9 @@ public class HamonData extends PlayerPowerData {
 		cheatDeathSkillPrev = true;
 	}
 
+	// the training day and Cheat Death's refresh: an accelerated span is one day change
 	private static long hamonDay(LivingEntity user) {
-		return user.level().getDayTime() / 24000L;
+		return DailyClock.day(user.level());
 	}
 
 	public boolean techniquesEnabled() {

@@ -14,6 +14,7 @@ import javax.annotation.Nullable;
 import org.jetbrains.annotations.ApiStatus;
 
 import rotp.core.JojoModConfig;
+import rotp.core.api.time.DailyClock;
 import rotp.core.client.ui.hud_misc.BottomLeftNotifications;
 import rotp.core.client.ui.text.StandSkillText;
 import rotp.core.init.ModStatusEffects;
@@ -123,7 +124,8 @@ public class StandTypePersistentData extends PowerData {
 		if (user == null || user.level().isClientSide()) {
 			return;
 		}
-		long day = user.level().getDayTime() / 24000L;
+		// an accelerated span is one day change, not one decay per day it crossed
+		long day = DailyClock.day(user.level());
 		if (lastTimeStopDay == Long.MIN_VALUE) {
 			lastTimeStopDay = day;
 			return;
