@@ -1,0 +1,845 @@
+package rotp.core.gametest;
+
+import java.io.IOException;
+import java.lang.reflect.Field;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+
+import javax.annotation.Nullable;
+
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.mojang.authlib.GameProfile;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import com.mojang.datafixers.util.Either;
+
+import io.netty.channel.embedded.EmbeddedChannel;
+
+import rotp.core.JojoModConfig;
+import rotp.core.api.stand.StandPowerTransitions;
+import rotp.core.api.stand.StandPowerTransitions.Status;
+import rotp.core.api.stand.StandPowerTransitions.TransitionContext;
+import rotp.core.api.stand.StandUniquenessApi;
+import rotp.core.api.stand.StandUniquenessApi.FixedStandMobPolicy;
+import rotp.core.api.stand.StandUniquenessApi.Identity;
+import rotp.core.api.stand.StandUniquenessApi.MobRuleScope;
+import rotp.core.api.stand.StandUniquenessApi.MobStandSource;
+import rotp.core.api.stand.StandUniquenessApi.MultiplayerMode;
+import rotp.core.core.JojoMod;
+import rotp.core.core.JojoRegistries;
+import rotp.core.impl.npc.rps.RockPaperScissorsKidEntity;
+import rotp.core.init.ModDataAttachmentTypes;
+import rotp.core.init.ModEntityTypes;
+import rotp.core.init.ModItems;
+import rotp.core.init.ModStatusEffects;
+import rotp.core.init.power.ModStands;
+import rotp.core.mechanics.standarrow.StandArrowItem;
+import rotp.core.mechanics.standdisc.StandDiscItem;
+import rotp.core.powersystem.PowerClass;
+import rotp.core.powersystem.standpower.StandInstance;
+import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.powersystem.standpower.StandUtil;
+import rotp.core.powersystem.standpower.type.StandType;
+import rotp.core.subsystems.ServerDuplicateCounter.StandHolders;
+import rotp.core.subsystems.uniqueness.PlayerStandRegistry;
+import rotp.core.subsystems.uniqueness.StandFamilies;
+import rotp.core.subsystems.uniqueness.StandUniqueness;
+
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.core.BlockPos;
+import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtIo;
+import net.minecraft.network.Connection;
+import net.minecraft.network.PacketSendListener;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.contents.TranslatableContents;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ClientInformation;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.network.CommonListenerCookie;
+import net.minecraft.server.network.ServerGamePacketListenerImpl;
+import net.minecraft.server.players.PlayerList;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.MobSpawnType;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.storage.LevelResource;
+import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.common.ModConfigSpec;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.common.util.FakePlayer;
+import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.gametest.GameTestHolder;
+import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+
+/**
+ * The owner's uniqueness rules (R773, UNIQUENESS-study 7.3). Rule 1: arrows and Stand-bearing mobs never give a mob a
+ * Stand a player holds, in single player too; a mob's Stand never keeps one from a player. Rule 2: in multiplayer no two
+ * players hold the same Stand, by any means; duplicates from before stay until one holder changes. One Stand is one
+ * family (forms, acts, evolutions). Players are real server players on the player list, offline ones keep blocking.
+ * Every test runs within its own call and puts the registry, the settings and the player list back.
+ */
+@GameTestHolder(JojoMod.MOD_ID)
+@PrefixGameTestTemplate(false)
+public final class StandUniquenessGameTests {
+	private static final String BATCH = "rotp_stand_uniqueness";
+	private static final ResourceLocation SOURCE = JojoMod.resLoc("gametest_stand_uniqueness");
+
+	private StandUniquenessGameTests() {}
+
+	/** R2-arrow and R2-singleplayer: the roll never gives a Stand another player holds; in single player it may. */
+	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
+	public static void rule2ArrowRollSkipsStandsOtherPlayersHold(GameTestHelper helper) {
+		try (Fixture f = new Fixture(helper, MultiplayerMode.ALWAYS)) {
+			ServerPlayer a = f.join("UniqueRollA");
+			ServerPlayer b = f.join("UniqueRollB");
+			List<StandType> pool = f.arrowPool(2);
+			StandType x = pool.get(0);
+			StandType y = pool.get(1);
+			power(a).setStand(x);
+			for (int i = 0; i < 24; i++) {
+				helper.assertTrue(StandUtil.randomStandOrError(b, b.getRandom()).left().orElse(null) == y,
+						"B rolled the Stand A holds");
+			}
+			f.narrowPool(List.of(x));
+			helper.assertTrue(isRefusal(StandUtil.randomStandOrError(b, b.getRandom()), StandUtil.ALL_STANDS_HELD),
+					"With only A's Stand left the roll must say every Stand is held");
+			helper.assertFalse(StandArrowItem.onPiercedByArrow(b, new ItemStack(ModItems.STAND_ARROW.get()), helper.getLevel(),
+							Optional.empty()) || b.hasEffect(ModStatusEffects.STAND_VIRUS),
+					"An Arrow with nothing allowed to give must not infect");
+			helper.assertTrue(StandUtil.randomStandOrError(a, a.getRandom()).left().orElse(null) == x,
+					"A player's own Stand never blocks him");
+			FakePlayer fake = new FakePlayer(helper.getLevel(), new GameProfile(UUID.randomUUID(), "UniqueRollFake"));
+			try {
+				power(fake).setStand(y);
+				f.narrowPool(List.of(y));
+				helper.assertTrue(StandUtil.randomStandOrError(b, b.getRandom()).left().orElse(null) == y,
+						"A fake player's Stand must not count");
+			}
+			finally {
+				power(fake).setStand(null);
+				fake.discard();
+			}
+
+			f.mode(MultiplayerMode.NEVER);
+			f.narrowPool(List.of(x));
+			helper.assertTrue(StandUtil.randomStandOrError(b, b.getRandom()).left().orElse(null) == x,
+					"In single player rule 2 must not apply");
+		}
+		helper.succeed();
+	}
+
+	/** R2-backstop and R2-disc: a direct setStand changes nothing, the veto refuses the disc and keeps it. */
+	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
+	public static void rule2DirectGrantsDiscsAndTransitionsAreRefused(GameTestHelper helper) {
+		try (Fixture f = new Fixture(helper, MultiplayerMode.ALWAYS)) {
+			ServerPlayer a = f.join("UniqueBackstopA");
+			ServerPlayer b = f.join("UniqueBackstopB");
+			StandType x = f.type("star_platinum");
+			StandType y = f.type("crazy_diamond");
+			power(a).setStand(x);
+			power(b).setStand(x);
+			helper.assertTrue(!power(b).hasPower(), "A direct setStand gave B the Stand A holds");
+			power(b).setStand(y);
+			helper.assertTrue(power(b).getPowerType() == y, "A free Stand must still be given");
+			power(b).setStand(x);
+			helper.assertTrue(power(b).getPowerType() == y, "A direct change must leave B's Stand as it was");
+			helper.assertTrue(StandPowerTransitions.replace(power(b), y.getId(), new StandInstance(x), f.context(b)).status()
+					== Status.VETOED && power(b).getPowerType() == y, "The mutation veto let a replace through");
+
+			power(b).setStand(null);
+			ItemStack disc = StandDiscItem.withStand(new StandInstance(x));
+			b.setItemInHand(InteractionHand.MAIN_HAND, disc);
+			InteractionResult result = disc.use(helper.getLevel(), b, InteractionHand.MAIN_HAND).getResult();
+			helper.assertTrue(result == InteractionResult.FAIL && !power(b).hasPower() && disc.getCount() == 1,
+					"A disc of a held Stand must be refused and kept: " + result + ", count " + disc.getCount());
+			helper.assertTrue(StandPowerTransitions.insert(power(b), new StandInstance(x), f.context(b)).status() == Status.VETOED,
+					"The insert of a held Stand was not vetoed");
+			helper.assertFalse(StandDiscItem.giveStandFromDisc(b, StandDiscItem.withStand(new StandInstance(x))),
+					"A dispenser's disc gave a held Stand");
+
+			power(a).setStand(null);
+			helper.assertTrue(StandPowerTransitions.insert(power(b), new StandInstance(x), f.context(b)).applied(),
+					"Once A let it go, B must get it");
+		}
+		helper.succeed();
+	}
+
+	/** R2-command: /stand give is refused per target before the clear; force needs the setting and level 4. */
+	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
+	public static void rule2CommandsRefuseBeforeClearing(GameTestHelper helper) {
+		try (Fixture f = new Fixture(helper, MultiplayerMode.ALWAYS)) {
+			ServerPlayer a = f.join("UniqueCommandA");
+			ServerPlayer b = f.join("UniqueCommandB");
+			List<StandType> pool = f.arrowPool(2);
+			StandType x = pool.get(0);
+			StandType y = pool.get(1);
+			power(a).setStand(x);
+			power(b).setStand(y);
+			StandInstance before = power(b).getStandInstance().orElseThrow().copy();
+			helper.assertTrue(f.run(b, 2, "stand give @s " + x.getId() + " true") == 0
+							&& power(b).getStandInstance().filter(before::equals).isPresent(),
+					"/stand give of a held Stand must be refused and leave B's Stand untouched");
+			f.narrowPool(List.of(x));
+			f.run(b, 2, "stand random @s true");
+			helper.assertTrue(power(b).getStandInstance().filter(before::equals).isPresent(),
+					"/stand random with only held Stands left must leave B's Stand untouched");
+			helper.assertTrue(f.run(b, 4, "stand give @s " + x.getId() + " true force") == 0 && power(b).getPowerType() == y,
+					"force must stay off without operatorOverride");
+			f.set(uniqueness("operatorOverride"), true);
+			helper.assertTrue(f.run(b, 2, "stand give @s " + x.getId() + " true force") < 0,
+					"force must need permission level 4");
+			helper.assertTrue(f.run(b, 4, "stand give @s " + x.getId() + " true force") == 1 && power(b).getPowerType() == x,
+					"An operator's forced grant must go through");
+			helper.assertTrue(StandUniqueness.duplicates(f.server).containsKey(StandFamilies.identityOf(x.getId())),
+					"A forced grant makes a duplicate the registry lists");
+		}
+		helper.succeed();
+	}
+
+	/** R2-delayed: the Stand chosen at the pierce is checked again at the grant: another roll, else the levels come back. */
+	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
+	public static void rule2DelayedArrowGrantRerollsOrRefunds(GameTestHelper helper) {
+		try (Fixture f = new Fixture(helper, MultiplayerMode.ALWAYS)) {
+			f.set(List.of("Stand settings", "standXpCostInitial"), 1);
+			f.set(List.of("Stand settings", "standXpCostIncrease"), 0);
+			ServerPlayer a = f.join("UniqueVirusA");
+			ServerPlayer b = f.join("UniqueVirusB");
+			ServerPlayer c = f.join("UniqueVirusC");
+			List<StandType> pool = f.arrowPool(2);
+			StandType x = pool.get(0);
+			StandType y = pool.get(1);
+
+			f.narrowPool(List.of(x));
+			b.giveExperienceLevels(5);
+			helper.assertTrue(StandArrowItem.onPiercedByArrow(b, new ItemStack(ModItems.STAND_ARROW.get()), helper.getLevel(),
+					Optional.empty()), "B was not infected");
+			power(a).setStand(x);
+			tick(b, 10);
+			helper.assertTrue(!power(b).hasPower() && !b.hasEffect(ModStatusEffects.STAND_VIRUS) && b.experienceLevel == 5,
+					"With A holding the only Stand the virus must end without one and give the level back; Stand "
+							+ power(b).getPowerType() + ", level " + b.experienceLevel);
+
+			power(a).setStand(null);
+			c.giveExperienceLevels(5);
+			helper.assertTrue(StandArrowItem.onPiercedByArrow(c, new ItemStack(ModItems.STAND_ARROW.get()), helper.getLevel(),
+					Optional.empty()), "C was not infected");
+			power(a).setStand(x);
+			f.narrowPool(List.of(x, y));
+			tick(c, 10);
+			helper.assertTrue(power(c).getPowerType() == y && c.experienceLevel == 4,
+					"The grant must roll again among the free Stands; got " + power(c).getPowerType() + ", level " + c.experienceLevel);
+		}
+		helper.succeed();
+	}
+
+	/** R2-offline and the release command: an offline holder keeps blocking until an operator frees him. */
+	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
+	public static void rule2OfflineHoldersKeepBlockingUntilReleased(GameTestHelper helper) {
+		try (Fixture f = new Fixture(helper, MultiplayerMode.ALWAYS)) {
+			ServerPlayer a = f.join("UniqueOfflineA");
+			ServerPlayer b = f.join("UniqueOfflineB");
+			StandType x = f.type("hierophant_green");
+			power(a).setStand(x);
+			f.leave(a);
+			helper.assertTrue(f.server.getPlayerList().getPlayer(a.getUUID()) == null && !StandUniqueness.canPlayerGain(b, x.getId()),
+					"An offline player's Stand must still block");
+			power(b).setStand(x);
+			helper.assertTrue(!power(b).hasPower(), "B got an offline player's Stand");
+
+			f.set(uniqueness("offlinePlayersHold"), false);
+			helper.assertTrue(StandUniqueness.canPlayerGain(b, x.getId()), "offlinePlayersHold false must free it");
+			f.set(uniqueness("offlinePlayersHold"), true);
+			f.set(uniqueness("offlineHoldExpiryDays"), 1);
+			f.registry.setLastSeenForTests(a.getUUID(), System.currentTimeMillis() - 2 * 24L * 60L * 60L * 1000L);
+			helper.assertTrue(StandUniqueness.canPlayerGain(b, x.getId()), "Two days offline must pass a one-day expiry");
+			f.registry.setLastSeenForTests(a.getUUID(), System.currentTimeMillis());
+			helper.assertTrue(!StandUniqueness.canPlayerGain(b, x.getId()), "A fresh offline holder must block within the expiry");
+			f.set(uniqueness("offlineHoldExpiryDays"), 0);
+
+			helper.assertTrue(f.run(b, 3, "stand_registry release_uuid " + b.getUUID()) <= 0,
+					"The release must refuse an online player");
+			helper.assertTrue(f.run(b, 3, "stand_registry release_uuid " + a.getUUID()) == 1
+							&& f.registry.holding(a.getUUID()) == null && StandUniqueness.canPlayerGain(b, x.getId()),
+					"The operator's release must free the offline player's Stand");
+			helper.assertTrue(f.run(b, 2, "stand_registry release_uuid " + a.getUUID()) < 0,
+					"The release must need permission level 3");
+		}
+		helper.succeed();
+	}
+
+	/** R2-death: keepStandOnDeath off frees the Stand at the death and the respawn; on, it stays held. */
+	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
+	public static void rule2DeathThatTakesTheStandFreesIt(GameTestHelper helper) {
+		try (Fixture f = new Fixture(helper, MultiplayerMode.ALWAYS)) {
+			ServerPlayer a = f.join("UniqueDeathA");
+			ServerPlayer b = f.join("UniqueDeathB");
+			StandType x = f.type("magicians_red");
+			power(a).setStand(x);
+
+			f.set(List.of("Keep Powers After Death", "keepStandOnDeath"), true);
+			a.setHealth(0.0F);
+			StandUniqueness.Events.onDeath(new LivingDeathEvent(a, a.damageSources().generic()));
+			helper.assertTrue(!StandUniqueness.canPlayerGain(b, x.getId()), "A Stand kept on death must stay held");
+
+			f.set(List.of("Keep Powers After Death", "keepStandOnDeath"), false);
+			StandUniqueness.Events.onDeath(new LivingDeathEvent(a, a.damageSources().generic()));
+			helper.assertTrue(StandUniqueness.canPlayerGain(b, x.getId()), "A death that takes the Stand must free it at once");
+
+			ServerPlayer respawned = f.respawn(a);
+			NeoForge.EVENT_BUS.post(new PlayerEvent.Clone(respawned, a, true));
+			helper.assertTrue(!power(respawned).hasPower() && f.registry.holding(a.getUUID()) == null
+							&& StandHolders.get(f.server).getHeld(a.getUUID()) == null,
+					"The respawn must leave no Stand and no record of one");
+			power(b).setStand(x);
+			helper.assertTrue(power(b).getPowerType() == x, "B must get the Stand A lost");
+		}
+		helper.succeed();
+	}
+
+	/** R2-loan: during a temporary loan both the borrowed Stand and the reserved one are the borrower's. */
+	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
+	public static void rule2TemporaryLoanHoldsBothStands(GameTestHelper helper) {
+		try (Fixture f = new Fixture(helper, MultiplayerMode.ALWAYS)) {
+			ServerPlayer a = f.join("UniqueLoanA");
+			ServerPlayer b = f.join("UniqueLoanB");
+			StandType x = f.type("the_world");
+			StandType y = f.type("star_platinum");
+			StandType z = f.type("crazy_diamond");
+			power(a).setStand(y);
+			var loan = StandPowerTransitions.beginTemporaryLoan(power(a), new StandInstance(x), f.context(a));
+			helper.assertTrue(loan.applied() && power(a).getPowerType() == x, "A could not borrow a free Stand");
+			helper.assertTrue(!StandUniqueness.canPlayerGain(b, x.getId()) && !StandUniqueness.canPlayerGain(b, y.getId()),
+					"B must be refused both the borrowed and the reserved Stand");
+			power(b).setStand(z);
+			helper.assertTrue(StandPowerTransitions.beginTemporaryLoan(power(b), new StandInstance(y), f.context(b)).status()
+					== Status.VETOED && power(b).getPowerType() == z, "B borrowed the Stand A's loan reserves");
+			helper.assertTrue(StandPowerTransitions.restoreTemporaryLoan(power(a), loan.token(), f.context(a)).applied()
+					&& power(a).getPowerType() == y, "The restore of A's own Stand was refused");
+			helper.assertTrue(StandUniqueness.canPlayerGain(b, x.getId()) && !StandUniqueness.canPlayerGain(b, y.getId()),
+					"After the restore the borrowed Stand is free and the original A's again");
+		}
+		helper.succeed();
+	}
+
+	/** R2-family and R3-evolve: forms and evolutions are one Stand, a player's own never refused; STAND_ID splits them. */
+	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
+	public static void rule2FamiliesAreOneStand(GameTestHelper helper) {
+		try (Fixture f = new Fixture(helper, MultiplayerMode.ALWAYS)) {
+			ServerPlayer a = f.join("UniqueFamilyA");
+			ServerPlayer b = f.join("UniqueFamilyB");
+			StandType x = f.type("star_platinum");
+			StandType y = f.type("crazy_diamond");
+			StandType z = f.type("hierophant_green");
+			f.families(Map.of(JojoMod.resLoc("gametest_pair"), new StandFamilies.Declared(List.of(x.getId(), y.getId()), true),
+					JojoMod.resLoc("gametest_free"), new StandFamilies.Declared(List.of(z.getId()), false)));
+			power(a).setStand(x);
+			helper.assertTrue(!StandUniqueness.canPlayerGain(b, y.getId()), "Another form of A's Stand must be refused to B");
+			helper.assertTrue(StandPowerTransitions.replace(power(a), x.getId(), new StandInstance(y), f.context(a)).applied()
+					&& power(a).getPowerType() == y, "A's own evolution must pass");
+			power(a).setStand(x);
+			helper.assertTrue(power(a).getPowerType() == x, "A's own form change must pass the last check");
+			f.set(uniqueness("standIdentity"), Identity.STAND_ID);
+			helper.assertTrue(StandUniqueness.canPlayerGain(b, y.getId()) && !StandUniqueness.canPlayerGain(b, x.getId()),
+					"STAND_ID must compare ids only");
+			f.set(uniqueness("standIdentity"), Identity.FAMILY);
+			power(a).setStand(z);
+			helper.assertTrue(StandUniqueness.canPlayerGain(b, z.getId()) && StandUniquenessApi.canMobGain(f.server, z.getId(),
+					MobStandSource.SPAWN), "A family with unique false must be out of both rules");
+		}
+		helper.succeed();
+	}
+
+	/** R3-grandfather: players who share a Stand keep it; whoever moves on cannot come back while the other holds it. */
+	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
+	public static void rule3DuplicatesStayUntilOneHolderChanges(GameTestHelper helper) {
+		try (Fixture f = new Fixture(helper, MultiplayerMode.NEVER)) {
+			ServerPlayer a = f.join("UniqueDuplicateA");
+			ServerPlayer b = f.join("UniqueDuplicateB");
+			StandType x = f.type("silver_chariot");
+			StandType y = f.type("gold_experience");
+			StandType z = f.type("magicians_red");
+			f.families(Map.of(JojoMod.resLoc("gametest_line"), new StandFamilies.Declared(List.of(x.getId(), y.getId()), true)));
+			power(a).setStand(x);
+			power(b).setStand(x);
+			helper.assertTrue(power(a).getPowerType() == x && power(b).getPowerType() == x, "single player allows the duplicate");
+			f.mode(MultiplayerMode.ALWAYS);
+			helper.assertTrue(power(a).getPowerType() == x && power(b).getPowerType() == x
+							&& StandUniqueness.duplicates(f.server).get(StandFamilies.identityOf(x.getId())).size() == 2,
+					"Both duplicate holders keep the Stand and the registry lists them");
+			helper.assertTrue(f.run(b, 2, "stand_registry duplicates") == 1, "The duplicates command must list one family");
+			helper.assertTrue(StandPowerTransitions.replace(power(b), x.getId(), new StandInstance(y), f.context(b)).applied(),
+					"A grandfathered duplicate must still evolve within its family");
+
+			power(a).setStand(z);
+			helper.assertTrue(power(a).getPowerType() == z, "A could not change to a free Stand");
+			ItemStack disc = StandDiscItem.withStand(new StandInstance(x));
+			a.setItemInHand(InteractionHand.MAIN_HAND, disc);
+			helper.assertTrue(disc.use(helper.getLevel(), a, InteractionHand.MAIN_HAND).getResult() == InteractionResult.FAIL
+							&& power(a).getPowerType() == z && disc.getCount() == 1,
+					"A dropped the shared Stand and must not get it back by disc while B holds it");
+			helper.assertTrue(f.run(a, 2, "stand give @s " + x.getId() + " true") == 0 && power(a).getPowerType() == z,
+					"... nor by command");
+
+			power(b).setStand(null);
+			power(a).setStand(x);
+			helper.assertTrue(power(a).getPowerType() == x, "Once B let it go A must get it");
+		}
+		helper.succeed();
+	}
+
+	/** WS-bound and Boy II Man's custody: a reserved Stand is its owner's, until he moves on or it is released. */
+	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
+	public static void reservationsKeepAStandForItsOwner(GameTestHelper helper) {
+		try (Fixture f = new Fixture(helper, MultiplayerMode.ALWAYS)) {
+			ServerPlayer a = f.join("UniqueReserveA");
+			ServerPlayer b = f.join("UniqueReserveB");
+			List<StandType> pool = f.arrowPool(2);
+			StandType x = pool.get(0);
+			StandType y = pool.get(1);
+			power(a).setStand(x);
+			helper.assertTrue(StandPowerTransitions.extract(power(a), x.getId()).applied() && !power(a).hasPower(),
+					"Could not take A's Stand onto a disc");
+			StandUniquenessApi.reserve(a, x.getId(), "rotp_gametest:bound_disc");
+			for (int i = 0; i < 16; i++) {
+				helper.assertTrue(StandUtil.randomStandOrError(b, b.getRandom()).left().orElse(null) == y,
+						"B's Arrow rolled the Stand A's bound disc reserves");
+			}
+			helper.assertTrue(!StandUniquenessApi.canMobGain(f.server, x.getId(), MobStandSource.SPAWN),
+					"A reserved Stand must keep mobs from it too");
+			f.set(uniqueness("reservationsCountAsHeld"), false);
+			helper.assertTrue(StandUniqueness.canPlayerGain(b, x.getId()), "reservationsCountAsHeld false must free it");
+			f.set(uniqueness("reservationsCountAsHeld"), true);
+			helper.assertTrue(StandPowerTransitions.insert(power(a), new StandInstance(x), f.context(a)).applied(),
+					"The owner's restore of his reserved Stand was refused");
+			helper.assertTrue(StandUniquenessApi.release(f.server, a.getUUID(), "rotp_gametest:bound_disc"),
+					"The reservation was not there to release");
+
+			// a new Stand of another family ends what he reserved before
+			StandPowerTransitions.extract(power(a), x.getId());
+			StandUniquenessApi.reserve(a, x.getId(), "rotp_gametest:bound_disc");
+			power(a).setStand(y);
+			helper.assertTrue(StandUniqueness.canPlayerGain(b, x.getId()), "A moved on to another Stand and still reserves the old one");
+		}
+		helper.succeed();
+	}
+
+	/** R1-spawn, R1-change, R1-singleplayer and R1-player-may-take-mob's, through the API the creatures add-on calls. */
+	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
+	public static void rule1MobsNeverRollAStandAPlayerHolds(GameTestHelper helper) {
+		try (Fixture f = new Fixture(helper, MultiplayerMode.NEVER)) {
+			ServerPlayer a = f.join("UniqueMobsA");
+			ServerPlayer b = f.join("UniqueMobsB");
+			StandType x = f.type("star_platinum");
+			StandType y = f.type("crazy_diamond");
+			power(a).setStand(x);
+			helper.assertTrue(StandUniquenessApi.filterForMob(f.server, List.of(x), MobStandSource.SPAWN).isEmpty()
+							&& StandUniquenessApi.filterForMob(f.server, List.of(x, y), MobStandSource.SPAWN).equals(List.of(y))
+							&& !StandUniquenessApi.canMobGain(f.server, x.getId(), MobStandSource.ARROW),
+					"In single player a mob must not roll the Stand A holds");
+			helper.assertTrue(!StandUniquenessApi.canMobGain(f.server, x.getId(), MobStandSource.RANDOM_COMMAND)
+							&& StandUniquenessApi.canMobGain(f.server, x.getId(), MobStandSource.STAND_ABILITY),
+					"By default random mob commands follow rule 1 and Stand abilities do not");
+			f.set(uniqueness("mobRuleScope"), MobRuleScope.ARROW_AND_SPAWN);
+			helper.assertTrue(StandUniquenessApi.canMobGain(f.server, x.getId(), MobStandSource.RANDOM_COMMAND),
+					"ARROW_AND_SPAWN leaves random commands free");
+			f.set(uniqueness("mobRuleScope"), MobRuleScope.ALL_RANDOM);
+			helper.assertTrue(!StandUniquenessApi.canMobGain(f.server, x.getId(), MobStandSource.STAND_ABILITY),
+					"ALL_RANDOM covers Stand abilities");
+			f.set(uniqueness("mobRuleScope"), MobRuleScope.WITH_RANDOM_COMMANDS);
+
+			power(a).setStand(y);
+			helper.assertTrue(StandUniquenessApi.canMobGain(f.server, x.getId(), MobStandSource.SPAWN)
+							&& !StandUniquenessApi.canMobGain(f.server, y.getId(), MobStandSource.SPAWN),
+					"A's change must free the old Stand for mobs and keep them from the new one");
+			f.set(uniqueness("mobsAvoidPlayerStands"), false);
+			helper.assertTrue(StandUniquenessApi.canMobGain(f.server, y.getId(), MobStandSource.SPAWN), "rule 1 off must not filter");
+			f.set(uniqueness("mobsAvoidPlayerStands"), true);
+
+			f.mode(MultiplayerMode.ALWAYS);
+			LivingEntity mob = EntityType.VILLAGER.create(helper.getLevel());
+			try {
+				power(mob).setStand(x);
+				helper.assertTrue(power(mob).getPowerType() == x && StandUniqueness.canPlayerGain(b, x.getId()),
+						"A mob's Stand must never keep it from a player");
+			}
+			finally {
+				mob.discard();
+			}
+		}
+		helper.succeed();
+	}
+
+	/** R1-coco and the kid: a fixed Stand a player holds is not given, unless fixedStandMobsWhenBlocked is EXEMPT. */
+	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
+	public static void rule1FixedStandMobsDoNotGetAHeldStand(GameTestHelper helper) {
+		try (Fixture f = new Fixture(helper, MultiplayerMode.NEVER)) {
+			ServerPlayer a = f.join("UniqueFixedA");
+			ServerLevel level = helper.getLevel();
+			List<LivingEntity> mobs = new ArrayList<>();
+			try {
+				power(a).setStand(ModStands.MR_PRESIDENT.get());
+				LivingEntity turtle = f.mob(ModEntityTypes.COCO_JUMBO_TURTLE.get(), mobs);
+				helper.assertFalse(StandArrowItem.onPiercedByArrow(turtle, new ItemStack(ModItems.STAND_ARROW.get()), level,
+								Optional.empty()) || turtle.hasEffect(ModStatusEffects.STAND_VIRUS),
+						"An Arrow must not make a Coco Jumbo of a player's Mr. President, nor a random Stand user");
+				helper.assertFalse(StandArrowItem.giveStand(level, turtle, ModStands.MR_PRESIDENT.get()),
+						"The grant at the end of a virus must check Mr. President again");
+				f.set(uniqueness("fixedStandMobsWhenBlocked"), FixedStandMobPolicy.EXEMPT);
+				helper.assertTrue(StandArrowItem.onPiercedByArrow(turtle, new ItemStack(ModItems.STAND_ARROW.get()), level,
+						Optional.empty()), "EXEMPT must leave the turtle its Arrow");
+				f.set(uniqueness("fixedStandMobsWhenBlocked"), FixedStandMobPolicy.SKIP);
+
+				power(a).setStand(ModStands.BOY_II_MAN.get());
+				RockPaperScissorsKidEntity kid = (RockPaperScissorsKidEntity) f.mob(ModEntityTypes.RPS_KID.get(), mobs);
+				kid.finalizeSpawn(level, level.getCurrentDifficultyAt(kid.blockPosition()), MobSpawnType.SPAWN_EGG, null);
+				helper.assertTrue(!power(kid).hasPower(), "A kid must not get the Boy II Man a player holds");
+				power(a).setStand(null);
+				RockPaperScissorsKidEntity free = (RockPaperScissorsKidEntity) f.mob(ModEntityTypes.RPS_KID.get(), mobs);
+				free.finalizeSpawn(level, level.getCurrentDifficultyAt(free.blockPosition()), MobSpawnType.SPAWN_EGG, null);
+				helper.assertTrue(power(free).getPowerType() == ModStands.BOY_II_MAN.get(), "A kid must get a free Boy II Man");
+			}
+			finally {
+				mobs.forEach(LivingEntity::discard);
+			}
+		}
+		helper.succeed();
+	}
+
+	/** Persist and the shipped families: the registry survives a save, seeds from the taken record, the data is the owner's. */
+	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
+	public static void registryPersistsAndTheShippedFamiliesAreTheOwners(GameTestHelper helper) {
+		try (Fixture f = new Fixture(helper, MultiplayerMode.ALWAYS)) {
+			ServerPlayer a = f.join("UniquePersistA");
+			StandType x = f.type("gold_experience");
+			StandType y = f.type("silver_chariot");
+			power(a).setStand(x);
+			StandUniquenessApi.reserve(a, y.getId(), "rotp_gametest:persist");
+			CompoundTag saved = f.registry.save(new CompoundTag(), helper.getLevel().registryAccess());
+			PlayerStandRegistry loaded = PlayerStandRegistry.load(saved, helper.getLevel().registryAccess());
+			helper.assertTrue(loaded.snapshot().holdings().equals(f.registry.snapshot().holdings())
+							&& loaded.holding(a.getUUID()).equipped().equals(x.getId())
+							&& loaded.holding(a.getUUID()).reservations().size() == 1,
+					"The registry did not survive a save and load");
+
+			UUID real = UUID.randomUUID();
+			UUID fake = UUID.randomUUID();
+			PlayerStandRegistry seeded = new PlayerStandRegistry();
+			helper.assertTrue(seeded.seedFrom(Map.of(real, x.getId(), fake, y.getId()), real::equals, 1L) == 1
+							&& x.getId().equals(seeded.holding(real).equipped()) && seeded.holding(fake) == null,
+					"Seeding must import the real players the taken record names and skip the others");
+		}
+
+		ResourceLocation dio = id("jojo_ripples:the_world");
+		assertSame(helper, "DIO's The World line", dio, id("rotp_ova_addon:the_world_ova"), id("rotp_shadowtheworld:shadowtheworld"));
+		assertSame(helper, "Pucci's line", id("rotp_whitesnake:whitesnake"), id("rotp_cm:cmoon"), id("cmoon_rm:cmoon"),
+				id("rotp_mih:made_in_heaven"));
+		assertSame(helper, "Gold Experience Requiem", id("jojo_ripples:gold_experience"), id("geraddon:ger_stand"));
+		assertSame(helper, "Silver Chariot Requiem", id("jojo_ripples:silver_chariot"), id("rotp_nextalbum:silver_chariot_requiem"));
+		assertSame(helper, "Echoes' acts", id("rotp_echoes:echoes_act0"), id("rotp_echoes:echoes_act1"), id("rotp_echoes:echoes_act2"),
+				id("rotp_echoes:echoes_act3"));
+		assertSame(helper, "Tusk's acts", id("rotp_t:tusk"), id("rotp_t:tusk_act_2"), id("rotp_t:tusk_act_3"), id("rotp_t:tusk_act_4"));
+		helper.assertTrue(!StandFamilies.identityOf(id("rotp_theworld:the_world")).equals(StandFamilies.identityOf(dio)),
+				"The owner: DIO's and Diego's The World are parallel, two Stands");
+		helper.assertTrue(!StandFamilies.identityOf(id("rotp_zkq:killer_queen")).equals(StandFamilies.identityOf(id("rotp_zkq8:killer_queen"))),
+				"The owner: Killer Queen and Killer Queen (JoJolion) are parallel, two Stands");
+		helper.assertTrue(StandFamilies.isExempt(id("rotp_mwp:debug_stand")) && !StandFamilies.isExempt(dio),
+				"The Debug Stand is out of the rules, nothing else");
+
+		JsonObject first = JsonParser.parseString("{\"members\": [\"a:one\", \"a:two\"]}").getAsJsonObject();
+		JsonObject added = JsonParser.parseString("{\"members\": [\"b:three\"]}").getAsJsonObject();
+		JsonObject replaced = JsonParser.parseString("{\"replace\": true, \"members\": [\"c:four\"]}").getAsJsonObject();
+		helper.assertTrue(StandFamilies.read(List.of(first, added), "t").members().equals(List.of(id("a:one"), id("a:two"), id("b:three")))
+						&& StandFamilies.read(List.of(first, replaced), "t").members().equals(List.of(id("c:four"))),
+				"Packs must add to a family like to a tag, and replace start over");
+		StandFamilies.Families merged = StandFamilies.build(Map.of(id("z:second"), new StandFamilies.Declared(List.of(id("a:two"), id("a:three")), true),
+				id("y:first"), new StandFamilies.Declared(List.of(id("a:one"), id("a:two")), true)));
+		helper.assertTrue(id("y:first").equals(merged.familyOfMember().get(id("a:three")))
+						&& id("y:first").equals(merged.familyOfMember().get(id("a:one"))),
+				"Families that share a member are one, named by the smaller id: " + merged.familyOfMember());
+		helper.succeed();
+	}
+
+	/**
+	 * The registry agrees with the players' data again once something restored that data behind its back, as a rewind of
+	 * the whole world does: online players from their power, offline ones from their saved file.
+	 */
+	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
+	public static void resyncRebuildsTheRegistryFromThePlayersData(GameTestHelper helper) throws IOException {
+		try (Fixture f = new Fixture(helper, MultiplayerMode.ALWAYS)) {
+			ServerPlayer a = f.join("UniqueResyncA");
+			StandType x = f.type("star_platinum");
+			StandType y = f.type("crazy_diamond");
+			StandType z = f.type("hierophant_green");
+			power(a).setStand(x);
+			UUID offline = UUID.randomUUID();
+			Path file = f.server.getWorldPath(LevelResource.PLAYER_DATA_DIR).resolve(offline + ".dat");
+			try {
+				NbtIo.writeCompressed(playerFile(y, z, 20.0F), file);
+				f.registry.readFrom(new CompoundTag());
+				helper.assertTrue(StandUniquenessApi.resyncFromPlayerData(f.server) >= 2
+								&& x.getId().equals(f.registry.holding(a.getUUID()).equipped())
+								&& y.getId().equals(f.registry.holding(offline).equipped())
+								&& z.getId().equals(f.registry.holding(offline).loanReserved()),
+						"The resync must rebuild the online player's entry and the offline one's from his file");
+				helper.assertTrue(!StandUniqueness.canPlayerGain(a, y.getId()) && !StandUniqueness.canPlayerGain(a, z.getId()),
+						"The resynced offline holder must block again");
+
+				NbtIo.writeCompressed(playerFile(null, null, 20.0F), file);
+				StandUniquenessApi.resyncFromPlayerData(f.server);
+				helper.assertTrue(f.registry.holding(offline) == null && StandUniqueness.canPlayerGain(a, y.getId()),
+						"A file restored without the Stand must free it");
+
+				f.set(List.of("Keep Powers After Death", "keepStandOnDeath"), true);
+				NbtIo.writeCompressed(playerFile(y, null, 0.0F), file);
+				StandUniquenessApi.resyncFromPlayerData(f.server);
+				helper.assertTrue(f.registry.holding(offline) != null && y.getId().equals(f.registry.holding(offline).equipped()),
+						"A file saved on the death screen keeps a Stand that stays on death");
+				f.set(List.of("Keep Powers After Death", "keepStandOnDeath"), false);
+				StandUniquenessApi.resyncFromPlayerData(f.server);
+				helper.assertTrue(f.registry.holding(offline) == null,
+						"A file saved on the death screen with a Stand that does not stay holds none");
+				helper.assertTrue(f.run(a, 3, "stand_registry resync") >= 0 && f.run(a, 2, "stand_registry resync") < 0,
+						"The resync command must run for level 3 only");
+			}
+			finally {
+				Files.deleteIfExists(file);
+			}
+		}
+		helper.succeed();
+	}
+
+	private static CompoundTag playerFile(@Nullable StandType equipped, @Nullable StandType reserved, float health) {
+		CompoundTag power = new CompoundTag();
+		if (equipped != null) {
+			CompoundTag stand = new CompoundTag();
+			stand.putString("stand_type", equipped.getId().toString());
+			power.put("StandInstance", stand);
+		}
+		if (reserved != null) {
+			CompoundTag original = new CompoundTag();
+			original.putString("stand_type", reserved.getId().toString());
+			CompoundTag loan = new CompoundTag();
+			loan.put("OriginalStand", original);
+			power.put("TemporaryStandLoan", loan);
+		}
+		CompoundTag attachments = new CompoundTag();
+		attachments.put(JojoMod.resLoc("stand_power").toString(), power);
+		CompoundTag saved = new CompoundTag();
+		saved.put("neoforge:attachments", attachments);
+		saved.putFloat("Health", health);
+		return saved;
+	}
+
+	private static void assertSame(GameTestHelper helper, String what, ResourceLocation... ids) {
+		ResourceLocation family = StandFamilies.identityOf(ids[0]);
+		for (ResourceLocation id : ids) {
+			helper.assertTrue(StandFamilies.identityOf(id).equals(family),
+					what + " must be one Stand: " + id + " is " + StandFamilies.identityOf(id) + ", " + ids[0] + " is " + family);
+		}
+	}
+
+	private static ResourceLocation id(String id) {
+		return ResourceLocation.parse(id);
+	}
+
+	private static StandPower power(LivingEntity entity) {
+		return PowerClass.STAND.attachGet(entity);
+	}
+
+	private static boolean isRefusal(Either<StandType, Component> roll, String key) {
+		return roll.right().map(message -> message.getContents() instanceof TranslatableContents text && key.equals(text.getKey()))
+				.orElse(false);
+	}
+
+	private static void tick(LivingEntity entity, int ticks) {
+		for (int i = 0; i < ticks; i++) {
+			entity.getData(ModDataAttachmentTypes.DATA_EVENT_HELPER.get()).onTick();
+		}
+	}
+
+	private static List<String> uniqueness(String key) {
+		return List.of("Stand settings", "Stand uniqueness", key);
+	}
+
+	/**
+	 * Real server players (no fake ones, which the rules ignore) on the server's list by UUID, as isCounted reads it, with
+	 * a connection that drops packets. The registry starts empty and everything goes back at close: the gametest world is
+	 * kept between runs.
+	 */
+	private static final class Fixture implements AutoCloseable {
+		final GameTestHelper helper;
+		final MinecraftServer server;
+		final PlayerStandRegistry registry;
+		private final CompoundTag registryBefore;
+		private final Map<UUID, ServerPlayer> byUuid;
+		private final List<ServerPlayer> players = new ArrayList<>();
+		private final Map<List<String>, Object> settingsBefore = new LinkedHashMap<>();
+
+		@SuppressWarnings("unchecked")
+		Fixture(GameTestHelper helper, MultiplayerMode mode) {
+			this.helper = helper;
+			server = helper.getLevel().getServer();
+			registry = PlayerStandRegistry.get(server);
+			registryBefore = registry.save(new CompoundTag(), helper.getLevel().registryAccess());
+			registry.readFrom(new CompoundTag());
+			try {
+				Field field = PlayerList.class.getDeclaredField("playersByUUID");
+				field.setAccessible(true);
+				byUuid = (Map<UUID, ServerPlayer>) field.get(server.getPlayerList());
+			}
+			catch (ReflectiveOperationException e) {
+				throw new AssertionError("Could not reach PlayerList.playersByUUID", e);
+			}
+			mode(mode);
+		}
+
+		ServerPlayer join(String name) {
+			ServerPlayer player = new TestPlayer(helper, new GameProfile(UUID.randomUUID(), name), players.size());
+			byUuid.put(player.getUUID(), player);
+			players.add(player);
+			StandUniqueness.Events.onLoggedIn(new PlayerEvent.PlayerLoggedInEvent(player));
+			return player;
+		}
+
+		void leave(ServerPlayer player) {
+			StandUniqueness.Events.onLoggedOut(new PlayerEvent.PlayerLoggedOutEvent(player));
+			byUuid.remove(player.getUUID(), player);
+		}
+
+		/** The respawned entity of a player, on the list in his place as PlayerList.respawn leaves it. */
+		ServerPlayer respawn(ServerPlayer player) {
+			ServerPlayer respawned = new TestPlayer(helper, player.getGameProfile(), players.size());
+			players.add(respawned);
+			byUuid.put(player.getUUID(), respawned);
+			return respawned;
+		}
+
+		LivingEntity mob(EntityType<? extends LivingEntity> type, List<LivingEntity> mobs) {
+			LivingEntity mob = type.create(helper.getLevel());
+			helper.assertTrue(mob != null, "Could not create " + type);
+			mob.moveTo(helper.absoluteVec(new Vec3(1.5D, 2.0D, 1.5D)));
+			mobs.add(mob);
+			return mob;
+		}
+
+		StandType type(String path) {
+			StandType type = JojoRegistries.DEFAULT_STANDS_REG.get(JojoMod.resLoc(path));
+			helper.assertTrue(type != null, "Missing registered Stand " + path);
+			return type;
+		}
+
+		/** Core arrow Stands with a weight; the pool is narrowed to them through bannedStands. */
+		List<StandType> arrowPool(int count) {
+			List<StandType> pool = StandUtil.standsForPlayerArrow()
+					.filter(stand -> JojoMod.MOD_ID.equals(stand.getId().getNamespace()) && stand.getStandStats().getRandomWeight() > 0)
+					.limit(count).toList();
+			helper.assertTrue(pool.size() == count, "Fixture needs " + count + " arrow Stands");
+			narrowPool(pool);
+			return pool;
+		}
+
+		void narrowPool(List<StandType> allowed) {
+			List<String> banned = new ArrayList<>();
+			StandType.getAllEnabledStands().filter(stand -> !allowed.contains(stand))
+					.forEach(stand -> banned.add(stand.getId().toString()));
+			set(List.of("Stand settings", "bannedStands"), banned);
+		}
+
+		void mode(MultiplayerMode mode) {
+			set(uniqueness("multiplayerMode"), mode);
+		}
+
+		void families(Map<ResourceLocation, StandFamilies.Declared> declared) {
+			StandFamilies.setForTests(StandFamilies.build(declared));
+		}
+
+		@SuppressWarnings("unchecked")
+		<T> void set(List<String> path, T value) {
+			ModConfigSpec.ConfigValue<T> spec = JojoModConfig.COMMON_SPEC.getValues().get(path);
+			helper.assertTrue(spec != null, "No setting " + path);
+			settingsBefore.putIfAbsent(path, spec.get());
+			// memory only, put back at close; the file is never saved
+			spec.set(value);
+		}
+
+		TransitionContext context(ServerPlayer actor) {
+			return new TransitionContext(SOURCE, actor);
+		}
+
+		/** The command's result; -1 when it was refused as a syntax error or for its permission. */
+		int run(ServerPlayer as, int permission, String command) {
+			CommandSourceStack source = server.createCommandSourceStack().withEntity(as).withLevel(helper.getLevel())
+					.withPermission(permission).withSuppressedOutput();
+			try {
+				return server.getCommands().getDispatcher().execute(JojoMod.MOD_ID + " " + command, source);
+			}
+			catch (CommandSyntaxException refused) {
+				return -1;
+			}
+		}
+
+		@Override
+		@SuppressWarnings("unchecked")
+		public void close() {
+			StandFamilies.setForTests(null);
+			StandHolders holders = StandHolders.get(server);
+			for (ServerPlayer player : players) {
+				StandPower power = StandPower.get(player);
+				if (power != null && power.temporaryLoanId() != null) {
+					StandPowerTransitions.abortTemporaryLoan(power);
+				}
+				if (byUuid.get(player.getUUID()) == player) {
+					leave(player);
+				}
+				holders.setHeld(player.getUUID(), null);
+				player.discard();
+			}
+			settingsBefore.forEach((path, value) ->
+					((ModConfigSpec.ConfigValue<Object>) JojoModConfig.COMMON_SPEC.getValues().get(path)).set(value));
+			registry.readFrom(registryBefore);
+		}
+	}
+
+	/** A real server player, not added to the level; its packets are dropped. */
+	private static final class TestPlayer extends ServerPlayer {
+		TestPlayer(GameTestHelper helper, GameProfile profile, int slot) {
+			super(helper.getLevel().getServer(), helper.getLevel(), profile, ClientInformation.createDefault());
+			this.connection = new SilentConnection(helper.getLevel(), this);
+			Vec3 at = Vec3.atBottomCenterOf(helper.absolutePos(new BlockPos(1 + slot % 3, 2, 1)));
+			moveTo(at.x, at.y, at.z);
+		}
+	}
+
+	private static final class SilentConnection extends ServerGamePacketListenerImpl {
+		SilentConnection(ServerLevel level, ServerPlayer player) {
+			super(level.getServer(), openConnection(), player, CommonListenerCookie.createInitial(player.getGameProfile(), false));
+		}
+
+		// as GameTestHelper.makeMockServerPlayerInLevel: a live channel, so channel lookups do not fail
+		private static Connection openConnection() {
+			Connection connection = new Connection(PacketFlow.SERVERBOUND);
+			new EmbeddedChannel(connection);
+			return connection;
+		}
+
+		@Override
+		public void send(Packet<?> packet, @Nullable PacketSendListener listener) {
+		}
+	}
+}

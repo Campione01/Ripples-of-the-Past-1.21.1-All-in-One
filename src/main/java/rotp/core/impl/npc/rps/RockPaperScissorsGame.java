@@ -16,6 +16,7 @@ import rotp.core.powersystem.standpower.StandInstance.StandPart;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.effect.UserStandEffects;
 import rotp.core.impl.stands.boyiiman.BoyIIManStandPartTakenEffect;
+import rotp.core.subsystems.uniqueness.StandUniqueness;
 
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.core.particles.ParticleOptions;
@@ -306,6 +307,10 @@ public class RockPaperScissorsGame {
                     loserStand.setStandInstance(Optional.empty());
                     // 1.16 putOutStand: the Resolve value went with the Stand (ResolveCounter.onClearStandType)
                     loserStand.resolveCounter.resetResolveValue(loserStand);
+                    // in custody it is still the loser's: nobody else gets it, and it can come back to him
+                    if (roundLoser instanceof ServerPlayer loser) {
+                        StandUniqueness.reserve(loser, wholeStand.getStandId(), BoyIIManStandPartTakenEffect.CUSTODY_KEY);
+                    }
                     winnerStand.userStandEffects.addEffect(new BoyIIManStandPartTakenEffect(wholeStand).withTarget(roundLoser));
                 }
             }

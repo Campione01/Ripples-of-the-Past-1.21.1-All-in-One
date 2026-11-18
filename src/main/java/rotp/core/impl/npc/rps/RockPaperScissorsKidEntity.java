@@ -5,10 +5,12 @@ import java.util.UUID;
 import javax.annotation.Nullable;
 
 import rotp.core.ServerSavedData;
+import rotp.core.api.stand.StandUniquenessApi.MobStandSource;
 import rotp.core.init.power.ModStands;
 import rotp.core.network.s2c.RPSGameStatePacket;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.subsystems.uniqueness.StandUniqueness;
 
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.DifficultyInstance;
@@ -46,7 +48,9 @@ public class RockPaperScissorsKidEntity extends PathfinderMob {
 
 	private StandPower ensureBoyIIManPower() {
 		StandPower standPower = PowerClass.STAND.attachGet(this);
-		if (standPower.getPowerType() != ModStands.BOY_II_MAN.get()) {
+		// rule 1: a kid gets Boy II Man only while no player holds it
+		if (standPower.getPowerType() != ModStands.BOY_II_MAN.get()
+				&& StandUniqueness.fixedStandMobMayGet(this, ModStands.BOY_II_MAN.get(), MobStandSource.SPAWN)) {
 			standPower.setStand(ModStands.BOY_II_MAN.get());
 		}
 		return standPower;

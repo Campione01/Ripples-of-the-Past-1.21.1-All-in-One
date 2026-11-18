@@ -1,6 +1,7 @@
 package rotp.core.impl.stands.boyiiman;
 
 import java.util.Optional;
+import java.util.UUID;
 
 import javax.annotation.Nullable;
 
@@ -9,8 +10,10 @@ import rotp.core.entityattachment.custom_effect.EntityCustomEffectType;
 import rotp.core.init.power.ModStandAbilities;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandInstance;
+import rotp.core.powersystem.standpower.StandInstance.StandPart;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.effect.StandEffectInstance;
+import rotp.core.subsystems.uniqueness.StandUniqueness;
 import com.mojang.datafixers.util.Pair;
 
 import net.minecraft.nbt.CompoundTag;
@@ -20,7 +23,11 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 
 public class BoyIIManStandPartTakenEffect extends StandEffectInstance {
+	/** The uniqueness reservation of a loser's whole Stand while Boy II Man keeps it. */
+	public static final String CUSTODY_KEY = "jojo_ripples:boy_ii_man_custody";
 	private StandInstance partsTaken;
+	// kept apart from the target, which a death without keepStandOnDeath clears
+	@Nullable private UUID custodyOwner;
 
 	public BoyIIManStandPartTakenEffect(StandInstance partsTaken) {
 		this(ModStandAbilities.EFFECT_BIIM_STAND_PART_TAKE.get());
@@ -37,7 +44,11 @@ public class BoyIIManStandPartTakenEffect extends StandEffectInstance {
 	}
 
 	@Override
-	protected void start() {}
+	protected void start() {
+		if (custodyOwner == null && partsTaken != null && partsTaken.hasPart(StandPart.MAIN_BODY)) {
+			custodyOwner = getTargetUUID();
+		}
+	}
 
 	@Override
 	protected void tick() {}
@@ -65,6 +76,10 @@ public class BoyIIManStandPartTakenEffect extends StandEffectInstance {
 						}
 					});
 				}
+			}
+			// the custody of a whole Stand ends here, whether it came back or not
+			if (custodyOwner != null && level.getServer() != null) {
+				StandUniqueness.release(level.getServer(), custodyOwner, CUSTODY_KEY);
 			}
 		}
 	}
@@ -103,6 +118,9 @@ public class BoyIIManStandPartTakenEffect extends StandEffectInstance {
 			StandInstance.CODEC.encodeStart(NbtOps.INSTANCE, partsTaken)
 					.ifSuccess(partsTag -> nbt.put("PartsTaken", partsTag));
 		}
+		if (custodyOwner != null) {
+			nbt.putUUID("CustodyOwner", custodyOwner);
+		}
 	}
 
 	@Override
@@ -112,6 +130,9 @@ public class BoyIIManStandPartTakenEffect extends StandEffectInstance {
 			StandInstance.CODEC.decode(NbtOps.INSTANCE, nbt.get("PartsTaken")).result()
 					.map(Pair::getFirst)
 					.ifPresent(stand -> this.partsTaken = stand);
+		}
+		if (nbt.hasUUID("CustodyOwner")) {
+			custodyOwner = nbt.getUUID("CustodyOwner");
 		}
 	}
 }

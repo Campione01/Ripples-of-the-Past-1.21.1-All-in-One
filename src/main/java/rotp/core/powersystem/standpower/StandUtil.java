@@ -29,6 +29,7 @@ import rotp.core.powersystem.standpower.type.StandType;
 import rotp.core.subsystems.ServerDuplicateCounter;
 import rotp.core.subsystems.ServerDuplicateCounter.UniquenessPriority;
 import rotp.core.subsystems.entity_grab.LivingComponentGrab;
+import rotp.core.subsystems.uniqueness.StandUniqueness;
 import rotp.core.util.functions.AttributeUtil;
 import rotp.core.util.functions.JojoModUtil;
 import rotp.core.util.sound.MultiSoundEventResolver;
@@ -54,6 +55,7 @@ import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.EventHooks;
@@ -81,6 +83,9 @@ public class StandUtil {
 				&& JojoModConfig.getCommonConfigInstance(clientSide).isStandBanned(standType.getId());
 	}
 	
+	/** The random roll's refusal when every Stand left is one other players hold (rule 2). */
+	public static final String ALL_STANDS_HELD = "jojo.arrow.all_stands_held";
+
 	public static Either<StandType, Component> randomStandOrError(Player player, RandomSource random) {
 		if (player.level().isClientSide()) {
 			throw new IllegalStateException("Can only use this function to get a random Stand on server side");
@@ -98,6 +103,11 @@ public class StandUtil {
 		stands = limitStandPool(JojoModConfig.getCommonConfigInstance(false).standArrowMode.get(), player, stands);
 		if (stands.isEmpty()) {
 			return Either.right(Component.translatable("jojo.arrow.all_stands_taken"));
+		}
+		// rule 2: in multiplayer, never a Stand another player holds
+		stands = StandUniqueness.filterForPlayer(player, stands, StandType::getId);
+		if (stands.isEmpty()) {
+			return Either.right(Component.translatable(ALL_STANDS_HELD));
 		}
 		Optional<StandType> selected = randomWeightedStand(stands, random);
 		return selected.<Either<StandType, Component>>map(Either::left)
@@ -143,6 +153,14 @@ public class StandUtil {
 	public static class TakenStandEvents {
 		@SubscribeEvent
 		public static void onPlayerLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
+			if (event.getEntity() instanceof ServerPlayer player) {
+				trackTakenStand(player, PowerClass.STAND.attachGet(player).getPowerType());
+			}
+		}
+
+		// the clone copies the power or empties it without a Stand change, so a lost Stand stayed counted
+		@SubscribeEvent(priority = EventPriority.LOWEST)
+		public static void onPlayerClone(PlayerEvent.Clone event) {
 			if (event.getEntity() instanceof ServerPlayer player) {
 				trackTakenStand(player, PowerClass.STAND.attachGet(player).getPowerType());
 			}

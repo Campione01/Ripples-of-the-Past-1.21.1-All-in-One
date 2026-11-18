@@ -12,6 +12,7 @@ import java.util.stream.Stream;
 import org.jetbrains.annotations.Nullable;
 
 import rotp.core.JojoModConfig;
+import rotp.core.api.stand.StandUniquenessApi.MobStandSource;
 import rotp.core.api.stand.StandVirusMobGivers;
 import rotp.core.client.ClientProxy;
 import rotp.core.client.standskin.StandSkin;
@@ -34,6 +35,7 @@ import rotp.core.powersystem.standpower.StandUtil.StandRandomPoolFilter;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.type.StandType;
 import rotp.core.subsystems.StoryPart;
+import rotp.core.subsystems.uniqueness.StandUniqueness;
 import rotp.core.util.functions.DamageUtil;
 import rotp.core.util.functions.MathUtil;
 import rotp.core.util.functions.StatusEffectUtil;
@@ -156,6 +158,11 @@ public class StandArrowItem extends ArrowItem implements ProjectileItem {
         if (!level.isClientSide() && standToGive != null) {
     		StandPower stand = PowerClass.STAND.attachGet(entity);
     		if (!stand.hasPower()) {
+    			// chosen at the pierce: someone may have taken it during the virus
+    			standToGive = StandUniqueness.standAtArrowGrant(entity, standToGive);
+    			if (standToGive == null) {
+    				return false;
+    			}
     			stand.setStand(standToGive);
     			stand.healingDamageFromArrow = true;
     			stand.getStandInstance().ifPresent(standInstance ->
@@ -173,7 +180,9 @@ public class StandArrowItem extends ArrowItem implements ProjectileItem {
     @Nullable
     public static StandType pickStandToGive(LivingEntity entity) {
     	if (entity.getType() == ModEntityTypes.COCO_JUMBO_TURTLE.get()) {
-    		return ModStands.MR_PRESIDENT.get();
+    		// rule 1: not while a player holds Mr. President
+    		return StandUniqueness.fixedStandMobMayGet(entity, ModStands.MR_PRESIDENT.get(), MobStandSource.ARROW)
+    				? ModStands.MR_PRESIDENT.get() : null;
     	}
     	if (!(entity instanceof Player player)) {
     		return null;
@@ -255,6 +264,10 @@ public class StandArrowItem extends ArrowItem implements ProjectileItem {
 
     	StandType standToGive = pickStandToGive(livingEntity);
     	if (standToGive == null) {
+    		// a turtle kept from Mr. President is no generic Stand giver either
+    		if (livingEntity.getType() == ModEntityTypes.COCO_JUMBO_TURTLE.get()) {
+    			return false;
+    		}
             return StandVirusMobGivers.find(livingEntity)
                     .map(match -> applyStandVirusFromArrow(
                             livingEntity,

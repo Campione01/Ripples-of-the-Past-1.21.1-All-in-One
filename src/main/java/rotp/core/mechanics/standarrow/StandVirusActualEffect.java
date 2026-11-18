@@ -21,6 +21,7 @@ import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.ModEntityCustomEffects;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.type.StandType;
 import rotp.core.util.functions.DamageUtil;
 
@@ -28,6 +29,8 @@ import net.minecraft.core.Holder;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
@@ -558,6 +561,9 @@ public class StandVirusActualEffect extends EntityCustomEffect implements Synced
 		if (gaveStand) {
 			onStandGivenByArrow(entity);
 		}
+		else if (entity instanceof ServerPlayer player) {
+			refuseHeldStand(player);
+		}
 		if (gaveStand && standArrowShooterUUID != null && level instanceof ServerLevel serverLevel) {
 			Player shooterPlayer = serverLevel.getPlayerByUUID(standArrowShooterUUID);
 			if (shooterPlayer instanceof ServerPlayer shooter) {
@@ -565,6 +571,29 @@ public class StandVirusActualEffect extends EntityCustomEffect implements Synced
 			}
 		}
 		return gaveStand;
+	}
+
+	/**
+	 * The Stand chosen at the pierce went to another player during the virus and none is left to give: the levels the
+	 * virus took come back. In the tick path the level of this tick is taken right after, so it is in the count.
+	 */
+	private void refuseHeldStand(ServerPlayer player) {
+		StandPower power = StandPower.get(player);
+		if (power == null || power.hasPower() || power.temporaryLoanId() != null
+				|| !StandUtil.randomStandOrError(player, player.getRandom()).right()
+						.map(error -> error.getContents() instanceof TranslatableContents text
+								&& StandUtil.ALL_STANDS_HELD.equals(text.getKey()))
+						.orElse(false)) {
+			return;
+		}
+		int levels = getXpLevelsTakenByArrow();
+		boolean refund = JojoModConfig.getCommonConfigInstance(false).refundArrowLevelsOnRefusal.get() && levels > 0;
+		if (refund) {
+			player.giveExperienceLevels(levels);
+			synchedData.set(CONSUMED_LEVELS, 0);
+		}
+		player.displayClientMessage(Component.translatable(refund ? "jojo.uniqueness.arrow_refunded" : "jojo.uniqueness.arrow_refused",
+				levels), true);
 	}
 
 	private record MobGiverLookup(

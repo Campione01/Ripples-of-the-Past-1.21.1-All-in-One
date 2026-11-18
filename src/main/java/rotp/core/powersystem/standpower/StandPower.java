@@ -63,6 +63,7 @@ import rotp.core.powersystem.standpower.type.StandTypePersistentData;
 import rotp.core.powersystem.standpower.type.SummonedStand;
 import rotp.core.subsystems.soul.SoulEntity;
 import rotp.core.subsystems.time.RateStepper;
+import rotp.core.subsystems.uniqueness.StandUniqueness;
 import rotp.core.subsystems.timestop.TimeStopState;
 import rotp.core.util.functions.MathUtil;
 import rotp.core.util.functions.NBTUtil;
@@ -198,6 +199,11 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 		if (!restoring && !standInstanceChanged(this.standInstance, newStandInstance)) {
 			return;
 		}
+		// rule 2 "by any means": the grants that skip the mutation veto (commands, add-ons' setStand) stop here
+		if (change == StandChange.ORDINARY && newStandInstance.isPresent()
+				&& StandUniqueness.refusesDirectGain(user, newStandInstance.get().getStandId())) {
+			return;
+		}
 		if (change == StandChange.ORDINARY && temporaryStandLoan != null) {
 			temporaryStandLoan = followDirectChange(temporaryStandLoan, newStandInstance);
 		}
@@ -227,6 +233,7 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 			if (user instanceof ServerPlayer holder) {
 				// server-wide taken count for standArrowMode
 				StandUtil.trackTakenStand(holder, newStand);
+				StandUniqueness.sync(holder);
 			}
 			if (!restoring && newStand != null && user instanceof ServerPlayer player) {
 				if (standChanged) {
@@ -373,6 +380,9 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 		setStandInstance(Optional.of(original), StandChange.RESTORE_LOAN, loan.originalSkipped());
 		resetTemporaryLoanTransientState();
 		temporaryStandLoan = null;
+		if (user instanceof ServerPlayer holder) {
+			StandUniqueness.sync(holder);
+		}
 	}
 
 	private void resetTemporaryLoanTransientState() {

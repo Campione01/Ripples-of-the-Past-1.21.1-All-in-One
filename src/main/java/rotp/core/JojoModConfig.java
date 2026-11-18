@@ -8,6 +8,7 @@ import java.util.function.Supplier;
 
 import org.apache.commons.lang3.tuple.Pair;
 
+import rotp.core.api.stand.StandUniquenessApi;
 import rotp.core.core.JojoMod;
 import rotp.core.mechanics.resolve.ResolveCounter;
 import rotp.core.network.NetworkPayloadValidation;
@@ -142,6 +143,19 @@ public class JojoModConfig {
 		public final ConfigValue<Integer> standXpCostIncrease;
 		public final ConfigValue<Integer> arrowDurability;
 		public final ConfigValue<Integer> arrowDurabilityBeetle;
+		// Stand uniqueness (R773); server-side only
+		public final ConfigValue<Boolean> mobsAvoidPlayerStands;
+		public final ConfigValue<Boolean> uniquePlayerStands;
+		public final ConfigValue<StandUniquenessApi.MultiplayerMode> multiplayerMode;
+		public final ConfigValue<StandUniquenessApi.Identity> standIdentity;
+		public final ConfigValue<Boolean> offlinePlayersHold;
+		public final ConfigValue<Integer> offlineHoldExpiryDays;
+		public final ConfigValue<Boolean> reservationsCountAsHeld;
+		public final ConfigValue<StandUniquenessApi.MobRuleScope> mobRuleScope;
+		public final ConfigValue<StandUniquenessApi.FixedStandMobPolicy> fixedStandMobsWhenBlocked;
+		public final ConfigValue<Boolean> revealHolderToPlayers;
+		public final ConfigValue<Boolean> operatorOverride;
+		public final ConfigValue<Boolean> refundArrowLevelsOnRefusal;
 
 		private Common(ModConfigSpec.Builder builder) {
 			builder.push("Keep Powers After Death");
@@ -232,6 +246,80 @@ public class JojoModConfig {
 					builder.comment("Durability of Beetle Arrows found in desert temples.")
 					.translation("jojo.config.arrowDurabilityBeetle")
 					.defineInRange("arrowDurabilityBeetle", 250, 1, Integer.MAX_VALUE), 250);
+
+			builder.push("Stand uniqueness");
+			mobsAvoidPlayerStands = ConfigValue.fromSpec(
+					builder.comment("Rule 1, in single player and multiplayer: Stand Arrows and Stand-bearing mobs never give a mob",
+							"a Stand a player holds. A Stand a mob holds never keeps it from a player.")
+					.translation("jojo.config.mobsAvoidPlayerStands")
+					.define("mobsAvoidPlayerStands", true), true);
+			uniquePlayerStands = ConfigValue.fromSpec(
+					builder.comment("Rule 2, in multiplayer: no two players hold the same Stand, by any means.",
+							"Players who already share a Stand keep it until one of them changes; forms and evolutions of a",
+							"player's own Stand are never refused.")
+					.translation("jojo.config.uniquePlayerStands")
+					.define("uniquePlayerStands", true), true);
+			multiplayerMode = ConfigValue.fromSpec(
+					builder.comment("When rule 2 applies.",
+							"AUTO - on a dedicated server, and in a world open to LAN while it is open",
+							"ALWAYS - also in single player",
+							"NEVER - never")
+					.translation("jojo.config.multiplayerMode")
+					.defineEnum("multiplayerMode", StandUniquenessApi.MultiplayerMode.AUTO),
+					StandUniquenessApi.MultiplayerMode.AUTO);
+			standIdentity = ConfigValue.fromSpec(
+					builder.comment("What one Stand is.",
+							"FAMILY - a Stand with its forms, acts and evolution line, as the data's stand_families say",
+							"STAND_ID - every Stand id on its own")
+					.translation("jojo.config.standIdentity")
+					.defineEnum("standIdentity", StandUniquenessApi.Identity.FAMILY),
+					StandUniquenessApi.Identity.FAMILY);
+			offlinePlayersHold = ConfigValue.fromSpec(
+					builder.comment("Whether the Stand of a player who is offline still counts as held.",
+							"An operator frees it with \"/" + JojoMod.MOD_ID + " stand_registry release\".")
+					.translation("jojo.config.offlinePlayersHold")
+					.define("offlinePlayersHold", true), true);
+			offlineHoldExpiryDays = ConfigValue.fromSpec(
+					builder.comment("Days offline after which a player's Stand no longer counts as held. 0: never.")
+					.translation("jojo.config.offlineHoldExpiryDays")
+					.defineInRange("offlineHoldExpiryDays", 0, 0, 36500), 0);
+			reservationsCountAsHeld = ConfigValue.fromSpec(
+					builder.comment("Whether a Stand a player gave up for a time still counts as his: the original during a",
+							"Temporary Stand Disc loan, his Stand on a Whitesnake disc bound to him, the Stand Boy II Man took.")
+					.translation("jojo.config.reservationsCountAsHeld")
+					.define("reservationsCountAsHeld", true), true);
+			mobRuleScope = ConfigValue.fromSpec(
+					builder.comment("Where rule 1 applies.",
+							"ARROW_AND_SPAWN - Stand Arrows and every spawn of a Stand-bearing mob",
+							"WITH_RANDOM_COMMANDS - also commands that give a mob a random Stand",
+							"ALL_RANDOM - also Stand abilities that give a mob a random Stand")
+					.translation("jojo.config.mobRuleScope")
+					.defineEnum("mobRuleScope", StandUniquenessApi.MobRuleScope.WITH_RANDOM_COMMANDS),
+					StandUniquenessApi.MobRuleScope.WITH_RANDOM_COMMANDS);
+			fixedStandMobsWhenBlocked = ConfigValue.fromSpec(
+					builder.comment("A mob whose Stand is fixed (the kid with Boy II Man, the turtle with Mr. President) while a",
+							"player holds that Stand.",
+							"SKIP - no such mob is made and the Stand is not given",
+							"NO_STAND - the mob comes without its Stand",
+							"EXEMPT - rule 1 does not apply to them")
+					.translation("jojo.config.fixedStandMobsWhenBlocked")
+					.defineEnum("fixedStandMobsWhenBlocked", StandUniquenessApi.FixedStandMobPolicy.SKIP),
+					StandUniquenessApi.FixedStandMobPolicy.SKIP);
+			revealHolderToPlayers = ConfigValue.fromSpec(
+					builder.comment("Whether a refusal names the player who holds the Stand. Operators always see the name.")
+					.translation("jojo.config.revealHolderToPlayers")
+					.define("revealHolderToPlayers", false), false);
+			operatorOverride = ConfigValue.fromSpec(
+					builder.comment("Whether operators of level 4 may give a held Stand anyway with \"/" + JojoMod.MOD_ID
+							+ " stand give <targets> <stand> <replace> force\". Each use is logged.")
+					.translation("jojo.config.operatorOverride")
+					.define("operatorOverride", false), false);
+			refundArrowLevelsOnRefusal = ConfigValue.fromSpec(
+					builder.comment("Whether a Stand Arrow whose Stand another player took during the virus, with no other one",
+							"left to give, returns the experience levels it took.")
+					.translation("jojo.config.refundArrowLevelsOnRefusal")
+					.define("refundArrowLevelsOnRefusal", true), true);
+			builder.pop();
 
 			builder.push("Time Stop");
 			// A new TOML key lets NeoForge replace the old finite range on existing installs.
@@ -431,6 +519,18 @@ public class JojoModConfig {
 			standXpCostIncrease = ConfigValue.synced(5);
 			arrowDurability = ConfigValue.synced(25);
 			arrowDurabilityBeetle = ConfigValue.synced(250);
+			mobsAvoidPlayerStands = ConfigValue.synced(true);
+			uniquePlayerStands = ConfigValue.synced(true);
+			multiplayerMode = ConfigValue.synced(StandUniquenessApi.MultiplayerMode.AUTO);
+			standIdentity = ConfigValue.synced(StandUniquenessApi.Identity.FAMILY);
+			offlinePlayersHold = ConfigValue.synced(true);
+			offlineHoldExpiryDays = ConfigValue.synced(0);
+			reservationsCountAsHeld = ConfigValue.synced(true);
+			mobRuleScope = ConfigValue.synced(StandUniquenessApi.MobRuleScope.WITH_RANDOM_COMMANDS);
+			fixedStandMobsWhenBlocked = ConfigValue.synced(StandUniquenessApi.FixedStandMobPolicy.SKIP);
+			revealHolderToPlayers = ConfigValue.synced(false);
+			operatorOverride = ConfigValue.synced(false);
+			refundArrowLevelsOnRefusal = ConfigValue.synced(true);
 		}
 
 		private static Common syncedDefaults() {

@@ -210,6 +210,10 @@ public class ServerDuplicateCounter {
 			return holders.get(playerId);
 		}
 
+		public Map<UUID, ResourceLocation> heldStands() {
+			return Map.copyOf(holders);
+		}
+
 		// a player's Stand went onto a disc (1.16 clear(false)): still counted
 		public void putOnDisc(ResourceLocation standId) {
 			onDisc.computeIfAbsent(standId, __ -> new MutableInt(0)).increment();
