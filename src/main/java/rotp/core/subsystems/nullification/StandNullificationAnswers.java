@@ -8,6 +8,7 @@ import java.util.function.Predicate;
 import org.jetbrains.annotations.ApiStatus;
 
 import rotp.core.api.stand.StandNullificationEvent;
+import rotp.core.core.JojoMod;
 import rotp.core.customobjects.entity_projectile.DamagingEntity;
 import rotp.core.entityattachment.ComponentUtil;
 import rotp.core.impl.stands.crazydiamond.AngeloRockEntity;
@@ -16,6 +17,8 @@ import rotp.core.impl.stands.crazydiamond.CrazyDFireworkInsideEntity;
 import rotp.core.impl.stands.crazydiamond.MisshapenEffect;
 import rotp.core.impl.stands.goldexperience.GELifeshotState;
 import rotp.core.impl.stands.magiciansred.MRDetectorEntity;
+import rotp.core.impl.stands.silverchariot.SCRapierEntity;
+import rotp.core.impl.stands.silverchariot.SilverChariotState;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.ModEntityTypeTags;
 import rotp.core.init.ModStatusEffects;
@@ -29,6 +32,7 @@ import rotp.core.subsystems.entity_puppetcontrol.EntityComponentController;
 import rotp.core.subsystems.timestop.TimeStopState;
 
 import net.minecraft.core.Holder;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectCategory;
@@ -47,6 +51,7 @@ import net.minecraft.world.phys.AABB;
 @ApiStatus.Internal
 public final class StandNullificationAnswers {
 	static final String ANGELO_ROCK_POSSESSION = "angelo_rock";
+	static final ResourceLocation SILVER_CHARIOT = JojoMod.resLoc("silver_chariot");
 	// Slow Falling for a creature let go of in the air: a firework's height takes about 5 seconds under it
 	static final int LANDING_TICKS = 200;
 	// a fall shorter than this does no harm
@@ -72,6 +77,7 @@ public final class StandNullificationAnswers {
 		releasePossessions(event, living);
 		releaseControls(event, living);
 		releaseGrabs(event, living);
+		answerSilverChariot(event, living);
 		discardProjectiles(event);
 		answerCoreStands(event);
 		clearStatusEffects(event);
@@ -168,6 +174,39 @@ public final class StandNullificationAnswers {
 			}
 			grabber.getData(ModDataAttachmentTypes.LIVING_GRAB.get()).setGrabTarget(null);
 			event.protectLanding(grabbed);
+		}
+	}
+
+	/*
+	 * Before the projectiles go (a discarded rapier never comes back): another user's Silver Chariot in range puts its armor
+	 * back on, and a rapier it launched comes back to it, as a fresh summon has both (R773, by the G1 rules). Neither
+	 * gives a cooldown back.
+	 */
+	static void answerSilverChariot(StandNullificationEvent event, List<LivingEntity> living) {
+		for (SCRapierEntity rapier : event.getLevel().getEntitiesOfClass(SCRapierEntity.class, event.getRegion(),
+				rapier -> rapier.isAlive() && !event.isCastersOwn(rapier))) {
+			if (rapier.getOwner() instanceof StandEntity stand && stand.isAlive() && stand.getUser() != null) {
+				LivingEntity user = stand.getUser();
+				SilverChariotState.get(user).setHasRapier(true);
+				stand.refreshSilverChariotStateAfterMutation(user);
+				rapier.discard();
+			}
+		}
+		for (LivingEntity user : living) {
+			if (user.isRemoved() || event.isCaster(user)) {
+				continue;
+			}
+			StandPower power = StandPower.get(user);
+			StandEntity stand = power != null ? power.getSummonedStandEntity() : null;
+			if (stand == null || !SILVER_CHARIOT.equals(stand.getStandType()) || !event.isInRange(stand)) {
+				continue;
+			}
+			SilverChariotState state = SilverChariotState.get(user);
+			if (!state.hasArmor()) {
+				state.setHasArmor(true);
+				state.setArmoredStats(null);
+				stand.refreshSilverChariotStateAfterMutation(user);
+			}
 		}
 	}
 
