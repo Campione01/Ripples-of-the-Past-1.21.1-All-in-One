@@ -47,6 +47,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.saveddata.SavedData;
@@ -59,6 +60,8 @@ import net.minecraft.world.level.storage.ServerLevelData;
  */
 public final class WholeWorldSessionImpl extends AbstractSession implements WholeWorldSession {
 	private static final Logger LOGGER = LogUtils.getLogger();
+	/** What a chunk near a player is counted as against the memory cap. */
+	private static final int BYTES_PER_NEAR_CHUNK = 16;
 
 	private final WholeWorldRequest request;
 	public final Map<ResourceKey<Level>, LevelImage> levels = new HashMap<>();
@@ -84,6 +87,23 @@ public final class WholeWorldSessionImpl extends AbstractSession implements Whol
 		return request;
 	}
 
+	/** Whether a rewind of this session reaches only chunks a player has had in his view. */
+	public boolean ranged() {
+		return request.range() == WholeWorldRequest.Range.NEAR_PLAYERS;
+	}
+
+	@Override
+	public boolean reaches(ResourceKey<Level> dimension, ChunkPos chunk) {
+		return reaches(dimension, chunk.toLong());
+	}
+
+	public boolean reaches(ResourceKey<Level> dimension, long chunk) {
+		LevelImage image = levels.get(dimension);
+		return image != null && (!ranged() || image.nearPlayers.contains(chunk));
+	}
+
+	// The journal and the samples take every loaded chunk whatever the range: a chunk that comes into a player's view
+	// later must still have its state at the mark to go back to.
 	@Override
 	public boolean covers(ResourceKey<Level> dimension, int chunkX, int chunkZ) {
 		return levels.containsKey(dimension);
@@ -151,6 +171,12 @@ public final class WholeWorldSessionImpl extends AbstractSession implements Whol
 		}
 		for (ServerPlayer player : server.getPlayerList().getPlayers()) {
 			samplePlayer(player);
+			if (ranged()) {
+				LevelImage image = levels.get(player.level().dimension());
+				if (image != null) {
+					player.getChunkTrackingView().forEach(chunk -> nearPlayer(image, chunk.toLong()));
+				}
+			}
 		}
 		markGameTime = server.overworld().getGameTime();
 		for (HistoryParticipant participant : HistoryParticipants.all()) {
@@ -242,6 +268,23 @@ public final class WholeWorldSessionImpl extends AbstractSession implements Whol
 
 	// ---- while open
 
+	private void nearPlayer(LevelImage image, long chunk) {
+		if (image.nearPlayers.add(chunk)) {
+			grow(BYTES_PER_NEAR_CHUNK);
+		}
+	}
+
+	/** A loaded chunk came into a player's view. */
+	public void chunkWatched(ServerLevel level, long chunk) {
+		if (state != State.OPEN || !ranged()) {
+			return;
+		}
+		LevelImage image = levels.get(level.dimension());
+		if (image != null) {
+			nearPlayer(image, chunk);
+		}
+	}
+
 	@Override
 	protected void beforeFirstWrite(LevelChunk chunk) {
 		// a chunk that reached the journal without a load event since the mark: its block entities are still the mark's
@@ -296,6 +339,9 @@ public final class WholeWorldSessionImpl extends AbstractSession implements Whol
 			return;
 		}
 		UUID uuid = entity.getUUID();
+		if (ledger.lastPlace.remove(uuid) != null) {
+			grow(-EntityLedger.BYTES_PER_PLACE);
+		}
 		if (ledger.marked.containsKey(uuid)) {
 			ledger.destroyed.remove(uuid);
 			ledger.storedAsMarked.remove(uuid);
@@ -323,16 +369,22 @@ public final class WholeWorldSessionImpl extends AbstractSession implements Whol
 			ledger.storedAsMarked.remove(uuid);
 			if (ledger.created.remove(uuid)) {
 				grow(-EntityLedger.BYTES_PER_CREATED);
+				forgetPlace(uuid);
 			}
 			else if (ledger.marked.containsKey(uuid)) {
 				ledger.destroyed.add(uuid);
+				rememberPlace(entity);
 			}
 			return;
 		}
 		EntityImage marked = ledger.marked.get(uuid);
 		if (marked == null) {
+			if (ledger.created.contains(uuid)) {
+				rememberPlace(entity);
+			}
 			return;
 		}
+		rememberPlace(entity);
 		// out of sight with its chunk (no reason yet: the chunk stores it next): if it goes as it was at the mark, the
 		// stored copy needs nothing from a rewind
 		CompoundTag saved = reason == null ? EntityImages.save(entity) : null;
@@ -341,6 +393,20 @@ public final class WholeWorldSessionImpl extends AbstractSession implements Whol
 		}
 		else {
 			ledger.storedAsMarked.remove(uuid);
+		}
+	}
+
+	// only a rewind with a range asks where an entity it cannot see was
+	private void rememberPlace(Entity entity) {
+		if (ranged() && ledger.lastPlace.put(entity.getUUID(),
+				new EntityLedger.Place(entity.level().dimension(), entity.chunkPosition().toLong())) == null) {
+			grow(EntityLedger.BYTES_PER_PLACE);
+		}
+	}
+
+	private void forgetPlace(UUID uuid) {
+		if (ledger.lastPlace.remove(uuid) != null) {
+			grow(-EntityLedger.BYTES_PER_PLACE);
 		}
 	}
 
@@ -396,6 +462,7 @@ public final class WholeWorldSessionImpl extends AbstractSession implements Whol
 				grow(-EntityLedger.BYTES_PER_CREATED);
 			}
 			ledger.destroyed.remove(uuid);
+			forgetPlace(uuid);
 		}
 	}
 }

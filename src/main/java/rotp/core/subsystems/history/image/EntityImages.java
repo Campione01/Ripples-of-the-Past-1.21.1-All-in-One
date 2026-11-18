@@ -78,7 +78,8 @@ public final class EntityImages {
 
 	public static EntityImage image(Entity entity, CompoundTag saved) {
 		Entity vehicle = entity.getVehicle();
-		return new EntityImage(TagBytes.of(saved), entity.level().dimension(), vehicle != null ? vehicle.getUUID() : null);
+		return new EntityImage(TagBytes.of(saved), entity.level().dimension(), vehicle != null ? vehicle.getUUID() : null,
+				entity.chunkPosition().toLong());
 	}
 
 	@Nullable

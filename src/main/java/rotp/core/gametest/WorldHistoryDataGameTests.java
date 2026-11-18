@@ -40,11 +40,13 @@ import net.minecraft.nbt.NbtIo;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.Clearable;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Marker;
 import net.minecraft.world.entity.animal.Pig;
 import net.minecraft.world.entity.decoration.ArmorStand;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ChunkPos;
@@ -55,12 +57,15 @@ import net.minecraft.world.level.block.entity.ChestBlockEntity;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraft.world.level.storage.LevelResource;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
  * The world-history service beyond what is in memory at a rewind: world saved data, the parts of the world that are
- * not loaded (a chunk, the entities stored with it, a player who is offline), the caps, and the ranged mark session.
+ * not loaded (a chunk, the entities stored with it, a player who is offline) and the store that keeps what they are
+ * owed, the caps, the range of a rewind, and the ranged mark session.
  */
 @GameTestHolder(JojoMod.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -307,6 +312,7 @@ public final class WorldHistoryDataGameTests {
 		int y = helper.absolutePos(BlockPos.ZERO).getY() + 2;
 		BlockPos stone = chunk.getBlockAt(4, y, 4);
 		BlockPos chest = chunk.getBlockAt(6, y, 4);
+		scene.afterTest(() -> clearFarPlace(level, chunk, stone, chest));
 		level.setBlockAndUpdate(stone, Blocks.STONE.defaultBlockState());
 		level.setBlockAndUpdate(chest, Blocks.CHEST.defaultBlockState());
 		((ChestBlockEntity) level.getBlockEntity(chest)).setItem(0, new ItemStack(Items.DIAMOND, 5));
@@ -372,6 +378,269 @@ public final class WorldHistoryDataGameTests {
 					"each stale copy was stopped once and is settled");
 			helper.succeed();
 		});
+	}
+
+	// A server restart between a committed rewind and the day a patched chunk loads: the store is saved with the world
+	// and read again when its level comes up. What was read still does all of it: the patch, the stale copy that must
+	// not come back, and the offline player's data.
+	@GameTest(template = "empty", timeoutTicks = 600, batch = BATCH + "pending_restart")
+	public static void whatWaitsInThePendingStoreIsReadAgainAndStillApplied(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		ServerLevel level = scene.level;
+		scene.floor(2);
+		GameTestChunkTickets tickets = new GameTestChunkTickets(helper);
+		ChunkPos chunk = new ChunkPos(GameTestChunkTickets.offGridCell(helper, 24));
+		tickets.holdChunk(chunk);
+		int y = helper.absolutePos(BlockPos.ZERO).getY() + 2;
+		BlockPos stone = chunk.getBlockAt(4, y, 4);
+		BlockPos chest = chunk.getBlockAt(6, y, 4);
+		scene.afterTest(() -> clearFarPlace(level, chunk, stone, chest));
+		level.setBlockAndUpdate(stone, Blocks.STONE.defaultBlockState());
+		level.setBlockAndUpdate(chest, Blocks.CHEST.defaultBlockState());
+		((ChestBlockEntity) level.getBlockEntity(chest)).setItem(0, new ItemStack(Items.DIAMOND, 5));
+		// a marker never ticks: it comes back from its chunk's stored entities only, which tells when those have loaded
+		Marker kept = EntityType.MARKER.create(level);
+		kept.setPos(chunk.getBlockAt(4, y + 2, 8).getBottomCenter());
+		level.addFreshEntity(kept);
+		UUID keptId = kept.getUUID();
+		Pig pig = pig(level, chunk.getBlockAt(8, y + 2, 8));
+		UUID pigId = pig.getUUID();
+		ServerPlayer player = scene.player(2.5, 2.0, 2.5);
+		GameProfile profile = player.getGameProfile();
+		player.getInventory().setItem(0, new ItemStack(Items.DIAMOND, 7));
+		WholeWorldSession session = scene.open("pending_restart");
+
+		helper.runAfterDelay(1, () -> {
+			level.setBlockAndUpdate(stone, Blocks.AIR.defaultBlockState());
+			((ChestBlockEntity) level.getBlockEntity(chest)).removeItem(0, 5);
+			pig.setCustomName(Component.literal("after"));
+			player.getInventory().setItem(0, new ItemStack(Items.DIRT, 1));
+			scene.server.getPlayerList().remove(player);
+			tickets.release();
+			scene.when(() -> LoadedChunks.find(level, chunk.toLong()) == null && !inMemory(level, pigId), 300,
+					"the far chunk and its entities unload", () -> {
+						scene.rewind(session, RewindRequest.EVERYTHING);
+						helper.runAfterDelay(1, () -> afterTheStoreIsReadAgain(scene, tickets, session, chunk, stone, chest,
+								pigId, keptId, profile));
+					});
+		});
+	}
+
+	private static void afterTheStoreIsReadAgain(WorldHistoryScene scene, GameTestChunkTickets tickets,
+			WholeWorldSession session, ChunkPos chunk, BlockPos stone, BlockPos chest, UUID pigId, UUID keptId,
+			GameProfile profile) {
+		GameTestHelper helper = scene.helper;
+		ServerLevel level = scene.level;
+		scene.rewound();
+		// as after a restart: no session is open, and the level holds the store it read from its file
+		session.close();
+		PendingStore written = PendingStore.existing(level);
+		helper.assertTrue(written != null && written == PendingStore.existingGlobal(scene.server)
+				&& written.patch(chunk.toLong()) != null && written.hasTombstone(pigId)
+				&& written.player(profile.getId()) != null, "Fixture: a patch, a stale copy and an offline player wait");
+		PendingStore read = PendingStore.load(written.save(new CompoundTag(), level.registryAccess()), level.registryAccess());
+		level.getDataStorage().set(PendingStore.NAME, read);
+		PendingStore.clearFlags();
+		PendingWork.levelLoaded(level);
+		helper.assertTrue(PendingStore.existing(level) == read && PendingStore.anyPatch && PendingStore.anyTombstone
+				&& PendingStore.anyPlayer, "the level holds the store that was read, and its hooks are on again");
+		helper.assertTrue(read.patchCount() == written.patchCount() && read.patchBytes() == written.patchBytes()
+				&& read.patch(chunk.toLong()).sequence == written.patch(chunk.toLong()).sequence
+				&& read.patch(chunk.toLong()).blocks() == 1, "the patch is read as it was written");
+		long patched = read.patch(chunk.toLong()).sequence;
+		helper.assertTrue(read.nextSequence() > patched,
+				"a patch made after the restart gets a later number, so a chunk that carries this one's is not passed over");
+
+		tickets.holdChunk(chunk);
+		helper.assertTrue(level.getBlockState(stone).is(Blocks.STONE), "the patch that was read is applied as the chunk loads");
+		ItemStack diamonds = ((ChestBlockEntity) level.getBlockEntity(chest)).getItem(0);
+		helper.assertTrue(diamonds.is(Items.DIAMOND) && diamonds.getCount() == 5, "with the chest's contents: " + diamonds);
+		helper.assertTrue(level.getChunk(chunk.x, chunk.z).getData(ModDataAttachmentTypes.HISTORY_PATCH_SEQ) >= patched,
+				"and the chunk carries the patch's number");
+		scene.when(() -> level.getEntity(keptId) != null, 200, "the far chunk's stored entities load", () -> {
+			Entity pigNow = level.getEntity(pigId);
+			helper.assertTrue(pigNow != null && !pigNow.hasCustomName(), "the pig is the mark's, not the stored copy");
+			helper.assertTrue(!read.hasTombstone(pigId), "the stale copy was stopped by the record that was read");
+			ServerPlayer back = scene.login(profile);
+			helper.assertTrue(back.getInventory().getItem(0).is(Items.DIRT), "the offline player logs in with what his file holds");
+			helper.runAfterDelay(1, () -> {
+				ServerPlayer now = scene.online(profile.getId());
+				helper.assertTrue(now != null && now.getInventory().getItem(0).is(Items.DIAMOND),
+						"and is put back to the data that was read, at the end of his login's tick");
+				helper.assertTrue(read.players().isEmpty(), "nothing of his waits any more");
+				helper.succeed();
+			});
+		});
+	}
+
+	// Over its cap the pending store loads the chunk whose patch has waited longest, which applies it. A patch whose
+	// chunk is loaded is applied already and only waits for that chunk's save: it is passed over, so the next call
+	// loads the next oldest.
+	@GameTest(template = "empty", timeoutTicks = 600, batch = BATCH + "pending_relief")
+	public static void overItsCapThePendingStoreLoadsItsOldestPatchedChunks(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		ServerLevel level = scene.level;
+		GameTestChunkTickets tickets = new GameTestChunkTickets(helper);
+		ChunkPos first = new ChunkPos(GameTestChunkTickets.offGridCell(helper, 22));
+		ChunkPos second = new ChunkPos(GameTestChunkTickets.offGridCell(helper, 23));
+		tickets.holdChunk(first);
+		tickets.holdChunk(second);
+		int y = helper.absolutePos(BlockPos.ZERO).getY() + 2;
+		BlockPos firstStone = first.getBlockAt(4, y, 4);
+		BlockPos secondStone = second.getBlockAt(4, y, 4);
+		scene.afterTest(() -> {
+			HistorySettings.setPendingCapForTest(null);
+			clearFarPlace(level, first, firstStone);
+			clearFarPlace(level, second, secondStone);
+		});
+		level.setBlockAndUpdate(firstStone, Blocks.STONE.defaultBlockState());
+		level.setBlockAndUpdate(secondStone, Blocks.STONE.defaultBlockState());
+		WholeWorldSession session = scene.open("pending_relief");
+
+		helper.runAfterDelay(1, () -> {
+			level.setBlockAndUpdate(firstStone, Blocks.AIR.defaultBlockState());
+			level.setBlockAndUpdate(secondStone, Blocks.AIR.defaultBlockState());
+			tickets.release();
+			scene.when(() -> LoadedChunks.find(level, first.toLong()) == null
+					&& LoadedChunks.find(level, second.toLong()) == null, 300, "the far chunks unload", () -> {
+						scene.rewind(session, RewindRequest.EVERYTHING);
+						helper.runAfterDelay(1, () -> afterRewindOfTwoUnloadedChunks(scene, first, second, firstStone,
+								secondStone));
+					});
+		});
+	}
+
+	private static void afterRewindOfTwoUnloadedChunks(WorldHistoryScene scene, ChunkPos first, ChunkPos second,
+			BlockPos firstStone, BlockPos secondStone) {
+		GameTestHelper helper = scene.helper;
+		ServerLevel level = scene.level;
+		RewindSummary summary = scene.rewound();
+		helper.assertTrue(summary.chunksPatchedLater() == 2, "both unloaded chunks got a patch: " + summary.chunksPatchedLater());
+		PendingStore store = PendingStore.existing(level);
+		helper.assertTrue(store != null && store.patch(first.toLong()) != null && store.patch(second.toLong()) != null,
+				"which wait in the level's pending store");
+		boolean firstIsOlder = store.patch(first.toLong()).sequence < store.patch(second.toLong()).sequence;
+		ChunkPos older = firstIsOlder ? first : second;
+		ChunkPos newer = firstIsOlder ? second : first;
+		BlockPos olderStone = firstIsOlder ? firstStone : secondStone;
+		BlockPos newerStone = firstIsOlder ? secondStone : firstStone;
+
+		PendingWork.relieve(scene.server);
+		helper.assertTrue(LoadedChunks.find(level, older.toLong()) == null && LoadedChunks.find(level, newer.toLong()) == null,
+				"under its cap the store loads no chunk");
+		HistorySettings.setPendingCapForTest(0L);
+		PendingWork.relieve(scene.server);
+		helper.assertTrue(LoadedChunks.find(level, older.toLong()) != null && LoadedChunks.find(level, newer.toLong()) == null,
+				"over its cap it loads the chunk whose patch has waited longest, and that chunk alone");
+		helper.assertTrue(level.getBlockState(olderStone).is(Blocks.STONE), "which applies that patch");
+		PendingWork.relieve(scene.server);
+		helper.assertTrue(LoadedChunks.find(level, newer.toLong()) != null && level.getBlockState(newerStone).is(Blocks.STONE),
+				"the next call passes over the patch that is applied and loads the chunk of the next oldest");
+		helper.succeed();
+	}
+
+	// The range the owner set for Bites the Dust: a rewind reaches the chunks a player has had in his view since the
+	// mark, and what stands in them. A loaded chunk no player has been near keeps what it holds, and still goes back to
+	// the mark once a player has come to it. Players, the time and the world's saved data go back whatever the range.
+	@GameTest(template = "empty", timeoutTicks = 100, batch = BATCH + "range")
+	public static void aRewindWithARangeReachesOnlyWhatPlayersHaveBeenNear(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		ServerLevel level = scene.level;
+		scene.floor(2);
+		GameTestChunkTickets tickets = new GameTestChunkTickets(helper);
+		ChunkPos far = new ChunkPos(GameTestChunkTickets.offGridCell(helper, 21));
+		tickets.holdChunk(far);
+		int y = helper.absolutePos(BlockPos.ZERO).getY() + 2;
+		BlockPos nearStone = scene.at(1, 2, 1);
+		BlockPos farStone = far.getBlockAt(4, y, 4);
+		scene.afterTest(() -> clearFarPlace(level, far, farStone));
+		level.setBlockAndUpdate(nearStone, Blocks.STONE.defaultBlockState());
+		level.setBlockAndUpdate(farStone, Blocks.STONE.defaultBlockState());
+		Pig nearPig = helper.spawnWithNoFreeWill(EntityType.PIG, new BlockPos(3, 2, 1));
+		nearPig.setNoGravity(true);
+		nearPig.setNoAi(true);
+		Pig farPig = pig(level, far.getBlockAt(8, y + 2, 8));
+		UUID nearPigId = nearPig.getUUID();
+		UUID farPigId = farPig.getUUID();
+		ServerPlayer player = scene.player(2.5, 2.0, 3.5);
+		UUID playerId = player.getUUID();
+		Vec3 playerPlace = player.position();
+		WholeWorldSession[] session = new WholeWorldSession[1];
+		UUID[] late = new UUID[2];
+
+		// a player's view follows him with the chunk map's next tick: the mark waits for it
+		helper.runAfterDelay(2, () -> session[0] = scene.open(WholeWorldRequest.of(JojoMod.resLoc("gametest_range"), null)
+				.withRange(WholeWorldRequest.Range.NEAR_PLAYERS)));
+		helper.runAfterDelay(3, () -> {
+			helper.assertTrue(session[0].reaches(level.dimension(), new ChunkPos(nearStone)),
+					"the chunks around the player are in reach");
+			helper.assertTrue(!session[0].reaches(level.dimension(), far), "a loaded chunk no player is near is not");
+			level.setBlockAndUpdate(nearStone, Blocks.AIR.defaultBlockState());
+			level.setBlockAndUpdate(farStone, Blocks.AIR.defaultBlockState());
+			nearPig.setCustomName(Component.literal("after"));
+			farPig.setCustomName(Component.literal("after"));
+			late[0] = stand(level, scene.at(3, 2, 3)).getUUID();
+			late[1] = stand(level, far.getBlockAt(10, y + 2, 8)).getUUID();
+		});
+		helper.runAfterDelay(4, () -> scene.rewind(session[0], RewindRequest.EVERYTHING));
+		helper.runAfterDelay(5, () -> {
+			RewindSummary summary = scene.rewound();
+			helper.assertTrue(level.getBlockState(nearStone).is(Blocks.STONE), "in reach: the block is back");
+			Entity nearPigNow = level.getEntity(nearPigId);
+			helper.assertTrue(nearPigNow != null && nearPigNow != nearPig && !nearPigNow.hasCustomName(),
+					"in reach: the pig is the mark's");
+			helper.assertTrue(level.getEntity(late[0]) == null, "in reach: what was created after the mark is gone");
+			helper.assertTrue(level.getBlockState(farStone).isAir(), "out of reach: the block stays as it is");
+			helper.assertTrue(level.getEntity(farPigId) == farPig && farPig.hasCustomName(),
+					"out of reach: the pig keeps its object and what it became");
+			helper.assertTrue(level.getEntity(late[1]) != null, "out of reach: what was created after the mark stays");
+			helper.assertTrue(summary.blocksRestored() == 1 && summary.entitiesLeft() >= 2,
+					"one block written back, the far pig and the far stand left: " + summary);
+			helper.assertTrue(session[0].usage().journalledBlocks() == 1,
+					"the far block's state at the mark is kept for later: " + session[0].usage().journalledBlocks());
+			BlockPos farPlace = far.getBlockAt(8, y + 2, 4);
+			scene.online(playerId).teleportTo(level, farPlace.getX() + 0.5, farPlace.getY(), farPlace.getZ() + 0.5, 0.0F, 0.0F);
+		});
+		helper.runAfterDelay(7, () -> {
+			helper.assertTrue(session[0].reaches(level.dimension(), far), "a chunk a player has come to is in reach from then on");
+			scene.rewind(session[0], RewindRequest.EVERYTHING);
+		});
+		helper.runAfterDelay(8, () -> {
+			RewindSummary summary = scene.rewound();
+			helper.assertTrue(level.getBlockState(farStone).is(Blocks.STONE), "now in reach: the far block is the mark's");
+			Entity farPigNow = level.getEntity(farPigId);
+			helper.assertTrue(farPigNow != null && farPigNow != farPig && !farPigNow.hasCustomName(), "the far pig too");
+			helper.assertTrue(level.getEntity(late[1]) == null, "and the stand created there after the mark is gone");
+			ServerPlayer now = scene.online(playerId);
+			helper.assertTrue(now != null && now.position().distanceToSqr(playerPlace) < 1.0E-6,
+					"the player is back at his place of the mark, as with any range: " + (now != null ? now.position() : null));
+			helper.assertTrue(summary.blocksRestored() == 1 && summary.playersRestored() == 1,
+					"one block and one player: " + summary);
+			helper.succeed();
+		});
+	}
+
+	private static Pig pig(ServerLevel level, BlockPos pos) {
+		Pig pig = EntityType.PIG.create(level);
+		pig.setPos(pos.getBottomCenter());
+		pig.setNoGravity(true);
+		pig.setNoAi(true);
+		pig.setPersistenceRequired();
+		level.addFreshEntity(pig);
+		return pig;
+	}
+
+	// the game test world is kept between runs: a scene away from its cell takes its blocks and entities out again
+	private static void clearFarPlace(ServerLevel level, ChunkPos chunk, BlockPos... blocks) {
+		for (BlockPos pos : blocks) {
+			Clearable.tryClear(level.getBlockEntity(pos));
+			level.setBlock(pos, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+		}
+		AABB box = new AABB(chunk.getMinBlockX(), level.getMinBuildHeight(), chunk.getMinBlockZ(),
+				chunk.getMaxBlockX() + 1.0, level.getMaxBuildHeight(), chunk.getMaxBlockZ() + 1.0);
+		for (Entity entity : level.getEntities((Entity) null, box, entity -> !(entity instanceof Player))) {
+			entity.discard();
+		}
 	}
 
 	private static ArmorStand stand(ServerLevel level, BlockPos pos) {

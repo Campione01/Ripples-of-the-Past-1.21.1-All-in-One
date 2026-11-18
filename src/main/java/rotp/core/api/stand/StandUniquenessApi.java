@@ -140,8 +140,9 @@ public final class StandUniquenessApi {
 
 	/**
 	 * Rebuilds the registry of held Stands from the players' own data (online players' powers, offline players' saved
-	 * files). Call it on the server thread after anything restored or edited the players' data behind the registry's back,
-	 * such as a rewind of the whole world. Returns the number of players whose entry changed.
+	 * files). Call it on the server thread after anything restored or edited the players' files behind the registry's
+	 * back. The core's whole-world rewind (WorldHistory) needs no call: it settles the registry itself, player by player.
+	 * Returns the number of players whose entry changed.
 	 */
 	public static int resyncFromPlayerData(MinecraftServer server) {
 		return StandUniqueness.resyncFromPlayerData(server);

@@ -23,6 +23,8 @@ public final class HistorySettings {
 
 	/** A memory cap in bytes in place of the setting, for a game test that has to reach it; null for the setting. */
 	@Nullable private static volatile Long memoryCapForTest;
+	/** The same for the pending store's cap. */
+	@Nullable private static volatile Long pendingCapForTest;
 
 	/**
 	 * Vanilla world data that cannot be put back by replacing its cached object: each is held by a live object of the
@@ -103,7 +105,15 @@ public final class HistorySettings {
 	}
 
 	public static long pendingMaxBytes() {
+		Long forTest = pendingCapForTest;
+		if (forTest != null) {
+			return forTest;
+		}
 		return (SPEC.isLoaded() ? PENDING_MAX_MIB.get() : 32) * 1_048_576L;
+	}
+
+	public static void setPendingCapForTest(@Nullable Long bytes) {
+		pendingCapForTest = bytes;
 	}
 
 	public static boolean rewindSavedData() {

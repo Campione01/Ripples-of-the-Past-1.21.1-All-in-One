@@ -1,5 +1,9 @@
 package rotp.core.api.history;
 
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.Level;
+
 /**
  * A session that can put the whole world back to its mark: every level, every player, and the saved data on blocks,
  * block entities, entities, players and chunks. Terrain generated after the mark stays.
@@ -11,4 +15,12 @@ public interface WholeWorldSession extends HistorySession {
 	 * point the transaction is refused.
 	 */
 	RewindTransaction prepareRewind(RewindRequest request);
+
+	/**
+	 * Whether a rewind, as things stand, puts that chunk and what stands in it back to the mark. Always true under
+	 * {@link WholeWorldRequest.Range#ALL_LOADED}; under {@link WholeWorldRequest.Range#NEAR_PLAYERS} once a player has
+	 * had the chunk in his view since the mark. For an add-on that records beside the session and must keep to the
+	 * same reach. False before the mark is taken and after the session closed.
+	 */
+	boolean reaches(ResourceKey<Level> dimension, ChunkPos chunk);
 }

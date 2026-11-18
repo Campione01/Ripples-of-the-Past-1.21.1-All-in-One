@@ -18,6 +18,11 @@ public final class LevelImage {
 	public final LongOpenHashSet unloadedChanged = new LongOpenHashSet();
 	/** Only for seen chunks that hold a block entity or an attachment. */
 	public final Long2ObjectOpenHashMap<ChunkImage> chunks = new Long2ObjectOpenHashMap<>();
+	/**
+	 * Chunks a player has had in his view since the mark. Filled only by a session whose rewind reaches chunks near
+	 * players alone; a chunk never leaves it while the session is open.
+	 */
+	public final LongOpenHashSet nearPlayers = new LongOpenHashSet();
 	public final Map<String, SavedImage> savedData = new HashMap<>();
 	@Nullable public TagBytes attachments;
 

@@ -327,11 +327,22 @@ public final class StandUniqueness {
 	}
 
 	/**
+	 * Records an offline player's Stands as saved player data has them, for data that is about to take his file's
+	 * place: a rewind of the whole world writes it there only with the world's next save, so his file cannot be asked
+	 * yet. His name and his last-seen time stay.
+	 */
+	public static void syncOffline(MinecraftServer server, UUID player, CompoundTag saved) {
+		rederive(PlayerStandRegistry.get(server), player, saved, System.currentTimeMillis());
+	}
+
+	/**
 	 * Rebuilds every player's entry from the players' own data: an online player's from his power, an offline one's from
 	 * his saved player file, and adds the holders of a file the registry did not know. For whatever restores or edits the
-	 * players' data behind the registry's back, such as a rewind of the whole world; call it on the server thread once the
-	 * data is back. Reservations stay, except those of a player who now holds a Stand of another family. A registry entry
-	 * whose player has no file is kept. Returns the players whose entry changed.
+	 * players' files behind the registry's back; call it on the server thread once the files are back. A rewind of the
+	 * whole world does not need it and must not call it at once: it settles the registry itself, player by player
+	 * (WholeWorldRewind), because the files of players who are offline then still hold their later data. Reservations
+	 * stay, except those of a player who now holds a Stand of another family. A registry entry whose player has no file
+	 * is kept. Returns the players whose entry changed.
 	 */
 	public static int resyncFromPlayerData(MinecraftServer server) {
 		PlayerStandRegistry registry = PlayerStandRegistry.get(server);
