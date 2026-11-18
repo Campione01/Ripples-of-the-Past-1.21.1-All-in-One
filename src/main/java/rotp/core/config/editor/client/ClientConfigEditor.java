@@ -20,6 +20,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.world.entity.HumanoidArm;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.fml.loading.FMLEnvironment;
+import rotp.core.api.phantom.PhantomMoments;
 import rotp.core.client.shader.ModShaders;
 import rotp.core.config.client.ClientModSettings;
 import rotp.core.mechanics.clothes.ClothesArmorPriority;
@@ -199,6 +200,8 @@ public final class ClientConfigEditor {
 				bool("ownAfkMenacingFirstPerson", EFFECTS, CLIENT_LABEL + "ownAfkMenacingFirstPerson", s -> s.ownAfkMenacingFirstPerson, (s, v) -> s.ownAfkMenacingFirstPerson = v),
 				bool("characterVoiceLines", EFFECTS, CLIENT_LABEL + "characterVoiceLines", s -> s.characterVoiceLines, (s, v) -> s.characterVoiceLines = v),
 				bool("screenSplash", EFFECTS, CLIENT_LABEL + "screenSplash", s -> s.screenSplash, (s, v) -> s.screenSplash = v),
+				integer("phantomMomentLeadTicks", EFFECTS, CLIENT_LABEL + "phantomMomentLeadTicks", PhantomMoments.MIN_LEAD_TICKS,
+						PhantomMoments.MAX_LEAD_TICKS, s -> s.phantomMomentLeadTicks, (s, v) -> s.phantomMomentLeadTicks = v),
 
 				bool("thirdPersonHamonAura", HAMON, CLIENT_LABEL + "thirdPersonHamonAura", s -> s.thirdPersonHamonAura, (s, v) -> s.thirdPersonHamonAura = v),
 				bool("firstPersonHamonAura", HAMON, CLIENT_LABEL + "firstPersonHamonAura", s -> s.firstPersonHamonAura, (s, v) -> s.firstPersonHamonAura = v),
@@ -245,6 +248,12 @@ public final class ClientConfigEditor {
 				s -> new JsonPrimitive(getter.apply(s)), (s, v) -> setter.accept(s, v.getAsFloat()));
 	}
 
+	private static Field integer(String key, String group, @Nullable String label, int min, int max,
+			Function<Settings, Integer> getter, BiConsumer<Settings, Integer> setter) {
+		return new Field(key, group, Kind.INTEGER, new Bounds(min, max), List.of(), label,
+				s -> new JsonPrimitive(getter.apply(s)), (s, v) -> setter.accept(s, v.getAsInt()));
+	}
+
 	private static <E extends Enum<E>> Field enumeration(String key, String group, String label, Class<E> type,
 			Function<Settings, E> getter, BiConsumer<Settings, E> setter) {
 		List<String> choices = Arrays.stream(type.getEnumConstants()).map(Enum::name).toList();
@@ -283,8 +292,26 @@ public final class ClientConfigEditor {
 				case BOOLEAN -> primitive.isBoolean() ? primitive : null;
 				case ENUM -> primitive.isString() && choices.contains(primitive.getAsString()) ? primitive : null;
 				case DECIMAL -> validateDecimal(primitive);
+				case INTEGER -> validateInteger(primitive);
 				default -> null;
 			};
+		}
+
+		private JsonElement validateInteger(JsonPrimitive value) {
+			if (!value.isNumber()) {
+				return null;
+			}
+			try {
+				BigDecimal number = value.getAsBigDecimal();
+				if (number.stripTrailingZeros().scale() <= 0 && number.compareTo(BigDecimal.valueOf(bounds.minimum())) >= 0
+						&& number.compareTo(BigDecimal.valueOf(bounds.maximum())) <= 0) {
+					return new JsonPrimitive(number.intValueExact());
+				}
+			}
+			catch (NumberFormatException | ArithmeticException ignored) {
+				// Not a whole number of ticks.
+			}
+			return null;
 		}
 
 		private JsonElement validateDecimal(JsonPrimitive value) {

@@ -189,6 +189,7 @@ public class ModEntityTypeRenderers {
 		event.registerEntityRenderer(ModEntityTypes.SOUL.get(), SoulRenderer::new);
 		event.registerEntityRenderer(ModEntityTypes.GE_LIFEFORM_TRANSFORMATION.get(), GETransformationRenderer::new);
 		event.registerEntityRenderer(ModEntityTypes.COCO_JUMBO_TURTLE.get(), CocoJumboTurtleRenderer::new);
+		event.registerEntityRenderer(ModEntityTypes.PHANTOM_CARRIER.get(), rotp.core.client.phantom.PhantomCarrierRenderer::new);
 	}
 
 	// Hardcoded models

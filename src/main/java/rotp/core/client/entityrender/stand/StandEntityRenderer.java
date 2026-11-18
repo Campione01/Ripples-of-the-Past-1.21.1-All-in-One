@@ -319,12 +319,49 @@ public class StandEntityRenderer<
 		}
 	}
 	
-	// 1.21.2+
-//	public void renderWithRenderState(Consumer<S> renderState, PoseStack poseStack, MultiBufferSource bufferSource, int light) {
-//		renderState.accept(outOfLevelRenderState);
-//		render(outOfLevelRenderState, poseStack, bufferSource, light);
-//	}
-	
+	/**
+	 * Draws a Stand that is no entity in the world, from a render state the caller fills in (an add-on's own drawing, such
+	 * as Killer Queen's guard): at the pose's origin, turned to bodyYaw, with the world's light, as the skin UI draws it but
+	 * without its transform and its full-bright light.
+	 */
+	public void renderWithRenderState(Consumer<S> extractRenderState, float bodyYaw, PoseStack poseStack,
+			MultiBufferSource bufferSource, int light) {
+		S renderState = outOfLevelRenderState;
+		extractRenderState.accept(renderState);
+		RenderStateCrutches.Snapshot crutchSnapshot = preRender(renderState);
+		M previousModel = this.model;
+		try {
+			this.model = modelFrom(renderState);
+			M model = this.model;
+			if (model == null) {
+				return;
+			}
+			poseStack.pushPose();
+			try {
+				poseStack.mulPose(Axis.YP.rotationDegrees(180.0F - bodyYaw));
+				poseStack.scale(-1, -1, 1);
+				poseStack.translate(0, -1.501F, 0);
+				model.attackTime = 0;
+				model.riding = false;
+				model.young = false;
+				model.setupAnim(renderState);
+				ResourceLocation texture = getTextureLocation(renderState);
+				RenderType renderType = model.renderType(texture);
+				if (renderType != null) {
+					model.renderToBuffer(poseStack, bufferSource.getBuffer(renderType), light, OverlayTexture.NO_OVERLAY,
+							renderState.tint);
+				}
+			}
+			finally {
+				poseStack.popPose();
+			}
+		}
+		finally {
+			this.model = previousModel;
+			postRender(crutchSnapshot);
+		}
+	}
+
 	
 //	@Override // 1.21.2+
 //	public void render(S renderState, PoseStack poseStack, MultiBufferSource bufferSource, int light) {
