@@ -180,6 +180,7 @@
 	"client.render.ClientLevelSkyPresentationMixin",
 	"client.render.LevelRendererSkyPresentationMixin",
 	"client.render.LevelRendererStarFieldMixin",
+	"client.render.LevelRendererSkyMotionMixin",
 	"client.render.IrisCelestialSkyPresentationMixin",
 	"client.render.IrisWorldTimeSkyPresentationMixin",
 	"client.render.CosmosIrisCompositeMixin",
