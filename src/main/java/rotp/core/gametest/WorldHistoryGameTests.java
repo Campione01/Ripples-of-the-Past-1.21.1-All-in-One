@@ -247,9 +247,9 @@ public final class WorldHistoryGameTests {
 	public static void ridersStayTogetherAndAContainerCartDropsNothing(GameTestHelper helper) {
 		WorldHistoryScene scene = new WorldHistoryScene(helper);
 		scene.floor(2);
-		Minecart cart = helper.spawn(EntityType.MINECART, new BlockPos(1, 2, 1));
+		Minecart cart = helper.spawn(EntityType.MINECART, new BlockPos(1, 2, 3));
 		cart.setNoGravity(true);
-		Pig rider = helper.spawnWithNoFreeWill(EntityType.PIG, new BlockPos(1, 2, 1));
+		Pig rider = helper.spawnWithNoFreeWill(EntityType.PIG, new BlockPos(1, 2, 3));
 		rider.setNoAi(true);
 		helper.assertTrue(rider.startRiding(cart, true), "the pig rides the cart");
 		MinecartChest chestCart = helper.spawn(EntityType.CHEST_MINECART, new BlockPos(3, 2, 3));
@@ -322,7 +322,7 @@ public final class WorldHistoryGameTests {
 	public static void whoTheRequestLeavesIsNotTouched(GameTestHelper helper) {
 		WorldHistoryScene scene = new WorldHistoryScene(helper);
 		scene.floor(2);
-		Pig left = helper.spawnWithNoFreeWill(EntityType.PIG, new BlockPos(1, 2, 1));
+		Pig left = helper.spawnWithNoFreeWill(EntityType.PIG, new BlockPos(1, 2, 3));
 		left.setNoGravity(true);
 		left.setNoAi(true);
 		Pig other = helper.spawnWithNoFreeWill(EntityType.PIG, new BlockPos(3, 2, 1));
