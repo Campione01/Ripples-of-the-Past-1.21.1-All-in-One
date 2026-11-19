@@ -34,7 +34,9 @@ import rotp.core.impl.stands.crazydiamond.CrazyDUncraftItemAbility;
 import rotp.core.impl.stands.crazydiamond.CrazyDiamondHeavyPunchAbility;
 import rotp.core.impl.stands.crazydiamond.CrazyDiamondMisshapingPunchAbility;
 import rotp.core.impl.stands.crazydiamond.DriedBloodDropsEffect;
+import rotp.core.impl.stands.boyiiman.BoyIIManChallengeAbility;
 import rotp.core.impl.stands.boyiiman.BoyIIManStandPartTakenEffect;
+import rotp.core.impl.stands.boyiiman.BoyIIManStolenAbility;
 import rotp.core.impl.stands.goldexperience.GECreatedLifeformEffect;
 import rotp.core.impl.stands.goldexperience.GEHealingEffect;
 import rotp.core.impl.stands.goldexperience.GEItemMarkEffect;
@@ -80,6 +82,7 @@ import rotp.core.impl.stands.theworld.TheWorldTSPunchAbility;
 import rotp.core.impl.stands.theworld.TimeStopBlinkAbility;
 import rotp.core.impl.stands.theworld.TimeResumeAbility;
 import rotp.core.impl.stands.theworld.TimeStopAbility;
+import rotp.core.mrpresident.MrPresidentAbility;
 
 import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredRegister;
@@ -162,6 +165,36 @@ public final class ModStandAbilities {
 
 	public static final DeferredHolder<EntityCustomEffectType<?>, EntityCustomEffectType<BoyIIManStandPartTakenEffect>> EFFECT_BIIM_STAND_PART_TAKE = STAND_EFFECT_TYPES.register(
 			"biim_stand_part_take", key -> new EntityCustomEffectType<>(key, BoyIIManStandPartTakenEffect::new));
+
+	public static final DeferredHolder<AbilityType<?>, AbilityType<BoyIIManChallengeAbility>> BIIM_CHALLENGE = ABILITY_TYPES.register(
+			"boy_ii_man_rps_challenge", key -> new AbilityType<>(key, BoyIIManChallengeAbility::new));
+
+	public static final DeferredHolder<AbilityType<?>, AbilityType<BoyIIManChallengeAbility>> BIIM_FORCED_CHALLENGE = ABILITY_TYPES.register(
+			"boy_ii_man_rps_forced_challenge", key -> new AbilityType<>(key, (type, id) -> new BoyIIManChallengeAbility(type, id, true)));
+
+	public static final DeferredHolder<AbilityType<?>, AbilityType<BoyIIManStolenAbility>> BIIM_STOLEN_ABILITY = ABILITY_TYPES.register(
+			"boy_ii_man_stolen_ability", key -> new AbilityType<>(key, BoyIIManStolenAbility::new));
+
+	public static final DeferredHolder<AbilityType<?>, AbilityType<MrPresidentAbility.EnterExitRoom>> MRP_ENTER_ROOM = ABILITY_TYPES.register(
+			"mr_president_enter_room", key -> new AbilityType<>(key, MrPresidentAbility.EnterExitRoom::new));
+
+	public static final DeferredHolder<AbilityType<?>, AbilityType<MrPresidentAbility.Kidnap>> MRP_KIDNAP = ABILITY_TYPES.register(
+			"mr_president_kidnap", key -> new AbilityType<>(key, MrPresidentAbility.Kidnap::new));
+
+	public static final DeferredHolder<AbilityType<?>, AbilityType<MrPresidentAbility.EmptyRoom>> MRP_EMPTY_ROOM = ABILITY_TYPES.register(
+			"mr_president_empty_room", key -> new AbilityType<>(key, MrPresidentAbility.EmptyRoom::new));
+
+	public static final DeferredHolder<AbilityType<?>, AbilityType<MrPresidentAbility.ShakeKey>> MRP_SHAKE_KEY = ABILITY_TYPES.register(
+			"mr_president_shake_key", key -> new AbilityType<>(key, MrPresidentAbility.ShakeKey::new));
+
+	public static final DeferredHolder<AbilityType<?>, AbilityType<MrPresidentAbility.Restock>> MRP_RESTOCK = ABILITY_TYPES.register(
+			"mr_president_restock", key -> new AbilityType<>(key, MrPresidentAbility.Restock::new));
+
+	public static final DeferredHolder<AbilityType<?>, AbilityType<MrPresidentAbility.TurtleForm>> MRP_TURTLE_FORM = ABILITY_TYPES.register(
+			"mr_president_turtle_form", key -> new AbilityType<>(key, MrPresidentAbility.TurtleForm::new));
+
+	public static final DeferredHolder<AbilityType<?>, AbilityType<MrPresidentAbility.Key>> MRP_KEY = ABILITY_TYPES.register(
+			"mr_president_key", key -> new AbilityType<>(key, MrPresidentAbility.Key::new));
 
 	public static final DeferredHolder<AbilityType<?>, AbilityType<HierophantPuppetAbility>> HG_PUPPET = ABILITY_TYPES.register(
 			"puppet", key -> new AbilityType<>(key, HierophantPuppetAbility::new));

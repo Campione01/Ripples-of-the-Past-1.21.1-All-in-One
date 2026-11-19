@@ -222,8 +222,8 @@ public final class StandItemUseGameTests {
 		helper.assertTrue(!StandItemUse.skillAllows(true, false), "A locked skill allowed the click");
 		EntityStandType notHumanoid = standOf(new MovesetBuilder().addAbility("punch", ModStandAbilities.PUNCH), "gametest_not_humanoid");
 		helper.assertTrue(!notHumanoid.getUnlockableSkills().containsKey(StandItemUse.SKILL), "A moveset that never called the humanoid method lists the skill");
-		StandType bodiless = JojoRegistries.DEFAULT_STANDS_REG.get(JojoMod.resLoc("boy_ii_man"));
-		helper.assertTrue(bodiless != null && !bodiless.getUnlockableSkills().containsKey(StandItemUse.SKILL), "Boy II Man lists the skill");
+		StandType bodiless = JojoRegistries.DEFAULT_STANDS_REG.get(JojoMod.resLoc("mr_president"));
+		helper.assertTrue(bodiless != null && !bodiless.getUnlockableSkills().containsKey(StandItemUse.SKILL), "Mr. President lists the skill");
 		helper.succeed();
 	}
 

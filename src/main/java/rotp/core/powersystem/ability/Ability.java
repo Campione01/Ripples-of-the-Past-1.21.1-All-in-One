@@ -819,6 +819,26 @@ public class Ability {
 		name = Component.translatable(getTranslationKey());
 	}
 
+	@Nullable private ResourceLocation borrowedFromStand;
+
+	/**
+	 * Marks this instance as another Stand's ability that a power holds for a while (Boy II Man's theft): its name and
+	 * icon stay its own Stand's, and the network tells its own Stand along with it, so a client that does not know the
+	 * holder's moveset still finds the ability.
+	 */
+	@ApiStatus.Internal
+	public final Ability borrowFrom(ResourceLocation standId) {
+		borrowedFromStand = standId;
+		resourceNamespaceOverride = standId.getNamespace();
+		name = Component.translatable(getTranslationKey());
+		return this;
+	}
+
+	@Nullable
+	public final ResourceLocation getBorrowedFromStand() {
+		return borrowedFromStand;
+	}
+
 	public String getTranslationKey() {
 		return getTranslationKey("");
 	}

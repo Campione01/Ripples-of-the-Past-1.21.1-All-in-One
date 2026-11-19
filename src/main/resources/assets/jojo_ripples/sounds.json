@@ -1770,5 +1770,161 @@
   },
   "vl_tommy_gun_punch": {
     "sounds": []
+  },
+  "boy_ii_man_summon": {
+    "subtitle": "jojo_ripples.subtitle.boy_ii_man_summon",
+    "sounds": [
+      {
+        "name": "block.beacon.activate",
+        "type": "event"
+      }
+    ]
+  },
+  "boy_ii_man_unsummon": {
+    "subtitle": "jojo_ripples.subtitle.boy_ii_man_unsummon",
+    "sounds": [
+      {
+        "name": "block.beacon.deactivate",
+        "type": "event"
+      }
+    ]
+  },
+  "boy_ii_man_punch": {
+    "subtitle": "jojo_ripples.subtitle.boy_ii_man_punch",
+    "sounds": [
+      {
+        "name": "entity.player.attack.strong",
+        "type": "event"
+      }
+    ]
+  },
+  "boy_ii_man_steal": {
+    "subtitle": "jojo_ripples.subtitle.boy_ii_man_steal",
+    "sounds": [
+      {
+        "name": "entity.enderman.teleport",
+        "type": "event"
+      }
+    ]
+  },
+  "oyanagi_boy_ii_man": {
+    "subtitle": "jojo_ripples.subtitle.oyanagi_boy_ii_man",
+    "sounds": [
+      "jojo_ripples:stand_user/oyanagi_boy_ii_man"
+    ]
+  },
+  "oyanagi_challenge": {
+    "subtitle": "jojo_ripples.subtitle.oyanagi_challenge",
+    "sounds": [
+      "jojo_ripples:stand_user/oyanagi_challenge"
+    ]
+  },
+  "oyanagi_forced_challenge": {
+    "subtitle": "jojo_ripples.subtitle.oyanagi_forced_challenge",
+    "sounds": [
+      "jojo_ripples:stand_user/oyanagi_forced_challenge"
+    ]
+  },
+  "oyanagi_round_win": {
+    "subtitle": "jojo_ripples.subtitle.oyanagi_round_win",
+    "sounds": [
+      "jojo_ripples:stand_user/oyanagi_round_win"
+    ]
+  },
+  "oyanagi_round_lose": {
+    "subtitle": "jojo_ripples.subtitle.oyanagi_round_lose",
+    "sounds": [
+      "jojo_ripples:stand_user/oyanagi_round_lose"
+    ]
+  },
+  "oyanagi_steal": {
+    "subtitle": "jojo_ripples.subtitle.oyanagi_steal",
+    "sounds": [
+      "jojo_ripples:stand_user/oyanagi_steal"
+    ]
+  },
+  "oyanagi_match_win": {
+    "subtitle": "jojo_ripples.subtitle.oyanagi_match_win",
+    "sounds": [
+      "jojo_ripples:stand_user/oyanagi_match_win"
+    ]
+  },
+  "oyanagi_match_lose": {
+    "subtitle": "jojo_ripples.subtitle.oyanagi_match_lose",
+    "sounds": [
+      "jojo_ripples:stand_user/oyanagi_match_lose"
+    ]
+  },
+  "mr_president_room_portal": {
+    "subtitle": "jojo_ripples.subtitle.mr_president_room_portal",
+    "sounds": [
+      {
+        "name": "entity.enderman.teleport",
+        "type": "event"
+      }
+    ]
+  },
+  "mr_president_kidnap": {
+    "subtitle": "jojo_ripples.subtitle.mr_president_kidnap",
+    "sounds": [
+      {
+        "name": "entity.enderman.scream",
+        "type": "event"
+      }
+    ]
+  },
+  "mr_president_shake": {
+    "subtitle": "jojo_ripples.subtitle.mr_president_shake",
+    "sounds": [
+      {
+        "name": "block.chain.hit",
+        "type": "event"
+      }
+    ]
+  },
+  "mr_president_shake_hit": {
+    "subtitle": "jojo_ripples.subtitle.mr_president_shake_hit",
+    "sounds": [
+      {
+        "name": "block.anvil.land",
+        "type": "event"
+      }
+    ]
+  },
+  "mr_president_restock": {
+    "subtitle": "jojo_ripples.subtitle.mr_president_restock",
+    "sounds": [
+      {
+        "name": "entity.item.pickup",
+        "type": "event"
+      }
+    ]
+  },
+  "mr_president_turtle_form": {
+    "subtitle": "jojo_ripples.subtitle.mr_president_turtle_form",
+    "sounds": [
+      {
+        "name": "item.armor.equip_turtle",
+        "type": "event"
+      }
+    ]
+  },
+  "mr_president_key_out": {
+    "subtitle": "jojo_ripples.subtitle.mr_president_key_out",
+    "sounds": [
+      {
+        "name": "block.chain.break",
+        "type": "event"
+      }
+    ]
+  },
+  "mr_president_key_in": {
+    "subtitle": "jojo_ripples.subtitle.mr_president_key_in",
+    "sounds": [
+      {
+        "name": "block.chain.place",
+        "type": "event"
+      }
+    ]
   }
 }

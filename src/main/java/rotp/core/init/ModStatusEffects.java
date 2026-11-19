@@ -29,6 +29,7 @@ import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.impl.stands.crazydiamond.MisshapenEffect;
 import rotp.core.impl.stands.goldexperience.GELifeshotEffect;
 import rotp.core.impl.stands.goldexperience.GELifeshotState;
+import rotp.core.mrpresident.MrPresidentTurtleFormEffect;
 
 import net.minecraft.core.Holder;
 import net.minecraft.core.registries.Registries;
@@ -120,7 +121,15 @@ public class ModStatusEffects {
 
 	public static final DeferredHolder<MobEffect, GELifeshotEffect> SENSORY_OVERLOAD = STATUS_EFFECTS.register("sensory_overload",
 			id -> new GELifeshotEffect(0xD88F1F));
-	
+
+	// Mr. President's player actions (the rotp_mrpresident add-on)
+	public static final DeferredHolder<MobEffect, MrPresidentTurtleFormEffect> MR_PRESIDENT_TURTLE_FORM = STATUS_EFFECTS.register(
+			"mr_president_turtle_form", id -> new MrPresidentTurtleFormEffect());
+
+	// the key is out of the shell: its user's room is locked
+	public static final DeferredHolder<MobEffect, StatusEffectModified> MR_PRESIDENT_KEY_REMOVED = STATUS_EFFECTS.register(
+			"mr_president_key_removed", id -> new StatusEffectModified(MobEffectCategory.NEUTRAL, 0x808080).setUncurable());
+
 
 	@SubscribeEvent
 	public static void afterRegister(FMLCommonSetupEvent event) {
@@ -141,6 +150,7 @@ public class ModStatusEffects {
 			TRACKED_EFFECTS.add(MISSHAPEN_FACE);
 			TRACKED_EFFECTS.add(MISSHAPEN_ARMS);
 			TRACKED_EFFECTS.add(MISSHAPEN_LEGS);
+			TRACKED_EFFECTS.add(MR_PRESIDENT_TURTLE_FORM);
 		});
 	}
 

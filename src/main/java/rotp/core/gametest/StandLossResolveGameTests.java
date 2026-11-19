@@ -8,6 +8,8 @@ import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.core.JojoMod;
 import rotp.core.core.JojoRegistries;
 import rotp.core.impl.npc.rps.RockPaperScissorsGame;
+import rotp.core.impl.npc.rps.RockPaperScissorsKidEntity;
+import rotp.core.init.ModEntityTypes;
 import rotp.core.init.power.ModStands;
 import rotp.core.mechanics.resolve.ResolveCounter;
 import rotp.core.powersystem.PowerClass;
@@ -116,18 +118,20 @@ public final class StandLossResolveGameTests {
 		helper.succeed();
 	}
 
+	// the kid's Boy II Man takes the Stand; a player's steals abilities instead (BoyIIManMatches)
 	@GameTest(template = "empty", timeoutTicks = 80)
 	public static void boyIIMansThirdWinTakesTheResolveValue(GameTestHelper helper) {
-		User winner = new User(helper, "RpsBoyIIManWinner", new BlockPos(1, 2, 1));
+		RockPaperScissorsKidEntity kid = helper.spawn(ModEntityTypes.RPS_KID.get(), new BlockPos(1, 2, 1));
 		User loser = new User(helper, "RpsStandLoser", new BlockPos(3, 2, 3));
 		try {
-			winner.give(ModStands.BOY_II_MAN.getId());
+			PowerClass.STAND.attachGet(kid).setStand(ModStands.BOY_II_MAN.get());
+			helper.assertTrue(PowerClass.STAND.attachGet(kid).getPowerType() == ModStands.BOY_II_MAN.get(), "setup: the kid has no Boy II Man");
 			loser.give(STAR_PLATINUM);
 			loser.fillResolve();
-			RockPaperScissorsGame game = new RockPaperScissorsGame(winner.player.getUUID(), loser.player.getUUID(), false,
-					RockPaperScissorsGame.Pick.ROCK, RockPaperScissorsGame.Pick.SCISSORS, null,
-					RockPaperScissorsGame.WINS_NEEDED, RockPaperScissorsGame.WINS_NEEDED, 0);
-			game.applyBoyIIManRoundResult(helper.getLevel(), winner.player, loser.player, RockPaperScissorsGame.Result.WIN);
+			RockPaperScissorsGame game = new RockPaperScissorsGame(loser.player.getUUID(), kid.getUUID(), true,
+					RockPaperScissorsGame.Pick.SCISSORS, RockPaperScissorsGame.Pick.ROCK, null,
+					RockPaperScissorsGame.WINS_NEEDED, 0, RockPaperScissorsGame.WINS_NEEDED);
+			game.applyBoyIIManRoundResult(helper.getLevel(), kid, loser.player, RockPaperScissorsGame.Result.LOSE);
 			helper.assertTrue(!loser.power.hasPower(), "Boy II Man's third win did not take the whole Stand");
 			loser.assertResolveCleared("Boy II Man's third win");
 			loser.give(STAR_PLATINUM);
@@ -135,7 +139,7 @@ public final class StandLossResolveGameTests {
 					"1.16 putOutStand kept the Resolve level: level " + loser.power.getResolveLevel());
 		}
 		finally {
-			winner.close();
+			kid.discard();
 			loser.close();
 		}
 		helper.succeed();

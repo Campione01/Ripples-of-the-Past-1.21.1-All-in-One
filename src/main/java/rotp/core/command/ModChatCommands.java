@@ -14,6 +14,7 @@ import rotp.core.command.commands.StandExpCommand;
 import rotp.core.command.commands.StandLevelCommand;
 import rotp.core.command.commands.StandSkillsCommand;
 import rotp.core.core.JojoMod;
+import rotp.core.impl.stands.boyiiman.BoyIIManCommand;
 import com.mojang.brigadier.CommandDispatcher;
 
 import net.minecraft.commands.CommandBuildContext;
@@ -39,6 +40,7 @@ public class ModChatCommands {
 		JojoEnergyCommand.register(dispatcher);		// "jojoenergy" / typed power energy
 		PillarmanModeCommand.register(dispatcher);		// "pillarman"
 		RockPaperScissorsCommand.register(dispatcher);	// "rockpaperscissors" / "rps"
+		BoyIIManCommand.register(dispatcher);	// "b2m accept/decline"
 		JojoControlsCommand.register(dispatcher);	// "jojocontrols"
 		JojoConfigCommand.register(dispatcher, context);	// "jojoconfig"
 		StandSkillsCommand.register(dispatcher);	// "stand_skills unlock/unlock_all/reset"

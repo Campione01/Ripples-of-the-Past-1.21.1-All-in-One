@@ -66,7 +66,9 @@ public interface EntityActionType {
 	default void encodeAbility(LivingEntity user, FriendlyByteBuf buffer) {
 		buffer.writeBoolean(true);
 		// Action sync must be decodable from the action itself, like the original task serializer.
-		AbilityInputNetwork.encodeInput(buffer, null, (Ability) this);
+		// A borrowed ability also names its holder, whose moveset holds it.
+		Ability ability = (Ability) this;
+		AbilityInputNetwork.encodeInput(buffer, ability.getBorrowedFromStand() != null ? user : null, ability);
 	}
 
 	@ApiStatus.Internal

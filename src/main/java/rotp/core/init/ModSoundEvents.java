@@ -323,6 +323,30 @@ public class ModSoundEvents {
 	public static final DeferredHolder<SoundEvent, SoundEvent> GIORNO_NEW_LIFE = register("giorno_new_life");
 	public static final OstSoundList GOLD_EXPERIENCE_OST = new OstSoundList(JojoMod.resLoc("gold_experience_ost"), SOUNDS);
 
+	// Boy II Man, from the rotp_boyiiman add-on: the Stand's sounds name vanilla events, Ken Oyanagi's lines are its clips
+	public static final DeferredHolder<SoundEvent, SoundEvent> BOY_II_MAN_SUMMON = register("boy_ii_man_summon");
+	public static final DeferredHolder<SoundEvent, SoundEvent> BOY_II_MAN_UNSUMMON = register("boy_ii_man_unsummon");
+	public static final DeferredHolder<SoundEvent, SoundEvent> BOY_II_MAN_PUNCH = register("boy_ii_man_punch");
+	public static final DeferredHolder<SoundEvent, SoundEvent> BOY_II_MAN_STEAL = register("boy_ii_man_steal");
+	public static final DeferredHolder<SoundEvent, SoundEvent> OYANAGI_BOY_II_MAN = register("oyanagi_boy_ii_man");
+	public static final DeferredHolder<SoundEvent, SoundEvent> OYANAGI_CHALLENGE = register("oyanagi_challenge");
+	public static final DeferredHolder<SoundEvent, SoundEvent> OYANAGI_FORCED_CHALLENGE = register("oyanagi_forced_challenge");
+	public static final DeferredHolder<SoundEvent, SoundEvent> OYANAGI_ROUND_WIN = register("oyanagi_round_win");
+	public static final DeferredHolder<SoundEvent, SoundEvent> OYANAGI_ROUND_LOSE = register("oyanagi_round_lose");
+	public static final DeferredHolder<SoundEvent, SoundEvent> OYANAGI_STEAL = register("oyanagi_steal");
+	public static final DeferredHolder<SoundEvent, SoundEvent> OYANAGI_MATCH_WIN = register("oyanagi_match_win");
+	public static final DeferredHolder<SoundEvent, SoundEvent> OYANAGI_MATCH_LOSE = register("oyanagi_match_lose");
+
+	// Mr. President's player actions, from the rotp_mrpresident add-on (vanilla events)
+	public static final DeferredHolder<SoundEvent, SoundEvent> MR_PRESIDENT_ROOM_PORTAL = register("mr_president_room_portal");
+	public static final DeferredHolder<SoundEvent, SoundEvent> MR_PRESIDENT_KIDNAP = register("mr_president_kidnap");
+	public static final DeferredHolder<SoundEvent, SoundEvent> MR_PRESIDENT_SHAKE = register("mr_president_shake");
+	public static final DeferredHolder<SoundEvent, SoundEvent> MR_PRESIDENT_SHAKE_HIT = register("mr_president_shake_hit");
+	public static final DeferredHolder<SoundEvent, SoundEvent> MR_PRESIDENT_RESTOCK = register("mr_president_restock");
+	public static final DeferredHolder<SoundEvent, SoundEvent> MR_PRESIDENT_TURTLE_FORM = register("mr_president_turtle_form");
+	public static final DeferredHolder<SoundEvent, SoundEvent> MR_PRESIDENT_KEY_OUT = register("mr_president_key_out");
+	public static final DeferredHolder<SoundEvent, SoundEvent> MR_PRESIDENT_KEY_IN = register("mr_president_key_in");
+
 	// OFFVOICE: the voice pack triggers (assets/<ns>/voicelines/<pack>/sounds.json keys); they have no sounds of their own
 	public static final DeferredHolder<SoundEvent, SoundEvent> VOICELINE_STAND_SUMMON = register("vl_stand_summon");
 	public static final DeferredHolder<SoundEvent, SoundEvent> VOICELINE_STAR_FINGER = register("vl_star_finger");

@@ -15,6 +15,7 @@ import javax.annotation.Nullable;
 import org.jetbrains.annotations.ApiStatus;
 
 import rotp.core.client.standskin.StandSkin;
+import rotp.core.client.standskin.StandSkinsLoader;
 import rotp.core.core.JojoMod;
 import rotp.core.powersystem.Moveset;
 import rotp.core.powersystem.Power;
@@ -121,6 +122,13 @@ public class AbilityIconSprites implements AutoCloseable {
 
 
 	public TextureAtlasSprite getAbilityIcon(Ability ability, Power<?> context, @Nullable StandSkin curStandSkin) {
+		ResourceLocation borrowedFrom = ability.getBorrowedFromStand();
+		if (borrowedFrom != null && StandSkinsLoader.getInstance() != null) {
+			StandSkin ownSkin = StandSkinsLoader.getInstance().getDefaultSkin(borrowedFrom);
+			if (ownSkin != null) {
+				curStandSkin = ownSkin;
+			}
+		}
 		return getAbilityIcon(ability.getSpriteId(context), skinOfPower(ability.abilityId.powerClass(), PowerClass.STAND, curStandSkin));
 	}
 

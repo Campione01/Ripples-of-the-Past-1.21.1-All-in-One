@@ -262,6 +262,12 @@ public abstract class Power<P extends Power<P>> implements SynchronizablePlayerD
 		moveset = initMoveset(getPowerType());
 	}
 
+	/** Builds the moveset again, for a power type whose moveset depends on its user's state (Boy II Man's stolen abilities). */
+	public void refreshMoveset() {
+		moveset = initMoveset(getPowerType());
+		cachedMovesThisTick = false;
+	}
+
 	@Override
 	public void syncToPlayer(ServerPlayer user) {
 		PowerData curData = getCurTypeData();
