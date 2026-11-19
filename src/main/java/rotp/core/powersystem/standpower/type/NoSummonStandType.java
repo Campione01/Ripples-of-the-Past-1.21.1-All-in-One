@@ -1,6 +1,9 @@
 package rotp.core.powersystem.standpower.type;
 
+import javax.annotation.Nullable;
+
 import rotp.core.powersystem.MovesetBuilder;
+import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.StandStats;
 import rotp.core.powersystem.standpower.datapack.StandTypeClass;
@@ -32,4 +35,19 @@ public class NoSummonStandType extends StandType {
 
 	@Override
 	public void forceUnsummon(LivingEntity user, StandPower standPower) {}
+
+	/**
+	 * The client's Stand HUD toggle after its user pressed the summon key. A Stand that never comes out shows its skill bar
+	 * only in the toggled Stand HUD, so for it the key opens and closes that, as the Stand HUD key does.
+	 */
+	@Nullable
+	public static PowerClass<?> hudToggleAfterSummonKey(@Nullable StandPower standPower, @Nullable PowerClass<?> toggle) {
+		if (standPower != null && standPower.hasPower() && standPower.getPowerType() instanceof NoSummonStandType) {
+			return toggle != PowerClass.STAND ? PowerClass.STAND : null;
+		}
+		if (standPower != null && standPower.hasPower() && !standPower.isSummoned()) {
+			return null;
+		}
+		return toggle;
+	}
 }

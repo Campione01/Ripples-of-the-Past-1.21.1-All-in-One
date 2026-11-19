@@ -30,6 +30,7 @@ import rotp.core.powersystem.MovesetBuilder;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.powersystem.standpower.type.NoSummonStandType;
 import rotp.core.impl.powers.hamon.ClHamonInteractAskTeacherPacket;
 import rotp.core.impl.powers.hamon.ClHamonInteractTeachPacket;
 import rotp.core.impl.powers.hamon.ClHamonMeditationPacket;
@@ -229,9 +230,7 @@ public class VanillaKeybinds {
 //		
 		if (summonStand.consumeClick()) {
 			StandPower standPower = ClientPowerCache.getPower(PowerClass.STAND);
-			if (standPower != null && standPower.hasPower() && !standPower.isSummoned()) {
-				inputHandler.curPowerClassToggle = null;
-			}
+			inputHandler.curPowerClassToggle = NoSummonStandType.hudToggleAfterSummonKey(standPower, inputHandler.curPowerClassToggle);
 			PacketDistributor.sendToServer(ClNoParamsPacket.of(PacketType.SUMMON_STAND));
 		}
 		
