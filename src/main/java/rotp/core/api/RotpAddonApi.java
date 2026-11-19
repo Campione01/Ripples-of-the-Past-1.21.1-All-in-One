@@ -446,7 +446,8 @@ public final class RotpAddonApi {
 	/**
 	 * rotp.core.api.phantom: a recorded moment (PhantomMoment, its ticks written by PacketBytes) shown to one player as a
 	 * phantom in a registered look shortly before it comes again (PhantomMoments#show), at most 8 at once on a client;
-	 * PhantomMoments#GOLD is the gold of a fated moment.
+	 * PhantomMoments#GOLD is the gold of a fated moment. A moment shown under an id and a source is taken back from its
+	 * viewer when it will not come after all (PhantomMoments#withdraw by id, #withdrawAll by source).
 	 */
 	public static final String FEATURE_PHANTOM_MOMENTS_V1 =
 			"phantom_moments_v1";

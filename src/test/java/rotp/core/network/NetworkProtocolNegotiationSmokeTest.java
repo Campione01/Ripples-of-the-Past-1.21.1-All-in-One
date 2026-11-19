@@ -92,6 +92,12 @@ public final class NetworkProtocolNegotiationSmokeTest {
 		// a v18 peer has no phantommoment payload to read a moment with
 		check(Integer.parseInt(PacketsRegister.NETWORK_PROTOCOL_VERSION) >= 19,
 				"the clientbound phantommoment payload needs core protocol v19 or later");
+		// a v19 peer stops reading a moment before its id and source, and has no phantomwithdraw payload
+		check(Arrays.stream(rotp.core.network.s2c.PhantomMomentPayload.class.getRecordComponents())
+				.anyMatch(component -> component.getName().equals("source")),
+				"the phantommoment payload lost its source; recheck the protocol version");
+		check(Integer.parseInt(PacketsRegister.NETWORK_PROTOCOL_VERSION) >= 20,
+				"a phantom moment's id and source and the clientbound phantomwithdraw payload need core protocol v20 or later");
 
 		var matching = NetworkComponentNegotiator.validateComponent(
 				requiredComponent(PacketsRegister.NETWORK_PROTOCOL_VERSION),

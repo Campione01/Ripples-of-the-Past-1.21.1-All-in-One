@@ -36,15 +36,19 @@ import net.minecraft.world.entity.Mob;
  * A ledger coming due. Each node waits for its offset; a node whose subject is frozen in a time stop, offline or not
  * in memory waits on for him, the first until he is released, the others while the span lasts. A subject who died for
  * real since the landing has no nodes left: fate does not kill twice.
+ *
+ * <p>A moment sent to those who remember is taken back when its node will not come: at the session's end by a
+ * cause, and for a subject who died for real or was taken out of this fate.</p>
  */
 final class LedgerSessionImpl implements LedgerSession {
 	private static final Logger LOGGER = LogUtils.getLogger();
 	/** How near a remembered moment must have happened for its phantom to be shown. */
 	private static final double PHANTOM_RANGE = 48.0;
 
-	/** A moment that comes due within the lead, and whom it was sent to. */
+	/** A moment that comes due within the lead, and whom it was sent to. Kept until its node's time. */
 	private static final class Ahead {
 		private final FateNode node;
+		private final UUID id = UUID.randomUUID();
 		private final Set<UUID> sentTo = new HashSet<>(2);
 		@Nullable private PhantomMoment moment;
 
@@ -136,6 +140,7 @@ final class LedgerSessionImpl implements LedgerSession {
 	@Override
 	public void exempt(UUID subject, ResourceLocation cause) {
 		if (!ended && exempt.add(subject)) {
+			withdrawMomentsOf(subject);
 			LOGGER.debug("Fate ledger: {} is out of the fate of {} ({})", subject, ledger.source(), cause);
 		}
 	}
@@ -148,7 +153,18 @@ final class LedgerSessionImpl implements LedgerSession {
 		voided += nodes.size() - next + waiting.size();
 		next = nodes.size();
 		waiting.clear();
+		// nothing of this fate comes any more: what its viewers were sent goes from their clients at once
+		Set<UUID> viewers = new HashSet<>();
+		for (Ahead moment : ahead) {
+			viewers.addAll(moment.sentTo);
+		}
 		ahead.clear();
+		for (UUID viewerId : viewers) {
+			ServerPlayer viewer = runtime.server.getPlayerList().getPlayer(viewerId);
+			if (viewer != null) {
+				PhantomMoments.withdrawAll(viewer, id);
+			}
+		}
 		ended = true;
 		endCause = cause;
 		runtime.refreshFlags();
@@ -157,8 +173,35 @@ final class LedgerSessionImpl implements LedgerSession {
 
 	void diedForReal(UUID subject) {
 		if (!ended) {
-			dead.add(subject);
+			died(subject);
 		}
+	}
+
+	// none of his nodes comes any more, and the moments of them that were sent are taken back
+	private void died(UUID subject) {
+		if (dead.add(subject)) {
+			withdrawMomentsOf(subject);
+		}
+	}
+
+	private void withdrawMomentsOf(UUID subject) {
+		for (Iterator<Ahead> iterator = ahead.iterator(); iterator.hasNext();) {
+			Ahead moment = iterator.next();
+			if (subject.equals(subjectOf(moment.node))) {
+				withdraw(moment);
+				iterator.remove();
+			}
+		}
+	}
+
+	private void withdraw(Ahead moment) {
+		for (UUID viewerId : moment.sentTo) {
+			ServerPlayer viewer = runtime.server.getPlayerList().getPlayer(viewerId);
+			if (viewer != null) {
+				PhantomMoments.withdraw(viewer, moment.id);
+			}
+		}
+		moment.sentTo.clear();
 	}
 
 	// who a node's subject is in this loop
@@ -231,7 +274,7 @@ final class LedgerSessionImpl implements LedgerSession {
 			return true;
 		}
 		if (living.isDeadOrDying()) {
-			dead.add(subject);
+			died(subject);
 			voided++;
 			return false;
 		}
@@ -253,7 +296,7 @@ final class LedgerSessionImpl implements LedgerSession {
 			voided++;
 		}
 		if (living.isDeadOrDying()) {
-			dead.add(subject);
+			died(subject);
 		}
 		return false;
 	}
@@ -277,7 +320,8 @@ final class LedgerSessionImpl implements LedgerSession {
 
 	// Those who remember see a death or a large injury that happened near them before it comes due, and nothing else.
 	// A moment is sent once to each of them, when he is in its range for the first time within the lead; his client
-	// lets it appear by its own setting and keeps to the nearest few.
+	// lets it appear by its own setting and keeps to the nearest few. A moment stays on the list until its node's
+	// time, so that it can be taken back.
 	private void showPhantoms(int offset) {
 		int lead = request.phantomLeadTicks();
 		if (request.rememberedBy().isEmpty() || lead <= 0) {
@@ -294,7 +338,13 @@ final class LedgerSessionImpl implements LedgerSession {
 			FateNode node = moment.node;
 			UUID subject = subjectOf(node);
 			int left = node.offset() - offset;
-			if (left < 1 || exempt.contains(subject) || dead.contains(subject)) {
+			if (left < 1) {
+				// its time has come: the phantom goes by itself
+				iterator.remove();
+				continue;
+			}
+			if (exempt.contains(subject) || dead.contains(subject)) {
+				withdraw(moment);
 				iterator.remove();
 				continue;
 			}
@@ -314,7 +364,7 @@ final class LedgerSessionImpl implements LedgerSession {
 					if (moment.moment == null) {
 						moment.moment = clip.moment(runtime.server.registryAccess());
 					}
-					if (PhantomMoments.show(viewer, moment.moment, PhantomMoments.GOLD, left)) {
+					if (PhantomMoments.show(viewer, moment.moment, PhantomMoments.GOLD, left, moment.id, id)) {
 						shown++;
 					}
 				}
@@ -322,9 +372,6 @@ final class LedgerSessionImpl implements LedgerSession {
 					LOGGER.error("Fate ledger: the phantom of a moment could not be shown to {}",
 							viewer.getGameProfile().getName(), exception);
 				}
-			}
-			if (moment.sentTo.size() >= request.rememberedBy().size()) {
-				iterator.remove();
 			}
 		}
 	}
