@@ -12,6 +12,7 @@ import java.util.function.Consumer;
 import org.jetbrains.annotations.ApiStatus;
 import org.slf4j.Logger;
 
+import rotp.core.api.phantom.PhantomMoments;
 import rotp.core.mechanics.clothes.ClothesArmorPriority;
 import rotp.core.util.functions.FileSystemUtil;
 import com.google.common.base.Charsets;
@@ -61,6 +62,8 @@ public class ClientModSettings {
 		public boolean ownAfkMenacingFirstPerson = true;
 		public boolean characterVoiceLines = true;
 		public boolean screenSplash = false;
+		/** How many ticks before a fated moment its gold phantom appears (rotp.core.api.phantom.PhantomMoments). */
+		public int phantomMomentLeadTicks = PhantomMoments.DEFAULT_LEAD_TICKS;
 		public boolean toggleDisableHotbars = false;
 		public boolean tutorialEnabled = true;
 
@@ -85,6 +88,8 @@ public class ClientModSettings {
 			if (resolveHudLayout == null) {
 				resolveHudLayout = ResolveHudLayout.STRIP;
 			}
+			phantomMomentLeadTicks = Math.max(PhantomMoments.MIN_LEAD_TICKS,
+					Math.min(PhantomMoments.MAX_LEAD_TICKS, phantomMomentLeadTicks));
 		}
 
 		/** Turned back on, the tutorial shows all its tips again (TutorialProgress): the official version's "Reset Tutorial". */

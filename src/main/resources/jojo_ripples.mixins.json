@@ -183,6 +183,7 @@
 	"client.render.ClientLevelSkyPresentationMixin",
 	"client.render.LevelRendererSkyPresentationMixin",
 	"client.render.LevelRendererStarFieldMixin",
+	"client.render.LevelRendererSkyMotionMixin",
 	"client.render.IrisCelestialSkyPresentationMixin",
 	"client.render.IrisWorldTimeSkyPresentationMixin",
 	"client.render.CosmosIrisCompositeMixin",
@@ -261,6 +262,11 @@
 	"client.keybindui.KeyEntryMixin",
 	"client.keybindui.AbstractSelectionListMixin",
 
-	"client.HumanoidArmorLayerMixin"
+	"client.HumanoidArmorLayerMixin",
+
+	"client.phantom.ClientLevelPhantomMixin",
+	"client.phantom.EntityPhantomMarkMixin",
+	"client.phantom.ParticleEnginePhantomMixin",
+	"client.phantom.SoundManagerPhantomMixin"
   ]
 }

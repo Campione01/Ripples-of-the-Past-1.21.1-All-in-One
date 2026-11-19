@@ -164,6 +164,9 @@ public final class RotpAddonApi {
 	/** ClientStarFields: a provider replaces the night sky's star mesh (position, size, roll and ARGB colour per star). */
 	public static final String FEATURE_CLIENT_STAR_FIELDS_V1 =
 			"client_star_fields_v1";
+	/** ClientSkyMotions: a provider adds a cloud-time offset (racing clouds) and a star trail to the vanilla sky. */
+	public static final String FEATURE_CLIENT_SKY_MOTION_V1 =
+			"client_sky_motion_v1";
 	/**
 	 * Time stops and blinks tuned to their own 1.16 values: TimeStopBlinkAbility base costs and
 	 * blink sound, TimeStopAbility#shortensChargeAtResolveFour, TimeStopLearning#onBlinkPunchTimeSkip.
@@ -441,6 +444,14 @@ public final class RotpAddonApi {
 			"world_history_v1";
 
 	/**
+	 * rotp.core.api.phantom: a recorded moment (PhantomMoment, its ticks written by PacketBytes) shown to one player as a
+	 * phantom in a registered look shortly before it comes again (PhantomMoments#show), at most 8 at once on a client;
+	 * PhantomMoments#GOLD is the gold of a fated moment.
+	 */
+	public static final String FEATURE_PHANTOM_MOMENTS_V1 =
+			"phantom_moments_v1";
+
+	/**
 	 * The world-history service's checkpoint chain (rotp.core.api.history.WorldHistory#openChain, ChainRequest,
 	 * ChainSession): a whole-world mark every step, so that an ability can put the world back a fixed time with no mark
 	 * set beforehand; the checkpoint a rewind lands on is handed over as a whole-world session. Also the range that is
@@ -531,6 +542,7 @@ public final class RotpAddonApi {
 			FEATURE_CLIENT_SKY_PRESENTATION_PROVIDERS_V1,
 			FEATURE_CLIENT_SKY_RENDERERS_V1,
 			FEATURE_CLIENT_STAR_FIELDS_V1,
+			FEATURE_CLIENT_SKY_MOTION_V1,
 			FEATURE_TIME_STOP_ABILITY_TUNING_V1,
 			FEATURE_STAND_ATTACKER_RESOLVE_TIERS_V1,
 			FEATURE_ENTITY_ACTION_HOOKS_V1,
@@ -563,6 +575,7 @@ public final class RotpAddonApi {
 			FEATURE_DAILY_CLOCK_V1,
 			FEATURE_STAND_NULLIFICATION_V1,
 			FEATURE_WORLD_HISTORY_V1,
+			FEATURE_PHANTOM_MOMENTS_V1,
 			FEATURE_HISTORY_CHAIN_V1,
 			FEATURE_FATE_LEDGER_V1);
 

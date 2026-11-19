@@ -76,7 +76,7 @@ public final class ConfigWidgetRules {
 	private static final Set<String> HIDDEN = Set.of("poseOnLmbRmb");
 
 	private static final List<SectionRule> CLIENT_SECTIONS = List.of(
-			section("effects", "characterVoiceLines", "menacingParticles", "ownAfkMenacingFirstPerson", "screenSplash",
+			section("effects", "characterVoiceLines", "menacingParticles", "ownAfkMenacingFirstPerson", "screenSplash", "phantomMomentLeadTicks",
 					"resolveShaders", "timeStopAnimation"),
 			section("hud", "showLockedSlots", "compactStandHotbar", "standExpBar", "resolveHudLayout", "showBreakBlocksToggle",
 					"showPickUpItemsToggle", "showBeyondRangeToggle", "standStatsTranslucency", "standStatsInvertBnW"),

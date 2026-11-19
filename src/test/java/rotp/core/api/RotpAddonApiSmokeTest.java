@@ -9,6 +9,7 @@ import rotp.core.api.client.render.AbilitySelectionVisualPoliciesSmokeTest;
 import rotp.core.api.client.render.ClientSkyPresentationProvidersSmokeTest;
 import rotp.core.api.client.render.ClientSkyRenderersSmokeTest;
 import rotp.core.client.cosmos.CosmosSeamsSmokeTest;
+import rotp.core.api.client.render.ClientSkyMotionsSmokeTest;
 import rotp.core.api.client.render.ClientStarFieldsSmokeTest;
 import rotp.core.api.client.render.EntityMaskPostEffectSmokeTest;
 import rotp.core.api.client.render.EntityPostRenderExtensionsSmokeTest;
@@ -387,6 +388,9 @@ public final class RotpAddonApiSmokeTest {
 				RotpAddonApi.FEATURE_CLIENT_STAR_FIELDS_V1),
 				"client star fields feature missing");
 		check(RotpAddonApi.supportsFeature(
+				RotpAddonApi.FEATURE_CLIENT_SKY_MOTION_V1),
+				"client sky motion feature missing");
+		check(RotpAddonApi.supportsFeature(
 				RotpAddonApi.FEATURE_TIME_STOP_ABILITY_TUNING_V1),
 				"time-stop ability tuning feature missing");
 		check(RotpAddonApi.supportsFeature(
@@ -480,6 +484,7 @@ public final class RotpAddonApiSmokeTest {
 		ClientSkyRenderersSmokeTest.run();
 		CosmosSeamsSmokeTest.run();
 		ClientStarFieldsSmokeTest.run();
+		ClientSkyMotionsSmokeTest.run();
 		EntityPostRenderExtensionsSmokeTest.run();
 		EntityMaskPostEffectSmokeTest.run();
 		LivingEntityRenderLayerExtensionsSmokeTest.run();

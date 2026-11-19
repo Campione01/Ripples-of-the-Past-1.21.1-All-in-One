@@ -494,6 +494,8 @@
   "jojo_ripples.config.client.menacingParticles.tooltip": "Enable ゴゴゴゴゴ particles when AFK.",
   "jojo_ripples.config.client.screenSplash": "Sangue e sabbia sullo schermo",
   "jojo_ripples.config.client.screenSplash.tooltip": "Il sangue o la sabbia che ti colpisce il viso copre la visuale per un attimo, finché non viene pulito. È solo un effetto visivo; l'HUD resta in primo piano.",
+  "jojo_ripples.config.client.phantomMomentLeadTicks": "Anticipo del fantasma di un momento fatale",
+  "jojo_ripples.config.client.phantomMomentLeadTicks.tooltip": "Quanti tick prima di un momento fatale appare il suo fantasma dorato dove è accaduto (20 tick sono un secondo).",
   "jojo_ripples.config.client.timeStopAnimation": "Time stop animation",
   "jojo_ripples.config.client.timeStopAnimation.tooltip": "Enables the visual effect at the beginning of time stop when its duration is 5 seconds or longer.",
   "jojo_ripples.config.client.standSide": "Stand offset side",
