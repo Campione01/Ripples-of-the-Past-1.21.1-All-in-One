@@ -76,6 +76,7 @@ import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.GameType;
 import net.minecraft.world.phys.AABB;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.EventHooks;
@@ -365,7 +366,7 @@ public final class FateLedgerGameTests {
 	}
 
 	// The ways a node does not come due: its subject is exempt from the start or from some moment on, he died for real
-	// earlier in the loop, or the fate was ended. What came due before the end stands.
+	// earlier in the loop, he is a player in Creative, or the fate was ended. What came due before the end stands.
 	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "ends")
 	public static void exemptDeadAndEndedNodesAreVoid(GameTestHelper helper) {
 		WorldHistoryScene scene = new WorldHistoryScene(helper);
@@ -375,7 +376,10 @@ public final class FateLedgerGameTests {
 		Pig diesEarlier = pig(helper, 3, 1);
 		Pig fated = pig(helper, 1, 3);
 		Pig later = pig(helper, 3, 3);
+		ServerPlayer creative = scene.player(2.5, 2.0, 2.5);
+		creative.setGameMode(GameType.CREATIVE);
 		Ledger ledger = ledger("ends")
+				.injury(creative.getUUID(), 3, 5.0F, 20.0F, null)
 				.injury(exempt.getUUID(), 3, 5.0F, 10.0F, null)
 				.injury(exemptLater.getUUID(), 3, 5.0F, 10.0F, null)
 				.injury(diesEarlier.getUUID(), 3, 5.0F, 10.0F, null)
@@ -393,13 +397,14 @@ public final class FateLedgerGameTests {
 		helper.runAfterDelay(5, () -> {
 			helper.assertTrue(exempt.getHealth() == 10.0F && exemptLater.getHealth() == 10.0F,
 					"an exempt subject's node does not come due");
+			helper.assertTrue(creative.getHealth() == 20.0F, "nor does an injury of a player in Creative");
 			helper.assertTrue(fated.getHealth() == 5.0F, "the others' do");
 			LedgerSummary summary = fate.summary();
-			helper.assertTrue(summary.applied() == 1 && summary.voided() == 3 && summary.pending() == 2 && fate.running(),
-					"one came due, three are void (two exempt, one died for real), two are to come: " + summary);
+			helper.assertTrue(summary.applied() == 1 && summary.voided() == 4 && summary.pending() == 2 && fate.running(),
+					"one came due, four are void (two exempt, one died for real, one in Creative), two are to come: " + summary);
 			fate.end(recall);
 			fate.end(JojoMod.resLoc("gametest_second_end"));
-			helper.assertTrue(!fate.running() && recall.equals(fate.endCause()) && fate.summary().voided() == 5
+			helper.assertTrue(!fate.running() && recall.equals(fate.endCause()) && fate.summary().voided() == 6
 					&& fate.summary().pending() == 0, "the end voids every pending node, once: " + fate.summary());
 		});
 		helper.runAfterDelay(12, () -> {

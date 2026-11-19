@@ -275,6 +275,8 @@ public final class FateRuntime {
 
 	/** A whole-world session's rewind landed: the recordings on it start again from here. */
 	public void landed(HistorySession session) {
+		// the rewind gave every player the items, wear and levels of the landing: that is no change of his
+		looks.clear();
 		for (LedgerRecordingImpl open : recordings) {
 			if (open.reach() == session) {
 				open.restart();

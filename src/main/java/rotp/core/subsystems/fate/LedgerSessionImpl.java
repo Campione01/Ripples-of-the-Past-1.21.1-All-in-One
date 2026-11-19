@@ -240,6 +240,12 @@ final class LedgerSessionImpl implements LedgerSession {
 			waiting.add(node);
 			return true;
 		}
+		if (living instanceof ServerPlayer player && (player.isCreative() || player.isSpectator())
+				&& (node.kind().equals(FateKinds.DEATH) || node.kind().equals(FateKinds.INJURY))) {
+			// he has stepped out of the game: nothing hurts him there, fate neither
+			voided++;
+			return false;
+		}
 		if (bringAbout(node, living)) {
 			applied++;
 		}
