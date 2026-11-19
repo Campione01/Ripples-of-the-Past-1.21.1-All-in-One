@@ -1,6 +1,7 @@
 package rotp.core.subsystems.history;
 
 import rotp.core.core.JojoMod;
+import rotp.core.subsystems.fate.FateRuntime;
 import rotp.core.subsystems.history.apply.PlayerWork;
 import rotp.core.subsystems.history.pending.PendingStore;
 import rotp.core.subsystems.history.pending.PendingWork;
@@ -56,6 +57,11 @@ public final class HistoryEvents {
 	// last: the tick is over for every other listener too
 	@SubscribeEvent(priority = EventPriority.LOWEST)
 	public static void onServerTickEnd(ServerTickEvent.Post event) {
+		// the fate ledgers first: a node due this tick comes due before this tick's rewinds
+		FateRuntime fate = FateRuntime.current();
+		if (fate != null && fate.server == event.getServer() && (FateRuntime.recording || FateRuntime.running)) {
+			fate.tickEnd();
+		}
 		HistoryRuntime runtime = HistoryRuntime.current();
 		if (runtime != null && runtime.server == event.getServer()) {
 			runtime.tickEnd();

@@ -261,6 +261,18 @@ public class ModDamageTypes {
 			DamageTypeTags.BYPASSES_INVULNERABILITY,
 			DamageTypeTags.NO_KNOCKBACK);
 
+	// The fate ledger's death (rotp.core.api.fate.FateLedger#FATE_DAMAGE): its result is recorded, so no defence
+	// decides it again. It is also in the four jojo_ripples:pierces_* tags, which are written by hand.
+	public static final ResourceKey<DamageType> FATE = DAMAGE_TYPES.withTags(JojoMod.resLoc("fate"),
+			DamageTypeTags.BYPASSES_ARMOR,
+			DamageTypeTags.BYPASSES_SHIELD,
+			DamageTypeTags.BYPASSES_COOLDOWN,
+			DamageTypeTags.BYPASSES_EFFECTS,
+			DamageTypeTags.BYPASSES_ENCHANTMENTS,
+			DamageTypeTags.BYPASSES_RESISTANCE,
+			DamageTypeTags.BYPASSES_INVULNERABILITY,
+			DamageTypeTags.NO_KNOCKBACK);
+
 	static {
 		DAMAGE_TYPES.addToTag(CAN_HURT_STANDS, ResourceLocation.fromNamespaceAndPath("jojowor", "stand"), false);
 	}

@@ -52,6 +52,9 @@ final class GameTestBatches {
 	/** The world-history rewind beside two stops held over its cells; a whole-world rewind acts on every level. */
 	static final String HELD_TIME_STOP_WORLD_HISTORY = "jojo_ripples_world_history_time_stop";
 
+	/** A fate ledger's node waiting for a subject that a held stop keeps frozen over its cells. */
+	static final String HELD_TIME_STOP_FATE_LEDGER = "jojo_ripples_fate_ledger_time_stop";
+
 	/** The world-history rewind beside a stop a creature keeps up over its cells. */
 	static final String KEPT_UP_TIME_STOP_WORLD_HISTORY = "jojo_ripples_world_history_kept_up_time_stop";
 

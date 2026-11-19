@@ -87,7 +87,9 @@ public final class GameTestBatchSourcePinGameTests {
 			Map.entry("WorldHistoryRuleGameTests.whatAStopThatGoesOnHoldsIsLeftAndALaterStopEnds",
 					GameTestBatches.HELD_TIME_STOP_WORLD_HISTORY),
 			Map.entry("WorldHistoryRuleGameTests.whoKeepsAStopUpIsLeftAndWhatReturnsIntoItIsFrozen",
-					GameTestBatches.KEPT_UP_TIME_STOP_WORLD_HISTORY));
+					GameTestBatches.KEPT_UP_TIME_STOP_WORLD_HISTORY),
+			Map.entry("FateLedgerGameTests.aFrozenSubjectsNodeWaitsForHisRelease",
+					GameTestBatches.HELD_TIME_STOP_FATE_LEDGER));
 	// An ISOLATED test removes its held stop when it fails or times out too: a GameTestListener on its test info.
 	private static final String CLEANS_UP_ON_FAILURE = "testInfo.addListener(";
 	// Detector self-check for the held stops: one that is held in place, one that is moved far away.

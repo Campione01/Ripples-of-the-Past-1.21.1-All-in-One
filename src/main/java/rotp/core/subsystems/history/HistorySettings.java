@@ -17,6 +17,9 @@ public final class HistorySettings {
 	private static final ModConfigSpec.IntValue MAX_MEMORY_MIB;
 	private static final ModConfigSpec.IntValue MAX_ENTITIES_AT_MARK;
 	private static final ModConfigSpec.IntValue MAX_SESSIONS;
+	private static final ModConfigSpec.IntValue CHAIN_MAX_MEMORY_MIB;
+	private static final ModConfigSpec.IntValue FATE_MAX_MEMORY_MIB;
+	private static final ModConfigSpec.ConfigValue<List<? extends String>> FATE_MOD_DATA_DENY;
 	private static final ModConfigSpec.IntValue PENDING_MAX_MIB;
 	private static final ModConfigSpec.BooleanValue REWIND_SAVED_DATA;
 	private static final ModConfigSpec.ConfigValue<List<? extends String>> SAVED_DATA_DENY;
@@ -25,6 +28,10 @@ public final class HistorySettings {
 	@Nullable private static volatile Long memoryCapForTest;
 	/** The same for the pending store's cap. */
 	@Nullable private static volatile Long pendingCapForTest;
+	/** The same for the checkpoint chains' cap. */
+	@Nullable private static volatile Long chainCapForTest;
+	/** The same for the fate ledgers' cap. */
+	@Nullable private static volatile Long fateCapForTest;
 
 	/**
 	 * Vanilla world data that cannot be put back by replacing its cached object: each is held by a live object of the
@@ -56,6 +63,12 @@ public final class HistorySettings {
 				.comment("How many whole-world sessions may be open at once.")
 				.translation("jojo.config.history.maxSessions")
 				.defineInRange("maxSessions", 2, 1, 16);
+		CHAIN_MAX_MEMORY_MIB = builder
+				.comment("Memory the checkpoint chains together may hold, in MiB of saved data (Bites the Dust's",
+						"rewind of a quarter day with no mark). Over it a chain drops its oldest checkpoints and",
+						"cannot rewind until it is deep enough again.")
+				.translation("jojo.config.history.chainMaxMemoryMiB")
+				.defineInRange("chainMaxMemoryMiB", 64, 1, 4096);
 		PENDING_MAX_MIB = builder
 				.comment("Size the store of patches for unloaded chunks may reach, in MiB.",
 						"Above it the oldest patches are applied by loading one chunk a second.")
@@ -73,6 +86,21 @@ public final class HistorySettings {
 						"A trailing * matches any ending, e.g. \"somemod_*\" or \"somemod:*\".")
 				.translation("jojo.config.history.savedDataDenyList")
 				.defineListAllowEmpty("savedDataDenyList", List.<String>of(), () -> "somemod_*",
+						entry -> entry instanceof String text && !text.isBlank());
+		builder.pop();
+		builder.push("Fate ledger");
+		FATE_MAX_MEMORY_MIB = builder
+				.comment("Memory the fate ledgers being recorded together may hold, in MiB.",
+						"Over it a ledger first drops its phantom clips, then stops recording: the rewind still",
+						"happens, and its fate ends at the last recorded node.")
+				.translation("jojo.config.history.fateMaxMemoryMiB")
+				.defineInRange("fateMaxMemoryMiB", 64, 1, 1024);
+		FATE_MOD_DATA_DENY = builder
+				.comment("Data attachments of players a fate ledger neither records nor sets, for mods whose data",
+						"does not survive being set key by key. An entry is an attachment id;",
+						"a trailing * matches any ending, e.g. \"somemod:*\".")
+				.translation("jojo.config.history.fateModDataDenyList")
+				.defineListAllowEmpty("fateModDataDenyList", List.<String>of(), () -> "somemod:*",
 						entry -> entry instanceof String text && !text.isBlank());
 		builder.pop();
 		SPEC = builder.build();
@@ -114,6 +142,34 @@ public final class HistorySettings {
 
 	public static void setPendingCapForTest(@Nullable Long bytes) {
 		pendingCapForTest = bytes;
+	}
+
+	public static long chainMaxBytes() {
+		Long forTest = chainCapForTest;
+		if (forTest != null) {
+			return forTest;
+		}
+		return (SPEC.isLoaded() ? CHAIN_MAX_MEMORY_MIB.get() : 64) * 1_048_576L;
+	}
+
+	public static void setChainCapForTest(@Nullable Long bytes) {
+		chainCapForTest = bytes;
+	}
+
+	public static long fateMaxBytes() {
+		Long forTest = fateCapForTest;
+		if (forTest != null) {
+			return forTest;
+		}
+		return (SPEC.isLoaded() ? FATE_MAX_MEMORY_MIB.get() : 64) * 1_048_576L;
+	}
+
+	public static void setFateCapForTest(@Nullable Long bytes) {
+		fateCapForTest = bytes;
+	}
+
+	public static List<? extends String> fateModDataDenyList() {
+		return SPEC.isLoaded() ? FATE_MOD_DATA_DENY.get() : List.of();
 	}
 
 	public static boolean rewindSavedData() {

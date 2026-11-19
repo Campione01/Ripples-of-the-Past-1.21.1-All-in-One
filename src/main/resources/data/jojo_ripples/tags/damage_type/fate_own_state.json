@@ -1,0 +1,10 @@
+{
+  "replace": false,
+  "values": [
+    "minecraft:starve",
+    "minecraft:drown",
+    "minecraft:dry_out",
+    "minecraft:magic",
+    "minecraft:wither"
+  ]
+}

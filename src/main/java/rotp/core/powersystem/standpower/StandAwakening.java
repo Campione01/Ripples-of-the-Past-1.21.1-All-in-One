@@ -8,6 +8,7 @@ import java.util.stream.Collectors;
 import javax.annotation.Nullable;
 
 import rotp.core.network.s2c.TrStandAwakeningStagePacket;
+import rotp.core.subsystems.fate.FateRecorder;
 import rotp.core.util.functions.NBTUtil;
 
 import net.minecraft.Util;
@@ -51,8 +52,13 @@ public class StandAwakening {
 
 	public void setStage(LivingEntity user, AwakeningStage stage) {
 		if (!user.level().isClientSide()) {
+			boolean changed = this.stage != stage;
 			this.stage = stage;
 			sync(user);
+			if (changed) {
+				// an awakening is a node of an open fate ledger
+				FateRecorder.awakeningChanged(user, stage);
+			}
 		}
 	}
 

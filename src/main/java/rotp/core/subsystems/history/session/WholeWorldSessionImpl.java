@@ -32,6 +32,7 @@ import rotp.core.subsystems.history.image.LevelImage;
 import rotp.core.subsystems.history.image.SavedImage;
 import rotp.core.subsystems.history.image.Sampler;
 import rotp.core.subsystems.history.image.TagBytes;
+import rotp.core.subsystems.history.journal.BlockJournal;
 import rotp.core.subsystems.history.journal.ChunkPage;
 import rotp.core.subsystems.history.journal.SavedDataJournal;
 import rotp.core.subsystems.history.world.InMemoryEntities;
@@ -77,14 +78,39 @@ public final class WholeWorldSessionImpl extends AbstractSession implements Whol
 	public boolean rewinding;
 	private int blockEntities;
 	private int savedData;
+	/** The runtime's world clock at the mark: a rewind of this session sets the clock back to it. */
+	private long worldClockAtMark;
+	/** The chain this is a checkpoint of: it counts against the chain's cap, not the whole-world sessions'. */
+	@Nullable private ChainSessionImpl chain;
 
 	public WholeWorldSessionImpl(HistoryRuntime runtime, WholeWorldRequest request) {
+		this(runtime, request, null, runtime.worldClock());
+	}
+
+	/** @param worldClock the clock of the tick whose end is the mark */
+	public WholeWorldSessionImpl(HistoryRuntime runtime, WholeWorldRequest request, @Nullable ChainSessionImpl chain,
+			long worldClock) {
 		super(runtime, request.source(), request.owner(), State.OPENING);
 		this.request = request;
+		this.chain = chain;
+		this.worldClockAtMark = worldClock;
 	}
 
 	public WholeWorldRequest request() {
 		return request;
+	}
+
+	public long worldClockAtMark() {
+		return worldClockAtMark;
+	}
+
+	public boolean chained() {
+		return chain != null;
+	}
+
+	/** The world landed on this checkpoint: it is a session of its own from now on. */
+	public void leaveChain() {
+		chain = null;
 	}
 
 	/** Whether a rewind of this session reaches only chunks a player has had in his view. */
@@ -102,16 +128,17 @@ public final class WholeWorldSessionImpl extends AbstractSession implements Whol
 		return image != null && (!ranged() || image.nearPlayers.contains(chunk));
 	}
 
-	// The journal and the samples take every loaded chunk whatever the range: a chunk that comes into a player's view
-	// later must still have its state at the mark to go back to.
+	// With a range the journal and the samples keep to it too (the owner's rule, and it saves memory): a chunk that
+	// comes into a player's view later is sampled then, and goes back to that state, not to the mark's.
 	@Override
 	public boolean covers(ResourceKey<Level> dimension, int chunkX, int chunkZ) {
-		return levels.containsKey(dimension);
+		return reaches(dimension, ChunkPos.asLong(chunkX, chunkZ));
 	}
 
+	// a checkpoint never stops recording by itself: its chain drops whole checkpoints at its own cap
 	@Override
 	protected boolean overLimit() {
-		return runtime.wholeWorldBytes() > HistorySettings.maxMemoryBytes();
+		return chain == null && runtime.wholeWorldBytes() > HistorySettings.maxMemoryBytes();
 	}
 
 	@Override
@@ -154,31 +181,42 @@ public final class WholeWorldSessionImpl extends AbstractSession implements Whol
 	public void sample(MinecraftServer server) {
 		HolderLookup.Provider registries = server.registryAccess();
 		boolean worldData = HistorySettings.rewindSavedData();
+		boolean ranged = ranged();
 		for (ServerLevel level : server.getAllLevels()) {
-			LevelImage image = new LevelImage();
-			levels.put(level.dimension(), image);
+			levels.put(level.dimension(), new LevelImage());
+		}
+		// the players first: with a range their views say which chunks and entities are sampled at all
+		for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+			samplePlayer(player);
+			LevelImage image = levels.get(player.level().dimension());
+			if (ranged && image != null) {
+				player.getChunkTrackingView().forEach(chunk -> nearPlayer(image, chunk.toLong()));
+			}
+		}
+		for (ServerLevel level : server.getAllLevels()) {
+			LevelImage image = levels.get(level.dimension());
 			image.gameTime = level.getGameTime();
 			image.dayTime = level.getDayTime();
 			if (level.getLevelData() instanceof ServerLevelData data && !(data instanceof DerivedLevelData)) {
 				image.weather = new LevelImage.Weather(data.getClearWeatherTime(), data.getRainTime(),
 						data.getThunderTime(), data.isRaining(), data.isThundering());
 			}
-			LoadedChunks.forEach(level, chunk -> sampleChunk(image, chunk, registries));
-			InMemoryEntities.forEach(level, this::sampleEntity);
+			LoadedChunks.forEach(level, chunk -> {
+				if (!ranged || image.nearPlayers.contains(chunk.getPos().toLong())) {
+					sampleChunk(image, chunk, registries);
+				}
+			});
+			InMemoryEntities.forEach(level, entity -> {
+				if (!ranged || image.nearPlayers.contains(entity.chunkPosition().toLong())) {
+					sampleEntity(entity);
+				}
+			});
 			if (worldData) {
 				sampleWorldData(level, image, registries);
 			}
 		}
-		for (ServerPlayer player : server.getPlayerList().getPlayers()) {
-			samplePlayer(player);
-			if (ranged()) {
-				LevelImage image = levels.get(player.level().dimension());
-				if (image != null) {
-					player.getChunkTrackingView().forEach(chunk -> nearPlayer(image, chunk.toLong()));
-				}
-			}
-		}
 		markGameTime = server.overworld().getGameTime();
+		worldClockAtMark = runtime.worldClock();
 		for (HistoryParticipant participant : HistoryParticipants.all()) {
 			try {
 				CompoundTag captured = participant.captureAtMark(server, this);
@@ -274,15 +312,30 @@ public final class WholeWorldSessionImpl extends AbstractSession implements Whol
 		}
 	}
 
-	/** A loaded chunk came into a player's view. */
+	/**
+	 * A loaded chunk came into a player's view. Seen for the first time, it is sampled now with what stands in it: its
+	 * state at first sight is what a rewind puts it back to.
+	 */
 	public void chunkWatched(ServerLevel level, long chunk) {
 		if (state != State.OPEN || !ranged()) {
 			return;
 		}
 		LevelImage image = levels.get(level.dimension());
-		if (image != null) {
-			nearPlayer(image, chunk);
+		if (image == null || !image.nearPlayers.add(chunk)) {
+			return;
 		}
+		grow(BYTES_PER_NEAR_CHUNK);
+		LevelChunk loaded = LoadedChunks.find(level, chunk);
+		if (loaded != null) {
+			sampleChunk(image, loaded, level.registryAccess());
+		}
+		InMemoryEntities.forEachInChunk(level, chunk, entity -> {
+			if (!ledger.created.contains(entity.getUUID())) {
+				sampleEntity(entity);
+			}
+		});
+		// the chunk caches which journals cover it
+		BlockJournal.changed();
 	}
 
 	@Override
@@ -303,7 +356,7 @@ public final class WholeWorldSessionImpl extends AbstractSession implements Whol
 		if (image.seen.contains(pos)) {
 			image.unloadedChanged.remove(pos);
 		}
-		else {
+		else if (!ranged() || image.nearPlayers.contains(pos)) {
 			// unloaded since the mark: what it holds now is what it held then
 			sampleChunk(image, chunk, level.registryAccess());
 		}
@@ -339,6 +392,11 @@ public final class WholeWorldSessionImpl extends AbstractSession implements Whol
 			return;
 		}
 		UUID uuid = entity.getUUID();
+		if (ranged() && !ledger.marked.containsKey(uuid) && !ledger.created.contains(uuid)
+				&& !reaches(entity.level().dimension(), entity.chunkPosition().toLong())) {
+			// out of reach and not followed: not this session's business, until a player sees its chunk
+			return;
+		}
 		if (ledger.lastPlace.remove(uuid) != null) {
 			grow(-EntityLedger.BYTES_PER_PLACE);
 		}

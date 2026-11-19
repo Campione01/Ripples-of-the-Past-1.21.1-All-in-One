@@ -76,7 +76,7 @@ public final class WorldHistoryRuleGameTests {
 	public static void whatAStopThatGoesOnHoldsIsLeftAndALaterStopEnds(GameTestHelper helper) {
 		WorldHistoryScene scene = new WorldHistoryScene(helper);
 		scene.floor(2);
-		Pig held = helper.spawnWithNoFreeWill(EntityType.PIG, new BlockPos(1, 2, 1));
+		Pig held = helper.spawnWithNoFreeWill(EntityType.PIG, new BlockPos(1, 2, 3));
 		held.setNoGravity(true);
 		held.setNoAi(true);
 		ServerPlayer player = scene.player(2.5, 2.0, 3.5);

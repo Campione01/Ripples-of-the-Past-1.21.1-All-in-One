@@ -48,6 +48,20 @@ public final class WorldHistory {
 		return runtime != null ? runtime.canOpenWholeWorld() : refusalWithoutRuntime(server);
 	}
 
+	/**
+	 * Opens a chain of checkpoints: a whole-world mark every step, kept as long as a rewind of the chain's depth needs
+	 * it. For an ability that goes back a fixed time with no mark set beforehand. The chain takes checkpoints only
+	 * while a player its request accepts is online; a server keeps at most two chains.
+	 */
+	public static OpenResult<ChainSession> openChain(MinecraftServer server, ChainRequest request) {
+		Objects.requireNonNull(request, "request");
+		HistoryRuntime runtime = runtime(server);
+		if (runtime == null) {
+			return OpenResult.refused(refusalWithoutRuntime(server));
+		}
+		return runtime.openChain(request);
+	}
+
 	/** Opens a ranged mark session. Its mark is now. */
 	public static OpenResult<RangedMarkSession> openRangedMark(ServerLevel level, RangedMarkRequest request) {
 		Objects.requireNonNull(request, "request");

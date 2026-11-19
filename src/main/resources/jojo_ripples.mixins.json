@@ -151,6 +151,9 @@
 	"history.PersistentEntitySectionManagerHistoryAccessor",
 	"history.DimensionDataStorageHistoryMixin",
 	"history.SavedDataHistoryMixin",
+	"fate.TrackedEntityFateMixin",
+	"fate.LivingEntityFateMixin",
+	"fate.AttachmentHolderFateAccessor",
 
 	"RegistryDataLoaderLoaderMixin"
   ],

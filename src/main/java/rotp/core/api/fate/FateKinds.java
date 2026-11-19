@@ -1,0 +1,45 @@
+package rotp.core.api.fate;
+
+import net.minecraft.resources.ResourceLocation;
+
+/**
+ * The node kinds the core records and brings about by itself. Qualitative kinds force their result; quantitative
+ * kinds move an amount toward the recorded one, in the recorded direction only.
+ */
+public final class FateKinds {
+	private FateKinds() {}
+
+	/** Qualitative. Payload: "Drops" (a creature's recorded stacks). The subject dies. */
+	public static final ResourceLocation DEATH = kind("death");
+	/**
+	 * Quantitative, downwards. Payload: "HealthAfter", "MaxHealth", "AbsorptionAfter", "Lost". Health and absorption
+	 * are lowered to the recorded values, never raised and never below one health.
+	 */
+	public static final ResourceLocation INJURY = kind("injury");
+	/** Quantitative, upwards. Payload: "HealthAfter", "MaxHealth". Health is raised to the recorded value. */
+	public static final ResourceLocation HELP = kind("help");
+	/** Qualitative. Payload: "Effect", "Amplifier", "Duration", "Ambient", "Visible", "ShowIcon". */
+	public static final ResourceLocation EFFECT_GAINED = kind("effect_gained");
+	/** Qualitative: an effect lost before it ran out. Payload: "Effect". */
+	public static final ResourceLocation EFFECT_LOST = kind("effect_lost");
+	/** Qualitative. Payload: "Stand" (the Stand instance), absent when the Stand was lost. */
+	public static final ResourceLocation STAND_CHANGE = kind("stand_change");
+	/** Qualitative. Payload: "Stage". */
+	public static final ResourceLocation STAND_AWAKENING = kind("stand_awakening");
+	/** Qualitative, players. Payload: "Slot", "Item" (a stack), "Change" (put_on, taken_off, broken). */
+	public static final ResourceLocation EQUIPMENT = kind("equipment");
+	/** Qualitative, creatures. Payload: "From", "To" (entity types). */
+	public static final ResourceLocation CONVERSION = kind("conversion");
+	/** Quantitative, players. Payload: "Item" (a stack of one), "Count", "How" (consumed, dropped). */
+	public static final ResourceLocation ITEMS_USED = kind("items_used");
+	/** Quantitative, players. Payload: "Role" (an equipment slot), "Item" (its id), "Damage". */
+	public static final ResourceLocation DURABILITY = kind("durability");
+	/** Quantitative, players. Payload: "Levels". */
+	public static final ResourceLocation EXPERIENCE_SPENT = kind("experience_spent");
+	/** Quantitative. Payload: "Attachment" (its id), "Set" (path to value), "Removed" (paths). */
+	public static final ResourceLocation MOD_DATA = kind("mod_data");
+
+	private static ResourceLocation kind(String path) {
+		return ResourceLocation.fromNamespaceAndPath("jojo_ripples", "fate/" + path);
+	}
+}

@@ -35,10 +35,10 @@ public record WholeWorldRequest(
 		/** Every chunk that was loaded at some time since the mark. */
 		ALL_LOADED,
 		/**
-		 * Only chunks a player has had in his view at some time since the mark, the mark's tick included. A chunk
-		 * that was loaded with no player near (the spawn chunks, a forced chunk, a mod's chunk loader) is left as it is,
-		 * with its blocks, block entities and entities, until a player has it in view; from then on a rewind puts it
-		 * back to the mark like the others.
+		 * Only chunks a player has had in his view at some time since the mark, the mark's tick included; nothing else
+		 * is recorded. A chunk that was loaded with no player near (the spawn chunks, a forced chunk, a mod's chunk
+		 * loader) is left as it is, with its blocks, block entities and entities. Once a player has it in view it is
+		 * sampled, and from then on a rewind puts it back to what it held at that first sight, not at the mark.
 		 */
 		NEAR_PLAYERS
 	}
