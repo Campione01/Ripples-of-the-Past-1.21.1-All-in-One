@@ -24,6 +24,8 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.PacketSendListener;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.server.level.ServerPlayer;
@@ -168,6 +170,29 @@ public final class RockPaperScissorsGameTests {
 		helper.succeed();
 	}
 
+	/** R773 evidence: the third round's chat line said "round 2" (the last round does not advance the game's round). */
+	@GameTest(template = "empty", timeoutTicks = 40)
+	public static void roundLinesNumberEveryRoundOfAThreeRoundMatch(GameTestHelper helper) {
+		ServerSavedData data = ServerSavedData.get(helper.getLevel().getServer());
+		Players players = new Players(helper);
+		try {
+			StatPlayer a = players.add("RpsRoundLineA");
+			StatPlayer b = players.add("RpsRoundLineB");
+			RockPaperScissorsCommand.startGame(data, a, b);
+			for (int round = 1; round <= RockPaperScissorsGame.WINS_NEEDED; round++) {
+				pick(a, Pick.ROCK);
+				pick(b, Pick.SCISSORS);
+			}
+			helper.assertFalse(data.rpsPvpGames.has(a.getUUID()), "the match did not end after three won rounds");
+			helper.assertTrue(a.roundLines.equals(List.of(1, 2, 3)) && b.roundLines.equals(List.of(1, 2, 3)),
+					"round lines numbered " + a.roundLines + " and " + b.roundLines + ", expected [1, 2, 3]");
+		}
+		finally {
+			players.close(data);
+		}
+		helper.succeed();
+	}
+
 	/** 1.16 resets the cheat per screen: a resumed match may cheat again in the paused round. */
 	@GameTest(template = "empty", timeoutTicks = 40)
 	public static void resumedMatchRestoresRoundCheat(GameTestHelper helper) {
@@ -260,9 +285,18 @@ public final class RockPaperScissorsGameTests {
 	/** Records rps_won; the plain FakePlayer drops stats. */
 	private static final class StatPlayer extends FakePlayer {
 		int rpsWins;
+		final List<Integer> roundLines = new ArrayList<>();
 
 		StatPlayer(GameTestHelper helper, String name) {
 			super(helper.getLevel(), new GameProfile(UUID.randomUUID(), name));
+		}
+
+		@Override
+		public void sendSystemMessage(Component message) {
+			if (message.getContents() instanceof TranslatableContents line && "jojo.rps.round_result".equals(line.getKey())
+					&& line.getArgs().length > 0 && line.getArgs()[0] instanceof Integer round) {
+				roundLines.add(round);
+			}
 		}
 
 		@Override

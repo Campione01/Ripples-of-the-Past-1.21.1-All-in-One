@@ -333,6 +333,7 @@ public class ClRPSGameInputPacket implements CustomPacketPayload {
         Pick opponentPick = game.opponentPick();
         Pick opponentPlayerPick = opponentGame != null ? opponentGame.playerPick() : null;
         Pick opponentOpponentPick = opponentGame != null ? opponentGame.opponentPick() : null;
+        int resolvedRound = game.round();
         Result result = game.advanceRoundAfterResolve();
         Result opponentResult = null;
         if (opponentGame != null) {
@@ -356,12 +357,12 @@ public class ClRPSGameInputPacket implements CustomPacketPayload {
 
         PacketDistributor.sendToPlayer(player, new RPSOpponentPickThoughtsPacket(false));
         PacketDistributor.sendToPlayer(player, RPSGameStatePacket.stateUpdated(game.playerPreviousPicks(), game.opponentPreviousPicks(), game.round()));
-        player.sendSystemMessage(roundMessage(game, playerPick, opponentPick, result));
+        player.sendSystemMessage(roundMessage(resolvedRound, game, playerPick, opponentPick, result));
         if (opponentPlayer != null && opponentGame != null && opponentResult != null) {
             PacketDistributor.sendToPlayer(opponentPlayer, new RPSOpponentPickThoughtsPacket(false));
             PacketDistributor.sendToPlayer(opponentPlayer, RPSGameStatePacket.stateUpdated(
                     opponentGame.playerPreviousPicks(), opponentGame.opponentPreviousPicks(), opponentGame.round()));
-            opponentPlayer.sendSystemMessage(roundMessage(opponentGame, opponentPlayerPick, opponentOpponentPick, opponentResult));
+            opponentPlayer.sendSystemMessage(roundMessage(resolvedRound, opponentGame, opponentPlayerPick, opponentOpponentPick, opponentResult));
         }
 
         if (game.isMatchOver()) {
@@ -385,9 +386,10 @@ public class ClRPSGameInputPacket implements CustomPacketPayload {
         level.playSound(null, x, y, z, SoundEvents.UI_STONECUTTER_SELECT_RECIPE, SoundSource.AMBIENT, 1.0F, 2.0F);
     }
 
-    private static Component roundMessage(RockPaperScissorsGame game, @Nullable Pick playerPick, @Nullable Pick opponentPick, Result result) {
+    // the round just played: the last one does not advance the game's round
+    private static Component roundMessage(int round, RockPaperScissorsGame game, @Nullable Pick playerPick, @Nullable Pick opponentPick, Result result) {
         return Component.translatable("jojo.rps.round_result",
-                Math.max(1, game.round() - 1),
+                round,
                 pickName(playerPick),
                 pickName(opponentPick),
                 resultName(result),
