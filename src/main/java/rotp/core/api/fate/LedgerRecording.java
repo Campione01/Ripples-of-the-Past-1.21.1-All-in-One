@@ -35,10 +35,14 @@ public interface LedgerRecording {
 	Detail detail();
 
 	/**
-	 * The nodes since the landing, to be handed to {@link FateLedger#apply} after the rewind. The recording then waits:
-	 * it starts again, empty, when its session's next rewind lands, or at {@link #restart()}.
+	 * The nodes since the landing, to be handed to {@link FateLedger#apply} after the rewind. The recording then waits,
+	 * so that nothing the rewind itself does becomes a node: it starts again, empty, when its session's next rewind
+	 * lands, or at {@link #restart()}.
 	 */
 	Ledger cut();
+
+	/** The rewind the recording was cut for did not happen: it goes on from where it was, with the nodes it has. */
+	void resume();
 
 	/** A new landing is now: the recording starts again, empty. */
 	void restart();

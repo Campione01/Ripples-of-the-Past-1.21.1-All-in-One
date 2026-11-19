@@ -308,6 +308,14 @@ final class LedgerRecordingImpl implements LedgerRecording {
 	}
 
 	@Override
+	public void resume() {
+		if (open && waiting) {
+			waiting = false;
+			runtime.refreshFlags();
+		}
+	}
+
+	@Override
 	public void restart() {
 		if (!open) {
 			return;

@@ -897,6 +897,13 @@ public final class FateLedgerGameTests {
 					"a creature in reach and a player are recorded: " + ledger.nodes());
 			helper.assertTrue(nodes(ledger, farPig.getUUID(), FateKinds.INJURY).isEmpty() && farPig.getHealth() == 7.0F,
 					"a creature out of the session's reach is not");
+			// a cut recording waits for its rewind; when that does not come it is told to go on, and has lost nothing
+			hit(near, attacker, 1.0F);
+			recording[0].resume();
+			hit(near, attacker, 1.0F);
+			List<FateNode> injuries = nodes(recording[0].cut(), near.getUUID(), FateKinds.INJURY);
+			helper.assertTrue(injuries.size() == 1 && injuries.get(0).payload().getFloat("Lost") == 4.0F,
+					"a hit while it waited is no node, one after it went on joins what it had: " + injuries);
 			session[0].close();
 			helper.assertTrue(!recording[0].open(), "the recording ends with its session");
 			helper.succeed();

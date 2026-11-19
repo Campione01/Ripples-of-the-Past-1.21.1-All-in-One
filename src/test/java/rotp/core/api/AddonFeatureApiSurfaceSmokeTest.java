@@ -286,7 +286,7 @@ public final class AddonFeatureApiSurfaceSmokeTest {
 		}
 		requirePublicStaticField(ledger, "FATE_DAMAGE");
 		requirePublicStaticField(ledger, "EXEMPT");
-		for (String method : new String[] { "cut", "restart", "close", "detail", "offset" }) {
+		for (String method : new String[] { "cut", "resume", "restart", "close", "detail", "offset" }) {
 			requirePublic("rotp.core.api.fate.LedgerRecording", method);
 		}
 		for (String method : new String[] { "running", "offset", "summary" }) {
