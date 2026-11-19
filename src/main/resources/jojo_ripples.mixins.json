@@ -246,6 +246,7 @@
 	"client.text.icon.FontStrintRenderOutputMixin",
 	"client.text.tooltip.GuiGraphicsMixin",
 	"client.text.tooltip.ClientTextTooltipMixin",
+	"client.gui.ClientHooksGuiDepthHeadroomMixin",
 	"client.EntityClMixin",
 	"client.SpectatorGuiPossessionMixin",
 	"client.LivingEntityClMixin",
