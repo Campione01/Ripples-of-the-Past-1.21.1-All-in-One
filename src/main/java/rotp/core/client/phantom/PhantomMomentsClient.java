@@ -15,6 +15,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
 import net.minecraft.network.protocol.game.ClientboundAddEntityPacket;
 import net.minecraft.resources.ResourceLocation;
@@ -205,7 +206,20 @@ public final class PhantomMomentsClient {
 		}
 	}
 
+	/**
+	 * Whether a packet of a clip is handled at all. A mod's payload is not: its handler is that mod's code, not the game's
+	 * handler of an entity, and it would run inside the core's flag. King Crimson's Epitaph frame, for one, would apply its
+	 * own phantoms there, and its carriers would be taken as phantoms of this moment; a phantom moment's own payloads would
+	 * show or take back moments from inside one.
+	 */
+	static boolean replays(Class<?> packetType) {
+		return !ClientboundCustomPayloadPacket.class.isAssignableFrom(packetType);
+	}
+
 	private static void handle(Shown shown, Packet<? super ClientGamePacketListener> packet, ClientPacketListener connection) {
+		if (!replays(packet.getClass())) {
+			return;
+		}
 		try {
 			if (packet instanceof ClientboundAddEntityPacket add && add.getType() == EntityType.PLAYER) {
 				shown.world.addHuman(add);

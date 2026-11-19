@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.WeakHashMap;
 
+import rotp.core.client.phantom.PhantomContext;
 import rotp.core.core.JojoMod;
 
 import net.minecraft.resources.ResourceLocation;
@@ -28,7 +29,9 @@ import net.neoforged.api.distmarker.OnlyIn;
  * clock continuous. Without a provider, or with no answer, an entity keeps
  * the vanilla clock (tickCount + partialTick). Frozen entities are the time
  * stop's (ClientTimeStopHandler#getConstantEntityPartialTick) and need no
- * rate. Render thread only.</p>
+ * rate. No provider is asked while a phantom of a phantom moment is handled
+ * or drawn (rotp.core.api.phantom.PhantomMoments): it keeps the vanilla
+ * clock. Render thread only.</p>
  */
 @OnlyIn(Dist.CLIENT)
 public final class ClientEntityClockRates {
@@ -59,7 +62,7 @@ public final class ClientEntityClockRates {
 
 	/** The slowest rate the providers answer for the entity, 1 when none does. */
 	public static float rate(Entity entity) {
-		return resolve(entity, snapshot);
+		return PhantomContext.active ? 1.0F : resolve(entity, snapshot);
 	}
 
 	/**
@@ -76,7 +79,8 @@ public final class ClientEntityClockRates {
 	 */
 	public static float onClock(Entity entity, float vanillaTicks) {
 		List<Registration> registrations = snapshot;
-		if (registrations.isEmpty()) {
+		// A phantom of a moment plays on its moment's clock, whatever holds back or speeds up the subject whose id it has.
+		if (registrations.isEmpty() || PhantomContext.active) {
 			return vanillaTicks;
 		}
 		float rate = resolve(entity, registrations);

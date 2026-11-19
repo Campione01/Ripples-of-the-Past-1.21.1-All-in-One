@@ -9,6 +9,7 @@ import java.util.OptionalInt;
 
 import org.jetbrains.annotations.ApiStatus;
 
+import rotp.core.client.phantom.PhantomContext;
 import rotp.core.core.JojoMod;
 
 import net.minecraft.client.model.EntityModel;
@@ -20,7 +21,8 @@ import net.minecraft.world.entity.LivingEntity;
  *
  * <p>The first provider that returns a tint owns the base model for that
  * render call. Armor, feature layers, and other renderer passes are not
- * intercepted.</p>
+ * intercepted. No provider is asked while a phantom of a phantom moment is
+ * drawn: it keeps its moment's look.</p>
  */
 public final class LivingEntityBaseModelTints {
 	private static final Map<ResourceLocation, LivingEntityBaseModelTintProvider>
@@ -51,7 +53,8 @@ public final class LivingEntityBaseModelTints {
 			EntityModel<?> model,
 			float partialTick,
 			int originalColor) {
-		if (snapshot.isEmpty()) {
+		// A phantom of a moment has the id and UUID of its subject; the subject's state does not tint it.
+		if (snapshot.isEmpty() || PhantomContext.active) {
 			return originalColor;
 		}
 		LivingEntityBaseModelTintQuery query =

@@ -6,6 +6,7 @@ import java.nio.file.Path;
 import java.util.List;
 
 import net.minecraft.resources.ResourceLocation;
+import rotp.core.client.phantom.PhantomContext;
 
 public final class LivingEntityMaterialTintPoliciesSmokeTest {
 	private LivingEntityMaterialTintPoliciesSmokeTest() {}
@@ -35,6 +36,17 @@ public final class LivingEntityMaterialTintPoliciesSmokeTest {
 						0xFF123456)
 				== 0xFF133556,
 				"living material tints did not compose in order");
+		PhantomContext.active = true;
+		try {
+			check(LivingEntityMaterialTintPolicies.transformForTests(
+							new LivingEntityMaterialTintQuery(null, 0.5F),
+							0xFF123456)
+					== 0xFF123456,
+					"a phantom of a moment took an add-on's material tint");
+		}
+		finally {
+			PhantomContext.active = false;
+		}
 		check(LivingEntityMaterialTintPolicies.registeredOwners().equals(
 				List.of(failedPolicy, first, failedTransform, second)),
 				"living material tint registration order changed");
