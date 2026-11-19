@@ -17,17 +17,20 @@ import com.mojang.logging.LogUtils;
 
 import rotp.core.api.fate.ApplyRequest;
 import rotp.core.api.fate.FateClip;
-import rotp.core.api.fate.FateMomentPresenter;
+import rotp.core.api.fate.FateKinds;
 import rotp.core.api.fate.FateNode;
 import rotp.core.api.fate.Ledger;
 import rotp.core.api.fate.LedgerSession;
 import rotp.core.api.fate.LedgerSummary;
+import rotp.core.api.phantom.PhantomMoment;
+import rotp.core.api.phantom.PhantomMoments;
 import rotp.core.subsystems.timestop.TimeStopState;
 
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
 
 /**
  * A ledger coming due. Each node waits for its offset; a node whose subject is frozen in a time stop, offline or not
@@ -36,9 +39,19 @@ import net.minecraft.world.entity.LivingEntity;
  */
 final class LedgerSessionImpl implements LedgerSession {
 	private static final Logger LOGGER = LogUtils.getLogger();
-	/** How near a remembered moment must have happened for its phantom to be shown, and how many at once. */
+	/** How near a remembered moment must have happened for its phantom to be shown. */
 	private static final double PHANTOM_RANGE = 48.0;
-	private static final int MAX_PHANTOMS = 8;
+
+	/** A moment that comes due within the lead, and whom it was sent to. */
+	private static final class Ahead {
+		private final FateNode node;
+		private final Set<UUID> sentTo = new HashSet<>(2);
+		@Nullable private PhantomMoment moment;
+
+		private Ahead(FateNode node) {
+			this.node = node;
+		}
+	}
 
 	private final FateRuntime runtime;
 	private final UUID id = UUID.randomUUID();
@@ -49,8 +62,9 @@ final class LedgerSessionImpl implements LedgerSession {
 	private final Set<UUID> exempt = new HashSet<>();
 	private final Set<UUID> dead = new HashSet<>();
 	private final List<FateNode> waiting = new ArrayList<>();
-	/** Per viewer, the offsets of the nodes whose phantoms he is being shown. */
-	private final Map<UUID, List<Integer>> phantoms = new HashMap<>();
+	/** The creature a recorded conversion made, to the one this loop's conversion made: its nodes are the new one's. */
+	private final Map<UUID, UUID> converted = new HashMap<>();
+	private final List<Ahead> ahead = new ArrayList<>();
 	private int next;
 	private int nextPhantom;
 	private int applied;
@@ -134,6 +148,7 @@ final class LedgerSessionImpl implements LedgerSession {
 		voided += nodes.size() - next + waiting.size();
 		next = nodes.size();
 		waiting.clear();
+		ahead.clear();
 		ended = true;
 		endCause = cause;
 		runtime.refreshFlags();
@@ -144,6 +159,13 @@ final class LedgerSessionImpl implements LedgerSession {
 		if (!ended) {
 			dead.add(subject);
 		}
+	}
+
+	// who a node's subject is in this loop
+	@Nullable
+	private UUID subjectOf(FateNode node) {
+		UUID recorded = node.subject();
+		return recorded != null ? converted.getOrDefault(recorded, recorded) : null;
 	}
 
 	/** At the tick's end. */
@@ -163,16 +185,18 @@ final class LedgerSessionImpl implements LedgerSession {
 			boolean over = offset > ledger.length();
 			Set<UUID> held = new HashSet<>();
 			for (FateNode node : due) {
-				if (held.contains(node.subject())) {
+				UUID subject = subjectOf(node);
+				if (subject != null && held.contains(subject)) {
 					waiting.add(node);
 				}
-				else if (comeDue(node, over)) {
-					held.add(node.subject());
+				else if (comeDue(node, subject, over)) {
+					held.add(subject);
 				}
 			}
 		}
 		if (next >= nodes.size() && waiting.isEmpty()) {
 			ended = true;
+			ahead.clear();
 			LOGGER.debug("Fate ledger: the fate of {} has come due: {}", ledger.source(), summary());
 		}
 	}
@@ -181,8 +205,16 @@ final class LedgerSessionImpl implements LedgerSession {
 	 * @param spanOver the span has passed: who is not there now is not waited for any longer
 	 * @return whether the node waits on for its subject
 	 */
-	private boolean comeDue(FateNode node, boolean spanOver) {
-		UUID subject = node.subject();
+	private boolean comeDue(FateNode node, @Nullable UUID subject, boolean spanOver) {
+		if (subject == null) {
+			if (bringAbout(node, null)) {
+				applied++;
+			}
+			else {
+				voided++;
+			}
+			return false;
+		}
 		if (exempt.contains(subject) || dead.contains(subject)) {
 			voided++;
 			return false;
@@ -208,13 +240,11 @@ final class LedgerSessionImpl implements LedgerSession {
 			waiting.add(node);
 			return true;
 		}
-		try {
-			FateApplier.bringAbout(runtime, living, node);
+		if (bringAbout(node, living)) {
 			applied++;
 		}
-		catch (RuntimeException exception) {
+		else {
 			voided++;
-			LOGGER.error("Fate ledger: the node {} of {} could not be brought about", node.kind(), subject, exception);
 		}
 		if (living.isDeadOrDying()) {
 			dead.add(subject);
@@ -222,48 +252,73 @@ final class LedgerSessionImpl implements LedgerSession {
 		return false;
 	}
 
-	// the one who remembers sees a death or a large injury near him shortly before it comes due, and nothing else
+	private boolean bringAbout(FateNode node, @Nullable LivingEntity subject) {
+		try {
+			if (subject == null) {
+				return FateApplier.bringAboutScene(runtime, node);
+			}
+			Mob outcome = FateApplier.bringAbout(runtime, subject, node);
+			if (outcome != null && node.kind().equals(FateKinds.CONVERSION) && node.payload().hasUUID("Outcome")) {
+				converted.put(node.payload().getUUID("Outcome"), outcome.getUUID());
+			}
+			return true;
+		}
+		catch (RuntimeException exception) {
+			LOGGER.error("Fate ledger: the node {} of {} could not be brought about", node.kind(), node.subject(), exception);
+			return false;
+		}
+	}
+
+	// Those who remember see a death or a large injury that happened near them before it comes due, and nothing else.
+	// A moment is sent once to each of them, when he is in its range for the first time within the lead; his client
+	// lets it appear by its own setting and keeps to the nearest few.
 	private void showPhantoms(int offset) {
-		FateMomentPresenter presenter = FateRuntime.presenter;
 		int lead = request.phantomLeadTicks();
 		if (request.rememberedBy().isEmpty() || lead <= 0) {
 			return;
 		}
-		for (List<Integer> active : phantoms.values()) {
-			for (Iterator<Integer> iterator = active.iterator(); iterator.hasNext();) {
-				if (iterator.next() <= offset) {
-					iterator.remove();
-				}
-			}
-		}
 		while (nextPhantom < nodes.size() && nodes.get(nextPhantom).offset() <= offset + lead) {
 			FateNode node = nodes.get(nextPhantom++);
-			FateClip clip = node.clip();
-			if (clip == null || node.offset() <= offset || exempt.contains(node.subject()) || dead.contains(node.subject())) {
+			if (node.clip() != null && node.offset() > offset) {
+				ahead.add(new Ahead(node));
+			}
+		}
+		for (Iterator<Ahead> iterator = ahead.iterator(); iterator.hasNext();) {
+			Ahead moment = iterator.next();
+			FateNode node = moment.node;
+			UUID subject = subjectOf(node);
+			int left = node.offset() - offset;
+			if (left < 1 || exempt.contains(subject) || dead.contains(subject)) {
+				iterator.remove();
 				continue;
 			}
+			FateClip clip = node.clip();
+			FateClip.Pose place = clip.atNode();
 			for (UUID viewerId : request.rememberedBy()) {
-				ServerPlayer viewer = runtime.server.getPlayerList().getPlayer(viewerId);
-				if (viewer == null) {
+				if (moment.sentTo.contains(viewerId)) {
 					continue;
 				}
-				FateClip.Pose place = clip.atNode();
-				List<Integer> active = phantoms.computeIfAbsent(viewerId, uuid -> new ArrayList<>());
-				if (active.size() >= MAX_PHANTOMS || !viewer.level().dimension().equals(clip.dimension())
+				ServerPlayer viewer = runtime.server.getPlayerList().getPlayer(viewerId);
+				if (viewer == null || !viewer.level().dimension().equals(clip.dimension())
 						|| viewer.distanceToSqr(place.x(), place.y(), place.z()) > PHANTOM_RANGE * PHANTOM_RANGE) {
 					continue;
 				}
-				active.add(node.offset());
-				shown++;
-				if (presenter != null) {
-					try {
-						presenter.show(viewer, node, node.offset() - offset);
+				moment.sentTo.add(viewerId);
+				try {
+					if (moment.moment == null) {
+						moment.moment = clip.moment(runtime.server.registryAccess());
 					}
-					catch (RuntimeException exception) {
-						LOGGER.error("Fate ledger: the phantom of a moment could not be shown to {}",
-								viewer.getGameProfile().getName(), exception);
+					if (PhantomMoments.show(viewer, moment.moment, PhantomMoments.GOLD, left)) {
+						shown++;
 					}
 				}
+				catch (RuntimeException exception) {
+					LOGGER.error("Fate ledger: the phantom of a moment could not be shown to {}",
+							viewer.getGameProfile().getName(), exception);
+				}
+			}
+			if (moment.sentTo.size() >= request.rememberedBy().size()) {
+				iterator.remove();
 			}
 		}
 	}

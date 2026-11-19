@@ -5,25 +5,31 @@ import java.util.UUID;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.phantom.PhantomMoments;
+
 /**
  * How a ledger is brought about after the rewind to its landing.
  *
  * @param rememberedBy     the players who remember the span: each is shown the phantom of a fated death or large
- *                         injury near him shortly before it comes due
+ *                         injury within 48 blocks of him before it comes due
  * @param exempt           subjects none of whose nodes come due (a King Crimson eraser at the rewind)
- * @param phantomLeadTicks how long before a node its phantom appears; 0 for none
+ * @param phantomLeadTicks how long before a node its moment is sent to those who remember; 0 for no phantoms. Each
+ *                         client lets the phantom appear its own lead before the node (60 ticks by default, 40 to
+ *                         200), or at once if it was told later than that
  * @param tail             the ledger of the loop before: its nodes after this ledger's length are spliced on, so that
  *                         what was fated later in an earlier loop stays fated
  */
 public record ApplyRequest(Set<UUID> rememberedBy, Set<UUID> exempt, int phantomLeadTicks, @Nullable Ledger tail) {
 
-	public static final int DEFAULT_PHANTOM_LEAD_TICKS = 60;
+	/** Long enough for every client's own setting. */
+	public static final int DEFAULT_PHANTOM_LEAD_TICKS = PhantomMoments.MAX_LEAD_TICKS;
 
 	public ApplyRequest {
 		rememberedBy = Set.copyOf(rememberedBy);
 		exempt = Set.copyOf(exempt);
-		if (phantomLeadTicks < 0) {
-			throw new IllegalArgumentException("a phantom leads its node or is not shown: " + phantomLeadTicks);
+		if (phantomLeadTicks < 0 || phantomLeadTicks > PhantomMoments.MAX_CALL_AHEAD_TICKS) {
+			throw new IllegalArgumentException("a phantom leads its node by up to " + PhantomMoments.MAX_CALL_AHEAD_TICKS
+					+ " ticks, or is not shown: " + phantomLeadTicks);
 		}
 	}
 

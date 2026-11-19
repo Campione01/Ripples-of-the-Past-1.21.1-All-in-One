@@ -226,6 +226,7 @@ public final class FateRecorder {
 		CompoundTag payload = new CompoundTag();
 		payload.putString("From", BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()).toString());
 		payload.putString("To", BuiltInRegistries.ENTITY_TYPE.getKey(event.getOutcome().getType()).toString());
+		payload.putUUID("Outcome", event.getOutcome().getUUID());
 		runtime.record(entity, node(FateKinds.CONVERSION, entity, payload, FateCause.NONE), false);
 	}
 

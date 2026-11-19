@@ -257,6 +257,43 @@ public final class AddonFeatureApiSurfaceSmokeTest {
 		}
 		requirePublicStaticField(moments, "GOLD");
 		requirePublicStaticField(moments, "DEFAULT_LEAD_TICKS");
+
+		check(RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_HISTORY_CHAIN_V1),
+				"the world history's checkpoint chain is not advertised");
+		String chain = "rotp.core.api.history.ChainSession";
+		Method openChain = find("rotp.core.api.history.WorldHistory", "openChain", server, "rotp.core.api.history.ChainRequest");
+		check(Modifier.isPublic(openChain.getModifiers()) && Modifier.isStatic(openChain.getModifiers()),
+				"WorldHistory#openChain must stay public static");
+		for (String method : new String[] { "running", "checkpoints", "canRewind", "landingAge", "takeLanding" }) {
+			requirePublic(chain, method);
+		}
+		requirePublic(chain, "prepareRewind", "rotp.core.api.history.RewindRequest");
+
+		check(RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_FATE_LEDGER_V1), "the fate ledger is not advertised");
+		String ledger = "rotp.core.api.fate.FateLedger";
+		String cause = "rotp.core.api.fate.FateCause";
+		for (Method method : new Method[] {
+				find(ledger, "record", server, "rotp.core.api.fate.LedgerRequest"),
+				find(ledger, "apply", server, "rotp.core.api.fate.Ledger", "rotp.core.api.fate.ApplyRequest"),
+				find(ledger, "settled", server, resourceLocation, java.util.List.class),
+				find(ledger, "node", server, resourceLocation, java.util.UUID.class, "net.minecraft.nbt.CompoundTag", cause),
+				find(ledger, "registerNodeKind", resourceLocation, "rotp.core.api.fate.NodeHandler"),
+				find(ledger, "registerSceneKind", resourceLocation, "rotp.core.api.fate.SceneHandler"),
+				find(ledger, "registerCauseVisual", resourceLocation, "rotp.core.api.fate.CauseVisual"),
+				find(ledger, "isFate", "net.minecraft.world.damagesource.DamageSource") }) {
+			check(Modifier.isPublic(method.getModifiers()) && Modifier.isStatic(method.getModifiers()),
+					ledger + "#" + method.getName() + " must stay public static");
+		}
+		requirePublicStaticField(ledger, "FATE_DAMAGE");
+		requirePublicStaticField(ledger, "EXEMPT");
+		for (String method : new String[] { "cut", "restart", "close", "detail", "offset" }) {
+			requirePublic("rotp.core.api.fate.LedgerRecording", method);
+		}
+		for (String method : new String[] { "running", "offset", "summary" }) {
+			requirePublic("rotp.core.api.fate.LedgerSession", method);
+		}
+		requirePublic("rotp.core.api.fate.LedgerSession", "end", resourceLocation);
+		requirePublic("rotp.core.api.fate.LedgerSession", "exempt", java.util.UUID.class, resourceLocation);
 	}
 
 	// a public subclass an add-on subscribes to, with the public constructor its own tests post one phase by

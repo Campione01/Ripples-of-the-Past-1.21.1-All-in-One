@@ -1,5 +1,6 @@
 package rotp.core.api.fate;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -39,6 +40,8 @@ import net.minecraft.world.entity.EntityType;
  * while the span lasts.</li>
  * <li>A node never deals damage anybody could answer with a rewind: a fated death is dealt by {@link #FATE_DAMAGE},
  * and an injury sets the health directly.</li>
+ * <li>The players who remember ({@link ApplyRequest#rememberedBy}) are shown a gold phantom of each fated death and
+ * large injury near them before it comes due, through {@code rotp.core.api.phantom.PhantomMoments}.</li>
  * </ul>
  *
  * <p>A ledger lives in memory and in this server process only. With none recorded and none applied every hook costs
@@ -91,6 +94,7 @@ public final class FateLedger {
 	 */
 	public static boolean node(MinecraftServer server, ResourceLocation kind, UUID subject, CompoundTag payload,
 			@Nullable FateCause cause) {
+		Objects.requireNonNull(subject, "subject");
 		FateRuntime runtime = FateRuntime.of(server);
 		return runtime != null && runtime.recordTyped(new FateNode(kind, subject, 0, payload, cause, null));
 	}
@@ -126,9 +130,32 @@ public final class FateLedger {
 		FateRuntime.registerCauseVisual(Objects.requireNonNull(cause, "cause"), Objects.requireNonNull(visual, "visual"));
 	}
 
-	/** Who shows a remembered moment's phantom; the core's phantom pipeline sets itself here. */
-	public static void setMomentPresenter(@Nullable FateMomentPresenter presenter) {
-		FateRuntime.setPresenter(presenter);
+	/** The handler that brings scene nodes of an add-on's kind about. Register once, at mod setup. */
+	public static void registerSceneKind(ResourceLocation kind, SceneHandler handler) {
+		FateRuntime.registerSceneKind(Objects.requireNonNull(kind, "kind"), Objects.requireNonNull(handler, "handler"));
+	}
+
+	/**
+	 * A set of nodes an add-on settles itself instead of having them recorded: results that were decided now and not
+	 * dealt, to happen at their moment after a rewind. It is the one fate that crosses a plain rewind (Bites the Dust's
+	 * blast settled at the press of its second way: its moment comes round again {@code ChainSession.landingAge()}
+	 * ticks after the chain's rewind). Hand the ledger to {@link #apply} after that rewind's commit.
+	 *
+	 * <p>A node that asks for a clip gets its subject's last 20 ticks up to now and none after. The tracker tells the
+	 * ledgers only while one records: a recording opened when the ability starts to charge gives those ticks; without
+	 * one the clip holds how the subject stands now.</p>
+	 */
+	public static Ledger settled(MinecraftServer server, ResourceLocation source, List<SettledNode> nodes) {
+		Objects.requireNonNull(source, "source");
+		FateRuntime runtime = FateRuntime.of(server);
+		List<FateNode> settled = new ArrayList<>(nodes.size());
+		int length = 0;
+		for (SettledNode node : nodes) {
+			FateClip clip = node.takeClip() && node.subject() != null && runtime != null ? runtime.snapshot(node.subject()) : null;
+			settled.add(new FateNode(node.kind(), node.subject(), node.offset(), node.payload(), node.cause(), clip));
+			length = Math.max(length, node.offset());
+		}
+		return Ledger.of(source, settled, length, false);
 	}
 
 	/** Whether damage is fate's own: nothing may answer it with a trigger, a counter or a rewind. */

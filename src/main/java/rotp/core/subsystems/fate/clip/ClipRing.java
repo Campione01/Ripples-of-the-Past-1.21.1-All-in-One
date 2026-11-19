@@ -15,6 +15,7 @@ import rotp.core.api.fate.FateClip;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientboundAnimatePacket;
 import net.minecraft.network.protocol.game.ClientboundBundlePacket;
+import net.minecraft.network.protocol.game.ClientboundDamageEventPacket;
 import net.minecraft.network.protocol.game.ClientboundEntityEventPacket;
 import net.minecraft.network.protocol.game.ClientboundHurtAnimationPacket;
 import net.minecraft.network.protocol.game.ClientboundMoveEntityPacket;
@@ -22,6 +23,8 @@ import net.minecraft.network.protocol.game.ClientboundRotateHeadPacket;
 import net.minecraft.network.protocol.game.ClientboundSetEntityDataPacket;
 import net.minecraft.network.protocol.game.ClientboundSetEquipmentPacket;
 import net.minecraft.network.protocol.game.ClientboundTeleportEntityPacket;
+import net.minecraft.network.syncher.EntityDataSerializers;
+import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
@@ -45,6 +48,8 @@ public final class ClipRing {
 		private final ArrayDeque<FateClip.Frame> frames = new ArrayDeque<>();
 		private long lastTick;
 		private long poseTick = Long.MIN_VALUE;
+		/** The last place that left the ring: where the entity stood before the ring's first frame. */
+		@Nullable private FateClip.Pose base;
 		/** Clips taken at a node and still filled on. */
 		@Nullable private List<Open> open;
 	}
@@ -70,7 +75,7 @@ public final class ClipRing {
 				|| packet instanceof ClientboundRotateHeadPacket;
 		if (!movement && !(packet instanceof ClientboundSetEntityDataPacket) && !(packet instanceof ClientboundSetEquipmentPacket)
 				&& !(packet instanceof ClientboundAnimatePacket) && !(packet instanceof ClientboundHurtAnimationPacket)
-				&& !(packet instanceof ClientboundEntityEventPacket)) {
+				&& !(packet instanceof ClientboundDamageEventPacket) && !(packet instanceof ClientboundEntityEventPacket)) {
 			// velocity among them: the client works a phantom's motion out of its places
 			return;
 		}
@@ -78,6 +83,11 @@ public final class ClipRing {
 		if (ring == null) {
 			ring = new Ring();
 			rings.put(entity.getId(), ring);
+			if (movement) {
+				// where it stood until now, which nothing told the ring
+				ring.base = new FateClip.Pose(entity.xo, entity.yo, entity.zo, entity.yRotO, entity.xRotO, entity.getYHeadRot(),
+						entity.onGround());
+			}
 		}
 		ring.lastTick = tick;
 		if (movement) {
@@ -103,7 +113,10 @@ public final class ClipRing {
 			}
 		}
 		while (!ring.frames.isEmpty() && tick - ring.frames.peekFirst().tick() > FateClip.TICKS_BEFORE) {
-			ring.frames.pollFirst();
+			FateClip.Frame left = ring.frames.pollFirst();
+			if (left.pose() != null) {
+				ring.base = left.pose();
+			}
 			entries--;
 		}
 	}
@@ -116,29 +129,72 @@ public final class ClipRing {
 	/** The subject's moments up to now, as a clip that is filled on for the ticks after. */
 	public FateClip take(LivingEntity subject) {
 		Ring ring = rings.get(subject.getId());
-		List<FateClip.Frame> before = new ArrayList<>();
-		if (ring != null) {
-			for (FateClip.Frame frame : ring.frames) {
-				int relative = (int) (frame.tick() - tick);
-				if (relative >= -FateClip.TICKS_BEFORE) {
-					before.add(new FateClip.Frame(relative, frame.pose(), frame.packet()));
-				}
-			}
-		}
-		else {
+		if (ring == null) {
 			ring = new Ring();
 			ring.lastTick = tick;
 			rings.put(subject.getId(), ring);
 		}
-		var packed = subject.getEntityData().getNonDefaultValues();
-		FateClip clip = new FateClip(subject.getType(), subject.getUUID(),
-				subject instanceof ServerPlayer player ? player.getGameProfile() : null, subject.level().dimension(),
-				pose(subject), packed != null ? packed : List.of(), before);
+		FateClip clip = clip(subject, ring);
 		if (ring.open == null) {
 			ring.open = new ArrayList<>(1);
 		}
 		ring.open.add(new Open(clip, tick));
 		return clip;
+	}
+
+	/** The subject's moments up to now and nothing after: the clip of a result that is settled now and not dealt. */
+	public FateClip snapshot(LivingEntity subject) {
+		FateClip clip = clip(subject, rings.get(subject.getId()));
+		clip.close();
+		return clip;
+	}
+
+	private FateClip clip(LivingEntity subject, @Nullable Ring ring) {
+		List<FateClip.Frame> before = new ArrayList<>();
+		FateClip.Pose start = null;
+		if (ring != null) {
+			start = ring.base;
+			for (FateClip.Frame frame : ring.frames) {
+				int relative = (int) (frame.tick() - tick);
+				if (relative < -FateClip.TICKS_BEFORE) {
+					// not yet pushed out by a newer frame: the last such place is where the clip begins
+					if (frame.pose() != null) {
+						start = frame.pose();
+					}
+					continue;
+				}
+				before.add(new FateClip.Frame(relative, frame.pose(), frame.packet()));
+				if (start == null && frame.pose() != null) {
+					start = frame.pose();
+				}
+			}
+		}
+		FateClip.Pose now = pose(subject);
+		return new FateClip(subject.getType(), subject.getId(), subject.getUUID(),
+				subject instanceof ServerPlayer player ? player.getGameProfile() : null, subject.level().dimension(),
+				start != null ? start : now, now, startData(subject), before);
+	}
+
+	// A death's node is taken when the subject is dead already. His phantom must live through the ticks before: the
+	// health and the pose of the dead are left out here, and come with the tracker's own packet of that tick.
+	private static List<SynchedEntityData.DataValue<?>> startData(LivingEntity subject) {
+		List<SynchedEntityData.DataValue<?>> values = subject.getEntityData().getNonDefaultValues();
+		if (values == null) {
+			return List.of();
+		}
+		if (!subject.isDeadOrDying()) {
+			return values;
+		}
+		List<SynchedEntityData.DataValue<?>> alive = new ArrayList<>(values.size());
+		for (SynchedEntityData.DataValue<?> value : values) {
+			boolean pose = value.serializer() == EntityDataSerializers.POSE;
+			boolean health = value.serializer() == EntityDataSerializers.FLOAT && value.value() instanceof Float amount
+					&& amount <= 0.0F && amount == subject.getHealth();
+			if (!pose && !health) {
+				alive.add(value);
+			}
+		}
+		return alive;
 	}
 
 	/** At the tick's end. */

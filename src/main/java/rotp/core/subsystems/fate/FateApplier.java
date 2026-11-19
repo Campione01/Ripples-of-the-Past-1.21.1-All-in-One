@@ -15,6 +15,7 @@ import rotp.core.api.fate.FateKinds;
 import rotp.core.api.fate.FateLedger;
 import rotp.core.api.fate.FateNode;
 import rotp.core.api.fate.NodeHandler;
+import rotp.core.api.fate.SceneHandler;
 import rotp.core.mixin.fate.AttachmentHolderFateAccessor;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandAwakening;
@@ -58,11 +59,16 @@ final class FateApplier {
 
 	private FateApplier() {}
 
-	static void bringAbout(FateRuntime runtime, LivingEntity subject, FateNode node) {
+	/**
+	 * @return the creature a conversion made, which takes the place of the recorded outcome; null for any other node
+	 */
+	@Nullable
+	static Mob bringAbout(FateRuntime runtime, LivingEntity subject, FateNode node) {
 		boolean outer = FateRuntime.applying;
 		FateRuntime.applying = true;
+		Mob outcome = null;
 		try {
-			apply(subject, node);
+			outcome = apply(subject, node);
 			FateCause cause = node.cause();
 			ResourceLocation key = cause.visualKey();
 			CauseVisual visual = key != null ? FateRuntime.VISUALS.get(key) : null;
@@ -73,10 +79,37 @@ final class FateApplier {
 		finally {
 			FateRuntime.applying = outer;
 		}
-		runtime.reapplied(subject, node);
+		// recorded as what happened this time: to this creature, and into the creature the conversion made now
+		CompoundTag payload = node.payload();
+		if (outcome != null) {
+			payload = payload.copy();
+			payload.putUUID("Outcome", outcome.getUUID());
+		}
+		runtime.reapplied(subject, new FateNode(node.kind(), subject.getUUID(), node.offset(), payload, node.cause(), node.clip()));
+		return outcome;
 	}
 
-	private static void apply(LivingEntity subject, FateNode node) {
+	/** A node with no subject: the add-on's scene, shown where its payload says. */
+	static boolean bringAboutScene(FateRuntime runtime, FateNode node) {
+		SceneHandler handler = FateRuntime.SCENES.get(node.kind());
+		if (handler == null) {
+			LOGGER.warn("Fate ledger: no scene handler is registered for the node kind {}; its node is dropped", node.kind());
+			return false;
+		}
+		boolean outer = FateRuntime.applying;
+		FateRuntime.applying = true;
+		try {
+			handler.apply(runtime.server, node);
+		}
+		finally {
+			FateRuntime.applying = outer;
+		}
+		runtime.reapplied(null, node);
+		return true;
+	}
+
+	@Nullable
+	private static Mob apply(LivingEntity subject, FateNode node) {
 		ResourceLocation kind = node.kind();
 		CompoundTag payload = node.payload();
 		if (kind.equals(FateKinds.DEATH)) {
@@ -121,7 +154,7 @@ final class FateApplier {
 			}
 		}
 		else if (kind.equals(FateKinds.CONVERSION)) {
-			convert(subject, payload);
+			return convert(subject, payload);
 		}
 		else if (kind.equals(FateKinds.MOD_DATA)) {
 			modData(subject, node);
@@ -136,10 +169,11 @@ final class FateApplier {
 			NodeHandler handler = FateRuntime.KINDS.get(kind);
 			if (handler == null) {
 				LOGGER.warn("Fate ledger: no handler is registered for the node kind {}; its node is dropped", kind);
-				return;
+				return null;
 			}
 			handler.apply(subject, node);
 		}
+		return null;
 	}
 
 	// ---- death and injury
@@ -211,18 +245,18 @@ final class FateApplier {
 
 	// ---- creatures
 
+	// as the game converts a creature: its place, name and what it wears and holds go over, nothing else
+	@Nullable
 	@SuppressWarnings("unchecked")
-	private static void convert(LivingEntity subject, CompoundTag payload) {
+	private static Mob convert(LivingEntity subject, CompoundTag payload) {
 		ResourceLocation from = ResourceLocation.tryParse(payload.getString("From"));
 		ResourceLocation to = ResourceLocation.tryParse(payload.getString("To"));
 		if (!(subject instanceof Mob mob) || from == null || to == null
 				|| !from.equals(BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()))) {
-			return;
+			return null;
 		}
 		Optional<EntityType<?>> type = BuiltInRegistries.ENTITY_TYPE.getOptional(to);
-		if (type.isPresent()) {
-			mob.convertTo((EntityType<? extends Mob>) type.get(), true);
-		}
+		return type.isPresent() ? mob.convertTo((EntityType<? extends Mob>) type.get(), true) : null;
 	}
 
 	// ---- mod data

@@ -9,6 +9,7 @@ import javax.annotation.Nullable;
 
 import com.mojang.authlib.GameProfile;
 
+import rotp.core.api.phantom.PhantomMoment;
 import rotp.core.subsystems.fate.clip.ClipEncoder;
 
 import net.minecraft.core.RegistryAccess;
@@ -21,7 +22,7 @@ import net.minecraft.world.level.Level;
 /**
  * The last moments of a subject around a node, as its tracker told them: where it stood and how it looked in the 20
  * ticks before the node and the 5 after. The one who remembers is shown a phantom playing it shortly before the node
- * comes due. A clip names no live entity: {@link #encode} writes it for a phantom id of the sender's.
+ * comes due ({@link #moment}).
  */
 public final class FateClip {
 	public static final int TICKS_BEFORE = 20;
@@ -32,31 +33,30 @@ public final class FateClip {
 	/**
 	 * @param tick   relative to the node: -20 to 5
 	 * @param pose   where the subject was, if it moved or turned in that tick
-	 * @param packet another packet about the subject (its synced data, equipment, an animation), still carrying the
-	 *               subject's own entity id
+	 * @param packet another packet about the subject (its synced data, equipment, an animation, a hurt), carrying the
+	 *               entity id it had then
 	 */
 	public record Frame(int tick, @Nullable Pose pose, @Nullable Packet<?> packet) {}
 
-	/** The clip as bytes: each a run of packets in the game protocol's encoding, each with its length before it. */
-	public record Encoded(int phantomId, byte[] spawn, List<EncodedFrame> frames) {}
-
-	public record EncodedFrame(int tick, byte[] packets) {}
-
 	private final EntityType<?> entityType;
+	private final int entityId;
 	private final UUID subject;
 	@Nullable private final GameProfile profile;
 	private final ResourceKey<Level> dimension;
+	private final Pose start;
 	private final Pose atNode;
 	private final List<SynchedEntityData.DataValue<?>> data;
 	private final List<Frame> frames = new ArrayList<>();
 	private boolean complete;
 
-	public FateClip(EntityType<?> entityType, UUID subject, @Nullable GameProfile profile, ResourceKey<Level> dimension,
-			Pose atNode, List<SynchedEntityData.DataValue<?>> data, List<Frame> before) {
+	public FateClip(EntityType<?> entityType, int entityId, UUID subject, @Nullable GameProfile profile,
+			ResourceKey<Level> dimension, Pose start, Pose atNode, List<SynchedEntityData.DataValue<?>> data, List<Frame> before) {
 		this.entityType = entityType;
+		this.entityId = entityId;
 		this.subject = subject;
 		this.profile = profile;
 		this.dimension = dimension;
+		this.start = start;
 		this.atNode = atNode;
 		this.data = List.copyOf(data);
 		this.frames.addAll(before);
@@ -64,6 +64,11 @@ public final class FateClip {
 
 	public EntityType<?> entityType() {
 		return entityType;
+	}
+
+	/** The subject's entity id when the clip was taken. A rewind gives him another; a phantom keeps this one. */
+	public int entityId() {
+		return entityId;
 	}
 
 	public UUID subject() {
@@ -80,12 +85,17 @@ public final class FateClip {
 		return dimension;
 	}
 
+	/** Where the subject stood when the clip begins. */
+	public Pose start() {
+		return start;
+	}
+
 	/** Where the subject stood at the node: the recorded place of the moment. */
 	public Pose atNode() {
 		return atNode;
 	}
 
-	/** The subject's synced data at the node, without the values a new entity has anyway. */
+	/** The subject's synced data the phantom starts with, without the values a new entity has anyway. */
 	public List<SynchedEntityData.DataValue<?>> data() {
 		return data;
 	}
@@ -115,10 +125,11 @@ public final class FateClip {
 	}
 
 	/**
-	 * The clip for a client: a spawn of the subject's type at its first place with its synced data, then its frames,
-	 * every packet about the phantom id and none about the subject's own.
+	 * The clip as the core's phantom pipeline takes it ({@code rotp.core.api.phantom.PhantomMoments#show}): one entry a
+	 * tick from 20 ticks before the node on, the first with the subject's add packet and synced data, the node at
+	 * index {@link #TICKS_BEFORE}. Entity ids are the recorded ones.
 	 */
-	public Encoded encode(int phantomId, RegistryAccess registries) {
-		return ClipEncoder.encode(this, phantomId, registries);
+	public PhantomMoment moment(RegistryAccess registries) {
+		return ClipEncoder.moment(this, registries);
 	}
 }

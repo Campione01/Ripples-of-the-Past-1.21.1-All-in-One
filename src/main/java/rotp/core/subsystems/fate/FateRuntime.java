@@ -17,13 +17,14 @@ import com.mojang.logging.LogUtils;
 
 import rotp.core.api.fate.ApplyRequest;
 import rotp.core.api.fate.CauseVisual;
-import rotp.core.api.fate.FateMomentPresenter;
+import rotp.core.api.fate.FateClip;
 import rotp.core.api.fate.FateNode;
 import rotp.core.api.fate.Ledger;
 import rotp.core.api.fate.LedgerRecording;
 import rotp.core.api.fate.LedgerRequest;
 import rotp.core.api.fate.LedgerSession;
 import rotp.core.api.fate.NodeHandler;
+import rotp.core.api.fate.SceneHandler;
 import rotp.core.api.history.HistorySession;
 import rotp.core.subsystems.fate.clip.ClipRing;
 import rotp.core.subsystems.history.HistorySettings;
@@ -52,13 +53,13 @@ public final class FateRuntime {
 	public static boolean applying;
 
 	static final Map<ResourceLocation, NodeHandler> KINDS = new ConcurrentHashMap<>();
+	static final Map<ResourceLocation, SceneHandler> SCENES = new ConcurrentHashMap<>();
 	static final Map<ResourceLocation, NodeHandler> ATTACHMENT_HANDLERS = new ConcurrentHashMap<>();
 	static final Map<ResourceLocation, CauseVisual> VISUALS = new ConcurrentHashMap<>();
 	static final List<String> ADDON_MOD_DATA_DENY = new CopyOnWriteArrayList<>();
 	/** The mod family's own attachments hold live state: they take part through a handler, never key by key. */
 	static final List<String> BUILT_IN_MOD_DATA_DENY = List.of("jojo_ripples:*", "rotp_*");
 	@Nullable static volatile Predicate<String> modDataFilterForTest;
-	@Nullable static volatile FateMomentPresenter presenter;
 
 	public final MinecraftServer server;
 	final List<LedgerRecordingImpl> recordings = new ArrayList<>();
@@ -114,6 +115,12 @@ public final class FateRuntime {
 		}
 	}
 
+	public static void registerSceneKind(ResourceLocation kind, SceneHandler handler) {
+		if (SCENES.putIfAbsent(kind, handler) != null) {
+			throw new IllegalStateException("The fate scene kind " + kind + " is registered already");
+		}
+	}
+
 	public static void registerAttachmentHandler(ResourceLocation attachment, NodeHandler handler) {
 		if (ATTACHMENT_HANDLERS.putIfAbsent(attachment, handler) != null) {
 			throw new IllegalStateException("The fate handler of the attachment " + attachment + " is registered already");
@@ -128,10 +135,6 @@ public final class FateRuntime {
 		if (!ADDON_MOD_DATA_DENY.contains(pattern)) {
 			ADDON_MOD_DATA_DENY.add(pattern);
 		}
-	}
-
-	public static void setPresenter(@Nullable FateMomentPresenter shown) {
-		presenter = shown;
 	}
 
 	/** For a game test, which has only the core's own attachments to work with: the ones to take; null for the rules. */
@@ -256,12 +259,18 @@ public final class FateRuntime {
 	}
 
 	/** A node came due: it is part of what this loop records, as itself. */
-	void reapplied(LivingEntity subject, FateNode node) {
+	void reapplied(@Nullable LivingEntity subject, FateNode node) {
 		for (LedgerRecordingImpl open : recordings) {
-			if (open.takes() && open.follows(subject)) {
-				open.reapplied(node);
+			if (open.takes() && (subject == null || open.follows(subject))) {
+				open.reapplied(node, subject);
 			}
 		}
+	}
+
+	/** How a subject who is in memory stands and moved up to now, for a result that is settled and not dealt. */
+	@Nullable
+	public FateClip snapshot(UUID subject) {
+		return find(subject) instanceof LivingEntity living ? ring.snapshot(living) : null;
 	}
 
 	/** A whole-world session's rewind landed: the recordings on it start again from here. */

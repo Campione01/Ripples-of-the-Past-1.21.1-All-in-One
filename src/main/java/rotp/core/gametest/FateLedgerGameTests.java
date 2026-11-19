@@ -21,6 +21,7 @@ import rotp.core.api.fate.LedgerRecording;
 import rotp.core.api.fate.LedgerRequest;
 import rotp.core.api.fate.LedgerSession;
 import rotp.core.api.fate.LedgerSummary;
+import rotp.core.api.fate.SettledNode;
 import rotp.core.api.history.ChainRequest;
 import rotp.core.api.history.ChainSession;
 import rotp.core.api.history.RewindRequest;
@@ -28,16 +29,19 @@ import rotp.core.api.history.RewindTransaction;
 import rotp.core.api.history.WholeWorldRequest;
 import rotp.core.api.history.WholeWorldSession;
 import rotp.core.api.history.WorldHistory;
+import rotp.core.api.phantom.PacketBytes;
+import rotp.core.api.phantom.PhantomMoment;
+import rotp.core.api.phantom.PhantomMoments;
 import rotp.core.core.JojoMod;
 import rotp.core.core.JojoRegistries;
 import rotp.core.init.ModDataAttachmentTypes;
+import rotp.core.network.s2c.PhantomMomentPayload;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandAwakening;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.type.StandType;
 import rotp.core.subsystems.fate.FateRuntime;
 import rotp.core.subsystems.fate.ModDataDiff;
-import rotp.core.subsystems.fate.clip.ClipEncoder;
 import rotp.core.subsystems.history.HistorySettings;
 import rotp.core.subsystems.timestop.TimeStopState;
 
@@ -51,9 +55,9 @@ import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
 import net.minecraft.network.protocol.game.ClientboundAddEntityPacket;
-import net.minecraft.network.protocol.game.ClientboundSetEntityDataPacket;
 import net.minecraft.network.protocol.game.ClientboundTeleportEntityPacket;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
@@ -67,12 +71,14 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.entity.animal.Pig;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.monster.ZombifiedPiglin;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.phys.AABB;
 import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.EventHooks;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -92,13 +98,16 @@ public final class FateLedgerGameTests {
 	private static final ResourceLocation PRESS_BLAST = JojoMod.resLoc("gametest_press_blast");
 	private static final ResourceLocation PRESS_ABILITY = JojoMod.resLoc("gametest_press");
 	private static final ResourceLocation OVER = JojoMod.resLoc("gametest_over");
-	/** What the test's own node kind and cause visual were called with, in order. */
+	private static final ResourceLocation TYPED_STATE = JojoMod.resLoc("gametest_state");
+	/** What the test's own node kinds and cause visual were called with, in order. */
 	private static final List<String> BLASTS = new ArrayList<>();
+	private static final List<String> STATES = new ArrayList<>();
 	private static final List<String> VISUALS = new ArrayList<>();
 
 	static {
-		FateLedger.registerNodeKind(PRESS_BLAST,
-				(subject, node) -> BLASTS.add(subject.getUUID() + ":" + node.payload().getInt("Power")));
+		FateLedger.registerSceneKind(PRESS_BLAST, (server, node) -> BLASTS.add("scene:" + node.payload().getInt("Power")));
+		FateLedger.registerNodeKind(TYPED_STATE,
+				(subject, node) -> STATES.add(subject.getUUID() + ":" + node.payload().getInt("Page")));
 		FateLedger.registerCauseVisual(PRESS_ABILITY, (subject, node) -> VISUALS.add(subject.getUUID() + ":" + node.kind().getPath()));
 	}
 
@@ -148,7 +157,7 @@ public final class FateLedgerGameTests {
 	}
 
 	private static List<FateNode> nodes(Ledger ledger, UUID subject, ResourceLocation kind) {
-		return ledger.nodes().stream().filter(node -> node.subject().equals(subject) && node.kind().equals(kind)).toList();
+		return ledger.nodes().stream().filter(node -> subject.equals(node.subject()) && node.kind().equals(kind)).toList();
 	}
 
 	private static String key(Component message) {
@@ -280,6 +289,9 @@ public final class FateLedgerGameTests {
 		helper.assertTrue(injuries.size() == 1 && attackerId.equals(injuries.get(0).cause().attacker())
 				&& injuries.get(0).payload().getFloat("HealthAfter") == 7.0F,
 				"what came due is part of this loop's record, as itself: " + injuries);
+		List<FateNode> death = nodes(again, killed.getUUID(), FateKinds.DEATH);
+		helper.assertTrue(death.size() == 1 && death.get(0).clip() != null && death.get(0).clip().entityId() == killed.getId(),
+				"and the death with the clip of this loop's moment: " + death);
 		helper.succeed();
 	}
 
@@ -631,8 +643,8 @@ public final class FateLedgerGameTests {
 	}
 
 	// The clip of a moment: taken at a death and at a large injury only, of the 20 ticks before and the 5 after, a
-	// player's with his profile; written for a client about a phantom's id and never the subject's own. The one who
-	// remembers is shown each such moment near him a lead before it comes due, and nothing else.
+	// player's with his profile. Those who remember are sent each such moment near them a lead before it comes due,
+	// as a gold moment of the core's phantom pipeline, and nothing else.
 	@GameTest(template = "empty", timeoutTicks = 100, batch = BATCH + "clips")
 	public static void aMomentsClipIsTakenAtADeathAndALargeInjuryAndShownToTheOneWhoRemembers(GameTestHelper helper) {
 		WorldHistoryScene scene = new WorldHistoryScene(helper);
@@ -645,9 +657,6 @@ public final class FateLedgerGameTests {
 		ServerPlayer player = scene.player(2.5, 2.0, 3.5);
 		UUID playerId = player.getUUID();
 		int largeEntityId = large.getId();
-		List<String> shown = new ArrayList<>();
-		FateLedger.setMomentPresenter((viewer, node, lead) -> shown.add(node.subject() + ":" + lead + ":" + viewer.getUUID()));
-		scene.afterTest(() -> FateLedger.setMomentPresenter(null));
 		LedgerRecording recording = record(scene, "clips", null);
 		boolean[] moving = { true };
 		// the tracker tells of an entity that moves
@@ -681,26 +690,40 @@ public final class FateLedgerGameTests {
 			helper.assertTrue(clip.profile() == null && playerInjury.clip().profile() != null
 					&& playerInjury.clip().profile().getName().equals(player.getGameProfile().getName()),
 					"a player's clip carries his profile");
-			FateClip.Encoded encoded = clip.encode(-5001, level.registryAccess());
-			List<Packet<? super ClientGamePacketListener>> spawn = ClipEncoder.decode(encoded.spawn(), level.registryAccess());
-			helper.assertTrue(spawn.get(0) instanceof ClientboundAddEntityPacket add && add.getId() == -5001
-					&& add.getType() == EntityType.PIG, "written for a client it begins with a spawn about the phantom's id");
-			int packets = 0;
-			for (FateClip.EncodedFrame frame : encoded.frames()) {
-				for (Packet<?> packet : ClipEncoder.decode(frame.packets(), level.registryAccess())) {
-					packets++;
-					int about = packet instanceof ClientboundTeleportEntityPacket teleport ? teleport.getId()
-							: packet instanceof ClientboundSetEntityDataPacket data ? data.id() : -5001;
-					helper.assertTrue(about == -5001 && about != largeEntityId, "every packet is about the phantom: " + packet);
+			helper.assertTrue(death.clip().data().stream().noneMatch(value -> value.value() instanceof Float health && health <= 0.0F),
+					"a death's clip begins with the subject alive: " + death.clip().data());
+			PhantomMoment moment = clip.moment(level.registryAccess());
+			List<Packet<? super ClientGamePacketListener>> first = PacketBytes.decode(moment.tick(0), level.registryAccess());
+			helper.assertTrue(first.get(0) instanceof ClientboundAddEntityPacket add && add.getId() == largeEntityId
+					&& add.getType() == EntityType.PIG && moment.momentTick() == FateClip.TICKS_BEFORE
+					&& moment.ticks().size() > FateClip.TICKS_BEFORE && moment.subject().equals(large.getUUID()),
+					"as a phantom moment it begins with the subject's add packet under its recorded id, its node at tick 20: "
+							+ moment.ticks().size() + " ticks");
+			int moves = 0;
+			for (int index = 0; index < moment.ticks().size(); index++) {
+				for (Packet<?> packet : PacketBytes.decode(moment.tick(index), level.registryAccess())) {
+					if (packet instanceof ClientboundTeleportEntityPacket teleport) {
+						moves++;
+						helper.assertTrue(teleport.getId() == largeEntityId, "every place is the subject's own: " + teleport.getId());
+					}
 				}
 			}
-			helper.assertTrue(packets > 0 && !encoded.frames().isEmpty(), "and its frames follow: " + packets);
+			helper.assertTrue(moves > 0, "and where it moved comes tick by tick");
 
+			scene.sentToPlayers.clear();
 			LedgerSession fate = apply(scene, ledger, new ApplyRequest(Set.of(playerId), Set.of(), 3, null));
 			scene.when(() -> !fate.running() || fate.offset() > ledger.length(), 40, "the moments have passed", () -> {
-				helper.assertTrue(shown.contains(large.getUUID() + ":3:" + playerId) && shown.contains(killed.getUUID() + ":3:" + playerId)
-						&& shown.contains(playerId + ":3:" + playerId),
-						"each moment with a clip is shown to the one who remembers, three ticks before it: " + shown);
+				List<String> shown = new ArrayList<>();
+				for (Packet<?> packet : scene.sentToPlayers) {
+					if (packet instanceof ClientboundCustomPayloadPacket custom && custom.payload() instanceof PhantomMomentPayload sent) {
+						shown.add(sent.moment().subject() + ":" + sent.leadTicks() + ":" + sent.look().getPath()
+								+ (sent.moment().profile() != null ? ":profile" : ""));
+					}
+				}
+				String gold = ":3:" + PhantomMoments.GOLD.getPath();
+				helper.assertTrue(shown.contains(large.getUUID() + gold) && shown.contains(killed.getUUID() + gold)
+						&& shown.contains(playerId + gold + ":profile"),
+						"each moment with a clip is sent to the one who remembers, in gold, three ticks before it: " + shown);
 				helper.assertTrue(shown.size() == 3 && fate.summary().shown() == 3,
 						"and nothing else, the small injury not: " + shown);
 				helper.succeed();
@@ -748,23 +771,34 @@ public final class FateLedgerGameTests {
 
 	// Bites the Dust's second way (owner, G6): the blast is settled at the press and nobody is hurt; the world goes back
 	// by the chain, a plain rewind with no fate of its own; the settled results happen when the press's moment comes
-	// round again, which is the landing's age after the rewind.
+	// round again, which is the landing's age after the rewind. One who was not there at the landing is spared, and
+	// the recording opened at the landing takes what came due.
 	@GameTest(template = "empty", timeoutTicks = 100, batch = BATCH + "press")
 	public static void aSettledSetOfNodesCrossesAPlainRewindAndHappensAtItsMoment(GameTestHelper helper) {
 		WorldHistoryScene scene = new WorldHistoryScene(helper);
 		ServerLevel level = scene.level;
 		scene.floor(2);
-		UUID hitId = pig(helper, 2, 2).getUUID();
-		UUID userId = cow(helper, 3, 3).getUUID();
+		Pig first = pig(helper, 2, 2);
+		UUID hitId = first.getUUID();
 		BLASTS.clear();
 		VISUALS.clear();
 		ChainSession chain = WorldHistory.openChain(scene.server, ChainRequest.of(JojoMod.resLoc("gametest_fate_press"), 6, 2)
 				.withRange(WholeWorldRequest.Range.ALL_LOADED)).session();
 		scene.track(chain);
+		// the charge before the press: while a ledger records, the tracker tells the ledgers how everybody moves
+		LedgerRecording charge = record(scene, "press_charge", null);
+		LedgerRecording[] recording = new LedgerRecording[1];
 		LedgerSession[] fate = new LedgerSession[1];
+		UUID[] bornLater = new UUID[1];
 		int[] age = new int[1];
 		String[] failure = new String[1];
+		helper.onEachTick(() -> {
+			if (fate[0] == null && failure[0] == null && first.isAlive()) {
+				first.setPos(first.getX() + 0.02, first.getY(), first.getZ());
+			}
+		});
 
+		helper.runAfterDelay(8, () -> bornLater[0] = pig(helper, 3, 1).getUUID());
 		helper.runAfterDelay(9, () -> {
 			age[0] = chain.landingAge();
 			helper.assertTrue(age[0] >= 6, "Fixture: the chain can rewind: " + age[0]);
@@ -772,8 +806,16 @@ public final class FateLedgerGameTests {
 			CompoundTag blast = new CompoundTag();
 			blast.putInt("Power", 4);
 			FateCause cause = FateCause.ofDamageType(ResourceLocation.withDefaultNamespace("explosion"), PRESS_ABILITY);
-			Ledger settled = ledger("press").injury(hitId, age[0], 3.0F, 10.0F, cause)
-					.node(PRESS_BLAST, userId, age[0], blast, cause).build();
+			Ledger settled = FateLedger.settled(scene.server, JojoMod.resLoc("gametest_fate_press"), List.of(
+					SettledNode.injury(hitId, age[0], 3.0F, 10.0F, cause, true),
+					SettledNode.death(bornLater[0], age[0], cause, true),
+					SettledNode.scene(PRESS_BLAST, age[0], blast, cause)));
+			charge.close();
+			FateClip clip = nodes(settled, hitId, FateKinds.INJURY).get(0).clip();
+			helper.assertTrue(clip != null && clip.complete() && clip.frames().stream().anyMatch(frame -> frame.pose() != null)
+					&& clip.frames().stream().allMatch(frame -> frame.tick() <= 0),
+					"a settled node's clip is the ticks before the press and none after");
+			helper.assertTrue(first.getHealth() == 10.0F, "settled, not dealt");
 			WorldHistory.runAtSafePoint(scene.server, () -> {
 				RewindTransaction rewind = chain.prepareRewind(RewindRequest.EVERYTHING);
 				if (!rewind.run()) {
@@ -781,23 +823,36 @@ public final class FateLedgerGameTests {
 					return;
 				}
 				WholeWorldSession landing = chain.takeLanding();
-				if (landing != null) {
-					scene.track(landing);
+				if (landing == null) {
+					failure[0] = "the chain handed over no landing";
+					return;
 				}
+				scene.track(landing);
+				// the bomb's later detonations go back to this landing: their record starts here
+				recording[0] = record(scene, "press", landing);
 				fate[0] = apply(scene, settled, ApplyRequest.plain());
 			});
 		});
 		helper.runAfterDelay(10, () -> {
 			helper.assertTrue(failure[0] == null && fate[0] != null, String.valueOf(failure[0]));
 			LivingEntity hit = (LivingEntity) level.getEntity(hitId);
-			helper.assertTrue(hit.getHealth() == 10.0F && BLASTS.isEmpty(), "at the press and after the rewind nobody is hurt");
+			helper.assertTrue(hit.getHealth() == 10.0F && BLASTS.isEmpty() && level.getEntity(bornLater[0]) == null,
+					"after the rewind nobody is hurt, and the one born after the landing is gone");
 			scene.when(() -> fate[0].offset() == age[0], 30, "the press's moment comes round again", () -> {
 				helper.assertTrue(hit.getHealth() == 10.0F && BLASTS.isEmpty(), "not before its moment");
-				helper.runAfterDelay(1, () -> {
+				helper.runAfterDelay(2, () -> {
 					helper.assertTrue(hit.getHealth() == 3.0F, "at its moment the settled injury happens: " + hit.getHealth());
-					helper.assertTrue(BLASTS.equals(List.of(userId + ":4")),
-							"and the blast itself, the add-on's own node, with what was settled: " + BLASTS);
+					helper.assertTrue(BLASTS.equals(List.of("scene:4")),
+							"and the blast itself, a node with no subject, with what was settled: " + BLASTS);
 					helper.assertTrue(VISUALS.contains(hitId + ":fate/injury"), "with its cause's picture: " + VISUALS);
+					LedgerSummary summary = fate[0].summary();
+					helper.assertTrue(!fate[0].running() && summary.applied() == 2 && summary.voided() == 1,
+							"the node of the one who was not there at the landing is void: " + summary);
+					Ledger next = recording[0].cut();
+					List<FateNode> again = nodes(next, hitId, FateKinds.INJURY);
+					helper.assertTrue(again.size() == 1 && PRESS_ABILITY.equals(again.get(0).cause().ability())
+							&& next.nodes().stream().anyMatch(node -> node.scene() && node.kind().equals(PRESS_BLAST)),
+							"the recording opened at the landing took what came due: " + next.nodes());
 					helper.succeed();
 				});
 			});
@@ -848,25 +903,35 @@ public final class FateLedgerGameTests {
 		});
 	}
 
-	// A Stand gained and an awakening are nodes the core writes itself: they come again at their moments with no
-	// conditions.
+	// Typed nodes: a Stand gained and an awakening, which the core writes itself, and a state an add-on writes for
+	// its own kind. They come again at their moments with no conditions.
 	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "stand")
-	public static void aStandGainedAndAnAwakeningComeAgainWithoutConditions(GameTestHelper helper) {
+	public static void aStandGainedAnAwakeningAndAnAddOnsStateComeAgainWithoutConditions(GameTestHelper helper) {
 		WorldHistoryScene scene = new WorldHistoryScene(helper);
 		scene.floor(2);
 		Cow user = cow(helper, 2, 2);
 		StandType theWorld = JojoRegistries.DEFAULT_STANDS_REG.get(JojoMod.resLoc("the_world"));
 		StandPower power = PowerClass.STAND.attachGet(user);
+		STATES.clear();
 		LedgerRecording recording = record(scene, "stand", null);
 
 		helper.runAfterDelay(1, () -> power.setStand(theWorld));
-		helper.runAfterDelay(2, () -> power.userStandAwakeningState.setStage(user, StandAwakening.AwakeningStage.PARTIALLY_AWAKENED));
+		helper.runAfterDelay(2, () -> {
+			power.userStandAwakeningState.setStage(user, StandAwakening.AwakeningStage.PARTIALLY_AWAKENED);
+			CompoundTag page = new CompoundTag();
+			page.putInt("Page", 7);
+			helper.assertTrue(FateLedger.node(scene.server, TYPED_STATE, user.getUUID(), page, FateCause.ofAbility(PRESS_ABILITY)),
+					"an add-on's own node is taken by the recording");
+		});
 		helper.runAfterDelay(3, () -> {
 			Ledger ledger = recording.cut();
 			List<FateNode> change = nodes(ledger, user.getUUID(), FateKinds.STAND_CHANGE);
 			helper.assertTrue(change.size() == 1 && change.get(0).payload().get("Stand").toString().contains("the_world")
 					&& nodes(ledger, user.getUUID(), FateKinds.STAND_AWAKENING).size() == 1,
 					"the Stand gained and the awakening are nodes: " + ledger.nodes());
+			List<FateNode> state = nodes(ledger, user.getUUID(), TYPED_STATE);
+			helper.assertTrue(state.size() == 1 && PRESS_ABILITY.equals(state.get(0).cause().ability()) && STATES.isEmpty(),
+					"and so is the add-on's state, with its cause: " + state);
 			// as after a rewind
 			power.setStand(null);
 			power.userStandAwakeningState.setStage(user, StandAwakening.AwakeningStage.FULL_CONTROL);
@@ -875,6 +940,78 @@ public final class FateLedgerGameTests {
 				helper.assertTrue(power.getPowerType() == theWorld, "the Stand is his again");
 				helper.assertTrue(power.userStandAwakeningState.stage == StandAwakening.AwakeningStage.PARTIALLY_AWAKENED,
 						"and so is the stage of its awakening: " + power.userStandAwakeningState.stage);
+				helper.assertTrue(STATES.equals(List.of(user.getUUID() + ":7")),
+						"the add-on's handler got its node, once: " + STATES);
+				helper.succeed();
+			});
+		});
+	}
+
+	// A creature's conversion comes again at its moment, and what befell the creature it became then befalls the one
+	// it becomes now, which is another creature with another id.
+	@GameTest(template = "empty", timeoutTicks = 100, batch = BATCH + "conversion")
+	public static void aConversionComesAgainAndTheNewCreatureTakesTheOldOnesNodes(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		ServerLevel level = scene.level;
+		scene.floor(2);
+		Cow attacker = cow(helper, 2, 2);
+		UUID pigId = pig(helper, 3, 3).getUUID();
+		WholeWorldSession session = scene.open("fate_conversion");
+		LedgerRecording[] recording = new LedgerRecording[1];
+		LedgerSession[] fate = new LedgerSession[1];
+		UUID[] becameThen = new UUID[1];
+		float[] healthThen = new float[1];
+		int[] at = new int[1];
+		String[] failure = new String[1];
+		WorldHistory.runAtSafePoint(scene.server, () -> recording[0] = record(scene, "conversion", session));
+
+		helper.runAfterDelay(2, () -> {
+			at[0] = recording[0].offset();
+			Pig pig = (Pig) level.getEntity(pigId);
+			// as lightning does it
+			ZombifiedPiglin piglin = pig.convertTo(EntityType.ZOMBIFIED_PIGLIN, false);
+			EventHooks.onLivingConvert(pig, piglin);
+			becameThen[0] = piglin.getUUID();
+		});
+		helper.runAfterDelay(4, () -> {
+			LivingEntity piglin = (LivingEntity) level.getEntity(becameThen[0]);
+			hit(piglin, attacker, 6.0F);
+			healthThen[0] = piglin.getHealth();
+		});
+		helper.runAfterDelay(6, () -> {
+			Ledger ledger = recording[0].cut();
+			List<FateNode> conversion = nodes(ledger, pigId, FateKinds.CONVERSION);
+			helper.assertTrue(conversion.size() == 1 && conversion.get(0).offset() == at[0]
+					&& "minecraft:zombified_piglin".equals(conversion.get(0).payload().getString("To"))
+					&& becameThen[0].equals(conversion.get(0).payload().getUUID("Outcome"))
+					&& nodes(ledger, becameThen[0], FateKinds.INJURY).size() == 1 && healthThen[0] < 20.0F,
+					"the conversion is a node that names what the creature became, whose injury is a node of its own: "
+							+ ledger.nodes());
+			WorldHistory.runAtSafePoint(scene.server, () -> {
+				RewindTransaction rewind = session.prepareRewind(RewindRequest.EVERYTHING);
+				if (!rewind.run()) {
+					failure[0] = "the rewind did not run: " + rewind.refusal();
+					return;
+				}
+				fate[0] = apply(scene, ledger, ApplyRequest.plain());
+			});
+		});
+		helper.runAfterDelay(7, () -> {
+			helper.assertTrue(failure[0] == null && fate[0] != null, String.valueOf(failure[0]));
+			helper.assertTrue(level.getEntity(pigId) instanceof Pig && level.getEntity(becameThen[0]) == null,
+					"Fixture: the rewind put the pig back and took away what it had become");
+			scene.when(() -> !fate[0].running(), 30, "both nodes have come due", () -> {
+				List<ZombifiedPiglin> now = level.getEntitiesOfClass(ZombifiedPiglin.class, new AABB(scene.at(2, 2, 2)).inflate(6.0));
+				helper.assertTrue(level.getEntity(pigId) == null && now.size() == 1 && !now.get(0).getUUID().equals(becameThen[0]),
+						"at its moment the pig is converted again, into a new creature: " + now);
+				helper.assertTrue(now.get(0).getHealth() == healthThen[0] && fate[0].summary().applied() == 2,
+						"and what befell the creature it became then befalls this one: " + now.get(0).getHealth() + " for "
+								+ healthThen[0] + ", " + fate[0].summary());
+				Ledger again = recording[0].cut();
+				List<FateNode> conversion = nodes(again, pigId, FateKinds.CONVERSION);
+				helper.assertTrue(conversion.size() == 1 && now.get(0).getUUID().equals(conversion.get(0).payload().getUUID("Outcome"))
+						&& nodes(again, now.get(0).getUUID(), FateKinds.INJURY).size() == 1,
+						"this loop's record names the creature of this loop: " + again.nodes());
 				helper.succeed();
 			});
 		});

@@ -67,9 +67,8 @@ public final class Ledger {
 	}
 
 	/**
-	 * A set of nodes an add-on settles itself instead of having them recorded: results that were decided and never
-	 * happened, to happen at their moment after a rewind (Bites the Dust's blast settled at the press of its second
-	 * way, whose moment comes round again {@code ChainSession.landingAge()} ticks after the rewind).
+	 * A set of nodes written by hand, as plain data. {@link FateLedger#settled} is the way that also keeps the
+	 * subjects' clips and takes scene nodes.
 	 */
 	public static Builder builder(ResourceLocation source) {
 		return new Builder(source);

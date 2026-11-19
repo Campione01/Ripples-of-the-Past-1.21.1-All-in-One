@@ -3,6 +3,7 @@ package rotp.core.subsystems.fate;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 
@@ -122,7 +123,7 @@ final class LedgerRecordingImpl implements LedgerRecording {
 				if (node.offset() - earlier.offset() > COALESCE_TICKS) {
 					break;
 				}
-				if (earlier.subject().equals(node.subject()) && key.equals(coalesceKey(earlier))) {
+				if (Objects.equals(earlier.subject(), node.subject()) && key.equals(coalesceKey(earlier))) {
 					nodes.remove(index);
 					bytes -= earlier.bytes();
 					node = merge(earlier, node);
@@ -138,10 +139,11 @@ final class LedgerRecordingImpl implements LedgerRecording {
 	}
 
 	/** A node of the ledger coming due in this loop: recorded again as itself, at the moment it came due. */
-	void reapplied(FateNode node) {
+	void reapplied(FateNode node, @Nullable LivingEntity subject) {
 		FateNode copy = node.at(offset());
-		if (detail != Detail.FULL) {
-			copy = copy.withClip(null);
+		if (copy.clip() != null) {
+			// the moment as it came this time, not the one of a loop that is gone
+			copy = copy.withClip(detail == Detail.FULL && subject != null ? runtime.ring.take(subject) : null);
 		}
 		nodes.add(copy);
 		bytes += copy.bytes();
@@ -238,7 +240,7 @@ final class LedgerRecordingImpl implements LedgerRecording {
 			if (node.offset() < now) {
 				break;
 			}
-			if (node.subject().equals(subject) && node.kind().equals(kind)) {
+			if (subject.equals(node.subject()) && node.kind().equals(kind)) {
 				return node;
 			}
 		}
