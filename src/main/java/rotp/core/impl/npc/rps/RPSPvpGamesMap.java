@@ -122,6 +122,11 @@ public class RPSPvpGamesMap {
         return RockPaperScissorsGame.load(tag);
     }
 
+    /** Forgets the pair's paused match, so their next one starts afresh. */
+    public void discardPaused(UUID player, UUID opponent) {
+        pausedGames.remove(PlayerPair.of(player, opponent));
+    }
+
     private void clearInvites(UUID player) {
         pendingInvites.remove(player);
         pendingInvites.entrySet().removeIf(entry -> entry.getValue().equals(player));

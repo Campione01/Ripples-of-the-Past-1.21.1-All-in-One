@@ -39,6 +39,15 @@ public record AbilityId(PowerClass<?> powerClass, ResourceLocation powerTypeId, 
 
 
 		public static void encodeInput(FriendlyByteBuf buffer, LivingEntity user, @Nullable Ability ability) {
+			ResourceLocation borrowedFrom = ability != null ? ability.getBorrowedFromStand() : null;
+			if (borrowedFrom != null && ability.abilityId.powerClass() != null) {
+				buffer.writeEnum(SyncStrategy.BORROWED);
+				buffer.writeInt(user != null ? user.getId() : -1);
+				PowerClass.NETWORK_CODEC.encode(buffer, ability.abilityId.powerClass());
+				buffer.writeResourceLocation(borrowedFrom);
+				buffer.writeUtf(ability.abilityId.nameInMoveset(), MAX_ABILITY_NAME_LENGTH);
+				return;
+			}
 			encodeInput(buffer, user, ability != null ? ability.abilityId : null);
 		}
 
@@ -99,8 +108,16 @@ public record AbilityId(PowerClass<?> powerClass, ResourceLocation powerTypeId, 
 				}
 				case DEFAULT_ABILITY_TYPE_INSTANCE -> {
 					String abilityName = buffer.readUtf(MAX_ABILITY_NAME_LENGTH);
-					
+
 					yield new AbilityInputNetwork(SyncStrategy.DEFAULT_ABILITY_TYPE_INSTANCE, 0, null, null, abilityName);
+				}
+				case BORROWED -> {
+					int userId = buffer.readInt();
+					PowerClass<?> powerClass = PowerClass.NETWORK_CODEC.decode(buffer);
+					ResourceLocation ownStandId = buffer.readResourceLocation();
+					String abilityName = buffer.readUtf(MAX_ABILITY_NAME_LENGTH);
+
+					yield new AbilityInputNetwork(SyncStrategy.BORROWED, userId, powerClass, ownStandId, abilityName);
 				}
 			};
 		}
@@ -143,14 +160,31 @@ public record AbilityId(PowerClass<?> powerClass, ResourceLocation powerTypeId, 
 					
 					yield abilityType != null ? abilityType._defaultAbilityInstance : null;
 				}
+				case BORROWED -> {
+					if (powerUser == null && userId >= 0 && inCaseUserIsNotResolved != null
+							&& inCaseUserIsNotResolved.getEntity(userId) instanceof LivingEntity living) {
+						powerUser = living;
+					}
+					Power<?> userPower = powerUser != null ? powerClass.get(powerUser) : null;
+					ability = userPower != null && userPower.hasPower() ? userPower.getMoveset().getAbility(abilityName) : null;
+					if (ability != null) {
+						yield ability;
+					}
+					// a client that does not know the holder's moveset takes the ability's own Stand's
+					PowerType ownStand = powerClass.getPowerType(powerTypeId);
+					ability = ownStand != null ? ownStand.getBaseMoveset().getAbility(abilityName) : null;
+					if (ability == null) throw new IllegalStateException("Failed to sync borrowed ability " + abilityName + " of " + powerTypeId);
+					yield ability;
+				}
 			};
 		}
-		
+
 		enum SyncStrategy {
 			NULL_ABILITY,
 			DEFAULT_ABILITY_TYPE_INSTANCE,
 			FROM_POWER_TYPE_MOVESET,
-			FROM_PLAYER_MOVESET;
+			FROM_PLAYER_MOVESET,
+			BORROWED;
 		}
 	}
 	

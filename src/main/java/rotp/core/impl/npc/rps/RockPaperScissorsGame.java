@@ -25,6 +25,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
 
 public class RockPaperScissorsGame {
     public static final int WINS_NEEDED = 3;
@@ -283,7 +284,8 @@ public class RockPaperScissorsGame {
         if (winnerStand == null || loserStand == null) {
             return;
         }
-        if (loserStand.hasPower() && winnerStand.getPowerType() == ModStands.BOY_II_MAN.get()) {
+        // a player's Boy II Man steals as its own Stand does (BoyIIManMatches); this is the kid's route
+        if (loserStand.hasPower() && winnerStand.getPowerType() == ModStands.BOY_II_MAN.get() && !(roundWinner instanceof Player)) {
             if (winnerScore < WINS_NEEDED) {
                 StandPart limbs = winnerScore == 1 ? StandPart.ARMS : winnerScore == 2 ? StandPart.LEGS : null;
                 if (limbs != null) {
@@ -323,7 +325,8 @@ public class RockPaperScissorsGame {
         }
         StandPower winnerStand = PowerClass.STAND.attachGet(roundWinner);
         StandPower loserStand = PowerClass.STAND.attachGet(roundLoser);
-        if (winnerStand == null || loserStand == null || loserStand.getPowerType() != ModStands.BOY_II_MAN.get()) {
+        if (winnerStand == null || loserStand == null || loserStand.getPowerType() != ModStands.BOY_II_MAN.get()
+                || roundLoser instanceof Player) {
             return;
         }
 

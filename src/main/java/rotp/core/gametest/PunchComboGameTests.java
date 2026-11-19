@@ -65,8 +65,8 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 @GameTestHolder(JojoMod.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class PunchComboGameTests {
-	private static final List<String> IN = List.of("star_platinum", "crazy_diamond", "the_world", "gold_experience", "magicians_red");
-	private static final List<String> OUT = List.of("silver_chariot", "hierophant_green", "boy_ii_man", "mr_president");
+	private static final List<String> IN = List.of("star_platinum", "crazy_diamond", "the_world", "gold_experience", "magicians_red", "boy_ii_man");
+	private static final List<String> OUT = List.of("silver_chariot", "hierophant_green", "mr_president");
 	private static final short KEY = 131;
 
 	private PunchComboGameTests() {}

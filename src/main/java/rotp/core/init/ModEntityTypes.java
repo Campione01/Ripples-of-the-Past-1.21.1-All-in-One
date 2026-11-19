@@ -18,6 +18,7 @@ import rotp.core.customobjects.entity_projectile.ThrownNuggetBearingEntity;
 import rotp.core.mechanics.clothes.mannequin.MannequinEntity;
 import rotp.core.mechanics.standarrow.StandArrowEntity;
 import rotp.core.mrpresident.CocoJumboTurtleEntity;
+import rotp.core.mrpresident.MrPresidentKeyMarkerEntity;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.impl.stands.crazydiamond.AngeloRockEntity;
 import rotp.core.impl.stands.crazydiamond.CrazyDBlockBulletEntity;
@@ -223,6 +224,15 @@ public final class ModEntityTypes {
 			EntityType.Builder.<CocoJumboTurtleEntity>of(CocoJumboTurtleEntity::new, MobCategory.CREATURE)
 			.sized(1.2F, 0.4F)
 			.clientTrackingRange(10)
+			.build(createIDFor(key)));
+
+	public static final DeferredHolder<EntityType<?>, EntityType<MrPresidentKeyMarkerEntity>> MR_PRESIDENT_KEY_MARKER = ENTITY_TYPES.register("mr_president_key_marker", key ->
+			EntityType.Builder.<MrPresidentKeyMarkerEntity>of(MrPresidentKeyMarkerEntity::new, MobCategory.MISC)
+			.sized(0.5F, 0.5F)
+			.fireImmune()
+			.noSummon()
+			.clientTrackingRange(10)
+			.updateInterval(20)
 			.build(createIDFor(key)));
 
 	public static final DeferredHolder<EntityType<?>, EntityType<BlockShardEntity>> BLOCK_SHARD = ENTITY_TYPES.register("block_shard", key ->

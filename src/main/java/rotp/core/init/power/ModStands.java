@@ -16,6 +16,7 @@ import rotp.core.impl.stands.StandInitMrPresident;
 import rotp.core.impl.stands.StandInitSilverChariot;
 import rotp.core.impl.stands.StandInitStarPlatinum;
 import rotp.core.impl.stands.StandInitTheWorld;
+import rotp.core.impl.stands.boyiiman.BoyIIManStandType;
 
 import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredRegister;
@@ -41,7 +42,7 @@ public class ModStands {
 	public static final DeferredHolder<StandType, EntityStandType> SILVER_CHARIOT = DEFAULT_STANDS.register("silver_chariot", StandInitSilverChariot::create);
 	public static final DeferredHolder<StandType, EntityStandType> THE_WORLD = DEFAULT_STANDS.register("the_world", StandInitTheWorld::create);
 	public static final DeferredHolder<StandType, EntityStandType> GOLD_EXPERIENCE = DEFAULT_STANDS.register("gold_experience", StandInitGoldExperience::create);
-	public static final DeferredHolder<StandType, NoSummonStandType> BOY_II_MAN = DEFAULT_STANDS.register("boy_ii_man", StandInitBoyIIMan::create);
+	public static final DeferredHolder<StandType, BoyIIManStandType> BOY_II_MAN = DEFAULT_STANDS.register("boy_ii_man", StandInitBoyIIMan::create);
 	public static final DeferredHolder<StandType, NoSummonStandType> MR_PRESIDENT = DEFAULT_STANDS.register("mr_president", StandInitMrPresident::create);
 
 	static {
@@ -52,6 +53,9 @@ public class ModStands {
 		PLAYER_CAN_GET_FROM_ARROW.add(SILVER_CHARIOT);
 		//PLAYER_CAN_GET_FROM_ARROW.add(THE_WORLD); // 5c user decision: NO — legacy villain stand, special path acquisition, not arrow-pool
 		PLAYER_CAN_GET_FROM_ARROW.add(GOLD_EXPERIENCE);
-		//PLAYER_CAN_GET_FROM_ARROW.add(BOY_II_MAN); // 5c user decision: NO — legacy NPC-only, hooked to RPS Kid encounter, not arrow-pool
+		// R773 owner: the add-ons' player versions, obtained as they were (the arrow, Boy II Man at weight 1, Mr. President at
+		// the default 2); a kid or a turtle gets its Stand only while no player holds it (StandUniqueness rule 1)
+		PLAYER_CAN_GET_FROM_ARROW.add(BOY_II_MAN);
+		PLAYER_CAN_GET_FROM_ARROW.add(MR_PRESIDENT);
 	}
 }

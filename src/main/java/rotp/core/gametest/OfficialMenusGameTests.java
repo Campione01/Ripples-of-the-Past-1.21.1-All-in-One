@@ -251,10 +251,10 @@ public final class OfficialMenusGameTests {
 				"The skills tip helps only when a skill can be learned");
 		helper.assertTrue(!TutorialTips.canSummon(null) && !TutorialTips.canLearnStandSkill(null), "No Stand, no tip");
 
-		Player boyUser = standUser(helper, ModStands.BOY_II_MAN.get());
+		Player noSummonUser = standUser(helper, ModStands.MR_PRESIDENT.get());
 		Player player = standUser(helper, JojoRegistries.DEFAULT_STANDS_REG.get(JojoMod.resLoc("star_platinum")));
 		try {
-			helper.assertFalse(TutorialTips.canSummon(PowerClass.STAND.attachGet(boyUser)), "A Stand that is never summoned gets no summon tip");
+			helper.assertFalse(TutorialTips.canSummon(PowerClass.STAND.attachGet(noSummonUser)), "A Stand that is never summoned gets no summon tip");
 			StandPower power = PowerClass.STAND.attachGet(player);
 			helper.assertTrue(TutorialTips.canSummon(power), "Star Platinum is summoned, so the summon tip helps");
 
@@ -272,7 +272,7 @@ public final class OfficialMenusGameTests {
 			helper.assertFalse(TutorialTips.canLearnStandSkill(power), "With every skill learned, the skills tip has nothing to teach");
 		}
 		finally {
-			boyUser.discard();
+			noSummonUser.discard();
 			player.discard();
 		}
 		helper.succeed();

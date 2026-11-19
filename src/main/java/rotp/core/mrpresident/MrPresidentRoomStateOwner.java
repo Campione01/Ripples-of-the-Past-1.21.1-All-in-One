@@ -54,6 +54,10 @@ public class MrPresidentRoomStateOwner extends SavedData {
 
 	private final Map<UUID, RoomRecord> roomsByTurtle = new HashMap<>();
 	private final Set<UUID> lockedRooms = new HashSet<>();
+	// a player owner's room (the player's UUID in the turtle's place): who he kidnapped, the ticks until each goes back,
+	// and the key marker he left where he went in (the rotp_mrpresident add-on)
+	private final Map<UUID, Map<UUID, Integer>> kidnappedByOwner = new HashMap<>();
+	private final Map<UUID, UUID> markerByOwner = new HashMap<>();
 
 	private static List<BlockPos> makeWallOffsets(boolean ceiling) {
 		List<BlockPos> offsets = new ArrayList<>();
@@ -96,6 +100,17 @@ public class MrPresidentRoomStateOwner extends SavedData {
 				}
 			}
 		}
+		for (Tag element : nbt.getList("Kidnapped", Tag.TAG_COMPOUND)) {
+			if (element instanceof CompoundTag entry && entry.hasUUID("Owner") && entry.hasUUID("Id")) {
+				data.kidnappedByOwner.computeIfAbsent(entry.getUUID("Owner"), owner -> new HashMap<>())
+						.put(entry.getUUID("Id"), entry.getInt("Ticks"));
+			}
+		}
+		for (Tag element : nbt.getList("Markers", Tag.TAG_COMPOUND)) {
+			if (element instanceof CompoundTag entry && entry.hasUUID("Owner") && entry.hasUUID("Marker")) {
+				data.markerByOwner.put(entry.getUUID("Owner"), entry.getUUID("Marker"));
+			}
+		}
 		return data;
 	}
 
@@ -129,6 +144,27 @@ public class MrPresidentRoomStateOwner extends SavedData {
 			rooms.add(room.toNbt());
 		}
 		nbt.put("Rooms", rooms);
+		ListTag kidnapped = new ListTag();
+		kidnappedByOwner.forEach((owner, entries) -> entries.forEach((id, ticks) -> {
+			CompoundTag entry = new CompoundTag();
+			entry.putUUID("Owner", owner);
+			entry.putUUID("Id", id);
+			entry.putInt("Ticks", ticks);
+			kidnapped.add(entry);
+		}));
+		if (!kidnapped.isEmpty()) {
+			nbt.put("Kidnapped", kidnapped);
+		}
+		ListTag markers = new ListTag();
+		markerByOwner.forEach((owner, marker) -> {
+			CompoundTag entry = new CompoundTag();
+			entry.putUUID("Owner", owner);
+			entry.putUUID("Marker", marker);
+			markers.add(entry);
+		});
+		if (!markers.isEmpty()) {
+			nbt.put("Markers", markers);
+		}
 		return nbt;
 	}
 
@@ -168,8 +204,95 @@ public class MrPresidentRoomStateOwner extends SavedData {
 		return true;
 	}
 
+	/** A player owner outside his room: where those he lets out come back to, his feet as the add-on tracked them. */
+	public void rememberOwnerPosition(Entity owner) {
+		RoomRecord record = getOrCreateForTurtle(owner.getUUID());
+		String levelId = owner.level().dimension().location().toString();
+		if (levelId.equals(record.turtleLevel()) && Double.valueOf(owner.getX()).equals(record.turtleX())
+				&& Double.valueOf(owner.getY()).equals(record.turtleY()) && Double.valueOf(owner.getZ()).equals(record.turtleZ())) {
+			return;
+		}
+		roomsByTurtle.put(record.turtleUuid(), new RoomRecord(record.turtleUuid(), record.roomId(), record.generated(),
+				record.roomLevel(), record.roomSectionX(), record.roomSectionY(), record.roomSectionZ(), record.occupyingPlayer(),
+				record.enteredEntities(), record.returnLevel(), record.returnX(), record.returnY(), record.returnZ(),
+				levelId, owner.getX(), owner.getY(), owner.getZ()));
+		setDirty();
+	}
+
 	public RoomRecord getForTurtle(UUID turtleUuid) {
 		return roomsByTurtle.get(turtleUuid);
+	}
+
+	/** The living entities in the owner's room now (armor stands left out), as the add-on's room service listed them. */
+	public List<LivingEntity> roomOccupants(MinecraftServer server, UUID ownerUuid) {
+		RoomRecord record = roomsByTurtle.get(ownerUuid);
+		ServerLevel roomLevel = record != null ? findRoomLevel(server, record) : null;
+		if (roomLevel == null || roomSection(record) == null && !record.generated()) {
+			return List.of();
+		}
+		ensureRoomChunkLoaded(roomLevel, record);
+		return roomLevel.getEntitiesOfClass(LivingEntity.class, roomBounds(record),
+				entity -> !(entity instanceof ArmorStand) && entity.isAlive());
+	}
+
+	public boolean isInRoom(MinecraftServer server, UUID ownerUuid, Entity entity) {
+		RoomRecord record = roomsByTurtle.get(ownerUuid);
+		ServerLevel roomLevel = record != null ? findRoomLevel(server, record) : null;
+		return roomLevel != null && entity.level() == roomLevel && roomBounds(record).contains(entity.position());
+	}
+
+	/** Sends one entity of the owner's room back out. */
+	public boolean returnEntity(MinecraftServer server, UUID ownerUuid, Entity entity) {
+		RoomRecord record = roomsByTurtle.get(ownerUuid);
+		return record != null && returnEntityFromRoom(server, record, entity);
+	}
+
+	public void addKidnapped(UUID ownerUuid, UUID victimUuid, int ticks) {
+		kidnappedByOwner.computeIfAbsent(ownerUuid, owner -> new HashMap<>()).put(victimUuid, ticks);
+		setDirty();
+	}
+
+	public int kidnapTicksLeft(UUID ownerUuid, UUID victimUuid) {
+		Map<UUID, Integer> entries = kidnappedByOwner.get(ownerUuid);
+		Integer ticks = entries != null ? entries.get(victimUuid) : null;
+		return ticks != null ? ticks : 0;
+	}
+
+	/** One tick of every kidnapping: whoever's time is up and is still in the room goes back. */
+	public void tickKidnapped(MinecraftServer server) {
+		if (kidnappedByOwner.isEmpty()) {
+			return;
+		}
+		for (UUID owner : List.copyOf(kidnappedByOwner.keySet())) {
+			Map<UUID, Integer> entries = kidnappedByOwner.get(owner);
+			for (UUID victim : List.copyOf(entries.keySet())) {
+				int left = entries.get(victim) - 1;
+				if (left > 0) {
+					entries.put(victim, left);
+					continue;
+				}
+				entries.remove(victim);
+				Entity inside = findLiveEntity(server, victim);
+				if (inside != null && isInRoom(server, owner, inside)) {
+					returnEntity(server, owner, inside);
+				}
+			}
+			if (entries.isEmpty()) {
+				kidnappedByOwner.remove(owner);
+			}
+		}
+		setDirty();
+	}
+
+	public void setMarker(UUID ownerUuid, @javax.annotation.Nullable UUID markerUuid) {
+		if (markerUuid == null ? markerByOwner.remove(ownerUuid) != null : !markerUuid.equals(markerByOwner.put(ownerUuid, markerUuid))) {
+			setDirty();
+		}
+	}
+
+	@javax.annotation.Nullable
+	public UUID getMarker(UUID ownerUuid) {
+		return markerByOwner.get(ownerUuid);
 	}
 
 	public RoomRecord findRoomByOccupant(UUID playerUuid) {
@@ -255,7 +378,12 @@ public class MrPresidentRoomStateOwner extends SavedData {
 	}
 
 	public boolean enterTargets(ServerLevel level, CocoJumboTurtleEntity turtle, List<Entity> targets) {
-		RoomRecord existing = roomsByTurtle.get(turtle.getUUID());
+		return enterTargets(level, turtle.getUUID(), targets);
+	}
+
+	/** Takes the targets into the room of its owner, a turtle or a player who holds Mr. President. */
+	public boolean enterTargets(ServerLevel level, UUID ownerUuid, List<Entity> targets) {
+		RoomRecord existing = roomsByTurtle.get(ownerUuid);
 		if (existing == null || targets.isEmpty()) {
 			return false;
 		}
@@ -538,7 +666,13 @@ public class MrPresidentRoomStateOwner extends SavedData {
 	}
 
 	private static boolean ensureRoomGenerated(ServerLevel level, RoomRecord record) {
-		return placeRoomTemplate(level, ROOM_TEMPLATE, roomLowerCornerFor(record));
+		BlockPos lowerCorner = roomLowerCornerFor(record);
+		boolean placed = placeRoomTemplate(level, ROOM_TEMPLATE, lowerCorner);
+		// the add-on furnished the rooms of players who hold Mr. President, not the turtles'
+		if (placed && level.getServer() != null && level.getServer().getPlayerList().getPlayer(record.turtleUuid()) != null) {
+			MrPresidentRoomFurnisher.furnish(level, lowerCorner);
+		}
+		return placed;
 	}
 
 	// False (and nothing placed) when the template is missing or empty.
@@ -556,8 +690,10 @@ public class MrPresidentRoomStateOwner extends SavedData {
 
 	private static ReturnTarget findReturnTarget(MinecraftServer server, RoomRecord record) {
 		Entity turtle = findLiveTurtle(server, record.turtleUuid());
-		if (turtle != null && turtle.level() instanceof ServerLevel level) {
-			return new ReturnTarget(level, level.dimension().location().toString(), turtle.getX(), turtle.getY(1.0D), turtle.getZ());
+		// a player owner inside a room sends nobody into it: they go where he went in
+		if (turtle != null && turtle.level() instanceof ServerLevel level && level.dimension() != ModDimensions.MR_PRESIDENT) {
+			double y = turtle instanceof CocoJumboTurtleEntity ? turtle.getY(1.0D) : turtle.getY();
+			return new ReturnTarget(level, level.dimension().location().toString(), turtle.getX(), y, turtle.getZ());
 		}
 		if (record.turtleLevel() != null && record.turtleX() != null && record.turtleY() != null && record.turtleZ() != null) {
 			ServerLevel level = findLevelById(server, record.turtleLevel());

@@ -21,6 +21,7 @@ import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.impl.npc.rps.RockPaperScissorsGame;
 import rotp.core.impl.npc.rps.RockPaperScissorsGame.Pick;
+import rotp.core.impl.stands.boyiiman.BoyIIManMatches;
 import rotp.core.impl.npc.rps.RockPaperScissorsGame.Result;
 
 import net.minecraft.network.RegistryFriendlyByteBuf;
@@ -351,6 +352,7 @@ public class ClRPSGameInputPacket implements CustomPacketPayload {
             roundLoser = player;
         }
         game.applyBoyIIManRoundResult(player.serverLevel(), roundWinner, roundLoser, result);
+        BoyIIManMatches.onRoundResolved(player, opponent, roundWinner, game.isMatchOver());
 
         PacketDistributor.sendToPlayer(player, new RPSOpponentPickThoughtsPacket(false));
         PacketDistributor.sendToPlayer(player, RPSGameStatePacket.stateUpdated(game.playerPreviousPicks(), game.opponentPreviousPicks(), game.round()));
