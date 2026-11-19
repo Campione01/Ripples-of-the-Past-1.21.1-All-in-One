@@ -24,7 +24,8 @@ import net.minecraft.world.phys.Vec3;
  *        viewer or offline; null for any other subject
  * @param ticks one entry a tick, each the packets of that tick; the first holds the subject's add packet and its synced
  *        data. Entity ids stay as recorded: the client's phantom world answers every lookup made while a clip is applied
- *        with its phantoms only, so an old id never touches a live entity
+ *        with its phantoms only, so an old id never touches a live entity. The game's own packets only: a mod's payload
+ *        (ClientboundCustomPayloadPacket) in a tick is left out on the client
  * @param momentTick the index in ticks of the moment itself (20 for a node's clip: 20 ticks before, the moment, up to 5
  *        after)
  */

@@ -8,6 +8,7 @@ import java.util.Objects;
 
 import org.jetbrains.annotations.ApiStatus;
 
+import rotp.core.client.phantom.PhantomContext;
 import rotp.core.core.JojoMod;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 
@@ -23,7 +24,8 @@ import net.neoforged.api.distmarker.OnlyIn;
  *
  * <p>Every matching tint composes in registration order. The wrapped buffer
  * source is shared by the base model, armor, and feature layers without
- * mutating global render state.</p>
+ * mutating global render state. No policy is asked while a phantom of a
+ * phantom moment is drawn: it keeps its moment's look.</p>
  */
 @OnlyIn(Dist.CLIENT)
 public final class LivingEntityMaterialTintPolicies {
@@ -73,6 +75,10 @@ public final class LivingEntityMaterialTintPolicies {
 	private static List<ResolvedTint> resolve(
 			LivingEntityMaterialTintQuery query) {
 		Objects.requireNonNull(query, "query");
+		// A phantom of a moment has the id and UUID of its subject; the subject's state does not tint it.
+		if (PhantomContext.active) {
+			return List.of();
+		}
 		List<ResolvedTint> resolved = new ArrayList<>();
 		for (Registration registration : snapshot) {
 			try {

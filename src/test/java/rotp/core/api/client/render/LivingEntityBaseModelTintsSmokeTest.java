@@ -8,6 +8,7 @@ import java.util.OptionalInt;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import net.minecraft.resources.ResourceLocation;
+import rotp.core.client.phantom.PhantomContext;
 
 public final class LivingEntityBaseModelTintsSmokeTest {
 	private LivingEntityBaseModelTintsSmokeTest() {}
@@ -33,6 +34,16 @@ public final class LivingEntityBaseModelTintsSmokeTest {
 				"living base-model tint was not applied");
 		check(calls.get() == 2,
 				"living tint providers did not run in registration order");
+		PhantomContext.active = true;
+		try {
+			check(LivingEntityBaseModelTints.apply(
+							null, null, 0.5F, 0xFFFFFFFF)
+					== 0xFFFFFFFF && calls.get() == 2,
+					"a phantom of a moment took an add-on's base-model tint");
+		}
+		finally {
+			PhantomContext.active = false;
+		}
 		check(LivingEntityBaseModelTints.registeredOwners()
 						.equals(List.of(failed, tint)),
 				"living tint provider order changed");
