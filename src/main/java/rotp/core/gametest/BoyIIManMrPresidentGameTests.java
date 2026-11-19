@@ -9,6 +9,7 @@ import java.util.UUID;
 import rotp.core.ServerSavedData;
 import rotp.core.api.power.AbilityRefusals;
 import rotp.core.api.stand.StandPowerTransitions;
+import rotp.core.subsystems.uniqueness.StandUniqueness;
 import rotp.core.core.JojoMod;
 import rotp.core.impl.npc.rps.RockPaperScissorsGame;
 import rotp.core.impl.npc.rps.RockPaperScissorsGame.Pick;
@@ -32,14 +33,20 @@ import rotp.core.powersystem.ability.condition.ConditionCheck;
 import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandInstance.StandPart;
 import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.powersystem.standpower.type.NoSummonStandType;
+import rotp.core.subsystems.ServerDuplicateCounter.StandHolders;
+import rotp.core.subsystems.uniqueness.PlayerStandRegistry;
 import rotp.core.powersystem.standpower.type.StandType;
 import rotp.core.world.dimension.ModDimensions;
 import com.mojang.authlib.GameProfile;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
 
 import io.netty.buffer.Unpooled;
+import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -234,6 +241,94 @@ public final class BoyIIManMrPresidentGameTests {
 			players.close(data);
 		}
 		helper.succeed();
+	}
+
+	// R773 evidence: a Boy II Man user died holding a stolen ability, respawned and was given Mr. President: no skill bar,
+	// no action. Real server players, as the game's own death and respawn need them.
+	// a batch of its own: its real players' Stands count for the uniqueness rules (a turtle cannot get a held Mr. President)
+	@GameTest(template = "empty", timeoutTicks = 60, batch = "rotp_boy_ii_man_respawn")
+	public static void aNewStandWorksAfterTheThiefDiesAndRespawns(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		MinecraftServer server = scene.server;
+		ServerPlayer thief = scene.player(1.5, 2.0, 1.5);
+		ServerPlayer victim = scene.player(3.5, 2.0, 1.5);
+		UUID thiefId = thief.getUUID();
+		PlayerStandRegistry registry = PlayerStandRegistry.get(server);
+		CompoundTag registryBefore = registry.save(new CompoundTag(), helper.getLevel().registryAccess());
+		try {
+			theftDeathAndANewStand(helper, server, thief, victim);
+		}
+		finally {
+			// an offline holder still holds his Stand, as the uniqueness tests' fixture: forget both players
+			command(server, "stand remove " + thiefId);
+			command(server, "stand remove " + victim.getUUID());
+			StandHolders holders = StandHolders.get(server);
+			holders.setHeld(thiefId, null);
+			holders.setHeld(victim.getUUID(), null);
+			registry.readFrom(registryBefore);
+		}
+		helper.assertTrue(!thiefId.equals(StandUniqueness.otherHolder(server, ModStands.MR_PRESIDENT.getId(), null))
+				&& !victim.getUUID().equals(StandUniqueness.otherHolder(server, ModStands.STAR_PLATINUM.getId(), null)),
+				"The test left its players holding their Stands (the world keeps them for later tests and runs)");
+		helper.succeed();
+	}
+
+	private static void command(MinecraftServer server, String command) {
+		CommandSourceStack source = server.createCommandSourceStack().withPermission(4).withSuppressedOutput();
+		try {
+			server.getCommands().getDispatcher().execute(JojoMod.MOD_ID + " " + command, source);
+		}
+		catch (CommandSyntaxException error) {
+			throw new AssertionError("/" + JojoMod.MOD_ID + " " + command + " failed: " + error.getMessage(), error);
+		}
+	}
+
+	private static void theftDeathAndANewStand(GameTestHelper helper, MinecraftServer server, ServerPlayer thief, ServerPlayer victim) {
+		grant(helper, thief, ModStands.BOY_II_MAN.get());
+		grant(helper, victim, ModStands.STAR_PLATINUM.get());
+		StandPower thiefPower = PowerClass.STAND.attachGet(thief);
+		thiefPower.getPowerType().onUserSummonCommand(thief, thiefPower);
+		helper.assertTrue(thiefPower.isSummoned(), "setup: Boy II Man is not out");
+		StolenRef ref = BoyIIManTheft.pickStealable(victim);
+		helper.assertTrue(ref != null, "setup: nothing to steal");
+		BoyIIManTheft.steal(thief, victim, ref);
+		helper.assertTrue(thiefPower.getMoveset().getAbility(ref.name()) != null, "setup: the theft gave nothing");
+
+		thief.die(thief.damageSources().generic());
+		ServerPlayer respawned = server.getPlayerList().respawn(thief, false, Entity.RemovalReason.KILLED);
+		respawned.connection.player = respawned;
+		helper.assertTrue(BoyIIManTheft.lockedIds(victim).isEmpty(), "The thief's death did not give the ability back");
+
+		command(server, "stand give " + respawned.getUUID() + " jojo_ripples:mr_president true");
+		StandPower power = PowerClass.STAND.attachGet(respawned);
+		helper.assertTrue(power.getPowerType() == ModStands.MR_PRESIDENT.get() && power.getUser() == respawned,
+				"The respawned user does not hold Mr. President: " + power.getPowerType() + ", user " + power.getUser());
+		for (String name : List.of("mr_president_enter_room", "mr_president_kidnap", "mr_president_empty_room",
+				"mr_president_shake_key", "mr_president_restock", "mr_president_turtle_form", "mr_president_key")) {
+			helper.assertTrue(power.getMoveset().getAbility(name) != null, "Mr. President's moveset has no " + name
+					+ ": " + power.getMoveset().abilities.keySet());
+		}
+		helper.assertTrue(power.canUsePower(), "The respawned user cannot use his new Stand");
+		Ability turtleForm = power.getAbility("mr_president_turtle_form");
+		ConditionCheck conditions = turtleForm.checkConditions(power);
+		helper.assertTrue(conditions.isPositive(), "Turtle Form is refused: " + conditions);
+		turtleForm.onClick(respawned.level(), respawned, new FriendlyByteBuf(Unpooled.buffer()));
+		helper.assertTrue(respawned.hasEffect(ModStatusEffects.MR_PRESIDENT_TURTLE_FORM), "Turtle Form did nothing");
+		respawned.removeEffect(ModStatusEffects.MR_PRESIDENT_TURTLE_FORM);
+
+		// the Stand never comes out, so its skill bar is only there in the Stand HUD mode, which the summon key must open
+		// (it closed it: no skill bar, X did nothing); a Stand that comes out still closes a toggled HUD on its summon
+		helper.assertTrue(NoSummonStandType.hudToggleAfterSummonKey(power, null) == PowerClass.STAND,
+				"The summon key does not open Mr. President's skill bar");
+		helper.assertTrue(NoSummonStandType.hudToggleAfterSummonKey(power, PowerClass.STAND) == null,
+				"The summon key does not close Mr. President's skill bar again");
+		helper.assertTrue(NoSummonStandType.hudToggleAfterSummonKey(PowerClass.STAND.attachGet(victim), PowerClass.STAND) == null,
+				"The summon key of a Stand that comes out kept the toggled HUD");
+	}
+
+	private static void grant(GameTestHelper helper, ServerPlayer player, StandType stand) {
+		helper.assertTrue(StandPowerTransitions.insert(PowerClass.STAND.attachGet(player), new StandInstance(stand)).status()
+				== StandPowerTransitions.Status.APPLIED, "Could not give " + stand.getId());
 	}
 
 	private static Entity findLive(MinecraftServer server, UUID id) {
