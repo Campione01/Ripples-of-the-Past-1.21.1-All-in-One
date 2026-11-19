@@ -211,6 +211,42 @@ public final class WorldHistoryDataGameTests {
 		});
 	}
 
+	// A ranged session's cap counts the blocks of its own chunks and no others. The scene stands on the edge of the
+	// session's one chunk whatever cell the test grid gives it: blocks side by side across that edge are in two chunks.
+	// (The cap check of the test above once placed its three blocks side by side, and failed wherever the grid put its
+	// cell 13 or 14 blocks into a chunk: fewer than three of them were the session's.)
+	@GameTest(template = "empty", timeoutTicks = 40, batch = BATCH + "ranged_edge")
+	public static void aRangedSessionsCapCountsOnlyTheBlocksOfItsOwnChunks(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		ServerLevel level = scene.level;
+		ChunkPos chunk = new ChunkPos(scene.at(1, 3, 1));
+		BlockPos edge = new BlockPos(chunk.getMaxBlockX(), scene.at(1, 3, 1).getY(), scene.at(1, 3, 1).getZ());
+		List<BlockPos> used = List.of(edge, edge.east(), edge.east(2), edge.above(), edge.above(2));
+		scene.afterTest(() -> used.forEach(pos -> level.setBlock(pos, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS)));
+		RangedMarkSession session = WorldHistory.openRangedMark(level, new RangedMarkRequest(
+				JojoMod.resLoc("gametest_ranged_edge"), null, chunk, 0, 2, false)).session();
+		scene.track(session);
+		helper.assertTrue(session.covers(edge) && !session.covers(edge.east()), "Fixture: the edge of the session's chunk");
+
+		// three blocks side by side: one is the session's, two lie in the next chunk
+		level.setBlockAndUpdate(edge, Blocks.STONE.defaultBlockState());
+		level.setBlockAndUpdate(edge.east(), Blocks.STONE.defaultBlockState());
+		level.setBlockAndUpdate(edge.east(2), Blocks.STONE.defaultBlockState());
+		helper.runAfterDelay(1, () -> {
+			helper.assertTrue(session.state() == HistorySession.State.OPEN && session.changedBlocks().size() == 1,
+					"blocks of the next chunk do not count against the cap: " + session.changedBlocks().size() + ", "
+							+ session.closeReason());
+			// two more of its own: three, over its cap of two
+			level.setBlockAndUpdate(edge.above(), Blocks.STONE.defaultBlockState());
+			level.setBlockAndUpdate(edge.above(2), Blocks.STONE.defaultBlockState());
+		});
+		helper.runAfterDelay(2, () -> {
+			helper.assertTrue(session.state() == HistorySession.State.CLOSED
+					&& session.closeReason() == HistoryCloseReason.BUDGET, "three of its own close it: " + session.closeReason());
+			helper.succeed();
+		});
+	}
+
 	// For an add-on with a block history of its own: a silent write changes the block and nothing else (a container
 	// drops nothing, what stands on a removed block does not break into an item), and a ranged session tells which
 	// blocks and which block entities changed since its mark, whatever changed them.

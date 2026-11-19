@@ -1,0 +1,368 @@
+package rotp.core.subsystems.fate;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Predicate;
+
+import javax.annotation.Nullable;
+
+import org.slf4j.Logger;
+
+import com.mojang.logging.LogUtils;
+
+import rotp.core.api.fate.ApplyRequest;
+import rotp.core.api.fate.CauseVisual;
+import rotp.core.api.fate.FateMomentPresenter;
+import rotp.core.api.fate.FateNode;
+import rotp.core.api.fate.Ledger;
+import rotp.core.api.fate.LedgerRecording;
+import rotp.core.api.fate.LedgerRequest;
+import rotp.core.api.fate.LedgerSession;
+import rotp.core.api.fate.NodeHandler;
+import rotp.core.api.history.HistorySession;
+import rotp.core.subsystems.fate.clip.ClipRing;
+import rotp.core.subsystems.history.HistorySettings;
+
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.neoforged.neoforge.common.util.FakePlayer;
+
+/**
+ * The fate ledgers of one running server: the recordings being written and the sessions coming due. It holds nothing
+ * while neither exists, and every hook reads one flag first. Server thread only.
+ */
+public final class FateRuntime {
+	private static final Logger LOGGER = LogUtils.getLogger();
+
+	@Nullable private static volatile FateRuntime current;
+	/** Whether a recording takes nodes right now. Read by the hooks before anything else. */
+	public static volatile boolean recording;
+	/** Whether a session is coming due: a real death must be heard so that fate does not kill twice. */
+	public static volatile boolean running;
+	/** Set while a node is brought about: what that does is not a new change, it is the node again. */
+	public static boolean applying;
+
+	static final Map<ResourceLocation, NodeHandler> KINDS = new ConcurrentHashMap<>();
+	static final Map<ResourceLocation, NodeHandler> ATTACHMENT_HANDLERS = new ConcurrentHashMap<>();
+	static final Map<ResourceLocation, CauseVisual> VISUALS = new ConcurrentHashMap<>();
+	static final List<String> ADDON_MOD_DATA_DENY = new CopyOnWriteArrayList<>();
+	/** The mod family's own attachments hold live state: they take part through a handler, never key by key. */
+	static final List<String> BUILT_IN_MOD_DATA_DENY = List.of("jojo_ripples:*", "rotp_*");
+	@Nullable static volatile Predicate<String> modDataFilterForTest;
+	@Nullable static volatile FateMomentPresenter presenter;
+
+	public final MinecraftServer server;
+	final List<LedgerRecordingImpl> recordings = new ArrayList<>();
+	final List<LedgerSessionImpl> sessions = new ArrayList<>();
+	final ClipRing ring = new ClipRing();
+	final Map<UUID, PlayerLook> looks = new HashMap<>();
+	private int ticks;
+
+	private FateRuntime(MinecraftServer server) {
+		this.server = server;
+	}
+
+	// ---- life
+
+	public static void serverStarting(MinecraftServer server) {
+		current = new FateRuntime(server);
+		resetFlags();
+	}
+
+	public static void serverStopped(MinecraftServer server) {
+		FateRuntime runtime = current;
+		if (runtime != null && runtime.server == server) {
+			current = null;
+			resetFlags();
+		}
+	}
+
+	private static void resetFlags() {
+		recording = false;
+		running = false;
+		applying = false;
+		ClipRing.active = false;
+	}
+
+	/** The runtime of the running server, on its thread; null for any other server, thread or time. */
+	@Nullable
+	public static FateRuntime of(@Nullable MinecraftServer server) {
+		FateRuntime runtime = current;
+		return runtime != null && runtime.server == server && server.isSameThread() && server.isRunning() ? runtime : null;
+	}
+
+	/** For the hooks, which already know their thread. */
+	@Nullable
+	public static FateRuntime current() {
+		return current;
+	}
+
+	// ---- registries
+
+	public static void registerNodeKind(ResourceLocation kind, NodeHandler handler) {
+		if (KINDS.putIfAbsent(kind, handler) != null) {
+			throw new IllegalStateException("The fate node kind " + kind + " is registered already");
+		}
+	}
+
+	public static void registerAttachmentHandler(ResourceLocation attachment, NodeHandler handler) {
+		if (ATTACHMENT_HANDLERS.putIfAbsent(attachment, handler) != null) {
+			throw new IllegalStateException("The fate handler of the attachment " + attachment + " is registered already");
+		}
+	}
+
+	public static void registerCauseVisual(ResourceLocation cause, CauseVisual visual) {
+		VISUALS.put(cause, visual);
+	}
+
+	public static void denyModData(String pattern) {
+		if (!ADDON_MOD_DATA_DENY.contains(pattern)) {
+			ADDON_MOD_DATA_DENY.add(pattern);
+		}
+	}
+
+	public static void setPresenter(@Nullable FateMomentPresenter shown) {
+		presenter = shown;
+	}
+
+	/** For a game test, which has only the core's own attachments to work with: the ones to take; null for the rules. */
+	public static void setModDataFilterForTest(@Nullable Predicate<String> taken) {
+		modDataFilterForTest = taken;
+	}
+
+	/** Whether a data attachment is recorded and set key by key: not denied by the core, an add-on or the server. */
+	static boolean patchesModData(String attachment) {
+		Predicate<String> forTest = modDataFilterForTest;
+		if (forTest != null) {
+			return forTest.test(attachment);
+		}
+		return !HistorySettings.matches(BUILT_IN_MOD_DATA_DENY, attachment)
+				&& !HistorySettings.matches(ADDON_MOD_DATA_DENY, attachment)
+				&& !HistorySettings.matches(HistorySettings.fateModDataDenyList(), attachment);
+	}
+
+	// ---- recordings and sessions
+
+	public LedgerRecording record(LedgerRequest request) {
+		LedgerRecordingImpl opened = new LedgerRecordingImpl(this, request);
+		recordings.add(opened);
+		refreshFlags();
+		return opened;
+	}
+
+	public LedgerSession apply(Ledger ledger, ApplyRequest request) {
+		LedgerSessionImpl session = new LedgerSessionImpl(this, ledger, request);
+		sessions.add(session);
+		refreshFlags();
+		return session;
+	}
+
+	void closed(LedgerRecordingImpl closed) {
+		recordings.remove(closed);
+		refreshFlags();
+	}
+
+	public List<LedgerSession> sessions() {
+		return List.copyOf(sessions);
+	}
+
+	public List<LedgerRecording> recordings() {
+		return List.copyOf(recordings);
+	}
+
+	void refreshFlags() {
+		boolean takes = false;
+		boolean clips = false;
+		for (LedgerRecordingImpl open : recordings) {
+			takes |= open.takes();
+			clips |= open.takes() && open.detail() == LedgerRecording.Detail.FULL;
+		}
+		recording = takes;
+		if (ClipRing.active && !clips) {
+			ring.clear();
+		}
+		ClipRing.active = clips;
+		if (!takes) {
+			looks.clear();
+		}
+		boolean due = false;
+		for (LedgerSessionImpl session : sessions) {
+			due |= session.running();
+		}
+		running = due;
+	}
+
+	long gameTime() {
+		return server.overworld().getGameTime();
+	}
+
+	int ticks() {
+		return ticks;
+	}
+
+	/** From the tracker's hook. */
+	public void clipPacket(Entity entity, net.minecraft.network.protocol.Packet<?> packet) {
+		ring.packet(entity, packet);
+	}
+
+	public long bytes() {
+		long bytes = ring.bytes();
+		for (LedgerRecordingImpl open : recordings) {
+			bytes += open.bytes();
+		}
+		return bytes;
+	}
+
+	// ---- what the hooks pass on
+
+	/** A node for every recording that follows the subject. */
+	void record(LivingEntity subject, FateNode node, boolean wantsClip) {
+		for (LedgerRecordingImpl open : recordings) {
+			if (open.takes() && open.follows(subject)) {
+				open.add(node, wantsClip ? subject : null);
+			}
+		}
+	}
+
+	/** A typed node of an add-on, for a subject that may not be at hand. */
+	public boolean recordTyped(FateNode node) {
+		boolean taken = false;
+		Entity subject = find(node.subject());
+		LivingEntity living = subject instanceof LivingEntity found ? found : null;
+		for (LedgerRecordingImpl open : recordings) {
+			if (open.takes() && (living == null || open.follows(living))) {
+				// a death or a large injury written by an add-on gets its clip like one the hooks saw
+				open.add(node, living);
+				taken = true;
+			}
+		}
+		return taken;
+	}
+
+	/** A subject died, and not by a node: his fate in every running session is over. */
+	void diedForReal(LivingEntity subject) {
+		for (LedgerSessionImpl session : sessions) {
+			session.diedForReal(subject.getUUID());
+		}
+	}
+
+	/** A node came due: it is part of what this loop records, as itself. */
+	void reapplied(LivingEntity subject, FateNode node) {
+		for (LedgerRecordingImpl open : recordings) {
+			if (open.takes() && open.follows(subject)) {
+				open.reapplied(node);
+			}
+		}
+	}
+
+	/** A whole-world session's rewind landed: the recordings on it start again from here. */
+	public void landed(HistorySession session) {
+		for (LedgerRecordingImpl open : recordings) {
+			if (open.reach() == session) {
+				open.restart();
+			}
+		}
+	}
+
+	/** A whole-world session ended: a recording that kept to its reach has none any more. */
+	public void sessionClosed(HistorySession session) {
+		for (LedgerRecordingImpl open : List.copyOf(recordings)) {
+			if (open.reach() == session) {
+				open.close();
+			}
+		}
+	}
+
+	/** The player or the creature, wherever it is in memory. */
+	@Nullable
+	Entity find(UUID uuid) {
+		ServerPlayer player = server.getPlayerList().getPlayer(uuid);
+		if (player != null) {
+			return player;
+		}
+		for (ServerLevel level : server.getAllLevels()) {
+			Entity entity = level.getEntity(uuid);
+			if (entity != null) {
+				return entity;
+			}
+		}
+		return null;
+	}
+
+	static boolean isRealPlayer(Entity entity) {
+		return entity instanceof ServerPlayer && !(entity instanceof FakePlayer);
+	}
+
+	// ---- the tick's end
+
+	public void tickEnd() {
+		ticks++;
+		if (recording) {
+			for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+				if (isRealPlayer(player)) {
+					try {
+						looks.computeIfAbsent(player.getUUID(), uuid -> new PlayerLook()).look(this, player, ticks);
+					}
+					catch (RuntimeException exception) {
+						LOGGER.error("Fate ledger: the look at {} failed", player.getGameProfile().getName(), exception);
+					}
+				}
+			}
+			if (ticks % 200 == 0) {
+				looks.keySet().removeIf(uuid -> server.getPlayerList().getPlayer(uuid) == null);
+			}
+			ring.tick();
+			keepToCap();
+		}
+		if (!sessions.isEmpty()) {
+			long now = gameTime();
+			for (LedgerSessionImpl session : List.copyOf(sessions)) {
+				session.tick(now);
+			}
+			if (sessions.removeIf(session -> !session.running())) {
+				refreshFlags();
+			}
+		}
+	}
+
+	// detail goes first, then the recording stops; the rewind is not this cap's business
+	private void keepToCap() {
+		long cap = HistorySettings.fateMaxBytes();
+		if (bytes() <= cap) {
+			return;
+		}
+		for (LedgerRecordingImpl open : recordings) {
+			if (open.detail() == LedgerRecording.Detail.FULL) {
+				open.dropClips();
+			}
+		}
+		refreshFlags();
+		if (bytes() <= cap) {
+			return;
+		}
+		for (LedgerRecordingImpl open : recordings) {
+			open.stop();
+		}
+		refreshFlags();
+	}
+
+	public void serverStopping() {
+		for (LedgerSessionImpl session : List.copyOf(sessions)) {
+			session.end(ResourceLocation.fromNamespaceAndPath("jojo_ripples", "server_stopping"));
+		}
+		for (LedgerRecordingImpl open : List.copyOf(recordings)) {
+			open.close();
+		}
+		sessions.clear();
+		refreshFlags();
+	}
+}

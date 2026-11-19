@@ -1,0 +1,385 @@
+package rotp.core.subsystems.fate;
+
+import java.util.List;
+import java.util.Optional;
+
+import javax.annotation.Nullable;
+
+import org.slf4j.Logger;
+
+import com.mojang.logging.LogUtils;
+
+import rotp.core.api.fate.CauseVisual;
+import rotp.core.api.fate.FateCause;
+import rotp.core.api.fate.FateKinds;
+import rotp.core.api.fate.FateLedger;
+import rotp.core.api.fate.FateNode;
+import rotp.core.api.fate.NodeHandler;
+import rotp.core.mixin.fate.AttachmentHolderFateAccessor;
+import rotp.core.powersystem.PowerClass;
+import rotp.core.powersystem.standpower.StandAwakening;
+import rotp.core.powersystem.standpower.StandInstance;
+import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.subsystems.history.apply.AttachmentRestore;
+import rotp.core.subsystems.uniqueness.StandUniqueness;
+
+import net.minecraft.core.Holder;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtOps;
+import net.minecraft.nbt.Tag;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.damagesource.DamageType;
+import net.minecraft.world.effect.MobEffect;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.food.FoodProperties;
+import net.minecraft.world.item.ItemStack;
+import net.neoforged.neoforge.attachment.AttachmentType;
+import net.neoforged.neoforge.registries.NeoForgeRegistries;
+
+/**
+ * Brings a node about on its subject. A qualitative node forces its result. A quantitative node moves the amount
+ * toward the recorded one in the recorded direction only: an injury never heals, help never hurts, and what was used
+ * up is taken only as far as the subject has it, so nothing is created and nothing is owed.
+ */
+final class FateApplier {
+	private static final Logger LOGGER = LogUtils.getLogger();
+
+	private FateApplier() {}
+
+	static void bringAbout(FateRuntime runtime, LivingEntity subject, FateNode node) {
+		boolean outer = FateRuntime.applying;
+		FateRuntime.applying = true;
+		try {
+			apply(subject, node);
+			FateCause cause = node.cause();
+			ResourceLocation key = cause.visualKey();
+			CauseVisual visual = key != null ? FateRuntime.VISUALS.get(key) : null;
+			if (visual != null) {
+				visual.show(subject, node);
+			}
+		}
+		finally {
+			FateRuntime.applying = outer;
+		}
+		runtime.reapplied(subject, node);
+	}
+
+	private static void apply(LivingEntity subject, FateNode node) {
+		ResourceLocation kind = node.kind();
+		CompoundTag payload = node.payload();
+		if (kind.equals(FateKinds.DEATH)) {
+			kill(subject, node);
+		}
+		else if (kind.equals(FateKinds.INJURY)) {
+			injure(subject, node);
+		}
+		else if (kind.equals(FateKinds.HELP)) {
+			float target = Math.min(subject.getMaxHealth(), scaled(subject, payload));
+			if (subject.getHealth() < target) {
+				subject.setHealth(target);
+			}
+		}
+		else if (kind.equals(FateKinds.EFFECT_GAINED)) {
+			Holder<MobEffect> effect = effect(payload);
+			if (effect != null) {
+				Entity giver = node.cause().attacker() != null ? find(subject, node.cause()) : null;
+				subject.addEffect(new MobEffectInstance(effect, payload.getInt("Duration"), payload.getInt("Amplifier"),
+						payload.getBoolean("Ambient"), payload.getBoolean("Visible"), payload.getBoolean("ShowIcon")), giver);
+			}
+		}
+		else if (kind.equals(FateKinds.EFFECT_LOST)) {
+			Holder<MobEffect> effect = effect(payload);
+			if (effect != null) {
+				subject.removeEffect(effect);
+			}
+		}
+		else if (kind.equals(FateKinds.STAND_CHANGE)) {
+			Optional<StandInstance> stand = payload.contains("Stand")
+					? StandInstance.CODEC.parse(NbtOps.INSTANCE, payload.get("Stand")).result() : Optional.empty();
+			// fate is not a grant: the rule against two holders does not veto it
+			try (StandUniqueness.OverrideScope scope = StandUniqueness.override()) {
+				PowerClass.STAND.attachGet(subject).setStandInstance(stand);
+			}
+		}
+		else if (kind.equals(FateKinds.STAND_AWAKENING)) {
+			StandPower power = StandPower.get(subject);
+			if (power != null) {
+				power.userStandAwakeningState.setStage(subject,
+						StandAwakening.AwakeningStage.valueOf(payload.getString("Stage")));
+			}
+		}
+		else if (kind.equals(FateKinds.CONVERSION)) {
+			convert(subject, payload);
+		}
+		else if (kind.equals(FateKinds.MOD_DATA)) {
+			modData(subject, node);
+		}
+		else if (kind.equals(FateKinds.EQUIPMENT) || kind.equals(FateKinds.ITEMS_USED) || kind.equals(FateKinds.DURABILITY)
+				|| kind.equals(FateKinds.EXPERIENCE_SPENT)) {
+			if (subject instanceof ServerPlayer player) {
+				PlayerNodes.apply(player, kind, payload);
+			}
+		}
+		else {
+			NodeHandler handler = FateRuntime.KINDS.get(kind);
+			if (handler == null) {
+				LOGGER.warn("Fate ledger: no handler is registered for the node kind {}; its node is dropped", kind);
+				return;
+			}
+			handler.apply(subject, node);
+		}
+	}
+
+	// ---- death and injury
+
+	private static void kill(LivingEntity subject, FateNode node) {
+		ServerLevel level = (ServerLevel) subject.level();
+		Holder<DamageType> type = level.registryAccess().registryOrThrow(Registries.DAMAGE_TYPE)
+				.getHolderOrThrow(FateLedger.FATE_DAMAGE);
+		FateDamageSource source = new FateDamageSource(type, find(subject, node.cause()), node);
+		subject.hurt(source, Float.MAX_VALUE);
+		if (subject.isAlive()) {
+			// a defence nobody told about fate stood in the way; the recorded result is a death
+			subject.setHealth(0.0F);
+			subject.die(source);
+		}
+	}
+
+	private static void injure(LivingEntity subject, FateNode node) {
+		CompoundTag payload = node.payload();
+		float target = Math.max(1.0F, scaled(subject, payload));
+		boolean lowered = false;
+		if (subject.getHealth() > target) {
+			subject.setHealth(target);
+			lowered = true;
+		}
+		if (payload.contains("AbsorptionAfter") && subject.getAbsorptionAmount() > payload.getFloat("AbsorptionAfter")) {
+			subject.setAbsorptionAmount(payload.getFloat("AbsorptionAfter"));
+			lowered = true;
+		}
+		// the cause comes again with the result: the hurt of its damage type, and its blame if the attacker is there
+		ServerLevel level = (ServerLevel) subject.level();
+		Entity attacker = find(subject, node.cause());
+		level.broadcastDamageEvent(subject, pictureSource(level, node.cause()));
+		if (lowered && attacker instanceof LivingEntity living && living != subject) {
+			subject.setLastHurtByMob(living);
+		}
+	}
+
+	// the recorded health as a share of his maximum then, on his maximum now
+	private static float scaled(LivingEntity subject, CompoundTag payload) {
+		float recorded = payload.getFloat("HealthAfter");
+		float recordedMax = payload.getFloat("MaxHealth");
+		float max = subject.getMaxHealth();
+		return recordedMax > 0.0F && Math.abs(recordedMax - max) > 1.0E-4F ? recorded / recordedMax * max : recorded;
+	}
+
+	// a source of the recorded damage type that blames nobody, for the hurt animation and its sound only
+	private static DamageSource pictureSource(ServerLevel level, FateCause cause) {
+		if (cause.damageType() != null) {
+			Optional<Holder.Reference<DamageType>> type = level.registryAccess().registryOrThrow(Registries.DAMAGE_TYPE)
+					.getHolder(ResourceKey.create(Registries.DAMAGE_TYPE, cause.damageType()));
+			if (type.isPresent()) {
+				return new DamageSource(type.get());
+			}
+		}
+		return level.damageSources().generic();
+	}
+
+	@Nullable
+	private static Entity find(LivingEntity subject, FateCause cause) {
+		return cause.attacker() != null ? ((ServerLevel) subject.level()).getEntity(cause.attacker()) : null;
+	}
+
+	@Nullable
+	private static Holder<MobEffect> effect(CompoundTag payload) {
+		ResourceLocation id = ResourceLocation.tryParse(payload.getString("Effect"));
+		return id != null ? BuiltInRegistries.MOB_EFFECT.getHolder(id).orElse(null) : null;
+	}
+
+	// ---- creatures
+
+	@SuppressWarnings("unchecked")
+	private static void convert(LivingEntity subject, CompoundTag payload) {
+		ResourceLocation from = ResourceLocation.tryParse(payload.getString("From"));
+		ResourceLocation to = ResourceLocation.tryParse(payload.getString("To"));
+		if (!(subject instanceof Mob mob) || from == null || to == null
+				|| !from.equals(BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()))) {
+			return;
+		}
+		Optional<EntityType<?>> type = BuiltInRegistries.ENTITY_TYPE.getOptional(to);
+		if (type.isPresent()) {
+			mob.convertTo((EntityType<? extends Mob>) type.get(), true);
+		}
+	}
+
+	// ---- mod data
+
+	private static void modData(LivingEntity subject, FateNode node) {
+		CompoundTag payload = node.payload();
+		String id = payload.getString("Attachment");
+		ResourceLocation key = ResourceLocation.tryParse(id);
+		if (key == null) {
+			return;
+		}
+		NodeHandler handler = FateRuntime.ATTACHMENT_HANDLERS.get(key);
+		if (handler != null) {
+			handler.apply(subject, node);
+			return;
+		}
+		AttachmentType<?> type = NeoForgeRegistries.ATTACHMENT_TYPES.get(key);
+		if (type == null || !FateRuntime.patchesModData(id)) {
+			return;
+		}
+		// only the keys the record changed are set: what the subject did with the rest since is his own
+		CompoundTag all = subject.serializeAttachments(subject.registryAccess());
+		Tag patched = ModDataDiff.patch(all != null ? all.get(id) : null, payload.getCompound("Set"),
+				payload.getList("Removed", Tag.TAG_STRING));
+		if (patched == null) {
+			subject.removeData(type);
+			return;
+		}
+		CompoundTag one = new CompoundTag();
+		one.put(id, patched);
+		((AttachmentHolderFateAccessor) subject).jojo_ripples$deserializeAttachments(subject.registryAccess(), one);
+		AttachmentRestore.sync(subject, List.of(id));
+	}
+
+	/** What a player's own nodes do to his items, his equipment and his experience. */
+	static final class PlayerNodes {
+		private PlayerNodes() {}
+
+		static void apply(ServerPlayer player, ResourceLocation kind, CompoundTag payload) {
+			if (kind.equals(FateKinds.EXPERIENCE_SPENT)) {
+				int levels = Math.min(payload.getInt("Levels"), player.experienceLevel);
+				if (levels > 0) {
+					player.giveExperienceLevels(-levels);
+				}
+			}
+			else if (kind.equals(FateKinds.DURABILITY)) {
+				wear(player, payload);
+			}
+			else if (kind.equals(FateKinds.ITEMS_USED)) {
+				useUp(player, payload);
+			}
+			else {
+				equip(player, payload);
+			}
+		}
+
+		// the damage is put on the item he has in that place now, if it is of the same kind; a break is a node of its own
+		private static void wear(ServerPlayer player, CompoundTag payload) {
+			EquipmentSlot slot = slot(payload.getString("Role"));
+			ItemStack stack = slot != null ? player.getItemBySlot(slot) : ItemStack.EMPTY;
+			if (!stack.isEmpty() && stack.isDamageableItem()
+					&& BuiltInRegistries.ITEM.getKey(stack.getItem()).toString().equals(payload.getString("Item"))) {
+				stack.setDamageValue(Math.min(stack.getMaxDamage() - 1, stack.getDamageValue() + payload.getInt("Damage")));
+			}
+		}
+
+		private static void useUp(ServerPlayer player, CompoundTag payload) {
+			ItemStack recorded = ItemStack.parseOptional(player.registryAccess(), payload.getCompound("Item"));
+			int left = payload.getInt("Count");
+			if (recorded.isEmpty() || left <= 0) {
+				return;
+			}
+			boolean dropped = "dropped".equals(payload.getString("How"));
+			Inventory inventory = player.getInventory();
+			int taken = 0;
+			// the same item with the same data first, then any of its kind
+			for (int pass = 0; pass < 2 && left > 0; pass++) {
+				for (int index = 0; index < inventory.getContainerSize() && left > 0; index++) {
+					ItemStack stack = inventory.getItem(index);
+					boolean matches = pass == 0 ? PlayerLook.sameIgnoringWear(stack, recorded) : stack.is(recorded.getItem());
+					if (stack.isEmpty() || !matches) {
+						continue;
+					}
+					int take = Math.min(left, stack.getCount());
+					ItemStack part = stack.split(take);
+					left -= take;
+					taken += take;
+					if (dropped) {
+						player.drop(part, false, false);
+					}
+				}
+			}
+			if (!dropped && taken > 0) {
+				FoodProperties food = recorded.getFoodProperties(player);
+				if (food != null) {
+					for (int eaten = 0; eaten < taken; eaten++) {
+						player.getFoodData().eat(food);
+					}
+				}
+			}
+			inventory.setChanged();
+		}
+
+		// nothing is created: an item is put on only out of his own inventory, and one taken off goes back into it
+		private static void equip(ServerPlayer player, CompoundTag payload) {
+			EquipmentSlot slot = slot(payload.getString("Slot"));
+			ItemStack recorded = ItemStack.parseOptional(player.registryAccess(), payload.getCompound("Item"));
+			if (slot == null || recorded.isEmpty()) {
+				return;
+			}
+			ItemStack worn = player.getItemBySlot(slot);
+			switch (payload.getString("Change")) {
+				case "taken_off" -> {
+					if (worn.is(recorded.getItem())) {
+						player.setItemSlot(slot, ItemStack.EMPTY);
+						player.getInventory().placeItemBackInInventory(worn);
+					}
+				}
+				case "broken" -> {
+					if (worn.is(recorded.getItem())) {
+						worn.shrink(1);
+						player.onEquippedItemBroken(recorded.getItem(), slot);
+					}
+				}
+				default -> {
+					if (worn.is(recorded.getItem())) {
+						return;
+					}
+					Inventory inventory = player.getInventory();
+					for (int pass = 0; pass < 2; pass++) {
+						for (int index = 0; index < inventory.items.size(); index++) {
+							ItemStack stack = inventory.items.get(index);
+							boolean matches = pass == 0 ? PlayerLook.sameIgnoringWear(stack, recorded)
+									: stack.is(recorded.getItem());
+							if (stack.isEmpty() || !matches) {
+								continue;
+							}
+							inventory.items.set(index, ItemStack.EMPTY);
+							player.setItemSlot(slot, stack);
+							if (!worn.isEmpty()) {
+								inventory.placeItemBackInInventory(worn);
+							}
+							return;
+						}
+					}
+				}
+			}
+		}
+
+		@Nullable
+		private static EquipmentSlot slot(String name) {
+			for (EquipmentSlot slot : EquipmentSlot.values()) {
+				if (slot.getName().equals(name)) {
+					return slot;
+				}
+			}
+			return null;
+		}
+	}
+}

@@ -1,0 +1,143 @@
+package rotp.core.api.fate;
+
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.UUID;
+
+import javax.annotation.Nullable;
+
+import rotp.core.subsystems.fate.FateRuntime;
+
+import net.minecraft.core.registries.Registries;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.tags.TagKey;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.damagesource.DamageType;
+import net.minecraft.world.entity.EntityType;
+
+/**
+ * The core's fate ledger: the fate that a rewind leaves behind. From a landing on, a recording keeps what befell
+ * creatures and players as change nodes, each at its offset and with its cause. After a rewind to that landing the
+ * ledger is applied: each node comes due at its offset and its result is brought about again, wherever its subject is
+ * and whatever he does meanwhile. Nothing else recurs: no tracks, and nothing of the environment.
+ *
+ * <p>It is not the foreseen fate of Epitaph or Made in Heaven: those walk bodies along tracks, this one only settles
+ * results.</p>
+ *
+ * <ul>
+ * <li>Qualitative nodes force their result: a death, an effect gained or lost, a Stand change, equipment put on, taken
+ * off or broken, a creature's conversion, an add-on's own state ({@link #registerNodeKind}).</li>
+ * <li>Quantitative nodes move an amount toward the recorded one, in the recorded direction only: an injury lowers
+ * health to the recorded value and never raises it, help raises it and never lowers it, items, wear and levels are
+ * taken only as far as the subject has them, and another mod's data gets only the keys the record changed.</li>
+ * <li>A node of a subject who is exempt, who died for real since the landing or who does not exist in this loop is
+ * void. A node of a subject frozen in a time stop comes due at his release; one of an offline player at his login,
+ * while the span lasts.</li>
+ * <li>A node never deals damage anybody could answer with a rewind: a fated death is dealt by {@link #FATE_DAMAGE},
+ * and an injury sets the health directly.</li>
+ * </ul>
+ *
+ * <p>A ledger lives in memory and in this server process only. With none recorded and none applied every hook costs
+ * the read of one flag. Every method must be called on the server thread. Advertised as
+ * {@link rotp.core.api.RotpAddonApi#FEATURE_FATE_LEDGER_V1}.</p>
+ */
+public final class FateLedger {
+	/** The damage type of a fated death. An ability that answers deaths or hits must let it pass: see {@link #isFate}. */
+	public static final ResourceKey<DamageType> FATE_DAMAGE = ResourceKey.create(Registries.DAMAGE_TYPE,
+			ResourceLocation.fromNamespaceAndPath("jojo_ripples", "fate"));
+	/** Entity types that are never a ledger's subject (an add-on's guardian that only stands for a Stand). */
+	public static final TagKey<EntityType<?>> EXEMPT = TagKey.create(Registries.ENTITY_TYPE,
+			ResourceLocation.fromNamespaceAndPath("jojo_ripples", "fate_exempt"));
+
+	private FateLedger() {}
+
+	/**
+	 * Starts a recording at a landing, which is now: right after the commit of the rewind that landed, in its safe
+	 * point. Empty if the server is not running or this is not its thread.
+	 */
+	public static Optional<LedgerRecording> record(MinecraftServer server, LedgerRequest request) {
+		Objects.requireNonNull(request, "request");
+		FateRuntime runtime = FateRuntime.of(server);
+		return runtime != null ? Optional.of(runtime.record(request)) : Optional.empty();
+	}
+
+	/**
+	 * Brings a ledger about from now on: call it right after the commit of the rewind to the ledger's landing. The
+	 * order at a detonation is {@link LedgerRecording#cut()}, the rewind, then this.
+	 */
+	public static Optional<LedgerSession> apply(MinecraftServer server, Ledger ledger, ApplyRequest request) {
+		Objects.requireNonNull(ledger, "ledger");
+		Objects.requireNonNull(request, "request");
+		FateRuntime runtime = FateRuntime.of(server);
+		return runtime != null ? Optional.of(runtime.apply(ledger, request)) : Optional.empty();
+	}
+
+	/** The sessions that are coming due. */
+	public static List<LedgerSession> sessions(MinecraftServer server) {
+		FateRuntime runtime = FateRuntime.of(server);
+		return runtime != null ? runtime.sessions() : List.of();
+	}
+
+	/**
+	 * Records a node of an add-on's own kind in every open recording that follows the subject: a state its ability put
+	 * on somebody (Heaven's Door's book, an acceleration's start). The kind needs a handler ({@link #registerNodeKind}).
+	 * Also the way to write a node of a core kind the hooks cannot see: a death that was held and never happened.
+	 *
+	 * @return whether a recording took it
+	 */
+	public static boolean node(MinecraftServer server, ResourceLocation kind, UUID subject, CompoundTag payload,
+			@Nullable FateCause cause) {
+		FateRuntime runtime = FateRuntime.of(server);
+		return runtime != null && runtime.recordTyped(new FateNode(kind, subject, 0, payload, cause, null));
+	}
+
+	/** The handler that brings nodes of an add-on's kind about. Register once, at mod setup. */
+	public static void registerNodeKind(ResourceLocation kind, NodeHandler handler) {
+		FateRuntime.registerNodeKind(Objects.requireNonNull(kind, "kind"), Objects.requireNonNull(handler, "handler"));
+	}
+
+	/**
+	 * Takes a data attachment out of the generic record: its changes on players are still recorded as
+	 * {@link FateKinds#MOD_DATA} nodes, and this handler brings them about in place of the core setting the changed
+	 * keys. For data that holds live state.
+	 */
+	public static void registerAttachmentHandler(ResourceLocation attachment, NodeHandler handler) {
+		FateRuntime.registerAttachmentHandler(Objects.requireNonNull(attachment, "attachment"),
+				Objects.requireNonNull(handler, "handler"));
+	}
+
+	/**
+	 * Keeps data attachments out of the ledger altogether: an id, or a prefix ending in "*". The mod family's own
+	 * namespaces ("jojo_ripples:*", "rotp_*") are kept out by the core already, unless a handler is registered.
+	 */
+	public static void denyModData(String pattern) {
+		FateRuntime.denyModData(Objects.requireNonNull(pattern, "pattern"));
+	}
+
+	/**
+	 * The picture of a cause: looked up by a node's {@link FateCause#visualKey()}, which is the visual it names, else
+	 * its ability, else its damage type.
+	 */
+	public static void registerCauseVisual(ResourceLocation cause, CauseVisual visual) {
+		FateRuntime.registerCauseVisual(Objects.requireNonNull(cause, "cause"), Objects.requireNonNull(visual, "visual"));
+	}
+
+	/** Who shows a remembered moment's phantom; the core's phantom pipeline sets itself here. */
+	public static void setMomentPresenter(@Nullable FateMomentPresenter presenter) {
+		FateRuntime.setPresenter(presenter);
+	}
+
+	/** Whether damage is fate's own: nothing may answer it with a trigger, a counter or a rewind. */
+	public static boolean isFate(DamageSource source) {
+		return source.is(FATE_DAMAGE);
+	}
+
+	/** Whether a node is being brought about right now: what happens meanwhile is fate's doing. */
+	public static boolean isApplying() {
+		return FateRuntime.applying;
+	}
+}

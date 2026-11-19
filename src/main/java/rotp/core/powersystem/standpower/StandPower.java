@@ -61,6 +61,7 @@ import rotp.core.powersystem.standpower.packet.TrStaminaPacket;
 import rotp.core.powersystem.standpower.type.StandType;
 import rotp.core.powersystem.standpower.type.StandTypePersistentData;
 import rotp.core.powersystem.standpower.type.SummonedStand;
+import rotp.core.subsystems.fate.FateRecorder;
 import rotp.core.subsystems.soul.SoulEntity;
 import rotp.core.subsystems.time.RateStepper;
 import rotp.core.subsystems.uniqueness.StandUniqueness;
@@ -230,6 +231,10 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 				applyNewStandDefaults();
 			}
 			PacketDistributor.sendToPlayersTrackingEntityAndSelf(user, new TrPowerStandInstancePacket(user.getId(), this.standInstance));
+			if (change == StandChange.ORDINARY && standChanged) {
+				// a Stand gained, lost or changed is a node of an open fate ledger
+				FateRecorder.standChanged(user, this.standInstance);
+			}
 			if (user instanceof ServerPlayer holder) {
 				// server-wide taken count for standArrowMode
 				StandUtil.trackTakenStand(holder, newStand);

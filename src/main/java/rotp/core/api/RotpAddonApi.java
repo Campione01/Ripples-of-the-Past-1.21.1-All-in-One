@@ -440,6 +440,27 @@ public final class RotpAddonApi {
 	public static final String FEATURE_WORLD_HISTORY_V1 =
 			"world_history_v1";
 
+	/**
+	 * The world-history service's checkpoint chain (rotp.core.api.history.WorldHistory#openChain, ChainRequest,
+	 * ChainSession): a whole-world mark every step, so that an ability can put the world back a fixed time with no mark
+	 * set beforehand; the checkpoint a rewind lands on is handed over as a whole-world session. Also the range that is
+	 * recorded as well as rewound: under WholeWorldRequest.Range.NEAR_PLAYERS a chunk first seen after the mark goes
+	 * back to its state at first sight.
+	 */
+	public static final String FEATURE_HISTORY_CHAIN_V1 =
+			"history_chain_v1";
+
+	/**
+	 * The fate ledger (rotp.core.api.fate.FateLedger): from a landing on, what befell creatures and players is recorded
+	 * as change nodes with their causes (LedgerRecording), and after a rewind to that landing each node comes due at its
+	 * offset (FateLedger#apply, LedgerSession) while everybody acts freely. Qualitative nodes force their result,
+	 * quantitative ones move an amount in the recorded direction only. An add-on adds node kinds of its own
+	 * (registerNodeKind, node), settles a set of nodes itself (Ledger#builder), and gives a cause its picture
+	 * (registerCauseVisual). A fated death is dealt by the damage type jojo_ripples:fate (FateLedger#isFate).
+	 */
+	public static final String FEATURE_FATE_LEDGER_V1 =
+			"fate_ledger_v1";
+
 	public static final Set<String> FEATURES = Set.of(
 			FEATURE_ABILITY_RESOURCE_NAMESPACE_V1,
 			FEATURE_STAND_VISUAL_CONTEXT_V1,
@@ -541,7 +562,9 @@ public final class RotpAddonApi {
 			FEATURE_STAND_ABILITY_FATIGUE_V1,
 			FEATURE_DAILY_CLOCK_V1,
 			FEATURE_STAND_NULLIFICATION_V1,
-			FEATURE_WORLD_HISTORY_V1);
+			FEATURE_WORLD_HISTORY_V1,
+			FEATURE_HISTORY_CHAIN_V1,
+			FEATURE_FATE_LEDGER_V1);
 
 	private RotpAddonApi() {}
 
