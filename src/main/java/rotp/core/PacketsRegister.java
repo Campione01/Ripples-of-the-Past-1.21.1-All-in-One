@@ -155,7 +155,8 @@ public class PacketsRegister {
 	// 18: the synced special_action registry has jojo_pose; serverbound clmaptable, clmapdata (explorer map) and cljjpose
 	// (JoJo pose)
 	// 19: clientbound phantommoment (a recorded moment shown as a phantom)
-	public static final String NETWORK_PROTOCOL_VERSION = "19";
+	// 20: phantommoment carries its id and its source; clientbound phantomwithdraw takes moments back
+	public static final String NETWORK_PROTOCOL_VERSION = "20";
 
 	public static void register(RegisterPayloadHandlersEvent event) {
 		PayloadRegistrar registrar = event.registrar(NETWORK_PROTOCOL_VERSION);
@@ -299,6 +300,7 @@ public class PacketsRegister {
 		registerPacket(registrar, PayloadRegistrar::playToClient, new CDBlocksRestoredPacket.Handler(JojoMod.resLoc("restoreblocks")));
 		registerPacket(registrar, PayloadRegistrar::playToClient, new ItemBreakVisualsPacket.Handler(JojoMod.resLoc("itemparticle")));
 		registerPacket(registrar, PayloadRegistrar::playToClient, new rotp.core.network.s2c.PhantomMomentPayload.Handler(JojoMod.resLoc("phantommoment")));
+		registerPacket(registrar, PayloadRegistrar::playToClient, new rotp.core.network.s2c.PhantomWithdrawPayload.Handler(JojoMod.resLoc("phantomwithdraw")));
 	}
 
 	

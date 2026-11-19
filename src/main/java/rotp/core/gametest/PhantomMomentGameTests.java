@@ -25,6 +25,7 @@ import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.animal.Pig;
 import net.minecraft.world.level.Level;
@@ -37,10 +38,12 @@ import rotp.core.api.phantom.PhantomMoment;
 import rotp.core.api.phantom.PhantomMoments;
 import rotp.core.core.JojoMod;
 import rotp.core.network.s2c.PhantomMomentPayload;
+import rotp.core.network.s2c.PhantomWithdrawPayload;
 
 /**
  * The server half of rotp.core.api.phantom (R773, lane KC-FATE item PHANTOM): a moment's packets survive their bytes, and
- * PhantomMoments#show sends a moment to its viewer alone, whole, or refuses.
+ * PhantomMoments#show sends a moment to its viewer alone, whole, or refuses. A moment shown under an id and a source is
+ * taken back from that viewer by either (lane HISTORY).
  */
 @GameTestHolder(JojoMod.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -158,6 +161,55 @@ public final class PhantomMomentGameTests {
 		helper.succeed();
 	}
 
+	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
+	public static void aMomentIsTakenBackByItsIdOrItsSourceFromItsViewerAlone(GameTestHelper helper) {
+		ServerLevel level = helper.getLevel();
+		Recorded viewer = Recorded.make(helper, "phantom-taken-back");
+		Recorded other = Recorded.make(helper, "phantom-not-told");
+		Pig pig = pig(helper);
+		List<byte[]> ticks = List.of(PacketBytes.encode(clip(pig).get(0), level.registryAccess()));
+		PhantomMoment moment = new PhantomMoment(pig.getUUID(), level.dimension(), pig.position(), null, ticks, 0);
+		UUID id = UUID.randomUUID();
+		UUID source = UUID.randomUUID();
+		helper.assertTrue(PhantomMoments.show(viewer.player, moment, PhantomMoments.GOLD, 60, id, source)
+				&& PhantomMoments.show(viewer.player, moment, PhantomMoments.GOLD, 60), "show refused a whole moment");
+		helper.assertTrue(PhantomMoments.withdraw(viewer.player, id) && PhantomMoments.withdrawAll(viewer.player, source),
+				"a withdrawal refused a viewer who is there");
+		List<PhantomMomentPayload> shown = viewer.connection.payloads();
+		List<PhantomWithdrawPayload> taken = viewer.connection.withdrawals();
+		helper.assertTrue(shown.size() == 2 && taken.size() == 2 && other.connection.payloads().isEmpty()
+				&& other.connection.withdrawals().isEmpty(), "the viewer was sent " + shown.size() + " moments and " + taken.size()
+				+ " withdrawals, another player " + other.connection.withdrawals().size());
+		// What the client reads: the three payloads through their codecs.
+		RegistryFriendlyByteBuf buffer = new RegistryFriendlyByteBuf(Unpooled.buffer(), level.registryAccess());
+		PhantomMomentPayload named;
+		PhantomWithdrawPayload one;
+		PhantomWithdrawPayload all;
+		try {
+			PhantomMomentPayload.STREAM_CODEC.encode(buffer, shown.get(0));
+			PhantomWithdrawPayload.STREAM_CODEC.encode(buffer, taken.get(0));
+			PhantomWithdrawPayload.STREAM_CODEC.encode(buffer, taken.get(1));
+			named = PhantomMomentPayload.STREAM_CODEC.decode(buffer);
+			one = PhantomWithdrawPayload.STREAM_CODEC.decode(buffer);
+			all = PhantomWithdrawPayload.STREAM_CODEC.decode(buffer);
+			helper.assertTrue(buffer.readableBytes() == 0, "a payload left " + buffer.readableBytes() + " bytes unread");
+		}
+		finally {
+			buffer.release();
+		}
+		helper.assertTrue(named.id().equals(id) && named.source().equals(source) && named.leadTicks() == 60,
+				"the moment's id or source changed on the way: " + named.id() + ", " + named.source());
+		helper.assertTrue(one.id().equals(id) && !one.bySource() && all.id().equals(source) && all.bySource(),
+				"the withdrawals changed on the way: " + one + ", " + all);
+		helper.assertTrue(shown.get(1).source().equals(PhantomMoments.NO_SOURCE) && !shown.get(1).id().equals(id),
+				"a moment shown with no id got " + shown.get(1).id() + " under " + shown.get(1).source());
+		// A viewer who is gone is sent nothing.
+		viewer.player.setRemoved(Entity.RemovalReason.DISCARDED);
+		helper.assertTrue(!PhantomMoments.withdraw(viewer.player, id) && !PhantomMoments.withdrawAll(viewer.player, source)
+				&& viewer.connection.withdrawals().size() == 2, "a withdrawal was sent to a viewer who is gone");
+		helper.succeed();
+	}
+
 	/** A fake player whose connection keeps what the server sends it. Never added to the level. */
 	private record Recorded(FakePlayer player, RecordingConnection connection) {
 		static Recorded make(GameTestHelper helper, String name) {
@@ -183,6 +235,16 @@ public final class PhantomMomentGameTests {
 			for (Packet<?> packet : packets) {
 				if (packet instanceof ClientboundCustomPayloadPacket custom && custom.payload() instanceof PhantomMomentPayload moment) {
 					found.add(moment);
+				}
+			}
+			return found;
+		}
+
+		List<PhantomWithdrawPayload> withdrawals() {
+			List<PhantomWithdrawPayload> found = new ArrayList<>();
+			for (Packet<?> packet : packets) {
+				if (packet instanceof ClientboundCustomPayloadPacket custom && custom.payload() instanceof PhantomWithdrawPayload taken) {
+					found.add(taken);
 				}
 			}
 			return found;

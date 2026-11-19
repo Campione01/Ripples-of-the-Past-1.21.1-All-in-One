@@ -3,6 +3,7 @@ package rotp.core.client.phantom;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.UUID;
 
 import javax.annotation.Nullable;
 
@@ -38,7 +39,8 @@ import rotp.core.core.JojoMod;
  * {@link #MAX_SHOWN} at once, the nearest, each on its own clock. A moment appears at its recorded place its lead (the
  * client setting phantomMomentLeadTicks) before it comes due, plays its clip one tick a client tick, so that the moment
  * itself shows lead - momentTick ticks before the real one, holds its last pose, fades over the last
- * {@link #FADE_TICKS} ticks and is gone when it comes due. It is gone at once when the player leaves its level.
+ * {@link #FADE_TICKS} ticks and is gone when it comes due. It is gone at once when the player leaves its level, and
+ * when the server takes it back ({@link #withdraw}).
  * Applying a tick is King Crimson's frame applier on the moment's own clock: the clip's packets go through the game's own
  * handlers inside the core's flag, so that what they add, move and remove is a phantom of that moment.
  */
@@ -60,6 +62,8 @@ public final class PhantomMomentsClient {
 	/** One moment on the client: its clip, its look, its clock and its phantoms. */
 	static final class Shown {
 		final PhantomMoment moment;
+		final UUID id;
+		final UUID source;
 		final PhantomLook look;
 		final long appearAt;
 		final long dueAt;
@@ -67,8 +71,10 @@ public final class PhantomMomentsClient {
 		int cursor;
 		boolean resting;
 
-		private Shown(PhantomMoment moment, PhantomLook look, long appearAt, long dueAt, PhantomWorld world) {
+		private Shown(PhantomMoment moment, UUID id, UUID source, PhantomLook look, long appearAt, long dueAt, PhantomWorld world) {
 			this.moment = moment;
+			this.id = id;
+			this.source = source;
 			this.look = look;
 			this.appearAt = appearAt;
 			this.dueAt = dueAt;
@@ -82,7 +88,7 @@ public final class PhantomMomentsClient {
 	}
 
 	/** From the network handler, on the client thread. */
-	public static void accept(PhantomMoment moment, ResourceLocation look, int leadTicks) {
+	public static void accept(PhantomMoment moment, ResourceLocation look, int leadTicks, UUID id, UUID source) {
 		Minecraft minecraft = Minecraft.getInstance();
 		ClientLevel level = minecraft.level;
 		if (level == null || minecraft.player == null || !level.dimension().equals(moment.dimension()) || leadTicks < 1) {
@@ -92,7 +98,19 @@ public final class PhantomMomentsClient {
 				PhantomMoments.MAX_LEAD_TICKS);
 		long dueAt = clock + leadTicks;
 		long appearAt = clock + Math.max(0, leadTicks - lead);
-		MOMENTS.add(new Shown(moment, PhantomLook.get(look), appearAt, dueAt, new PhantomWorld(level, moment.profile())));
+		MOMENTS.add(new Shown(moment, id, source, PhantomLook.get(look), appearAt, dueAt, new PhantomWorld(level, moment.profile())));
+	}
+
+	/**
+	 * From the network handler, on the client thread: the server takes back the moment of this id, or every moment of
+	 * this source. It goes at once with its phantoms, waiting, playing or resting.
+	 */
+	public static void withdraw(UUID id, boolean bySource) {
+		for (Shown shown : List.copyOf(MOMENTS)) {
+			if ((bySource ? shown.source : shown.id).equals(id)) {
+				remove(shown);
+			}
+		}
 	}
 
 	/** How many moments this client holds now, shown or waiting. */

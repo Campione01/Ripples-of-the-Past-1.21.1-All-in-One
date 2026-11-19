@@ -1,7 +1,9 @@
 package rotp.core.gametest;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
@@ -36,6 +38,7 @@ import rotp.core.core.JojoMod;
 import rotp.core.core.JojoRegistries;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.network.s2c.PhantomMomentPayload;
+import rotp.core.network.s2c.PhantomWithdrawPayload;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandAwakening;
 import rotp.core.powersystem.standpower.StandPower;
@@ -163,6 +166,27 @@ public final class FateLedgerGameTests {
 
 	private static String key(Component message) {
 		return message.getContents() instanceof TranslatableContents text ? text.getKey() : message.getString();
+	}
+
+	// what the scene's players were sent of phantom moments, in order
+	private static List<PhantomMomentPayload> moments(WorldHistoryScene scene) {
+		List<PhantomMomentPayload> found = new ArrayList<>();
+		for (Packet<?> packet : scene.sentToPlayers) {
+			if (packet instanceof ClientboundCustomPayloadPacket custom && custom.payload() instanceof PhantomMomentPayload sent) {
+				found.add(sent);
+			}
+		}
+		return found;
+	}
+
+	private static List<PhantomWithdrawPayload> withdrawals(WorldHistoryScene scene) {
+		List<PhantomWithdrawPayload> found = new ArrayList<>();
+		for (Packet<?> packet : scene.sentToPlayers) {
+			if (packet instanceof ClientboundCustomPayloadPacket custom && custom.payload() instanceof PhantomWithdrawPayload taken) {
+				found.add(taken);
+			}
+		}
+		return found;
 	}
 
 	// ---- tests
@@ -731,6 +755,7 @@ public final class FateLedgerGameTests {
 						"each moment with a clip is sent to the one who remembers, in gold, three ticks before it: " + shown);
 				helper.assertTrue(shown.size() == 3 && fate.summary().shown() == 3,
 						"and nothing else, the small injury not: " + shown);
+				helper.assertTrue(withdrawals(scene).isEmpty(), "a moment that came is not taken back: " + withdrawals(scene));
 				helper.succeed();
 			});
 		});
@@ -1024,6 +1049,88 @@ public final class FateLedgerGameTests {
 				helper.assertTrue(conversion.size() == 1 && now.get(0).getUUID().equals(conversion.get(0).payload().getUUID("Outcome"))
 						&& nodes(again, now.get(0).getUUID(), FateKinds.INJURY).size() == 1,
 						"this loop's record names the creature of this loop: " + again.nodes());
+				helper.succeed();
+			});
+		});
+	}
+
+	// A fate that is ended by a cause takes back the moments it sent: its viewer's phantoms go at once, with one call
+	// for the whole session. A fate that sent nothing takes nothing back.
+	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "withdraw_end")
+	public static void theEndOfAFateTakesBackTheMomentsItSent(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		scene.floor(2);
+		Pig first = pig(helper, 3, 1);
+		Pig second = pig(helper, 1, 3);
+		ServerPlayer player = scene.player(2.5, 2.0, 3.5);
+		FateCause cause = FateCause.ofDamageType(ResourceLocation.withDefaultNamespace("explosion"), PRESS_ABILITY);
+		Ledger ledger = FateLedger.settled(scene.server, JojoMod.resLoc("gametest_fate_withdraw_end"), List.of(
+				SettledNode.death(first.getUUID(), 30, cause, true), SettledNode.death(second.getUUID(), 40, cause, true)));
+		scene.sentToPlayers.clear();
+		LedgerSession fate = apply(scene, ledger, ApplyRequest.plain().rememberedBy(player.getUUID()));
+		// its node has no clip, so it sends no moment
+		LedgerSession silent = apply(scene, ledger("withdraw_none").death(first.getUUID(), 50, cause).build(),
+				ApplyRequest.plain().rememberedBy(player.getUUID()));
+
+		helper.runAfterDelay(3, () -> {
+			List<PhantomMomentPayload> sent = moments(scene);
+			helper.assertTrue(sent.size() == 2 && sent.stream().allMatch(moment -> moment.source().equals(fate.id()))
+					&& !sent.get(0).id().equals(sent.get(1).id()),
+					"Fixture: two moments were sent, each under its own id, with the session as their source: " + sent.size());
+			helper.assertTrue(withdrawals(scene).isEmpty(), "nothing is taken back while the fate runs");
+			silent.end(OVER);
+			helper.assertTrue(withdrawals(scene).isEmpty(), "a fate that sent nothing takes nothing back");
+			fate.end(JojoMod.resLoc("gametest_recall"));
+			fate.end(JojoMod.resLoc("gametest_second_end"));
+			List<PhantomWithdrawPayload> back = withdrawals(scene);
+			helper.assertTrue(back.size() == 1 && back.get(0).bySource() && back.get(0).id().equals(fate.id()),
+					"the end takes every moment of the session back from its viewer, once: " + back);
+		});
+		helper.runAfterDelay(6, () -> {
+			helper.assertTrue(moments(scene).size() == 2 && withdrawals(scene).size() == 1 && first.isAlive(),
+					"after the end nothing more is sent");
+			helper.succeed();
+		});
+	}
+
+	// A subject who dies for real before his node, and one who is taken out of the fate, have their moments taken back
+	// at once, each by its id. The others' moments stay and their nodes come.
+	@GameTest(template = "empty", timeoutTicks = 80, batch = BATCH + "withdraw_subject")
+	public static void theMomentOfANodeThatWillNotComeIsTakenBack(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		scene.floor(2);
+		Pig dies = pig(helper, 3, 1);
+		Pig erased = pig(helper, 1, 3);
+		Pig fated = pig(helper, 3, 3);
+		ServerPlayer player = scene.player(2.5, 2.0, 2.5);
+		FateCause cause = FateCause.ofDamageType(ResourceLocation.withDefaultNamespace("explosion"), PRESS_ABILITY);
+		Ledger ledger = FateLedger.settled(scene.server, JojoMod.resLoc("gametest_fate_withdraw_subject"), List.of(
+				SettledNode.death(dies.getUUID(), 30, cause, true), SettledNode.death(erased.getUUID(), 30, cause, true),
+				SettledNode.death(fated.getUUID(), 30, cause, true)));
+		scene.sentToPlayers.clear();
+		LedgerSession fate = apply(scene, ledger, ApplyRequest.plain().rememberedBy(player.getUUID()));
+		Map<UUID, UUID> idOf = new HashMap<>();
+
+		helper.runAfterDelay(3, () -> {
+			for (PhantomMomentPayload sent : moments(scene)) {
+				idOf.put(sent.moment().subject(), sent.id());
+			}
+			helper.assertTrue(idOf.size() == 3 && withdrawals(scene).isEmpty(), "Fixture: three moments sent, none taken back: " + idOf);
+			dies.hurt(scene.level.damageSources().generic(), 100.0F);
+			List<PhantomWithdrawPayload> back = withdrawals(scene);
+			helper.assertTrue(dies.isDeadOrDying() && back.size() == 1 && !back.get(0).bySource()
+					&& back.get(0).id().equals(idOf.get(dies.getUUID())),
+					"a real death takes the dead one's moment back at once, by its id: " + back);
+			fate.exempt(erased.getUUID(), JojoMod.resLoc("gametest_erase"));
+			back = withdrawals(scene);
+			helper.assertTrue(back.size() == 2 && !back.get(1).bySource() && back.get(1).id().equals(idOf.get(erased.getUUID())),
+					"and so does taking a subject out of the fate: " + back);
+			scene.when(() -> !fate.running(), 45, "the fate has come due", () -> {
+				LedgerSummary summary = fate.summary();
+				helper.assertTrue(withdrawals(scene).size() == 2 && moments(scene).size() == 3,
+						"the third one's moment is not taken back, and nothing is sent twice: " + withdrawals(scene));
+				helper.assertTrue(fated.isDeadOrDying() && erased.isAlive() && summary.applied() == 1 && summary.voided() == 2,
+						"his node comes, the other two are void: " + summary);
 				helper.succeed();
 			});
 		});

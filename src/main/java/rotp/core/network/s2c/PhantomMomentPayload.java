@@ -22,8 +22,12 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 
-/** A recorded moment, its look and how many ticks from now it comes due, to the one player who is to see it. */
-public record PhantomMomentPayload(PhantomMoment moment, ResourceLocation look, int leadTicks) implements CustomPacketPayload {
+/**
+ * A recorded moment, its look and how many ticks from now it comes due, to the one player who is to see it; with the id
+ * and the source it can be taken back by (PhantomWithdrawPayload).
+ */
+public record PhantomMomentPayload(PhantomMoment moment, ResourceLocation look, int leadTicks, UUID id, UUID source)
+		implements CustomPacketPayload {
 	private static CustomPacketPayload.Type<PhantomMomentPayload> type;
 
 	public static class Handler implements PacketsRegister.PacketCodecHandler<PhantomMomentPayload> {
@@ -43,7 +47,7 @@ public record PhantomMomentPayload(PhantomMoment moment, ResourceLocation look, 
 
 		@Override
 		public void handle(PhantomMomentPayload payload, IPayloadContext context) {
-			PhantomMomentsClient.accept(payload.moment(), payload.look(), payload.leadTicks());
+			PhantomMomentsClient.accept(payload.moment(), payload.look(), payload.leadTicks(), payload.id(), payload.source());
 		}
 	}
 
@@ -70,6 +74,8 @@ public record PhantomMomentPayload(PhantomMoment moment, ResourceLocation look, 
 		buffer.writeVarInt(moment.momentTick());
 		buffer.writeResourceLocation(look);
 		buffer.writeVarInt(leadTicks);
+		UUIDUtil.STREAM_CODEC.encode(buffer, id);
+		UUIDUtil.STREAM_CODEC.encode(buffer, source);
 	}
 
 	private static PhantomMomentPayload decode(RegistryFriendlyByteBuf buffer) {
@@ -88,7 +94,10 @@ public record PhantomMomentPayload(PhantomMoment moment, ResourceLocation look, 
 		int momentTick = buffer.readVarInt();
 		ResourceLocation look = buffer.readResourceLocation();
 		int leadTicks = buffer.readVarInt();
-		return new PhantomMomentPayload(new PhantomMoment(subject, dimension, place, profile, ticks, momentTick), look, leadTicks);
+		UUID id = UUIDUtil.STREAM_CODEC.decode(buffer);
+		UUID source = UUIDUtil.STREAM_CODEC.decode(buffer);
+		return new PhantomMomentPayload(new PhantomMoment(subject, dimension, place, profile, ticks, momentTick), look, leadTicks,
+				id, source);
 	}
 
 	@Override

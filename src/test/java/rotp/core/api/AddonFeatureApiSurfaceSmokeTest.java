@@ -249,6 +249,10 @@ public final class AddonFeatureApiSurfaceSmokeTest {
 		for (Method method : new Method[] {
 				find(moments, "show", "net.minecraft.server.level.ServerPlayer", "rotp.core.api.phantom.PhantomMoment",
 						resourceLocation, int.class),
+				find(moments, "show", "net.minecraft.server.level.ServerPlayer", "rotp.core.api.phantom.PhantomMoment",
+						resourceLocation, int.class, java.util.UUID.class, java.util.UUID.class),
+				find(moments, "withdraw", "net.minecraft.server.level.ServerPlayer", java.util.UUID.class),
+				find(moments, "withdrawAll", "net.minecraft.server.level.ServerPlayer", java.util.UUID.class),
 				find(moments, "registerLook", resourceLocation),
 				find(bytes, "encode", "net.minecraft.network.protocol.Packet", "net.minecraft.core.RegistryAccess"),
 				find(bytes, "decode", byte[].class, "net.minecraft.core.RegistryAccess") }) {
@@ -257,6 +261,7 @@ public final class AddonFeatureApiSurfaceSmokeTest {
 		}
 		requirePublicStaticField(moments, "GOLD");
 		requirePublicStaticField(moments, "DEFAULT_LEAD_TICKS");
+		requirePublicStaticField(moments, "NO_SOURCE");
 
 		check(RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_HISTORY_CHAIN_V1),
 				"the world history's checkpoint chain is not advertised");
