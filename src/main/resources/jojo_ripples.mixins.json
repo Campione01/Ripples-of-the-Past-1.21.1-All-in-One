@@ -153,6 +153,7 @@
 	"history.SavedDataHistoryMixin",
 	"fate.TrackedEntityFateMixin",
 	"fate.LivingEntityFateMixin",
+	"fate.ServerPlayerFatedDeathMixin",
 	"fate.AttachmentHolderFateAccessor",
 
 	"RegistryDataLoaderLoaderMixin"

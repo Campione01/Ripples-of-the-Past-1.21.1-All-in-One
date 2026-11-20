@@ -438,6 +438,45 @@ public final class FateLedgerGameTests {
 		});
 	}
 
+	// A death that fate brings about is told to nobody in chat (owner, R773 G7); the one who dies is shown its cause once,
+	// on his death screen. A death of any other kind is announced as ever.
+	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "silent_deaths")
+	public static void aFatedDeathIsAnnouncedToNobodyInChat(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		scene.floor(2);
+		ServerPlayer fated = scene.player(1.5, 2.0, 2.5);
+		ServerPlayer plain = scene.player(3.5, 2.0, 3.5);
+		ServerPlayer watcher = scene.player(2.5, 2.0, 3.5);
+		for (ServerPlayer player : List.of(fated, plain, watcher)) {
+			player.setGameMode(GameType.SURVIVAL);
+		}
+		helper.assertTrue(scene.level.getGameRules().getBoolean(net.minecraft.world.level.GameRules.RULE_SHOWDEATHMESSAGES),
+				"Fixture: death messages are off in this world");
+		apply(scene, ledger("silent").death(fated.getUUID(), 2, null).build(), ApplyRequest.plain());
+		helper.runAfterDelay(5, () -> {
+			helper.assertTrue(!fated.isAlive(), "the fated death did not come due");
+			helper.assertTrue(deathChats(scene) == 0, "a fated death was announced in chat: " + deathChats(scene) + " lines");
+			long screens = scene.sentToPlayers.stream().filter(packet -> packet
+					instanceof net.minecraft.network.protocol.game.ClientboundPlayerCombatKillPacket kill
+					&& kill.playerId() == fated.getId() && isDeathMessage(kill.message())).count();
+			helper.assertTrue(screens == 1, "the dying player is not shown his death's cause once: " + screens);
+			plain.hurt(scene.level.damageSources().genericKill(), Float.MAX_VALUE);
+			helper.assertTrue(!plain.isAlive() && deathChats(scene) > 0, "a death that is not fate's was not announced");
+			helper.succeed();
+		});
+	}
+
+	private static long deathChats(WorldHistoryScene scene) {
+		return scene.sentToPlayers.stream().filter(packet -> packet
+				instanceof net.minecraft.network.protocol.game.ClientboundSystemChatPacket chat
+				&& isDeathMessage(chat.content())).count();
+	}
+
+	private static boolean isDeathMessage(Component message) {
+		return message.getContents() instanceof TranslatableContents translatable
+				&& translatable.getKey().startsWith("death.");
+	}
+
 	// A new detonation in a loop: the next ledger is this loop's record up to its cut, plus what the loop before had
 	// fated after that moment. A node that names an ability brings that cause's picture with it.
 	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "splice")
