@@ -23,6 +23,10 @@ public class EntityHandItemsAsInventory<T extends LivingEntity> implements Conta
 	}
 	
 	// Container stuff
+
+	protected boolean isSlotLocked(int slot) {
+		return false;
+	}
 	
 	@Override
 	public void clearContent() {
@@ -53,6 +57,7 @@ public class EntityHandItemsAsInventory<T extends LivingEntity> implements Conta
 
 	@Override
 	public ItemStack removeItem(int slot, int amount) {
+		if (isSlotLocked(slot)) return ItemStack.EMPTY;
 		InteractionHand hand = InteractionHand.values()[slot];
 		ItemStack item = entity.getItemInHand(hand);
 		ItemStack splitStack = !item.isEmpty() && amount > 0 ? item.split(amount) : ItemStack.EMPTY;
@@ -64,6 +69,7 @@ public class EntityHandItemsAsInventory<T extends LivingEntity> implements Conta
 
 	@Override
 	public ItemStack removeItemNoUpdate(int slot) {
+		if (isSlotLocked(slot)) return ItemStack.EMPTY;
 		InteractionHand hand = InteractionHand.values()[slot];
 		ItemStack item = entity.getItemInHand(hand);
 
@@ -77,6 +83,7 @@ public class EntityHandItemsAsInventory<T extends LivingEntity> implements Conta
 
 	@Override
 	public void setItem(int slot, ItemStack stack) {
+		if (isSlotLocked(slot)) return;
 		InteractionHand hand = InteractionHand.values()[slot];
 		entity.setItemInHand(hand, stack);
 		this.setChanged();
@@ -122,6 +129,7 @@ public class EntityHandItemsAsInventory<T extends LivingEntity> implements Conta
 	}
 	
 	protected void setToSlot(int slot, ItemStack item) {
+		if (isSlotLocked(slot)) return;
 		ItemStack oldItem = this.handItems.set(slot, item);
 		EquipmentSlot slotType = switch (slot) {
 			case 0 -> EquipmentSlot.MAINHAND;
@@ -133,7 +141,7 @@ public class EntityHandItemsAsInventory<T extends LivingEntity> implements Conta
 
 	public int getFreeSlot() {
 		for (int i = 0; i < this.handItems.size(); i++) {
-			if (this.handItems.get(i).isEmpty()) {
+			if (!isSlotLocked(i) && this.handItems.get(i).isEmpty()) {
 				return i;
 			}
 		}
@@ -158,7 +166,7 @@ public class EntityHandItemsAsInventory<T extends LivingEntity> implements Conta
 	 */
 	public int getSlotWithRemainingSpace(ItemStack stack) {
 		for (int i = 0; i < this.handItems.size(); i++) {
-			if (this.hasRemainingSpaceForItem(this.handItems.get(i), stack)) {
+			if (!isSlotLocked(i) && this.hasRemainingSpaceForItem(this.handItems.get(i), stack)) {
 				return i;
 			}
 		}

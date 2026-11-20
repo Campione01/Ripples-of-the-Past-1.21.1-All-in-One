@@ -324,7 +324,9 @@ public class EntityStandType extends StandType {
 	
 	@Override
 	public void onUserSummonCommand(LivingEntity user, StandPower standPower) {
-		if (!standPower.isSummoned()) {
+		boolean summoning = !standPower.isSummoned();
+		if (isUserSummonCommandBlocked(user, standPower, summoning)) return;
+		if (summoning) {
 			if (onTrySummon(user, standPower)) {
 				summon(user, standPower);
 			}
@@ -354,11 +356,15 @@ public class EntityStandType extends StandType {
 		}
 		LivingComponentAction standSlot = LivingComponentAction.getExistingComponent(standEntity);
 		EntityActionInstance action = standSlot != null ? standSlot.getAction() : null;
-		if (action == null || action.isOver()) {
-			unsummon(user, standPower);
-		}
-		else if (action instanceof StandEntityUnsummonAction.StandUnsummonInstance) {
-			action.actionPerformEnd();
+		boolean idle = action == null || action.isOver();
+		if (idle || action instanceof StandEntityUnsummonAction.StandUnsummonInstance) {
+			if (isUserSummonCommandBlocked(user, standPower, false)) return;
+			if (idle) {
+				unsummon(user, standPower);
+			}
+			else {
+				action.actionPerformEnd();
+			}
 		}
 		else {
 			StandActionCancel.cancelWindup(standSlot, standPower);

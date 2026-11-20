@@ -98,6 +98,10 @@ public final class RotpAddonApi {
 			"item_use_particle_provider_v1";
 	public static final String FEATURE_ITEM_HAND_FREE_PREDICATES_V1 =
 			"item_hand_free_predicates_v1";
+	public static final String FEATURE_STAND_HELD_ITEM_LOCKS_V1 =
+			"stand_held_item_locks_v1";
+	public static final String FEATURE_STAND_SUMMON_COMMAND_BLOCKERS_V1 =
+			"stand_summon_command_blockers_v1";
 	public static final String FEATURE_SERVER_HELD_INPUT_CONTROL_V1 =
 			"server_held_input_control_v1";
 	public static final String FEATURE_PLAYER_POWER_TYPE_POLICIES_V1 =
@@ -514,6 +518,8 @@ public final class RotpAddonApi {
 			FEATURE_HUNGRY_ZOMBIE_POSE_PROVIDERS_V1,
 			FEATURE_ITEM_USE_PARTICLE_PROVIDER_V1,
 			FEATURE_ITEM_HAND_FREE_PREDICATES_V1,
+			FEATURE_STAND_HELD_ITEM_LOCKS_V1,
+			FEATURE_STAND_SUMMON_COMMAND_BLOCKERS_V1,
 			FEATURE_SERVER_HELD_INPUT_CONTROL_V1,
 			FEATURE_PLAYER_POWER_TYPE_POLICIES_V1,
 			FEATURE_EXPLICIT_POWER_SKILL_UNLOCKS_V1,

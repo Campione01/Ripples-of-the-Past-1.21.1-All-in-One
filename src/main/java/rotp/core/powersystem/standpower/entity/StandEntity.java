@@ -2,9 +2,11 @@ package rotp.core.powersystem.standpower.entity;
 
 import java.lang.ref.WeakReference;
 import java.util.Collections;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.WeakHashMap;
 import java.util.function.Predicate;
@@ -210,6 +212,7 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 	
 	protected static final EntityDataAccessor<Float> FINISHER_VALUE = SynchedEntityData.defineId(StandEntity.class, EntityDataSerializers.FLOAT);
 	protected static final EntityDataAccessor<Float> LAST_HEAVY_FINISHER_VALUE = SynchedEntityData.defineId(StandEntity.class, EntityDataSerializers.FLOAT);
+	private static final EntityDataAccessor<Byte> HELD_ITEM_LOCKS = SynchedEntityData.defineId(StandEntity.class, EntityDataSerializers.BYTE);
 	
 	public double Y_OFFSET = 0.2;
 	public StandOffsetFromUser offsetFromUser;
@@ -331,6 +334,7 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 		builder.define(NO_BLOCKING_TICKS, 0);
 		builder.define(BARRAGE_CLASH_OPPONENT_ID, -1);
 		builder.define(MANUAL_MOVEMENT_LOCK, (byte) 0);
+		builder.define(HELD_ITEM_LOCKS, (byte) 0);
 	}
 	
 	// it joined its level once: a Stand not in it now (hidden in a section nothing loads) is still in its storage
@@ -3129,12 +3133,75 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 	
 	
 	protected NonNullList<ItemStack> handItems = NonNullList.withSize(2, ItemStack.EMPTY);
+	private final transient EnumMap<InteractionHand, ResourceLocation> heldItemLockOwners = new EnumMap<>(InteractionHand.class);
+	private int heldItemLockBypass;
 	public EntityHandItemsAsInventory<StandEntity> handsPseudoInventory = new EntityHandItemsAsInventory<>(this, handItems) {
+		@Override
+		protected boolean isSlotLocked(int slot) {
+			// Client inventory writes also apply the server's menu updates.
+			return !level().isClientSide() && isHeldItemLocked(InteractionHand.values()[slot]);
+		}
+
 		@Override
 		public boolean stillValid(Player player) {
 			return super.stillValid(player) && player.is(entity.getUser());
 		}
 	};
+
+	@ApiStatus.Internal
+	public boolean lockHeldItem(InteractionHand hand, ResourceLocation owner) {
+		if (level().isClientSide()) return false;
+		ResourceLocation current = heldItemLockOwners.putIfAbsent(hand, Objects.requireNonNull(owner, "owner"));
+		if (current != null) return current.equals(owner);
+		entityData.set(HELD_ITEM_LOCKS, (byte) (entityData.get(HELD_ITEM_LOCKS) | heldItemLockBit(hand)));
+		return true;
+	}
+
+	@ApiStatus.Internal
+	public boolean unlockHeldItem(InteractionHand hand, ResourceLocation owner) {
+		if (level().isClientSide() || !heldItemLockOwners.remove(hand, owner)) return false;
+		entityData.set(HELD_ITEM_LOCKS, (byte) (entityData.get(HELD_ITEM_LOCKS) & ~heldItemLockBit(hand)));
+		return true;
+	}
+
+	@ApiStatus.Internal
+	public boolean isHeldItemLocked(InteractionHand hand) {
+		return (entityData.get(HELD_ITEM_LOCKS) & heldItemLockBit(hand)) != 0;
+	}
+
+	@ApiStatus.Internal
+	@Nullable
+	public ResourceLocation heldItemLockOwner(InteractionHand hand) {
+		return heldItemLockOwners.get(hand);
+	}
+
+	@ApiStatus.Internal
+	public boolean setLockedHeldItem(InteractionHand hand, ResourceLocation owner, ItemStack stack) {
+		ResourceLocation current = heldItemLockOwner(hand);
+		if (level().isClientSide() || current == null || !current.equals(owner)) return false;
+		EquipmentSlot slot = hand == InteractionHand.MAIN_HAND ? EquipmentSlot.MAINHAND : EquipmentSlot.OFFHAND;
+		setItemSlotBypassingLock(slot, stack);
+		return true;
+	}
+
+	private static int heldItemLockBit(InteractionHand hand) {
+		return 1 << hand.ordinal();
+	}
+
+	private boolean isHeldItemLocked(EquipmentSlot slot) {
+		return slot.getType() == EquipmentSlot.Type.HAND
+				&& isHeldItemLocked(slot == EquipmentSlot.MAINHAND ? InteractionHand.MAIN_HAND : InteractionHand.OFF_HAND);
+	}
+
+	private void setItemSlotBypassingLock(EquipmentSlot slot, ItemStack stack) {
+		heldItemLockBypass++;
+		try {
+			setItemSlot(slot, stack);
+		}
+		finally {
+			heldItemLockBypass--;
+		}
+	}
 	
 	protected void openStandHandsContainer() {
 		if (!level().isClientSide()) {
@@ -3172,6 +3239,7 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 
 	@Override
 	public void setItemSlot(EquipmentSlot slot, ItemStack stack) {
+		if (!level().isClientSide() && heldItemLockBypass == 0 && isHeldItemLocked(slot)) return;
 		this.verifyEquippedItem(stack);
 		switch (slot.getType()) {
 			case HAND -> {
@@ -3212,13 +3280,18 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 	@Override
 	protected void dropEquipment(/*ServerLevel level*/) {
 		for (EquipmentSlot slot : EquipmentSlot.values()) {
-			dropItem(slot);
+			if (isHeldItemLocked(slot)) {
+				setItemSlotBypassingLock(slot, ItemStack.EMPTY);
+			}
+			else {
+				dropItem(slot);
+			}
 		}
 	}
 	
 	public void dropItem(EquipmentSlot slot) {
 		Level level = level();
-		if (!level.isClientSide()) {
+		if (!level.isClientSide() && !isHeldItemLocked(slot)) {
 			ItemStack item = getItemBySlot(slot);
 			if (!item.isEmpty()) {
 				Vec3 itemPos = position();
@@ -3257,7 +3330,7 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 	@Nullable
 	public ItemEntity tossItem(EquipmentSlot slot, float xRot, float yRot, int maxCount) {
 		Level level = level();
-		if (level.isClientSide()) return null;
+		if (level.isClientSide() || isHeldItemLocked(slot)) return null;
 
 		ItemStack item = getItemBySlot(slot);
 		if (item.isEmpty()) return null;

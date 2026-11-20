@@ -1,5 +1,6 @@
 package rotp.core.subsystems.entity_externalcontainer._stand.input;
 
+import rotp.core.api.stand.StandHeldItemLocks;
 import rotp.core.powersystem.ability.condition.ConditionCheck;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.util.functions.MathUtil;
@@ -34,30 +35,30 @@ public class StandItemInput {
 	}
 
 	public static void handlePacket(Action action, StandEntity standEntity, LivingEntity user) {
+		boolean mainLocked = StandHeldItemLocks.isLocked(standEntity, InteractionHand.MAIN_HAND);
+		boolean offLocked = StandHeldItemLocks.isLocked(standEntity, InteractionHand.OFF_HAND);
 		switch (action) {
-			case DROP -> {
-				if (!standEntity.getMainHandItem().isEmpty()) {
-					standEntity.tossItem(InteractionHand.MAIN_HAND, false);
+			case DROP, DROP_FULL_STACK -> {
+				boolean singleItem = action == Action.DROP;
+				if (!mainLocked && !standEntity.getMainHandItem().isEmpty()) {
+					standEntity.tossItem(InteractionHand.MAIN_HAND, singleItem);
 				}
-				else {
-					standEntity.tossItem(InteractionHand.OFF_HAND, false);
-				}
-			}
-			case DROP_FULL_STACK -> {
-				if (!standEntity.getMainHandItem().isEmpty()) {
-					standEntity.tossItem(InteractionHand.MAIN_HAND, true);
-				}
-				else {
-					standEntity.tossItem(InteractionHand.OFF_HAND, true);
+				else if (!offLocked && !standEntity.getOffhandItem().isEmpty()) {
+					standEntity.tossItem(InteractionHand.OFF_HAND, singleItem);
 				}
 			}
 			case SWAP_HANDS -> {
+				if (mainLocked || offLocked) return;
 				ItemStack lItem = standEntity.getOffhandItem();
 				ItemStack rItem = standEntity.getMainHandItem();
 				standEntity.setItemInHand(InteractionHand.OFF_HAND, rItem);
 				standEntity.setItemInHand(InteractionHand.MAIN_HAND, lItem);
 			}
 			case SWAP_USER_AND_STAND -> {
+				if (mainLocked || offLocked) {
+					ConditionCheck.sendActionFailedMessage(null, ConditionCheck.createNegative("stand_hand_locked"), user);
+					return;
+				}
 				ConditionCheck condition = distanceCondition(standEntity, user);
 				if (!condition.isPositive()) {
 					ConditionCheck.sendActionFailedMessage(null, condition, user);
