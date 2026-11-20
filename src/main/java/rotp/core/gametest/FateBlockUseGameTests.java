@@ -44,6 +44,7 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.CakeBlock;
 import net.minecraft.world.level.block.ComposterBlock;
 import net.minecraft.world.level.block.RespawnAnchorBlock;
+import net.minecraft.world.level.block.entity.HopperBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
@@ -693,6 +694,98 @@ public final class FateBlockUseGameTests {
 
 	private static void takeRename(ServerPlayer player) {
 		player.containerMenu.clicked(AnvilMenu.RESULT_SLOT, 0, ClickType.QUICK_MOVE, player);
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "opposite_chest_moves")
+	public static void twoPlayersOppositeTransfersAreRecordedInTheSameTick(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		scene.floor(2);
+		BlockPos chest = scene.at(2, 2, 2);
+		scene.level.setBlockAndUpdate(chest, Blocks.CHEST.defaultBlockState());
+		Container container = container(scene.level, chest);
+		container.setItem(0, new ItemStack(Items.DIAMOND, 10));
+		ServerPlayer withdrawing = survivor(scene, 2.5, 3.5);
+		ServerPlayer depositing = survivor(scene, 3.5, 2.5);
+		depositing.getInventory().setItem(0, new ItemStack(Items.DIAMOND, 10));
+		LedgerRecording recording = record(scene, "opposite_chest_moves", null);
+		helper.runAfterDelay(3, () -> {
+			use(helper, withdrawing, chest);
+			use(helper, depositing, chest);
+		});
+		helper.runAfterDelay(5, () -> {
+			clickMenuPacket(withdrawing, 0);
+			clickMenuPacket(depositing, 54);
+			helper.assertTrue(container.getItem(0).getCount() == 10
+					&& withdrawing.getInventory().countItem(Items.DIAMOND) == 10
+					&& depositing.getInventory().countItem(Items.DIAMOND) == 0, "Fixture: the chest transfers did not cancel");
+		});
+		helper.runAfterDelay(7, () -> {
+			Ledger ledger = recording.cut();
+			helper.assertTrue(nodes(ledger, withdrawing.getUUID(), FateKinds.BLOCK_USE).size() == 1
+					&& nodes(ledger, depositing.getUUID(), FateKinds.BLOCK_USE).size() == 1,
+					"Opposite same-tick transfers were lost: " + ledger.nodes());
+			ListTag out = useAt(helper, ledger, withdrawing.getUUID(), chest).payload().getList("Moves", Tag.TAG_COMPOUND);
+			ListTag in = useAt(helper, ledger, depositing.getUUID(), chest).payload().getList("Moves", Tag.TAG_COMPOUND);
+			helper.assertTrue(out.size() == 1 && move(out, 0, -10, "diamond") && in.size() == 1 && move(in, 0, 10, "diamond"),
+					"Each chest transfer retains its direction, slot and count");
+			recording.close();
+			withdrawing.closeContainer();
+			depositing.closeContainer();
+			withdrawing.getInventory().clearContent();
+			depositing.getInventory().setItem(0, new ItemStack(Items.DIAMOND, 10));
+			LedgerSession fate = apply(scene, ledger, ApplyRequest.plain());
+			scene.when(() -> !fate.running(), 25, "both chest transfers", () -> {
+				helper.assertTrue(container.getItem(0).getCount() == 10
+						&& withdrawing.getInventory().countItem(Items.DIAMOND) == 10
+						&& depositing.getInventory().countItem(Items.DIAMOND) == 0,
+						"Both chest transfers replay without creating or losing diamonds");
+				helper.succeed();
+			});
+		});
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 65, batch = BATCH + "same_tick_hopper")
+	public static void aHopperDrainDoesNotEraseTheDepositMadeInTheSameTick(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		scene.floor(2);
+		BlockPos chest = scene.at(2, 3, 2);
+		BlockPos hopperPos = chest.below();
+		scene.level.setBlockAndUpdate(hopperPos, Blocks.HOPPER.defaultBlockState());
+		scene.level.setBlockAndUpdate(chest, Blocks.CHEST.defaultBlockState());
+		Container chestItems = container(scene.level, chest);
+		HopperBlockEntity hopper = (HopperBlockEntity) scene.level.getBlockEntity(hopperPos);
+		ServerPlayer player = survivor(scene, 2.5, 3.5);
+		player.getInventory().setItem(0, new ItemStack(Items.DIAMOND));
+		LedgerRecording recording = record(scene, "same_tick_hopper", null);
+		helper.runAfterDelay(3, () -> use(helper, player, chest));
+		helper.runAfterDelay(5, () -> {
+			clickMenuPacket(player, 54);
+			helper.assertTrue(chestItems.getItem(0).is(Items.DIAMOND), "Fixture: the chest did not receive the diamond");
+			hopper.setCooldown(0);
+			HopperBlockEntity.pushItemsTick(scene.level, hopperPos, scene.level.getBlockState(hopperPos), hopper);
+			player.closeContainer();
+			helper.assertTrue(chestItems.isEmpty() && count(hopper, Items.DIAMOND) == 1
+					&& player.getInventory().countItem(Items.DIAMOND) == 0, "Fixture: the hopper did not drain the chest in the click tick");
+		});
+		helper.runAfterDelay(7, () -> {
+			Ledger ledger = recording.cut();
+			List<FateNode> uses = nodes(ledger, player.getUUID(), FateKinds.BLOCK_USE);
+			helper.assertTrue(uses.size() == 1 && move(uses.getFirst().payload().getList("Moves", Tag.TAG_COMPOUND), 0, 1, "diamond"),
+					"The hopper hid the same-tick diamond deposit: " + ledger.nodes());
+			helper.assertTrue(nodes(ledger, player.getUUID(), FateKinds.ITEMS_USED).isEmpty(),
+					"The same deposit was recorded as an item spent when the screen closed");
+			recording.close();
+			hopper.clearContent();
+			hopper.setCooldown(40);
+			player.getInventory().setItem(0, new ItemStack(Items.DIAMOND));
+			LedgerSession fate = apply(scene, ledger, ApplyRequest.plain());
+			scene.when(() -> !fate.running(), 25, "the replayed chest deposit", () -> {
+				helper.assertTrue(chestItems.getItem(0).is(Items.DIAMOND) && hopper.isEmpty()
+						&& player.getInventory().countItem(Items.DIAMOND) == 0,
+						"The original deposit comes due once and the hopper's later transfer stays rewound");
+				helper.succeed();
+			});
+		});
 	}
 
 	private static void clickMenuPacket(ServerPlayer player, int slot) {

@@ -210,6 +210,20 @@ final class BlockUses {
 			return dimension.equals(other.dimension) && pos.equals(other.pos);
 		}
 
+		boolean hasContainer() {
+			return slots != null;
+		}
+
+		@Nullable
+		Place beforeContainerClick(ServerLevel level) {
+			if (!hasContainer() || !level.dimension().equals(dimension) || !level.isLoaded(pos)
+					|| !level.getBlockState(pos).is(state.getBlock())) {
+				return null;
+			}
+			Place snapshot = of(level, pos);
+			return snapshot.hasContainer() ? snapshot : null;
+		}
+
 		boolean station() {
 			return BlockUses.station(state);
 		}

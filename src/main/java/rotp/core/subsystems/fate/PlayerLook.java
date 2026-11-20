@@ -77,6 +77,8 @@ final class PlayerLook {
 	@Nullable private AbstractContainerMenu watchedMenu;
 	@Nullable private BlockUses.Place watched;
 	@Nullable private AbstractContainerMenu lastMenu;
+	@Nullable private AbstractContainerMenu openedContainerMenu;
+	@Nullable private BlockUses.Place openedContainer;
 	/** The uses of a station's screen in this tick, each with the screen it was made in. */
 	private final List<Craft> crafts = new ArrayList<>(1);
 	@Nullable private AbstractContainerMenu stationMenu;
@@ -92,12 +94,16 @@ final class PlayerLook {
 	// an enchant heard of, waiting for its lapis to be taken: that count is its levels too
 	private record Enchanting(AbstractContainerMenu menu, ItemStack input, ItemStack result, ItemStack lapis, int lapisBefore) {}
 
-	void stationOpened(AbstractContainerMenu menu) {
-		if (!(menu instanceof AnvilMenu || menu instanceof EnchantmentMenu) || touched.isEmpty()) {
+	void menuOpened(AbstractContainerMenu menu) {
+		if (touched.isEmpty()) {
 			return;
 		}
 		BlockUses.Place place = touched.getLast();
-		if (!place.station()) {
+		if (place.hasContainer()) {
+			openedContainerMenu = menu;
+			openedContainer = place;
+		}
+		if (!(menu instanceof AnvilMenu || menu instanceof EnchantmentMenu) || !place.station()) {
 			return;
 		}
 		stationMenu = menu;
@@ -216,6 +222,10 @@ final class PlayerLook {
 		crafts.clear();
 		enchanting = null;
 		lastMenu = player.containerMenu;
+		if (lastMenu != openedContainerMenu) {
+			openedContainerMenu = null;
+			openedContainer = null;
+		}
 		if (lastMenu != stationMenu) {
 			stationMenu = null;
 			stationPlace = null;
@@ -251,6 +261,8 @@ final class PlayerLook {
 		touched.clear();
 		watched = null;
 		watchedMenu = null;
+		openedContainerMenu = null;
+		openedContainer = null;
 		crafts.clear();
 		enchanting = null;
 		stationMenu = null;
@@ -329,6 +341,38 @@ final class PlayerLook {
 
 	// ---- blocks he used
 
+	@Nullable
+	Runnable beforeContainerClick(FateRuntime runtime, ServerPlayer player, AbstractContainerMenu menu) {
+		BlockUses.Place place = menu == openedContainerMenu ? openedContainer : menu == watchedMenu ? watched : null;
+		BlockUses.Place snapshot = place != null ? place.beforeContainerClick(player.serverLevel()) : null;
+		if (snapshot == null) {
+			return null;
+		}
+		var before = count(player);
+		return () -> recordContainerClick(runtime, player, snapshot, before);
+	}
+
+	private void recordContainerClick(FateRuntime runtime, ServerPlayer player, BlockUses.Place snapshot,
+			Object2IntOpenCustomHashMap<ItemStack> before) {
+		var matched = new Object2IntOpenCustomHashMap<>(before, ItemStackLinkedSet.TYPE_AND_TAG);
+		CompoundTag payload = BlockUses.compare(player, snapshot, matched, count(player), false, List.of());
+		if (payload == null || !payload.contains("Moves")) {
+			return;
+		}
+		runtime.recordAt(player, new FateNode(FateKinds.BLOCK_USE, player.getUUID(), 0, payload, FateCause.NONE, null),
+				snapshot.dimension, snapshot.pos);
+		if (counts != null) {
+			// The same transfer must not appear again as an inventory loss when the menu closes this tick.
+			for (Object2IntMap.Entry<ItemStack> entry : matched.object2IntEntrySet()) {
+				ItemStack item = entry.getKey();
+				int change = entry.getIntValue() - before.getInt(item);
+				if (change != 0) {
+					counts.addTo(item, change);
+				}
+			}
+		}
+	}
+
 	// Each place he clicked in this tick, and the one whose screen was open, against how it stood. A screen opened in a
 	// tick with a click belongs to that place, which stays watched while the screen is open; a station's use made in a
 	// screen belongs to that screen's place.
@@ -340,6 +384,9 @@ final class PlayerLook {
 		BlockUses.Place keep = null;
 		if (open && menu == watchedMenu) {
 			keep = watched;
+		}
+		else if (open && menu == openedContainerMenu) {
+			keep = openedContainer;
 		}
 		else if (open && menu != lastMenu && !touched.isEmpty()) {
 			keep = touched.get(touched.size() - 1);
