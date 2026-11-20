@@ -154,6 +154,7 @@
 	"fate.TrackedEntityFateMixin",
 	"fate.LivingEntityFateMixin",
 	"fate.ServerPlayerFatedDeathMixin",
+	"fate.TamableAnimalFatedDeathMixin",
 	"fate.AttachmentHolderFateAccessor",
 
 	"RegistryDataLoaderLoaderMixin"

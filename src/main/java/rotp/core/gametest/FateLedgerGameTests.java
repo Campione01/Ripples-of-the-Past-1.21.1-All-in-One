@@ -73,6 +73,7 @@ import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.entity.animal.Pig;
+import net.minecraft.world.entity.animal.Wolf;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.monster.ZombifiedPiglin;
 import net.minecraft.world.entity.player.Inventory;
@@ -438,8 +439,8 @@ public final class FateLedgerGameTests {
 		});
 	}
 
-	// A death that fate brings about is told to nobody in chat (owner, R773 G7); the one who dies is shown its cause once,
-	// on his death screen. A death of any other kind is announced as ever.
+	// A death that fate brings about is told to nobody in chat (owner, R773 G7), a tamed animal's to its owner neither;
+	// the one who dies is shown its cause once, on his death screen. A death of any other kind is announced as ever.
 	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "silent_deaths")
 	public static void aFatedDeathIsAnnouncedToNobodyInChat(GameTestHelper helper) {
 		WorldHistoryScene scene = new WorldHistoryScene(helper);
@@ -450,18 +451,27 @@ public final class FateLedgerGameTests {
 		for (ServerPlayer player : List.of(fated, plain, watcher)) {
 			player.setGameMode(GameType.SURVIVAL);
 		}
+		Wolf pet = helper.spawnWithNoFreeWill(EntityType.WOLF, new BlockPos(3, 2, 2));
+		Wolf otherPet = helper.spawnWithNoFreeWill(EntityType.WOLF, new BlockPos(2, 2, 3));
+		pet.tame(watcher);
+		otherPet.tame(watcher);
 		helper.assertTrue(scene.level.getGameRules().getBoolean(net.minecraft.world.level.GameRules.RULE_SHOWDEATHMESSAGES),
 				"Fixture: death messages are off in this world");
-		apply(scene, ledger("silent").death(fated.getUUID(), 2, null).build(), ApplyRequest.plain());
+		helper.assertTrue(pet.getOwner() == watcher && otherPet.getOwner() == watcher, "Fixture: the wolves are not tamed");
+		apply(scene, ledger("silent").death(fated.getUUID(), 2, null).death(pet.getUUID(), 2, null).build(),
+				ApplyRequest.plain());
 		helper.runAfterDelay(5, () -> {
-			helper.assertTrue(!fated.isAlive(), "the fated death did not come due");
+			helper.assertTrue(!fated.isAlive() && !pet.isAlive(), "the fated deaths did not come due");
 			helper.assertTrue(deathChats(scene) == 0, "a fated death was announced in chat: " + deathChats(scene) + " lines");
 			long screens = scene.sentToPlayers.stream().filter(packet -> packet
 					instanceof net.minecraft.network.protocol.game.ClientboundPlayerCombatKillPacket kill
 					&& kill.playerId() == fated.getId() && isDeathMessage(kill.message())).count();
 			helper.assertTrue(screens == 1, "the dying player is not shown his death's cause once: " + screens);
+			otherPet.hurt(scene.level.damageSources().genericKill(), Float.MAX_VALUE);
+			helper.assertTrue(!otherPet.isAlive() && deathChats(scene) == 1,
+					"a tamed animal's death that is not fate's was not told to its owner: " + deathChats(scene));
 			plain.hurt(scene.level.damageSources().genericKill(), Float.MAX_VALUE);
-			helper.assertTrue(!plain.isAlive() && deathChats(scene) > 0, "a death that is not fate's was not announced");
+			helper.assertTrue(!plain.isAlive() && deathChats(scene) > 1, "a death that is not fate's was not announced");
 			helper.succeed();
 		});
 	}
