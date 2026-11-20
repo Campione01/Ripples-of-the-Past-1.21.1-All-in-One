@@ -5,7 +5,6 @@ uniform sampler2D DiffuseSampler;
 in vec2 texCoord;
 out vec4 fragColor;
 
-uniform vec2 InSize;
 
 vec3 hue(float h) {
     float r = abs(h * 6.0 - 3.0) - 1.0;

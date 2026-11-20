@@ -9,6 +9,7 @@ import rotp.core.api.client.render.AbilitySelectionVisualPoliciesSmokeTest;
 import rotp.core.api.client.render.ClientSkyPresentationProvidersSmokeTest;
 import rotp.core.api.client.render.ClientSkyRenderersSmokeTest;
 import rotp.core.client.cosmos.CosmosSeamsSmokeTest;
+import rotp.core.client.shader.PostProgramUniformsSmokeTest;
 import rotp.core.client.phantom.PhantomCoexistenceSmokeTest;
 import rotp.core.api.client.render.ClientSkyMotionsSmokeTest;
 import rotp.core.api.client.render.ClientStarFieldsSmokeTest;
@@ -481,6 +482,7 @@ public final class RotpAddonApiSmokeTest {
 		FirstPersonStandRenderPoliciesSmokeTest.run();
 		StandMaterialTintPoliciesSmokeTest.run();
 		LivingEntityMaterialTintPoliciesSmokeTest.run();
+		PostProgramUniformsSmokeTest.run();
 		PhantomCoexistenceSmokeTest.run();
 		ClientSkyPresentationProvidersSmokeTest.run();
 		ClientSkyRenderersSmokeTest.run();
