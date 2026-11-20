@@ -36,10 +36,16 @@ import rotp.core.api.phantom.PhantomMoment;
 import rotp.core.api.phantom.PhantomMoments;
 import rotp.core.core.JojoMod;
 import rotp.core.core.JojoRegistries;
+import rotp.core.impl.powers.hamon.HamonData;
+import rotp.core.impl.powers.hamon.HamonUtil;
+import rotp.core.impl.powers.hamon.ModHamonSkills;
 import rotp.core.init.ModDataAttachmentTypes;
+import rotp.core.init.ModStatusEffects;
+import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.network.s2c.PhantomMomentPayload;
 import rotp.core.network.s2c.PhantomWithdrawPayload;
 import rotp.core.powersystem.PowerClass;
+import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.powersystem.standpower.StandAwakening;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.type.StandType;
@@ -56,15 +62,19 @@ import net.minecraft.nbt.IntTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.ComponentUtils;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
 import net.minecraft.network.protocol.game.ClientboundAddEntityPacket;
+import net.minecraft.network.protocol.game.ClientboundPlayerCombatKillPacket;
 import net.minecraft.network.protocol.game.ClientboundTeleportEntityPacket;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.damagesource.CombatTracker;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
@@ -80,8 +90,11 @@ import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.scores.PlayerTeam;
+import net.minecraft.world.scores.Scoreboard;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.EventHooks;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
@@ -485,6 +498,115 @@ public final class FateLedgerGameTests {
 	private static boolean isDeathMessage(Component message) {
 		return message.getContents() instanceof TranslatableContents translatable
 				&& translatable.getKey().startsWith("death.");
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "joseph_fated_death")
+	public static void josephsCheatDeathDoesNotAnnounceFateInChat(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		scene.floor(2);
+		ServerPlayer joseph = scene.player(1.5, 2.0, 2.5);
+		ServerPlayer ordinary = scene.player(3.5, 2.0, 3.5);
+		grantJosephCheatDeath(helper, joseph);
+		grantJosephCheatDeath(helper, ordinary);
+		helper.assertTrue(scene.level.getGameRules().getBoolean(GameRules.RULE_SHOWDEATHMESSAGES),
+				"Fixture: death messages are off in this world");
+		FateCause cause = FateCause.of(scene.level.damageSources().magic(), null);
+		apply(scene, ledger("joseph_death").death(joseph.getUUID(), 2, cause).build(), ApplyRequest.plain());
+		helper.runAfterDelay(5, () -> {
+			helper.assertTrue(joseph.isDeadOrDying(), "fate did not kill Joseph");
+			helper.assertTrue(deathChats(scene) == 0, "Joseph announced a fated death in chat: " + deathChats(scene) + " lines");
+			List<Component> screens = deathScreens(scene, joseph);
+			helper.assertTrue(screens.equals(List.of(Component.translatable("death.attack.magic", joseph.getDisplayName()))),
+					"Joseph's fated death screen must show its recorded cause once: " + screens);
+			ordinary.hurt(scene.level.damageSources().genericKill(), Float.MAX_VALUE);
+			helper.assertTrue(ordinary.isAlive() && !ordinary.hasEffect(ModStatusEffects.CHEAT_DEATH)
+					&& deathChats(scene) > 0 && deathScreens(scene, ordinary).isEmpty(),
+					"an ordinary Joseph Cheat Death should still save him and announce his fake death in chat");
+			helper.succeed();
+		});
+	}
+
+	private static void grantJosephCheatDeath(GameTestHelper helper, ServerPlayer player) {
+		player.setGameMode(GameType.SURVIVAL);
+		PlayerPower power = PowerClass.PLAYER_POWER.attachGet(player);
+		power.setPowerType(ModPlayerPowers.HAMON.get());
+		HamonData hamon = PlayerPower.getPowerData(player, ModPlayerPowers.HAMON).orElseThrow();
+		hamon.setHamonStatPoints(HamonData.HamonStat.STRENGTH, 1000, true, true);
+		hamon.setHamonStatPoints(HamonData.HamonStat.CONTROL, 2000, true, true);
+		helper.assertTrue(hamon.pickHamonTechnique(player, ModHamonSkills.CHARACTER_JOSEPH.get()),
+				"Fixture: could not pick the Joseph Hamon technique");
+		helper.assertTrue(hamon.learnSkill(ModHamonSkills.CHEAT_DEATH.get()), "Fixture: could not learn Cheat Death");
+		HamonUtil.updateCheatDeathEffect(player);
+		helper.assertTrue(player.hasEffect(ModStatusEffects.CHEAT_DEATH), "Fixture: Cheat Death is inactive");
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "friendly_fire_fated_death")
+	public static void aFatedDeathBlockedByFriendlyFireShowsItsRecordedCause(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		scene.floor(2);
+		ServerPlayer victim = scene.player(1.5, 2.0, 2.5);
+		ServerPlayer killer = scene.login(new GameProfile(UUID.randomUUID(), "FateTeamKiller"));
+		BlockPos killerPos = scene.at(3, 2, 3);
+		killer.teleportTo(scene.level, killerPos.getX() + 0.5, killerPos.getY(), killerPos.getZ() + 0.5, 0.0F, 0.0F);
+		killer.setNoGravity(true);
+		victim.setGameMode(GameType.SURVIVAL);
+		killer.setGameMode(GameType.SURVIVAL);
+		boolean pvp = scene.server.isPvpAllowed();
+		scene.afterTest(() -> scene.server.setPvpAllowed(pvp));
+		scene.server.setPvpAllowed(true);
+		helper.assertTrue(victim.canHarmPlayer(killer), "Fixture: PvP must allow damage before the team is created");
+		FateCause cause = FateCause.of(scene.level.damageSources().playerAttack(killer), null);
+		Scoreboard scoreboard = scene.level.getScoreboard();
+		PlayerTeam team = scoreboard.addPlayerTeam("fate_no_friendly_fire");
+		scene.afterTest(() -> scoreboard.removePlayerTeam(team));
+		team.setAllowFriendlyFire(false);
+		scoreboard.addPlayerToTeam(victim.getScoreboardName(), team);
+		scoreboard.addPlayerToTeam(killer.getScoreboardName(), team);
+		helper.assertTrue(!victim.canHarmPlayer(killer), "Fixture: the team must block player damage");
+		helper.assertTrue(victim.hurt(scene.level.damageSources().genericKill(), 1.0F) && victim.isAlive(),
+				"Fixture: an unrelated nonlethal hit must enter the combat tracker");
+		helper.assertTrue(key(victim.getCombatTracker().getDeathMessage()).equals("death.attack.genericKill"),
+				"Fixture: the tracker must have an unrelated cause before the fate comes due");
+		apply(scene, ledger("friendly_fire_death").death(victim.getUUID(), 2, cause).build(), ApplyRequest.plain());
+		helper.runAfterDelay(5, () -> {
+			helper.assertTrue(victim.isDeadOrDying(), "friendly-fire denial stopped a fated death");
+			Component expected = Component.translatable("death.attack.player", victim.getDisplayName(),
+					Component.literal(cause.attackerName()));
+			List<Component> screens = deathScreens(scene, victim);
+			helper.assertTrue(screens.equals(List.of(expected)),
+					"friendly-fire fallback must show the recorded player attack once: " + screens);
+			helper.assertTrue(deathChats(scene) == 0, "friendly-fire fallback announced a fated death in chat");
+			helper.succeed();
+		});
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "respawn_explosion_fated_death")
+	public static void aFatedRespawnExplosionShowsTheVanillaDeathMessageAndLink(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		scene.floor(2);
+		ServerPlayer victim = scene.player(2.5, 2.0, 2.5);
+		victim.setGameMode(GameType.SURVIVAL);
+		DamageSource explosion = scene.level.damageSources().badRespawnPointExplosion(victim.position());
+		apply(scene, ledger("respawn_explosion_death").death(victim.getUUID(), 2, FateCause.of(explosion, null)).build(),
+				ApplyRequest.plain());
+		helper.runAfterDelay(5, () -> {
+			helper.assertTrue(victim.isDeadOrDying(), "the fated respawn explosion did not kill the victim");
+			Component link = ComponentUtils.wrapInSquareBrackets(Component.translatable("death.attack.badRespawnPoint.link"))
+					.withStyle(CombatTracker.INTENTIONAL_GAME_DESIGN_STYLE);
+			Component expected = Component.translatable("death.attack.badRespawnPoint.message", victim.getDisplayName(), link);
+			List<Component> screens = deathScreens(scene, victim);
+			helper.assertTrue(screens.equals(List.of(expected)),
+					"fated respawn explosion must show the vanilla message with its intentional game design link once: " + screens);
+			helper.assertTrue(deathChats(scene) == 0, "respawn explosion announced a fated death in chat");
+			helper.succeed();
+		});
+	}
+
+	private static List<Component> deathScreens(WorldHistoryScene scene, ServerPlayer victim) {
+		return scene.sentToPlayers.stream().filter(ClientboundPlayerCombatKillPacket.class::isInstance)
+				.map(ClientboundPlayerCombatKillPacket.class::cast)
+				.filter(packet -> packet.playerId() == victim.getId())
+				.map(ClientboundPlayerCombatKillPacket::message).toList();
 	}
 
 	// A new detonation in a loop: the next ledger is this loop's record up to its cut, plus what the loop before had

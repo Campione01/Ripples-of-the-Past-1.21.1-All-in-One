@@ -215,7 +215,10 @@ final class FateApplier {
 		FateDamageSource source = new FateDamageSource(type, find(subject, node.cause()), node);
 		subject.hurt(source, Float.MAX_VALUE);
 		if (subject.isAlive()) {
-			// a defence nobody told about fate stood in the way; the recorded result is a death
+			// Player death packets take their cause from the combat tracker even when hurt was rejected.
+			if (subject instanceof ServerPlayer) {
+				subject.getCombatTracker().recordDamage(source, subject.getHealth());
+			}
 			subject.setHealth(0.0F);
 			subject.die(source);
 		}
