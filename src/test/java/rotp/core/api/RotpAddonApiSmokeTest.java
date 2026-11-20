@@ -63,6 +63,8 @@ import rotp.core.api.client.render.FirstPersonPostArmLayersSmokeTest;
 import rotp.core.api.client.render.ScopedPlayerModelVisibilitySmokeTest;
 import rotp.core.api.client.render.ScopedPlayerModelPoseSmokeTest;
 import rotp.core.api.client.animation.AddonPlayerAnimationsSmokeTest;
+import rotp.core.api.client.animation.AddonStandAnimationsSmokeTest;
+import rotp.core.client.entityanim.AddonStandOverrideSmokeTest;
 import rotp.core.client.entityanim.AnimPoseThreadIsolationSmokeTest;
 import rotp.core.client.entityrender.stand.HeldBlockViewClearanceSmokeTest;
 import rotp.core.client.input.KeyPairsToldApartSmokeTest;
@@ -214,6 +216,9 @@ public final class RotpAddonApiSmokeTest {
 		check(RotpAddonApi.supportsFeature(
 				RotpAddonApi.FEATURE_ADDON_PLAYER_ANIMATIONS_V1),
 				"addon player animations feature missing");
+		check(RotpAddonApi.supportsFeature(
+				RotpAddonApi.FEATURE_ADDON_STAND_ANIMATIONS_V1),
+				"addon Stand animations feature missing");
 		check(RotpAddonApi.supportsFeature(
 				RotpAddonApi.FEATURE_DIRECTIONAL_GRAVITY_V1),
 				"directional gravity feature missing");
@@ -497,6 +502,8 @@ public final class RotpAddonApiSmokeTest {
 		AddonPostEffectRegistrationSmokeTest.run();
 		FirstPersonPostArmLayersSmokeTest.run();
 		AddonPlayerAnimationsSmokeTest.run();
+		AddonStandAnimationsSmokeTest.run();
+		AddonStandOverrideSmokeTest.run();
 		ScopedPlayerModelVisibilitySmokeTest.run();
 		PlayerBaseModelVisibilityPoliciesSmokeTest.run();
 		ScopedPlayerModelPoseSmokeTest.run();

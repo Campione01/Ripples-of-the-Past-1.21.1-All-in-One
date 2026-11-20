@@ -4,6 +4,7 @@ import javax.annotation.Nullable;
 
 import rotp.core.api.client.animation.AddonPlayerAnimations;
 import rotp.core.api.client.animation.AddonPlayerAnimations.PlayerAnimationState;
+import rotp.core.api.client.animation.AddonStandAnimations;
 import rotp.core.client.entityanim.RotpAnimDefinition.AnimWithId;
 import rotp.core.client.entityanim.barrage.BarrageSwings;
 import rotp.core.client.entityanim.molang.AnimMolangQuery.AnimMolangVariables;
@@ -122,6 +123,12 @@ public class PreFrameEntityAnimCalc {
 		LivingComponentAction actionComponent = poseActionComponent(living);
 		EntityActionInstance action = actionComponent != null ? actionComponent.getAction() : null;
 		@Nullable StandEntity stand = living instanceof StandEntity __ ? __ : null;
+		if (stand != null) {
+			AnimFramePose addonPose = addonStandPose(stand, actionComponent, partialTick, newFrame);
+			if (addonPose != null) {
+				return addonPose;
+			}
+		}
 		// 1.16 StandEntity.getCurPose drew the perform pose its user's time stop left on the Stand before anything else
 		@Nullable EntityActionInstance performPose = stand != null ? stand.getPerformPose() : null;
 		if (performPose != null) {
@@ -406,6 +413,83 @@ public class PreFrameEntityAnimCalc {
 			}
 		}
 		return pose;
+	}
+
+	/**
+	 * An add-on's clip for this Stand (AddonStandAnimations), from the add-on's own animation file, in place of every
+	 * other Stand pose: the first request this client can play (AddonStandOverride); null when there is none. The Stand's
+	 * own pose state goes on as the native path would keep it (its perform pose ends, no add-on frame becomes the punch
+	 * combo's previous frame), an arms-only Stand keeps only its trunk's turn, and there is no motion tilt.
+	 */
+	@Nullable
+	private static AnimFramePose addonStandPose(StandEntity stand, @Nullable LivingComponentAction actionComponent,
+			float partialTick, boolean newFrame) {
+		AnimationLoader loader = AnimationLoader.getInstance();
+		boolean armsOnly = stand.isArmsOnlyMode();
+		AddonStandOverride.Playable playable = AddonStandAnimations.resolve(stand, partialTick,
+				state -> AddonStandOverride.playable(loader, state, armsOnly));
+		if (playable == null) {
+			return null;
+		}
+		AddonStandOverride.keepPerformPoseCurrent(new AddonStandOverride.PerformPoseState<EntityActionInstance>() {
+			@Override
+			public EntityActionInstance current() {
+				return stand.getPerformPose();
+			}
+
+			@Override
+			public void end() {
+				stand.endPerformPose();
+			}
+		}, performPose -> nativePerformClip(stand, performPose, partialTick));
+		if (actionComponent != null) {
+			actionComponent.clearClientRebuffTail();
+		}
+		AnimFramePose pose = AddonStandOverride.pose(playable.anim(), AnimMolangVariables.extract(stand, partialTick),
+				playable.state().timeInTicks(), armsOnly);
+		AddonStandOverride.keepOutOfComboHistory((AnimatedEntity) stand);
+		if (newFrame) {
+			// the Stand's own poses start over once the add-on lets it go, as after any action
+			stand.nonIdlePoseTimeStamp = stand.tickCount;
+			stand.endSummonPose();
+			if (stand.clientStuff != null) {
+				stand.clientStuff.grabMissTick = -1;
+			}
+			BarrageSwings barrageSwings = getBarrageSwings(stand);
+			if (barrageSwings != null) {
+				barrageSwings.frameWithoutClip(Minecraft.getInstance(), stand.tickCount + partialTick);
+			}
+		}
+		return pose;
+	}
+
+	private static final LivingAnimState OVERRIDDEN_PERFORM_POSE = new LivingAnimState();
+
+	/** The clip and time the native path would draw this perform pose with now (getLivingPose), for its end. */
+	@Nullable
+	private static AddonStandOverride.NativeClip nativePerformClip(StandEntity stand, EntityActionInstance performPose,
+			float partialTick) {
+		LivingAnimState animVariables = OVERRIDDEN_PERFORM_POSE;
+		fillPerformPose(animVariables, stand, performPose, partialTick);
+		ActionAnimIdentifier idleAnim = selectStandIdleAnim(stand, StandEntityRenderer.IDLE_ANIM);
+		if (animVariables.animId == null || animVariables.animId.isIdle()
+				&& AnimationSet.requestedIdleKey(animVariables.animId.name(), idleAnim.name()) != null) {
+			// the native path draws the idle in its place, which has no PERFORM section to play
+			return null;
+		}
+		StandSkin standSkin = StandSkinsLoader.getInstance().getSkin(stand);
+		boolean implicitPunchMirror = performPose instanceof StandEntityPunch punch && punch.usesHandedAnimation();
+		if (standSkin != null) {
+			animVariables.animId = userSideOfMirroredClip(standSkin, stand, animVariables.animId);
+			animVariables.animId = resolvePortedActionAnim(
+					standSkin, stand, performPose, animVariables.animId,
+					stand.isArmsOnlyMode(), implicitPunchMirror);
+			animVariables.animId = armorlessVariant(standSkin, idleAnim, animVariables.animId,
+					stand.isArmsOnlyMode(), implicitPunchMirror);
+		}
+		RotpAnimDefinition anim = getStandAnim(standSkin, animVariables.animId, idleAnim, stand.isArmsOnlyMode(),
+				implicitPunchMirror).anim;
+		return anim != null ? new AddonStandOverride.NativeClip(anim, anim.getAnimTime(animVariables)) : null;
 	}
 
 	// 1.16 StandEntity.getCurPose for TimeStop.ANIM: its PERFORM phase, timed from setStandPose at the Stand's own pace
