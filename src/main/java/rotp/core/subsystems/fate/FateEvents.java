@@ -4,6 +4,8 @@ import rotp.core.api.history.event.HistorySessionClosedEvent;
 import rotp.core.api.history.event.WorldRewindEvent;
 import rotp.core.core.JojoMod;
 
+import net.minecraft.world.level.gameevent.GameEvent;
+
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -17,8 +19,10 @@ import net.neoforged.neoforge.event.entity.living.LivingEquipmentChangeEvent;
 import net.neoforged.neoforge.event.entity.living.LivingHealEvent;
 import net.neoforged.neoforge.event.entity.living.MobEffectEvent;
 import net.neoforged.neoforge.event.StatAwardEvent;
+import net.neoforged.neoforge.event.VanillaGameEvent;
 import net.neoforged.neoforge.event.entity.player.AnvilRepairEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEnchantItemEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerContainerEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 import net.neoforged.neoforge.event.server.ServerAboutToStartEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
@@ -143,6 +147,21 @@ public final class FateEvents {
 	public static void onUsedBlock(PlayerInteractEvent.RightClickBlock event) {
 		if (FateRuntime.recording) {
 			FateRecorder.usedBlock(event);
+		}
+	}
+
+	@SubscribeEvent(receiveCanceled = true)
+	public static void onBlockGameEvent(VanillaGameEvent event) {
+		if (FateRuntime.recording && (event.getVanillaEvent().equals(GameEvent.EAT)
+				|| event.getVanillaEvent().equals(GameEvent.BLOCK_CHANGE))) {
+			FateRecorder.blockGameEvent(event);
+		}
+	}
+
+	@SubscribeEvent
+	public static void onMenuOpened(PlayerContainerEvent.Open event) {
+		if (FateRuntime.recording) {
+			FateRecorder.menuOpened(event);
 		}
 	}
 

@@ -33,6 +33,9 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.gameevent.GameEvent;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.event.entity.item.ItemTossEvent;
@@ -45,8 +48,10 @@ import net.neoforged.neoforge.event.entity.living.LivingEquipmentChangeEvent;
 import net.neoforged.neoforge.event.entity.living.LivingHealEvent;
 import net.neoforged.neoforge.event.entity.living.MobEffectEvent;
 import net.neoforged.neoforge.event.StatAwardEvent;
+import net.neoforged.neoforge.event.VanillaGameEvent;
 import net.neoforged.neoforge.event.entity.player.AnvilRepairEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEnchantItemEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerContainerEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 
 /**
@@ -308,8 +313,26 @@ public final class FateRecorder {
 		if (runtime == null || !level.isLoaded(pos) || !BlockUses.watched(level, pos, level.getBlockState(pos))) {
 			return;
 		}
-		runtime.looks.computeIfAbsent(player.getUUID(), uuid -> new PlayerLook())
-				.touch(BlockUses.Place.of(level, pos), event.getItemStack());
+		BlockUses.Place place = BlockUses.Place.of(level, pos);
+		if (level.getBlockState(pos).is(Blocks.JUKEBOX) && event.getHand() == InteractionHand.MAIN_HAND) {
+			boolean secondaryUse = player.isSecondaryUseActive()
+					&& (!player.getMainHandItem().isEmpty() || !player.getOffhandItem().isEmpty())
+					&& !(player.getMainHandItem().doesSneakBypassUse(level, pos, player)
+						&& player.getOffhandItem().doesSneakBypassUse(level, pos, player));
+			place.jukeboxEjection = event.getUseBlock().isTrue() || (event.getUseBlock().isDefault() && !secondaryUse);
+		}
+		runtime.looks.computeIfAbsent(player.getUUID(), uuid -> new PlayerLook()).touch(place, event.getItemStack());
+	}
+
+	static void blockGameEvent(VanillaGameEvent event) {
+		if (!(event.getCause() instanceof ServerPlayer player) || !(event.getLevel() instanceof ServerLevel level)) {
+			return;
+		}
+		PlayerLook look = lookOf(player);
+		if (look != null) {
+			look.blockGameEvent(level, BlockPos.containing(event.getEventPosition()),
+					event.getVanillaEvent().equals(GameEvent.EAT));
+		}
 	}
 
 	// ---- stations: what an anvil or an enchanting table made of his item (G10)
@@ -321,6 +344,13 @@ public final class FateRecorder {
 		}
 		FateRuntime runtime = recording(player);
 		return runtime != null ? runtime.looks.get(player.getUUID()) : null;
+	}
+
+	static void menuOpened(PlayerContainerEvent.Open event) {
+		PlayerLook look = lookOf(event.getEntity());
+		if (look != null) {
+			look.stationOpened(event.getContainer());
+		}
 	}
 
 	static void anvilTaken(AnvilRepairEvent event) {
