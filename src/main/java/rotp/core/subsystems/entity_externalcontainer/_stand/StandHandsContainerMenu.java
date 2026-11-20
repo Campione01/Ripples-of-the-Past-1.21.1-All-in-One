@@ -2,6 +2,7 @@ package rotp.core.subsystems.entity_externalcontainer._stand;
 
 import java.util.function.Supplier;
 
+import rotp.core.api.stand.StandHeldItemLocks;
 import rotp.core.client.ClientProxy;
 import rotp.core.init.ModContainers;
 import rotp.core.mixin.container.ContainerMenuInvoker;
@@ -35,8 +36,31 @@ public class StandHandsContainerMenu extends AbstractContainerMenu {
 		super(ModContainers.STAND_HANDS.get(), containerId);
 		this.handsContainer = standEntity.handsPseudoInventory;
 		this.standEntity = standEntity;
-		this.addSlot(mainHandSlot = new Slot(handsContainer, 0, 0, 0));
-		this.addSlot(offHandSlot = new Slot(handsContainer, 1, 0, 0));
+		this.addSlot(mainHandSlot = new StandHandSlot(InteractionHand.MAIN_HAND));
+		this.addSlot(offHandSlot = new StandHandSlot(InteractionHand.OFF_HAND));
+	}
+
+	private boolean isHandLocked(InteractionHand hand) {
+		return StandHeldItemLocks.isLocked(standEntity, hand);
+	}
+
+	private final class StandHandSlot extends Slot {
+		private final InteractionHand hand;
+
+		private StandHandSlot(InteractionHand hand) {
+			super(handsContainer, hand.ordinal(), 0, 0);
+			this.hand = hand;
+		}
+
+		@Override
+		public boolean mayPickup(Player player) {
+			return !isHandLocked(hand);
+		}
+
+		@Override
+		public boolean mayPlace(ItemStack stack) {
+			return !isHandLocked(hand);
+		}
 	}
 	
 	public Slot getLeftHandSlot() { return standEntity.getMainArm() == HumanoidArm.LEFT ? mainHandSlot : offHandSlot; }
@@ -74,6 +98,11 @@ public class StandHandsContainerMenu extends AbstractContainerMenu {
 
 	@Override
     public void clicked(int slotId, int button, ClickType clickType, Player player) {
+		// Dragging already asks mayPlace; let vanilla finish its drag state even over a locked slot.
+		if (clickType != ClickType.QUICK_CRAFT && slotId >= 0 && slotId < this.slots.size()
+				&& !this.slots.get(slotId).mayPickup(player)) {
+			return;
+		}
 		switch (clickType) {
 			case THROW -> {
 				if (this.getCarried().isEmpty() && slotId >= 0) {
@@ -87,6 +116,7 @@ public class StandHandsContainerMenu extends AbstractContainerMenu {
 			}
 			case SWAP -> {
 				if (button == Inventory.SLOT_OFFHAND) {
+					if (isHandLocked(InteractionHand.MAIN_HAND) || isHandLocked(InteractionHand.OFF_HAND)) return;
 					/* LivingEntity#handleHandSwap checks if the items held by the entity were swapped, 
 					 * and sends a packet that literally just swaps the items on the client side, 
 					 * without the data of actual items being sent.
@@ -149,7 +179,7 @@ public class StandHandsContainerMenu extends AbstractContainerMenu {
 	public ItemStack quickMoveStack(Player player, int index) {
 		ItemStack itemMoved = ItemStack.EMPTY;
 		Slot clickedSlot = this.slots.get(index);
-		if (clickedSlot != null && clickedSlot.hasItem() && player.inventoryMenu != null) {
+		if (clickedSlot != null && clickedSlot.mayPickup(player) && clickedSlot.hasItem() && player.inventoryMenu != null) {
 			ItemStack itemInSlot = clickedSlot.getItem();
 			itemMoved = itemInSlot.copy();
 			if (!((ContainerMenuInvoker) player.inventoryMenu).invokeMoveItemStackTo(
@@ -189,7 +219,7 @@ public class StandHandsContainerMenu extends AbstractContainerMenu {
 					// give the clicked item to the stand
 					if (clickedSlot.mayPickup(player)) {
 						ItemStack movedItem = quickGiveToStand(player, mainContainer, slotId, mouseButton);
-						if (movedItem.isEmpty() && mouseButton == 0) {
+						if (movedItem.isEmpty() && mouseButton == 0 && !isHandLocked(InteractionHand.MAIN_HAND)) {
 							/* couldn't find stand hand slots that are empty or stackable, 
 							 * instead swap the clicked item with the stand's main hand item
 							 */
@@ -217,23 +247,15 @@ public class StandHandsContainerMenu extends AbstractContainerMenu {
 			ItemStack itemInSlot = clickedSlot.getItem();
 			itemPrev = itemInSlot.copy();
 			boolean rightClick = mouseButton == 1;
-			ItemStack itemToMove;
-			
-			if (rightClick) {
-				itemToMove = itemInSlot.split(1);
-			}
-			else {
-				itemToMove = itemInSlot;
-			}
-
-			boolean offHandFirst = false;
-			boolean quickMoved = this.moveItemStackTo(itemToMove, 0, 2, offHandFirst);
-			if (itemToMove != itemInSlot /* when rightClick is true */ 
-					&& !itemToMove.isEmpty() && ItemStack.isSameItem(itemToMove, itemInSlot)) {
-				itemInSlot.setCount(itemInSlot.getCount() + itemToMove.getCount());
-			}
-			if (!quickMoved) {
+			ItemStack itemToMove = rightClick ? itemInSlot.copyWithCount(1) : itemInSlot;
+			// Vanilla may merge into an occupied slot without consulting mayPlace.
+			int first = isHandLocked(InteractionHand.MAIN_HAND) ? 1 : 0;
+			int end = isHandLocked(InteractionHand.OFF_HAND) ? 1 : 2;
+			if (!this.moveItemStackTo(itemToMove, first, end, false)) {
 				return ItemStack.EMPTY;
+			}
+			if (rightClick) {
+				itemInSlot.shrink(1);
 			}
 
 			if (itemInSlot.isEmpty()) {
@@ -257,6 +279,7 @@ public class StandHandsContainerMenu extends AbstractContainerMenu {
 			boolean rightClick = mouseButton == 1 /* RMB */;
 			for (int i = slots.size() - 1; i >= 0; i--) {
 				Slot standSlot = slots.get(i);
+				if (!standSlot.mayPickup(player)) continue;
 				ItemStack itemToMove = standSlot.getItem();
 				if (standSlot.hasItem() && (clickedSlot.mayPlace(itemToMove) || clickedSlot instanceof ArmorSlot armorSlot && armorSlot.slot == EquipmentSlot.HEAD /* the funny part of that one bug */)) {
 					ItemStack destItem = clickedSlot.getItem();

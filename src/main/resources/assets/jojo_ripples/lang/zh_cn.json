@@ -843,6 +843,7 @@
   "jojo_ripples.key.swap_items": "与替身交换物品",
   "jojo_ripples.key.swap_items.desc": "把手中的物品和替身拿着的物品互换。",
   "jojo.message.action_condition.stand_user_too_far": "你和替身离得太远了",
+  "jojo.message.action_condition.stand_hand_locked": "替身不肯放开它",
   "jojo_ripples.stand_exp": "替身经验",
   "jojo_ripples.stand_exp.total": "总经验：%s/%s",
   "jojo_ripples.stand_exp.skills_left": "剩余技能：%s",

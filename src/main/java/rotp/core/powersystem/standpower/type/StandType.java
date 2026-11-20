@@ -12,6 +12,7 @@ import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 
 import rotp.core.api.stand.StandAbilityFatigue;
+import rotp.core.api.stand.StandSummonCommandBlockers;
 import rotp.core.JojoModConfig;
 import rotp.core.client.standskin.StandSkin;
 import rotp.core.client.standskin.StandSkinsScreen;
@@ -27,6 +28,7 @@ import rotp.core.powersystem.MovesetBuilder;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.PowerType;
+import rotp.core.powersystem.ability.condition.ConditionCheck;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.standpower.StandPower;
@@ -338,7 +340,9 @@ public class StandType extends PowerType {
 	
 	
 	public void onUserSummonCommand(LivingEntity user, StandPower standPower) {
-		if (!standPower.isSummoned() && onTrySummon(user, standPower)) {
+		boolean summoning = !standPower.isSummoned();
+		if (isUserSummonCommandBlocked(user, standPower, summoning)) return;
+		if (summoning && onTrySummon(user, standPower)) {
 			summon(user, standPower);
 		}
 		else {
@@ -354,9 +358,18 @@ public class StandType extends PowerType {
 	 */
 	public void onUserCancelCommand(LivingEntity user, StandPower standPower) {
 		if (!StandActionCancel.cancelWindup(LivingComponentAction.getExistingComponent(user, PowerClass.STAND), standPower)
-				&& standPower.isSummoned() && LivingComponentAction.getCurEntityAction(user, PowerClass.STAND) == null) {
+				&& standPower.isSummoned() && LivingComponentAction.getCurEntityAction(user, PowerClass.STAND) == null
+				&& !isUserSummonCommandBlocked(user, standPower, false)) {
 			unsummon(user, standPower);
 		}
+	}
+
+	protected final boolean isUserSummonCommandBlocked(LivingEntity user, StandPower power, boolean summoning) {
+		if (user.level().isClientSide()) return false;
+		ConditionCheck refusal = StandSummonCommandBlockers.refusal(user, power, summoning);
+		if (refusal == null) return false;
+		ConditionCheck.sendActionFailedMessage(null, refusal, user);
+		return true;
 	}
 
 	public boolean summon(LivingEntity user, StandPower standPower) {

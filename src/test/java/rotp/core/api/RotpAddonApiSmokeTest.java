@@ -294,6 +294,12 @@ public final class RotpAddonApiSmokeTest {
 		check(RotpAddonApi.supportsFeature(
 				RotpAddonApi.FEATURE_ITEM_HAND_FREE_PREDICATES_V1),
 				"item hand-free predicates feature missing");
+		check(RotpAddonApi.FEATURE_STAND_HELD_ITEM_LOCKS_V1.equals("stand_held_item_locks_v1")
+				&& RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_STAND_HELD_ITEM_LOCKS_V1),
+				"Stand held item locks feature missing");
+		check(RotpAddonApi.FEATURE_STAND_SUMMON_COMMAND_BLOCKERS_V1.equals("stand_summon_command_blockers_v1")
+				&& RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_STAND_SUMMON_COMMAND_BLOCKERS_V1),
+				"Stand summon command blockers feature missing");
 		check(RotpAddonApi.supportsFeature(
 				RotpAddonApi.FEATURE_SERVER_HELD_INPUT_CONTROL_V1),
 				"server held-input control feature missing");
