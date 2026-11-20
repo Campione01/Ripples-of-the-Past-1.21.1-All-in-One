@@ -148,10 +148,16 @@ public class StandVanillaClickInput {
 
 	private static boolean clickGoesToStand(StandEntity stand) {
 		InputHandler input = InputHandler.getInstance();
-		return (input == null || !input.isVariationKeyHeld()
-				&& !input.usesModifiedGrabBinding(InputHandler.RMB, input.getCurModifier()))
-				&& (stand.isManuallyControlled() || !InputHandler.inputsDisabled && ServerSideLivingClick.isEntityHoldingAnItem(stand))
-				&& StandItemUse.takesRightClick(ClientPowerCache.getPower(PowerClass.STAND), stand);
+		Minecraft mc = Minecraft.getInstance();
+		boolean sneaking = mc.player != null && (mc.player.isSecondaryUseActive() || mc.options.keyShift.isDown());
+		return clickGoesToStand(sneaking, input != null && input.isVariationKeyHeld(),
+				input != null && input.usesModifiedGrabBinding(InputHandler.RMB, input.getCurModifier()),
+				(stand.isManuallyControlled() || !InputHandler.inputsDisabled && ServerSideLivingClick.isEntityHoldingAnItem(stand))
+						&& StandItemUse.takesRightClick(ClientPowerCache.getPower(PowerClass.STAND), stand));
+	}
+
+	static boolean clickGoesToStand(boolean sneaking, boolean variationHeld, boolean grabChord, boolean standCanUse) {
+		return !sneaking && !variationHeld && !grabChord && standCanUse;
 	}
 
 	/**

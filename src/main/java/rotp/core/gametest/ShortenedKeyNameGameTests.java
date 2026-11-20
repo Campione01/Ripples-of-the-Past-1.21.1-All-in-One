@@ -11,6 +11,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.regex.Pattern;
 
 import com.google.gson.JsonParser;
 
@@ -44,6 +45,9 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 @GameTestHolder(JojoMod.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class ShortenedKeyNameGameTests {
+	private static final Pattern SNEAK_WORDING = Pattern.compile("sneak|furtiv|スニーク|подкрад|підкрад",
+			Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+
 	private ShortenedKeyNameGameTests() {}
 
 	@GameTest(template = "empty", timeoutTicks = 20)
@@ -121,12 +125,8 @@ public final class ShortenedKeyNameGameTests {
 
 	@GameTest(template = "empty", timeoutTicks = 20)
 	public static void itemAndHamonHintsFollowTheReboundVariationKey(GameTestHelper helper) throws IOException, ReflectiveOperationException {
-		Map<String, String> lang = new HashMap<>();
-		try (InputStream json = ShortenedKeyNameGameTests.class.getResourceAsStream("/assets/jojo_ripples/lang/en_us.json")) {
-			helper.assertTrue(json != null, "Missing core English translations");
-			JsonParser.parseReader(new InputStreamReader(json, StandardCharsets.UTF_8)).getAsJsonObject()
-					.entrySet().forEach(entry -> lang.put(entry.getKey(), entry.getValue().getAsString()));
-		}
+		Map<String, String> lang = readTranslations(helper, "en_us");
+		checkHamonDescriptionTranslations(helper, lang);
 
 		Field keyName = VariationKeyName.class.getDeclaredField("name");
 		keyName.setAccessible(true);
@@ -156,6 +156,38 @@ public final class ShortenedKeyNameGameTests {
 			keyName.set(null, previousSupplier);
 		}
 		helper.succeed();
+	}
+
+	private static void checkHamonDescriptionTranslations(GameTestHelper helper, Map<String, String> english) throws IOException {
+		String launcher = "hamonSkill.bubble_launcher.desc";
+		String cutter = "hamonSkill.bubble_cutter.desc";
+		Map<String, List<String>> boundBubbleDescriptions = Map.of(
+				"it_it", List.of(launcher), "ja_jp", List.of(cutter, launcher),
+				"pt_br", List.of(launcher), "uk_ua", List.of(launcher));
+		for (String locale : List.of("en_pt", "en_us", "es_es", "es_ve", "it_it", "ja_jp", "lzh", "pt_br", "ru_ru", "uk_ua", "zh_cn", "zh_tw")) {
+			Map<String, String> translations = locale.equals("en_us") ? english : readTranslations(helper, locale);
+			for (Map.Entry<String, String> entry : translations.entrySet()) {
+				String key = entry.getKey();
+				if (key.startsWith("hamonSkill.") && key.endsWith(".desc") && !key.equals("hamonSkill.jump.desc")) {
+					helper.assertTrue(!SNEAK_WORDING.matcher(entry.getValue()).find(), locale + "/" + key + " still says to sneak");
+				}
+			}
+			for (String key : boundBubbleDescriptions.getOrDefault(locale, List.of())) {
+				String description = translations.getOrDefault(key, "");
+				helper.assertTrue(description.contains("%s") || description.contains("%1$s"),
+						locale + "/" + key + " must include the bound Variation key");
+			}
+		}
+	}
+
+	private static Map<String, String> readTranslations(GameTestHelper helper, String locale) throws IOException {
+		Map<String, String> translations = new HashMap<>();
+		try (InputStream json = ShortenedKeyNameGameTests.class.getResourceAsStream("/assets/jojo_ripples/lang/" + locale + ".json")) {
+			helper.assertTrue(json != null, "Missing core translations for " + locale);
+			JsonParser.parseReader(new InputStreamReader(json, StandardCharsets.UTF_8)).getAsJsonObject()
+					.entrySet().forEach(entry -> translations.put(entry.getKey(), entry.getValue().getAsString()));
+		}
+		return translations;
 	}
 
 	private static Component itemHint(GameTestHelper helper, ItemStack stack, String key) {

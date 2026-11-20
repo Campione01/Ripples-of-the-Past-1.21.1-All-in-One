@@ -81,6 +81,7 @@ import rotp.core.client.entityanim.MolangQueryThreadIsolationSmokeTest;
 import rotp.core.client.entityrender.parsemodel.generic.GenericModelFormatSmokeTest;
 import rotp.core.client.input.controlscheme.HotbarSelectionRulesSmokeTest;
 import rotp.core.client.input.controlscheme.HotbarShiftFallbackSmokeTest;
+import rotp.core.client.input.VariationInputRoutingSmokeTest;
 import rotp.core.client.input.controlscheme.VariationKeySmokeTest;
 import rotp.core.client.ui.CanonStandPanelsSmokeTest;
 import rotp.core.client.ui.hud_power.StandHotbarShiftDisplaySmokeTest;
@@ -531,6 +532,7 @@ public final class RotpAddonApiSmokeTest {
 		HotbarShiftFallbackSmokeTest.run();
 		HotbarSelectionRulesSmokeTest.run();
 		VariationKeySmokeTest.run();
+		VariationInputRoutingSmokeTest.run();
 		CanonStandPanelsSmokeTest.run();
 		StandHotbarShiftDisplaySmokeTest.run();
 		FrozenAttachmentsRestSmokeTest.run();

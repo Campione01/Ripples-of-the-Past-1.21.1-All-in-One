@@ -351,9 +351,10 @@ public final class StandItemUseGameTests {
 				&& click.substring(cancelling, generation).indexOf("return false;") < 0,
 				"A held key timer that lets vanilla through stops the Stand's click again");
 		int rule = click.indexOf("private static boolean clickGoesToStand(StandEntity stand) {");
-		helper.assertTrue(rule >= 0 && click.indexOf("!input.isVariationKeyHeld()", rule) > rule
-				&& click.indexOf("!input.usesModifiedGrabBinding(", rule) > rule
-				&& click.indexOf("StandItemUse.takesRightClick(", rule) > rule, "The client's rule lost Variation, grab or the shared rule");
+		helper.assertTrue(rule >= 0 && click.indexOf("mc.player.isSecondaryUseActive()", rule) > rule
+				&& click.indexOf("return clickGoesToStand(sneaking, input != null && input.isVariationKeyHeld(),", rule) > rule
+				&& click.indexOf("input.usesModifiedGrabBinding(", rule) > rule
+				&& click.indexOf("StandItemUse.takesRightClick(", rule) > rule, "The client did not route Sneak, Variation and Grab through the shared rule");
 		helper.assertTrue(click.contains("|| ClStandClickPacket.isUnsummoning(stand)\n\t\t\t\t|| !clickGoesToStand(stand)) {"),
 				"The press does not ask the client's rule");
 		helper.assertTrue(click.contains("StandItemUse.inputStateBesideTheItem(move.clientInputState)"), "The moves on the button do not step aside");

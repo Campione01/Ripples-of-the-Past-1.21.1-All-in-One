@@ -1869,7 +1869,7 @@
   "hamonSkill.bubble_barrier.name": "Barreira de Bolha",
   "hamonSkill.bubble_cutter.desc": "Atire bolhas em forma de disco, que se movem em alta velocidade. As bolhas de variação de deslizamento são mais precisas e, em vez de atingir o solo, continuam a deslizar acima dele.",
   "hamonSkill.bubble_cutter.name": "Corte de Bolha",
-  "hamonSkill.bubble_launcher.desc": "Atire uma enxurrada de bolhas carregadas de Hamon. A variação furtiva é a Barreira de Bolhas: uma bolha de tamanho grande, que prende seu alvo por alguns segundos.",
+  "hamonSkill.bubble_launcher.desc": "Atire uma enxurrada de bolhas carregadas de Hamon. Ao manter %s pressionado, lance a Barreira de Bolhas, uma bolha grande que prende o alvo por alguns segundos.",
   "hamonSkill.bubble_launcher.name": "Lançador de Bolhas",
   "hamonSkill.cheat_death.desc": "When you are about to die, you will avoid death and gain Invisibility effect (once an in-game day).\nYour next words: \"What does it have to do with Hamon?\"",
   "hamonSkill.cheat_death.name": "Enganar a morte",

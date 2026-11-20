@@ -321,7 +321,7 @@ public class PowerHudControlsElement extends HudElement {
 			if (bindUI.slotCount() > 0) {
 				bindUI.mainKey = getKeyName(key);
 				bindUI.modifierKey = getModifierName(bindUI.modifier);
-				bindUI.fullKeybind = getKeyName(key, bindUI.mainKey, bindUI.modifier);
+				bindUI.fullKeybind = getKeyName(key, bindUI.mainKey, bindUI.modifier, true);
 				
 				bindUI.keybindWidth = font.width(bindUI.mainKey);
 				if (bindUI.modifierKey != null) 
@@ -359,7 +359,7 @@ public class PowerHudControlsElement extends HudElement {
 					slotUI.bind.mainKey = getKeyName(key);
 					KeyModifier slotModifier = hotbarDisplayModifier != KeyModifier.NONE ? hotbarDisplayModifier : input.getKeyModifier();
 					slotUI.bind.modifierKey = getModifierName(slotModifier);
-					slotUI.bind.fullKeybind = getKeyName(key, slotUI.bind.mainKey, slotModifier);
+					slotUI.bind.fullKeybind = getKeyName(key, slotUI.bind.mainKey, slotModifier, true);
 					slotUI.numberKey = HotbarSelectionRules.numberKeyOfSlot(slot.index, selectable);
 
 					for (InputMethod inputMethod : InputMethod.values()) {
@@ -890,16 +890,26 @@ public class PowerHudControlsElement extends HudElement {
 	public static final Component NOT_BOUND = Component.translatable("key.keyboard.unknown");
 	
 	public static Component getKeyName(@Nullable ClientKey key, Component keyName, KeyModifier modifier) {
+		return getKeyName(key, keyName, modifier, false);
+	}
+
+	private static Component getKeyName(@Nullable ClientKey key, Component keyName, KeyModifier modifier, boolean shortenVariationName) {
 		if (key == null) {
 			return NOT_BOUND;
 		}
 		if (modifier == VariationKey.modifier()) {
-			return Component.empty().append(VariationKey.displayName()).append(" + ").append(keyName);
+			Component variationName = VariationKey.displayName();
+			if (shortenVariationName) {
+				variationName = getModifierName(modifier);
+			}
+			return Component.empty().append(variationName).append(" + ").append(keyName);
 		}
 		return modifier != null ? modifier.getCombinedName(key.getVanillaKey(), () -> keyName) : keyName;
 	}
 	
-	public static Component getKeyName(@Nullable ClientKey key, KeyModifier modifier) { return getKeyName(key, getKeyName(key), modifier); }
+	public static Component getKeyName(@Nullable ClientKey key, KeyModifier modifier) {
+		return getKeyName(key, getKeyName(key), modifier, true);
+	}
 
 	public static Component getKeyName(ClientKey key) {
 		if (key == InputHandler.LMB) {
@@ -924,7 +934,7 @@ public class PowerHudControlsElement extends HudElement {
 	@Nullable
 	public static Component getModifierName(KeyModifier modifier) {
 		if (modifier == null) return null;
-		if (modifier == VariationKey.modifier()) return VariationKey.displayName();
+		if (modifier == VariationKey.modifier() && VariationKey.isBorrowing()) return ShortenText.shortenIfAble(VariationKey.displayName());
 		return switch (modifier) {
 			case CONTROL -> Minecraft.ON_OSX ? CONTROL_MAC : CONTROL;
 			case SHIFT -> SHIFT;

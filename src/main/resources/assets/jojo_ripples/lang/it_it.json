@@ -1861,7 +1861,7 @@
   "hamonSkill.bubble_barrier.name": "Bubble Barrier",
   "hamonSkill.bubble_cutter.desc": "Spara bolle a forma di disco, che si muovono ad alta velocità. Le bolle di variazione del volo a vela sono più precise e, invece di colpire il suolo, continuano a planare sopra di esso.",
   "hamonSkill.bubble_cutter.name": "Bolle Tagliatrici",
-  "hamonSkill.bubble_launcher.desc": "Spara una raffica di bolle cariche di Hamon. La variazione furtiva è la Barriera di Bolle: una bolla di grandi dimensioni, che intrappola il bersaglio per alcuni secondi.",
+  "hamonSkill.bubble_launcher.desc": "Spara una raffica di bolle cariche di Hamon. Tenendo premuto %s, spara invece la Barriera di Bolle, una grande bolla che intrappola il bersaglio per alcuni secondi.",
   "hamonSkill.bubble_launcher.name": "Lanciatore di Bolle",
   "hamonSkill.cheat_death.desc": "Quando stai per morire, eviterai la morte e otterrai l'effetto Invisibilità (una volta al giorno di gioco).\nLe tue prossime parole: \"Cos'ha a che fare con l'Hamon?\"",
   "hamonSkill.cheat_death.name": "Imbroglio alla Morte",

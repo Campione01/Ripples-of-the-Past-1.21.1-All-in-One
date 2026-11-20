@@ -622,7 +622,7 @@ public class InputHandler {
 				controlScheme != null
 						&& controlScheme.powerClassCosmetic == PowerClass.STAND,
 				vanillaUseTrigger,
-				keyModifier == VariationKey.modifier()
+				isVariationKeyHeld()
 						|| usesModifiedGrabBinding(ClientKey.fromVanillaKeybind(mc.options.keyUse), keyModifier),
 				standPowerSummonedAndUsable,
 				liveSynchronizedStandEntity,
@@ -1066,7 +1066,17 @@ public class InputHandler {
 	}
 
 	public boolean isVariationKeyHeld() {
-		return getCurModifier() == VariationKey.modifier();
+		return isVariationKeyHeld(modifiersQueue);
+	}
+
+	static boolean isVariationKeyHeld(List<Key> modifiersQueue) {
+		KeyModifier variation = VariationKey.modifier();
+		for (Key key : modifiersQueue) {
+			if (VariationKey.heldAs(key) == variation) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	// goes out at the key event, before the press of the skill key it comes with

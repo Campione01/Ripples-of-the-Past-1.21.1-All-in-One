@@ -93,6 +93,14 @@ public final class StandManualShiftGameTests {
 			helper.assertTrue(!StandManualInput.isShiftHeld(user),
 					"A released Shift still counted");
 
+			StandManualInput.setServerShift(user, true);
+			StandManualInput.setServerVariationKey(user, false);
+			helper.assertTrue(Boolean.FALSE.equals(StandManualInput.getServerVariationKey(user))
+					&& !StandManualInput.isShiftHeld(user), "A reported release must remain distinguishable from no report");
+			StandManualInput.clearServerVariationKey(user);
+			helper.assertTrue(StandManualInput.getServerVariationKey(user) == null && StandManualInput.isShiftHeld(user)
+					&& StandManualInput.isShiftHeld(user, stand), "Clearing Variation must preserve the manual Sneak report");
+
 			// Logging out drops a held key.
 			StandManualInput.setServerShift(user, true);
 			StandManualInput.onLoggedOut(new PlayerEvent.PlayerLoggedOutEvent(user));
