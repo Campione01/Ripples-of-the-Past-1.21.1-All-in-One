@@ -180,9 +180,7 @@ public class StandArrowItem extends ArrowItem implements ProjectileItem {
     @Nullable
     public static StandType pickStandToGive(LivingEntity entity) {
     	if (entity.getType() == ModEntityTypes.COCO_JUMBO_TURTLE.get()) {
-    		// rule 1: not while a player holds Mr. President
-    		return StandUniqueness.fixedStandMobMayGet(entity, ModStands.MR_PRESIDENT.get(), MobStandSource.ARROW)
-    				? ModStands.MR_PRESIDENT.get() : null;
+            return cocoAwakeningRefused(entity) ? null : ModStands.MR_PRESIDENT.get();
     	}
     	if (!(entity instanceof Player player)) {
     		return null;
@@ -190,6 +188,16 @@ public class StandArrowItem extends ArrowItem implements ProjectileItem {
     	// TODO use StandAwakening#fatedFutureStands
     	// randomStandOrError applies standArrowMode (ServerDuplicateCounter.StandHolders)
     	return StandUtil.randomStandOrError(player, entity.getRandom()).left().orElse(null);
+    }
+
+    static boolean cocoAwakeningRefused(LivingEntity turtle) {
+        return !StandUniqueness.fixedStandMobMayGet(turtle, ModStands.MR_PRESIDENT.get(), MobStandSource.ARROW);
+    }
+
+    static void tellCocoArrowOutcome(@Nullable Entity shooter, String outcome) {
+        if (shooter instanceof ServerPlayer player) {
+            player.displayClientMessage(Component.translatable("coco_jumbo.arrow." + outcome), true);
+        }
     }
 
     public static boolean mobMayGetStand(LivingEntity entity) {
@@ -228,10 +236,20 @@ public class StandArrowItem extends ArrowItem implements ProjectileItem {
 
     public static boolean onPiercedByArrow(Entity target, ItemStack arrowItem, Level level, Optional<Entity> arrowShooter) {
     	if (level.isClientSide() || !(target instanceof LivingEntity livingEntity)
-    			|| livingEntity.hasEffect(ModStatusEffects.STAND_VIRUS)
     			|| livingEntity instanceof StandEntity) {
     		return false;
     	}
+        boolean coco = livingEntity.getType() == ModEntityTypes.COCO_JUMBO_TURTLE.get();
+        if (coco && StandUtil.isEntityStandUser(livingEntity)) {
+            tellCocoArrowOutcome(arrowShooter.orElse(null), "already_awakened");
+            return false;
+        }
+        if (livingEntity.hasEffect(ModStatusEffects.STAND_VIRUS)) {
+            if (coco) {
+                tellCocoArrowOutcome(arrowShooter.orElse(null), "already_infected");
+            }
+            return false;
+        }
 
     	if (livingEntity instanceof Player player) {
     		StandPower stand = PowerClass.STAND.attachGet(player);
@@ -262,24 +280,29 @@ public class StandArrowItem extends ArrowItem implements ProjectileItem {
     				StandVirusActualEffect.getEffectDurationToApply(player), arrowVirusLevel(level, arrowItem));
     	}
 
-    	StandType standToGive = pickStandToGive(livingEntity);
-    	if (standToGive == null) {
-    		// a turtle kept from Mr. President is no generic Stand giver either
-    		if (livingEntity.getType() == ModEntityTypes.COCO_JUMBO_TURTLE.get()) {
-    			return false;
-    		}
-            return StandVirusMobGivers.find(livingEntity)
-                    .map(match -> applyStandVirusFromArrow(
-                            livingEntity,
-                            arrowItem,
-                            arrowShooter,
-                            null,
-                            600,
-                            arrowVirusLevel(level, arrowItem),
-                            match.owner()))
-                    .orElse(false);
-    	}
-    	return applyStandVirusFromArrow(livingEntity, arrowItem, arrowShooter, standToGive, 600, arrowVirusLevel(level, arrowItem));
+        if (coco) {
+            StandType standToGive = pickStandToGive(livingEntity);
+            if (standToGive == null) {
+                tellCocoArrowOutcome(arrowShooter.orElse(null), "held");
+                return false;
+            }
+            int amplifier = arrowVirusLevel(level, arrowItem);
+            boolean pierced = applyStandVirusFromArrow(livingEntity, arrowItem, arrowShooter, standToGive, 600, amplifier);
+            if (pierced && amplifier < StandVirusActualEffect.MAX_VIRUS_INHIBITION) {
+                tellCocoArrowOutcome(arrowShooter.orElse(null), "inhibited");
+            }
+            return pierced;
+        }
+        return StandVirusMobGivers.find(livingEntity)
+                .map(match -> applyStandVirusFromArrow(
+                        livingEntity,
+                        arrowItem,
+                        arrowShooter,
+                        null,
+                        600,
+                        arrowVirusLevel(level, arrowItem),
+                        match.owner()))
+                .orElse(false);
     }
 
     // 1.16: level 3 minus the Arrow's Virus Inhibition

@@ -6,6 +6,7 @@ import java.util.Optional;
 
 import rotp.core.init.ModEntityTypes;
 import rotp.core.init.ModItems;
+import rotp.core.mrpresident.CocoJumboTurtleEntity;
 import rotp.core.powersystem.standpower.StandUtil;
 
 import it.unimi.dsi.fastutil.doubles.DoubleDoubleImmutablePair;
@@ -96,9 +97,15 @@ public class StandArrowEntity extends AbstractArrow {
     protected void onHitEntity(EntityHitResult result) {
     	Entity target = result.getEntity();
     	Level level = level();
-    	
-    	double baseDamage = getBaseDamage();
     	Entity shooter = getOwner();
+        if (level instanceof ServerLevel && target instanceof CocoJumboTurtleEntity turtle
+                && !StandUtil.isEntityStandUser(turtle) && StandArrowItem.cocoAwakeningRefused(turtle)) {
+            StandArrowItem.tellCocoArrowOutcome(shooter, "held");
+            returnRefusedArrow(shooter);
+            return;
+        }
+
+        double baseDamage = getBaseDamage();
     	LivingEntity shooterLiving = shooter instanceof LivingEntity __ ? __ : null;
     	DamageSource damageSource = damageSources().arrow(this, shooter != null ? shooter : this);
 
@@ -208,6 +215,19 @@ public class StandArrowEntity extends AbstractArrow {
     	//}
     }
 
+    private void returnRefusedArrow(@Nullable Entity shooter) {
+        if (pickup == Pickup.ALLOWED) {
+            ItemStack ammo = getPickupItem();
+            if (shooter instanceof ServerPlayer player) {
+                player.getInventory().placeItemBackInInventory(ammo);
+            }
+            else {
+                spawnAtLocation(ammo);
+            }
+        }
+        discard();
+    }
+
     // 1.16 hurt() knocked back away from source.getEntity(), the thrower; 1.21 follows the projectile's motion
     @Override
     public DoubleDoubleImmutablePair calculateHorizontalHurtKnockbackDirection(LivingEntity target, DamageSource source) {
@@ -222,14 +242,22 @@ public class StandArrowEntity extends AbstractArrow {
     protected void doPostHurtEffects(LivingEntity target) {
     	super.doPostHurtEffects(target);
     	Level level = level();
-    	if (!level.isClientSide() && target.isAlive()) {
-    		Entity shooter = getOwner();
-    		StandArrowItem.onPiercedByArrow(target, getPickupItem(), level, Optional.ofNullable(shooter));
-    		// 1.16: a surviving target wears it once more; skipped once the arrow broke
-    		if (!isRemoved()) {
-    			wearArrow((ServerLevel) level, shooter instanceof LivingEntity shooterLiving ? shooterLiving : null);
-    		}
-    	}
+        if (!(level instanceof ServerLevel serverLevel)) {
+            return;
+        }
+        Entity shooter = getOwner();
+        boolean coco = target instanceof CocoJumboTurtleEntity;
+        if (!target.isAlive()) {
+            if (coco) {
+                StandArrowItem.tellCocoArrowOutcome(shooter, "died");
+            }
+            return;
+        }
+        StandArrowItem.onPiercedByArrow(target, getPickupItem(), level, Optional.ofNullable(shooter));
+        // 1.16: a surviving target wears it once more; skipped once the arrow broke
+        if (!isRemoved()) {
+            wearArrow(serverLevel, shooter instanceof LivingEntity shooterLiving ? shooterLiving : null);
+        }
     }
 
     // the shooter, not the target, decides the creative exemption (hasInfiniteMaterials)
