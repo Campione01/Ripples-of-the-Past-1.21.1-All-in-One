@@ -20,6 +20,8 @@ import rotp.core.init.ModDamageTypes;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.ModEntityCustomEffects;
 import rotp.core.init.ModStatusEffects;
+import rotp.core.init.power.ModStands;
+import rotp.core.mrpresident.CocoJumboTurtleEntity;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.type.StandType;
@@ -222,11 +224,11 @@ public class StandVirusActualEffect extends EntityCustomEffect implements Synced
 			if (power != null && power.hasPower()) {
 				mobGiverResolutionHandled = true;
 				stopEffectOnGaveStand = true;
+				tellCocoVirusResult(entity, false);
 				entity.removeEffect(vanillaEffect);
 				remove();
 				return;
 			}
-
 			int amplifier = Math.max(0, visibleEffect.getAmplifier());
 			mobGiverAmplifier = amplifier;
 			MobGiverLookup mobGiver = resolveMobGiver(entity);
@@ -251,6 +253,7 @@ public class StandVirusActualEffect extends EntityCustomEffect implements Synced
 
 			float damage = damageAmount(amplifier);
 			boolean stopEffect = false;
+			boolean cocoRefused = false;
 
 			if (entity instanceof Player player) {
 				boolean hasXpLevel = player.getAbilities().instabuild || player.experienceLevel > 0;
@@ -271,8 +274,9 @@ public class StandVirusActualEffect extends EntityCustomEffect implements Synced
 				}
 			}
 			else if (entity.getHealth() <= damage) {
-				stopEffectOnGaveStand = giveStandToMobFromVirus(entity, amplifier);
-				if (stopEffectOnGaveStand) {
+				cocoRefused = refuseCocoVirusIfHeld(entity);
+				stopEffectOnGaveStand = !cocoRefused && giveStandToMobFromVirus(entity, amplifier);
+				if (cocoRefused || stopEffectOnGaveStand) {
 					damage = 0;
 				}
 				// resolved here, stop() must not roll again
@@ -282,6 +286,9 @@ public class StandVirusActualEffect extends EntityCustomEffect implements Synced
 
 			if (damage > 0) {
 				DamageUtil.hurtThroughInvulTicks(entity, DamageUtil.make(level, ModDamageTypes.STAND_ARROW_VIRUS), damage);
+			}
+			if (mobGiverResolutionHandled && !cocoRefused) {
+				tellCocoVirusResult(entity, stopEffectOnGaveStand);
 			}
 			if (stopEffect || stopEffectOnGaveStand) {
 				entity.removeEffect(vanillaEffect);
@@ -372,6 +379,9 @@ public class StandVirusActualEffect extends EntityCustomEffect implements Synced
 			return;
 		}
 		LivingEntity livingEntity = (LivingEntity) entity;
+		if (refuseCocoVirusIfHeld(livingEntity)) {
+			return;
+		}
 		MobGiverLookup mobGiver = resolveMobGiver(livingEntity);
 		Resolution resolution = mobGiver.resolution();
 		if (resolution.clearsWithoutGrant()) {
@@ -397,7 +407,8 @@ public class StandVirusActualEffect extends EntityCustomEffect implements Synced
 			else if (mobMayGetStandFromVirus(livingEntity)) {
 				int amplifier = Math.max(0, mobGiverAmplifier);
 				// 1.16: a failed survive roll deals the base damage instead
-				if (!giveStandToMobFromVirus(livingEntity, amplifier)) {
+			boolean gaveStand = giveStandToMobFromVirus(livingEntity, amplifier);
+			if (!gaveStand) {
 					DamageUtil.hurtThroughInvulTicks(
 							livingEntity,
 							DamageUtil.make(
@@ -405,7 +416,33 @@ public class StandVirusActualEffect extends EntityCustomEffect implements Synced
 									ModDamageTypes.STAND_ARROW_VIRUS),
 							baseDamage(amplifier));
 				}
+				tellCocoVirusResult(livingEntity, gaveStand);
 			}
+		}
+	}
+
+	private boolean isCocoArrowVirus(LivingEntity target) {
+		return target instanceof CocoJumboTurtleEntity && standToGive == ModStands.MR_PRESIDENT.get();
+	}
+
+	private boolean refuseCocoVirusIfHeld(LivingEntity target) {
+		if (isCocoArrowVirus(target) && StandArrowItem.cocoAwakeningRefused(target)) {
+			tellCocoVirusShooter("held");
+			return true;
+		}
+		return false;
+	}
+
+	private void tellCocoVirusResult(LivingEntity target, boolean gaveStand) {
+		if (isCocoArrowVirus(target)) {
+			tellCocoVirusShooter(gaveStand ? "awakened" : (target.isAlive() ? "not_chosen" : "died"));
+		}
+	}
+
+	private void tellCocoVirusShooter(String outcome) {
+		if (standArrowShooterUUID != null && level instanceof ServerLevel serverLevel) {
+			StandArrowItem.tellCocoArrowOutcome(serverLevel.getServer().getPlayerList().getPlayer(standArrowShooterUUID),
+					outcome);
 		}
 	}
 

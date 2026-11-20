@@ -39,7 +39,9 @@ import rotp.core.init.ModEntityTypes;
 import rotp.core.init.ModItems;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.init.power.ModStands;
+import rotp.core.mechanics.standarrow.StandArrowEntity;
 import rotp.core.mechanics.standarrow.StandArrowItem;
+import rotp.core.mechanics.standarrow.StandVirusActualEffect;
 import rotp.core.mechanics.standdisc.StandDiscItem;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandInstance;
@@ -53,6 +55,7 @@ import rotp.core.subsystems.uniqueness.StandUniqueness;
 
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
@@ -78,6 +81,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.MobSpawnType;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.storage.LevelResource;
+import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.ModConfigSpec;
 import net.neoforged.neoforge.common.NeoForge;
@@ -521,6 +525,167 @@ public final class StandUniquenessGameTests {
 		helper.succeed();
 	}
 
+	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
+	public static void cocoArrowRefusesBeforeDamageOrWear(GameTestHelper helper) {
+		try (Fixture f = new Fixture(helper, MultiplayerMode.NEVER)) {
+			f.set(uniqueness("mobsAvoidPlayerStands"), true);
+			f.set(uniqueness("fixedStandMobsWhenBlocked"), FixedStandMobPolicy.SKIP);
+			TestPlayer shooter = f.join("CocoArcher");
+			ServerPlayer holder = f.join("PresidentHolder");
+			power(holder).setStand(ModStands.MR_PRESIDENT.get());
+			List<LivingEntity> mobs = new ArrayList<>();
+			try {
+				LivingEntity turtle = f.mob(ModEntityTypes.COCO_JUMBO_TURTLE.get(), mobs);
+				turtle.setHealth(2);
+				ItemStack ammo = new ItemStack(ModItems.STAND_ARROW.get());
+				ammo.setDamageValue(ammo.getMaxDamage() - 1);
+				CocoTestArrow arrow = new CocoTestArrow(shooter, ammo);
+				try {
+					arrow.hit(turtle);
+					helper.assertTrue(turtle.isAlive() && turtle.getHealth() == 2
+									&& !turtle.isOnFire() && !turtle.hasEffect(ModStatusEffects.STAND_VIRUS),
+							"The held Stand must refuse the shot before damage or infection");
+					helper.assertTrue(arrow.isRemoved() && shooter.getInventory().contains(
+									returned -> ItemStack.isSameItemSameComponents(ammo, returned)),
+							"The refused shot must return the original undamaged Arrow instance");
+					assertCocoMessage(helper, shooter, "held");
+				}
+				finally {
+					arrow.discard();
+				}
+			}
+			finally {
+				mobs.forEach(LivingEntity::discard);
+			}
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
+	public static void cocoArrowPreservesTheSeededFiftyFivePercentRoll(GameTestHelper helper) {
+		try (Fixture f = new Fixture(helper, MultiplayerMode.NEVER)) {
+			TestPlayer shooter = f.join("CocoArcher");
+			for (boolean expectedGrant : new boolean[] { true, false }) {
+				LivingEntity turtle = shootAtCoco(helper, f, shooter, 20, 0);
+				try {
+					var virus = turtle.getEffect(ModStatusEffects.STAND_VIRUS);
+					helper.assertTrue(virus != null && virus.getAmplifier() == 3, "A plain Arrow must apply virus IV");
+					turtle.setHealth(7.5F);
+					// The first floats for these seeds fall immediately below and above 0.55.
+					turtle.getRandom().setSeed(expectedGrant ? 14565 : 14564);
+					tick(turtle, 10);
+					helper.assertTrue(StandUtil.isEntityStandUser(turtle) == expectedGrant
+									&& turtle.isAlive() == expectedGrant,
+							"The plain Arrow must resolve at the original 55% survival threshold");
+					assertCocoMessage(helper, shooter, expectedGrant ? "awakened" : "died");
+				}
+				finally {
+					turtle.discard();
+				}
+			}
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
+	public static void cocoArrowReportsFailedRollAndSurvival(GameTestHelper helper) {
+		try (Fixture f = new Fixture(helper, MultiplayerMode.NEVER)) {
+			TestPlayer shooter = f.join("CocoArcher");
+			LivingEntity turtle = shootAtCoco(helper, f, shooter, 60, 0);
+			try {
+				turtle.getRandom().setSeed(14564);
+				turtle.removeEffect(ModStatusEffects.STAND_VIRUS);
+				tick(turtle, 2);
+				helper.assertTrue(turtle.isAlive() && !StandUtil.isEntityStandUser(turtle),
+						"The turtle must survive a failed roll when it has enough health");
+				assertCocoMessage(helper, shooter, "not_chosen");
+			}
+			finally {
+				turtle.discard();
+			}
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
+	public static void cocoArrowReportsLethalImpact(GameTestHelper helper) {
+		try (Fixture f = new Fixture(helper, MultiplayerMode.NEVER)) {
+			TestPlayer shooter = f.join("CocoArcher");
+			LivingEntity turtle = shootAtCoco(helper, f, shooter, 2, 0);
+			try {
+				helper.assertTrue(!turtle.isAlive() && !turtle.hasEffect(ModStatusEffects.STAND_VIRUS),
+						"The impact can kill before infection");
+				assertCocoMessage(helper, shooter, "died");
+			}
+			finally {
+				turtle.discard();
+			}
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
+	public static void cocoArrowReportsVirusInhibition(GameTestHelper helper) {
+		try (Fixture f = new Fixture(helper, MultiplayerMode.NEVER)) {
+			TestPlayer shooter = f.join("CocoArcher");
+			LivingEntity turtle = shootAtCoco(helper, f, shooter, 20, 3);
+			try {
+				var virus = turtle.getEffect(ModStatusEffects.STAND_VIRUS);
+				helper.assertTrue(virus != null && virus.getAmplifier() == 0,
+						"Virus Inhibition III reduces infection to level I");
+				assertCocoMessage(helper, shooter, "inhibited");
+				turtle.setHealth(1.5F);
+				turtle.getRandom().setSeed(14564);
+				tick(turtle, 10);
+				helper.assertTrue(StandUtil.isEntityStandUser(turtle) && turtle.isAlive(),
+						"Virus Inhibition III still allows awakening on a roll that fails with a plain Arrow");
+				assertCocoMessage(helper, shooter, "awakened");
+			}
+			finally {
+				turtle.discard();
+			}
+		}
+		helper.succeed();
+	}
+
+	private static LivingEntity shootAtCoco(GameTestHelper helper, Fixture fixture, TestPlayer shooter,
+			float health, int inhibitionLevel) {
+		LivingEntity turtle = fixture.mob(ModEntityTypes.COCO_JUMBO_TURTLE.get(), new ArrayList<>());
+		turtle.setHealth(health);
+		ItemStack ammo = new ItemStack(ModItems.STAND_ARROW.get());
+		if (inhibitionLevel > 0) {
+			ammo.enchant(helper.getLevel().registryAccess().registryOrThrow(Registries.ENCHANTMENT)
+					.getHolderOrThrow(StandVirusActualEffect.VIRUS_INHIBITION), inhibitionLevel);
+		}
+		CocoTestArrow arrow = new CocoTestArrow(shooter, ammo);
+		try {
+			arrow.hit(turtle);
+			return turtle;
+		}
+		finally {
+			arrow.discard();
+		}
+	}
+
+	private static void assertCocoMessage(GameTestHelper helper, TestPlayer shooter, String outcome) {
+		helper.assertTrue(shooter.cocoMessages.equals(List.of("coco_jumbo.arrow." + outcome)),
+				"Expected Coco Jumbo Arrow outcome " + outcome + ", got " + shooter.cocoMessages);
+		shooter.cocoMessages.clear();
+	}
+
+	private static final class CocoTestArrow extends StandArrowEntity {
+		CocoTestArrow(ServerPlayer shooter, ItemStack ammo) {
+			super(shooter, shooter.serverLevel(), ammo.copy(), null);
+			pickup = Pickup.ALLOWED;
+			setBaseDamage(16);
+			setDeltaMovement(1, 0, 0);
+		}
+
+		void hit(LivingEntity target) {
+			onHitEntity(new EntityHitResult(target));
+		}
+	}
+
 	/** Persist and the shipped families: the registry survives a save, seeds from the taken record, the data is the owner's. */
 	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
 	public static void registryPersistsAndTheShippedFamiliesAreTheOwners(GameTestHelper helper) {
@@ -709,8 +874,8 @@ public final class StandUniquenessGameTests {
 			mode(mode);
 		}
 
-		ServerPlayer join(String name) {
-			ServerPlayer player = new TestPlayer(helper, new GameProfile(UUID.randomUUID(), name), players.size());
+		TestPlayer join(String name) {
+			TestPlayer player = new TestPlayer(helper, new GameProfile(UUID.randomUUID(), name), players.size());
 			byUuid.put(player.getUUID(), player);
 			players.add(player);
 			StandUniqueness.Events.onLoggedIn(new PlayerEvent.PlayerLoggedInEvent(player));
@@ -818,11 +983,21 @@ public final class StandUniquenessGameTests {
 
 	/** A real server player, not added to the level; its packets are dropped. */
 	private static final class TestPlayer extends ServerPlayer {
+		final List<String> cocoMessages = new ArrayList<>();
+
 		TestPlayer(GameTestHelper helper, GameProfile profile, int slot) {
 			super(helper.getLevel().getServer(), helper.getLevel(), profile, ClientInformation.createDefault());
 			this.connection = new SilentConnection(helper.getLevel(), this);
 			Vec3 at = Vec3.atBottomCenterOf(helper.absolutePos(new BlockPos(1 + slot % 3, 2, 1)));
 			moveTo(at.x, at.y, at.z);
+		}
+
+		@Override
+		public void displayClientMessage(Component message, boolean actionBar) {
+			if (actionBar && message.getContents() instanceof TranslatableContents contents
+					&& contents.getKey().startsWith("coco_jumbo.arrow.")) {
+				cocoMessages.add(contents.getKey());
+			}
 		}
 	}
 
