@@ -23,24 +23,34 @@ import net.neoforged.api.distmarker.OnlyIn;
  * Lets an add-on choose, per Stand entity, which loaded Stand skin draws and poses it: a Stand whose look changes with
  * its state (Tusk's four ACTs, one Stand type) can show a different model, texture and clip set for each state.
  *
- * <p>{@code StandSkinsLoader.getSkin(StandEntity)} asks the providers before its own lookup. Every client use of a Stand
- * entity's skin goes through it: the Stand renderer (model, texture, render scale, glow), the per-frame pose (clips,
- * summon clip, head-look limit) and the barrage cries. A provider returns the id of a loaded skin, or null to let the
- * next provider and then the normal lookup decide. The skin may belong to any Stand id. A skin whose
- * {@code stand_type} is not a registered Stand never appears in a skin menu, so an add-on can ship hidden skins this
- * way, one per state.</p>
+ * <p>Which skin a Stand entity shows ({@code StandSkinsLoader.getSkin(StandEntity)}), in this order:</p>
+ * <ol>
+ * <li>the user's selected skin, when it is loaded for the entity's own Stand type (the providers are not asked);</li>
+ * <li>the first provider's skin id that names a loaded skin;</li>
+ * <li>the Stand type's default skin.</li>
+ * </ol>
+ * <p>A provider returns the id of a loaded skin, or null to let the next provider and then the default decide. The
+ * skin may belong to any Stand id. A skin whose {@code stand_type} is not a registered Stand never appears in a skin
+ * menu, so an add-on can ship hidden skins this way, one per state; such a skin keys its own models, textures and
+ * clips to its own {@code stand_type} path, and the consuming Stand's renderer and model class draw it (each renderer
+ * builds its own model from it). A hidden skin with no default skin of its own falls back to nothing: the renderer
+ * then draws its missing-skin model and sounds play unreplaced.</p>
  *
- * <p>The user's own choice wins: when the Stand entity carries a selected skin and that skin is loaded for its Stand
- * type, the providers are not asked. They are asked for the default skin and for a selected skin this client lacks.
- * Skin-specific sound replacements of sounds the core looks up by the entity's type and selected skin id do not follow
- * a provider's choice.</p>
+ * <p>What follows a provider's choice: the Stand renderer (model, texture, render scale, glow), the per-frame pose
+ * (clips, summon clip, head-look limit) and the looping barrage cry (StandCrySoundHandler: its sound event and sample
+ * files, one effective skin per sample). What does not: one-shot sounds and every other sound the core resolves from
+ * the entity's Stand type and synced selected skin id (ClientsideSoundsHelper.withStandSkin, the sound-instance skin
+ * remap), and the power-based lookups of HUDs and menus (they describe the Stand type, not one entity).</p>
  *
  * <p>The core asks the providers in order: higher priorities first, the provider id as a deterministic tie-breaker.
- * The first id that names a loaded skin wins; an unknown id is passed over and logged at its 1st, 2nd, 4th, 8th...
- * occurrence per provider. A provider that throws is passed over in the same way. Providers are asked on the client
- * thread, several times a frame for every Stand drawn: they must be cheap queries with no side effects. A provider
- * that asks for a Stand entity's skin itself gets the normal lookup (the providers are not asked again inside it).
- * Register during client setup; a later registration is published safely but is meant for tests.</p>
+ * An unknown id is passed over and logged at its 1st, 2nd, 4th, 8th... occurrence per provider. A provider that throws
+ * a {@link RuntimeException} is passed over and logged the same way; an {@link Error} (a missing optional class's
+ * NoClassDefFoundError included) is not caught, so a provider must check its optional dependencies itself. Providers
+ * are asked on the client thread, several times a frame for every Stand drawn: they must be cheap type and state
+ * checks returning prebuilt ids, with no side effects. A provider that asks for a Stand entity's skin itself gets the
+ * normal lookup (the providers are not asked again inside it). With no provider registered the lookup is the plain
+ * selected-or-default one. Register from a client-only setup subscriber; a later registration is published safely but
+ * is meant for tests.</p>
  *
  * <p>Feature flag: {@link rotp.core.api.RotpAddonApi#FEATURE_STAND_SKIN_OVERRIDES_V1}.</p>
  */
@@ -65,6 +75,12 @@ public final class StandSkinOverrides {
 		sorted.sort(Comparator.comparingInt((Entry sortedEntry) -> sortedEntry.priority).reversed()
 				.thenComparing(sortedEntry -> sortedEntry.id.toString()));
 		orderedProviders = List.copyOf(sorted);
+	}
+
+	/** Whether any provider is registered; without one the loader keeps its plain lookup. */
+	@ApiStatus.Internal
+	public static boolean hasProviders() {
+		return !orderedProviders.isEmpty();
 	}
 
 	/**

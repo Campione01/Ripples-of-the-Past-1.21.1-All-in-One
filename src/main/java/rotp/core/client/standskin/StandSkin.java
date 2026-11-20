@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalInt;
+import java.util.WeakHashMap;
 import java.util.function.Function;
 
 import javax.annotation.Nullable;
@@ -51,8 +52,9 @@ public class StandSkin {
 	
 	protected Map<ResourceLocation, LayerDefinition> models = new HashMap<>();
 	protected LayerDefinition standModel;
-	protected Map<ResourceLocation, Optional<Model>> createdModelsCache = new HashMap<>();
-	protected Optional<StandEntityModel<?, ?>> createdStandModelCache;
+	// keyed by the consuming model factory or renderer; weak, since renderers are rebuilt on every resource reload
+	protected final Map<ResourceLocation, Map<Object, Optional<Object>>> createdModelsCache = new HashMap<>();
+	protected final Map<Object, Optional<Object>> createdStandModels = new WeakHashMap<>();
 	
 	protected Map<ResourceLocation, AnimationSet> animations = new HashMap<>();
 	protected AnimationSet standEntityAnims;
@@ -274,46 +276,68 @@ public class StandSkin {
 		}
 	}
 	
+	/**
+	 * The model at {@code modelPath} as {@code newModelFactory} builds it. Each factory gets its own model, also for a
+	 * model this skin takes from its default skin: a skin shown by a foreign Stand (StandSkinOverrides) must not hand a
+	 * model made for one renderer to another.
+	 */
 	@SuppressWarnings("unchecked")
 	public <M extends Model> M getModel(ResourceLocation modelPath, Function<LayerDefinition, M> newModelFactory) {
-		Optional<Model> cached = createdModelsCache.get(modelPath);
+		Map<Object, Optional<Object>> byFactory = createdModelsCache.get(modelPath);
+		Optional<Object> cached = byFactory != null ? byFactory.get(newModelFactory) : null;
 		if (cached != null) {
 			return (M) cached.orElse(null);
 		}
 		LayerDefinition modelDefinition = models.get(modelPath);
 		if (modelDefinition != null) {
-			cached = Optional.ofNullable(newModelFactory.apply(modelDefinition));
-			createdModelsCache.put(modelPath, cached);
-			return (M) cached.orElse(null);
-		}
-		
-		if (this != defaultSkin) {
-			return defaultSkin.getModel(modelPath, newModelFactory);
-		}
-		
-		return null;
-	}
-	
-	@SuppressWarnings("unchecked")
-	public 
-		<T extends StandEntity, 
-		S extends StandEntityRenderState, 
-		M extends StandEntityModel<T, S>> 
-	M getStandModel(StandEntityRenderer<T, S, M> newModelFactory) {
-		if (this.createdStandModelCache != null) {
-			return (M) createdStandModelCache.orElse(null);
-		}
-		if (this.standModel != null) {
-			LayerDefinition standModel = this.standModel;
-			M model = newModelFactory.createStandModel(standModel);
-			this.createdStandModelCache = Optional.ofNullable(model);
+			M model = newModelFactory.apply(modelDefinition);
+			createdModelsCache.computeIfAbsent(modelPath, __ -> new WeakHashMap<>())
+					.put(newModelFactory, Optional.ofNullable(model));
 			return model;
 		}
-		
-		if (this != defaultSkin) {
-			return defaultSkin.getStandModel(newModelFactory);
+
+		if (this != defaultSkin && defaultSkin != null) {
+			return defaultSkin.getModel(modelPath, newModelFactory);
 		}
-		
+
+		return null;
+	}
+
+	/**
+	 * This skin's Stand model as {@code renderer} builds it, or its default skin's, or null (the renderer then draws its
+	 * missing-skin model). Each renderer gets its own model: a skin may be shown by a foreign Stand's renderer
+	 * (StandSkinOverrides), whose model class and render state differ.
+	 */
+	@SuppressWarnings("unchecked")
+	public
+		<T extends StandEntity,
+		S extends StandEntityRenderState,
+		M extends StandEntityModel<T, S>>
+	M getStandModel(StandEntityRenderer<T, S, M> renderer) {
+		Optional<Object> cached = createdStandModels.get(renderer);
+		if (cached != null) {
+			return (M) cached.orElse(null);
+		}
+		return standModelFor(renderer, renderer::createStandModel);
+	}
+
+	/** {@link #getStandModel}'s cache and fallback, with the renderer as {@code owner} and its model factory. */
+	@SuppressWarnings("unchecked")
+	<M> M standModelFor(Object owner, Function<LayerDefinition, ? extends M> factory) {
+		Optional<Object> cached = createdStandModels.get(owner);
+		if (cached != null) {
+			return (M) cached.orElse(null);
+		}
+		if (this.standModel != null) {
+			M model = factory.apply(this.standModel);
+			createdStandModels.put(owner, Optional.ofNullable(model));
+			return model;
+		}
+
+		if (this != defaultSkin && defaultSkin != null) {
+			return defaultSkin.standModelFor(owner, factory);
+		}
+
 		return null;
 	}
 	
@@ -394,7 +418,7 @@ public class StandSkin {
 	public GuiIcon getStandIcon() {
 		if (standIcon == null) {
 			ResourcePathChecker iconPath = remapAssetPath(standTypeId.withPath("textures/stand_icon.png"));
-			boolean createIcon = this == defaultSkin || iconPath.resourceExists();
+			boolean createIcon = this == defaultSkin || defaultSkin == null || iconPath.resourceExists();
 			this.standIcon = createIcon ? Optional.of(new GuiIcon(iconPath.path, 16, 16)) : null;
 		}
 		if (standIcon != null) {
@@ -433,7 +457,7 @@ public class StandSkin {
 			return remappedSound.compute(key, (__, ___) -> new CustomPathSound(sound, path));
 		}
 		
-		if (this != defaultSkin) {
+		if (this != defaultSkin && defaultSkin != null) {
 			return defaultSkin.overrideSound(sound);
 		}
 		return null;
@@ -441,7 +465,7 @@ public class StandSkin {
 	
 	
 	public ResourcePathChecker remapAssetPath(ResourceLocation path) {
-		return remapPathCache.computeIfAbsent(path, asset -> ResourcePathChecker.getOrCreate(StandSkinsLoader.remap(asset, skinId)));
+		return remapPathCache.computeIfAbsent(path, asset -> ResourcePathChecker.getOrCreate(StandSkinPaths.REMAP.apply(asset, skinId)));
 	}
 	
 	

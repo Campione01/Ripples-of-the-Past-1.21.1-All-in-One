@@ -4,7 +4,6 @@ import java.io.BufferedReader;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -107,13 +106,10 @@ public class StandSkinsLoader implements PreparableReloadListener {
 	}
 
 	
-	private final Map<ResourceLocation, Map<ResourceLocation, StandSkin>> skins = new HashMap<>();
-	private final Map<ResourceLocation, List<StandSkin>> skinsByStand = new HashMap<>();
-	private final Map<ResourceLocation, StandSkin> defaultSkins = new HashMap<>();
-	private final Map<ResourceLocation, StandSkin> skinsById = new HashMap<>();
-	
+	private final StandSkinIndex index = new StandSkinIndex();
+
 	public StandSkin getDefaultSkin(ResourceLocation standId) {
-		return defaultSkins.get(standId);
+		return index.defaultSkin(standId);
 	}
 	
 	@Nullable
@@ -139,60 +135,35 @@ public class StandSkinsLoader implements PreparableReloadListener {
 	 * first {@link StandSkinOverrides} provider's loaded skin, otherwise the type's default skin.
 	 */
 	public StandSkin getSkin(StandEntity standEntity) {
-		ResourceLocation standId = standEntity.getStandType();
-		Optional<ResourceLocation> selectedSkin = standEntity.getStandSkin();
-		return StandSkinChoice.choose(standId, selectedSkin, this::getLoadedSkin,
-				() -> StandSkinOverrides.resolve(standEntity, skinsById::get));
+		return index.forEntity(standEntity, standEntity.getStandType(), standEntity.getStandSkin());
 	}
 
-	/** Any loaded skin by its own id, whatever Stand it belongs to. */
+	/**
+	 * Any loaded skin by its own id, whatever Stand it belongs to. Client thread; the skin is valid until the next
+	 * resource reload replaces it.
+	 */
 	@Nullable
 	public StandSkin getSkinById(ResourceLocation skinId) {
-		return skinId != null ? skinsById.get(skinId) : null;
-	}
-
-	@Nullable
-	private StandSkin getLoadedSkin(ResourceLocation standId, ResourceLocation skinId) {
-		Map<ResourceLocation, StandSkin> standSkins = skins.get(standId);
-		return standSkins != null ? standSkins.get(skinId) : null;
+		return index.byId(skinId);
 	}
 
 	public StandSkin getSkinFromId(ResourceLocation standId, Optional<ResourceLocation> selectedSkin) {
-		if (standId == null) return null;
-		
-		if (selectedSkin.isPresent()) {
-			Map<ResourceLocation, StandSkin> standSkins = skins.get(standId);
-			if (standSkins != null) {
-				StandSkin skin = standSkins.getOrDefault(selectedSkin.get(), null);
-				if (skin != null) {
-					return skin;
-				}
-			}
-		}
-		
-		return getDefaultSkin(standId);
+		return index.fromId(standId, selectedSkin);
 	}
-	
+
 	public ResourceLocation getDefaultSkinId(StandType standType) {
 		return standType.getId();
 	}
-	
+
 	public List<StandSkin> getStandSkinsView(ResourceLocation standId) {
-		List<StandSkin> skins = skinsByStand.get(standId);
-		return skins != null ? skins : Collections.emptyList();
+		return index.skinsOf(standId);
 	}
 
 	
 	public static ResourceLocation remap(ResourceLocation assetPath, ResourceLocation skinId) {
 		return remap.apply(assetPath, skinId);
 	}
-	protected static final BiFunction<ResourceLocation, ResourceLocation, ResourceLocation> remap = Util.memoize(
-			(ResourceLocation assetPath, ResourceLocation skinId) -> ResourceLocation.fromNamespaceAndPath(
-					skinId.getNamespace(), 
-					"stand_skins/" + 
-					skinId.getPath() + "/" + 
-					"assets/" + 
-					assetPath.getNamespace() + "/" + assetPath.getPath()));
+	protected static final BiFunction<ResourceLocation, ResourceLocation, ResourceLocation> remap = StandSkinPaths.REMAP;
 	
 	
 	@Override
@@ -632,19 +603,13 @@ public class StandSkinsLoader implements PreparableReloadListener {
 		Map<ResourceLocation, Resource> soundCache = soundManager.soundCache;
 		SoundEngine soundEngine = soundManager.soundEngine;
 		
-		this.skins.clear();
-		this.defaultSkins.clear();
-		this.skinsById.clear();
+		List<StandSkin> loaded = new ArrayList<>();
 		for (var skinBuilder : preps.skinsRead.values()) {
 			if (skinBuilder.isValidSkin(JojoMod.getLogger())) {
 				// XXX move the makeSkin call to prepare?
 				StandSkin skin = skinBuilder.makeSkin();
-				this.skins.computeIfAbsent(skinBuilder.standId, __ -> new HashMap<>()).put(skinBuilder.skinId, skin);
-				this.skinsById.put(skinBuilder.skinId, skin);
-				if (skin.skinId.equals(skinBuilder.standId)) {
-					this.defaultSkins.put(skinBuilder.standId, skin);
-				}
-				
+				loaded.add(skin);
+
 				if (skinBuilder.soundFiles != null) {
 					skinBuilder.soundFiles.values().forEach(soundEntry -> {
 						soundCache.put(soundEntry.getFirst(), soundEntry.getSecond());
@@ -657,34 +622,9 @@ public class StandSkinsLoader implements PreparableReloadListener {
 				}
 			}
 		}
-		sortSkins();
-		JojoMod.getLogger().info("Loaded {} Stand skins", skins.size());
+		index.rebuild(loaded);
+		JojoMod.getLogger().info("Loaded {} Stand skins", index.standCount());
 		preps.abilitySprites.apply(resourceManager, profiler);
 	}
-	
-	private void sortSkins() {
-		this.skinsByStand.clear();
-		for (var standSkinsEntry : skins.entrySet()) {
-			ResourceLocation standId = standSkinsEntry.getKey();
-			List<StandSkin> standSkins = standSkinsEntry.getValue().values().stream()
-					.sorted(Comparator.<StandSkin>
-						comparingInt(skin -> getSkinPriority(skin, standId))
-						.thenComparing(skin -> skin.skinId))
-					.toList();
-			
-			StandSkin defaultStandSkin = this.getDefaultSkin(standId);
-			for (StandSkin skin : standSkins) {
-				skin.defaultSkin = defaultStandSkin;
-			}
-			
-			skinsByStand.put(standId, Collections.unmodifiableList(standSkins));
-		}
-	}
-	
-	private static int getSkinPriority(StandSkin skin, ResourceLocation standId) {
-		if (standId.equals(skin.skinId)) return 1;
-		if (standId.getNamespace().equals(skin.skinId.getNamespace())) return 2;
-		return 3;
-	}
-	
+
 }
