@@ -14,6 +14,7 @@ import javax.annotation.Nullable;
 
 import org.jetbrains.annotations.ApiStatus;
 
+import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
 import rotp.core.JojoModLivingVariables;
 import rotp.core.JojoModConfig;
 import rotp.core.api.damage.DefencePiercing;
@@ -2430,7 +2431,7 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 			vars.knivesThrewTicks = 80;
 		}
 
-		if (playerUser.isShiftKeyDown() || knivesStack.getCount() <= 0) {
+		if (StandManualInput.isShiftHeld(playerUser) || knivesStack.getCount() <= 0) {
 			return;
 		}
 

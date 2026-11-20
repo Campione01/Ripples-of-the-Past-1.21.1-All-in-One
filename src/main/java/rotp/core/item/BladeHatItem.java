@@ -1,5 +1,6 @@
 package rotp.core.item;
 
+import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
 import rotp.core.customobjects.entity_projectile.BladeHatEntity;
 import rotp.core.init.ModArmorMaterials;
 import rotp.core.init.ModSoundEvents;
@@ -51,7 +52,7 @@ public class BladeHatItem extends ArmorItem implements ProjectileItem {
 
 	@Override
 	public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
-		if (player.isShiftKeyDown()) {
+		if (StandManualInput.isShiftHeld(player)) {
 			return super.use(level, player, hand);
 		}
 

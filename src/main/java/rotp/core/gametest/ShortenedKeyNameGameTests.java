@@ -1,14 +1,26 @@
 package rotp.core.gametest;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.lang.reflect.Field;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
+
+import com.google.gson.JsonParser;
 
 import rotp.core.client.input.controlscheme.VariationKeyName;
 import rotp.core.client.ui.text.StandSkillText;
 import rotp.core.client.util.functions.ShortenText;
 import rotp.core.core.JojoMod;
+import rotp.core.impl.powers.hamon.ModHamonSkills;
+import rotp.core.impl.powers.hamon.client.HamonSkillsText;
+import rotp.core.init.ModItems;
 import rotp.core.powersystem.standpower.StandUnlockableSkill;
 
 import net.minecraft.gametest.framework.GameTest;
@@ -18,6 +30,10 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.FormattedText;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.util.FormattedCharSequence;
+import net.minecraft.world.item.DyeColor;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.TooltipFlag;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
@@ -101,6 +117,53 @@ public final class ShortenedKeyNameGameTests {
 			throw new AssertionError("Could not isolate the variation key name fixture", exception);
 		}
 		helper.succeed();
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 20)
+	public static void itemAndHamonHintsFollowTheReboundVariationKey(GameTestHelper helper) throws IOException, ReflectiveOperationException {
+		Map<String, String> lang = new HashMap<>();
+		try (InputStream json = ShortenedKeyNameGameTests.class.getResourceAsStream("/assets/jojo_ripples/lang/en_us.json")) {
+			helper.assertTrue(json != null, "Missing core English translations");
+			JsonParser.parseReader(new InputStreamReader(json, StandardCharsets.UTF_8)).getAsJsonObject()
+					.entrySet().forEach(entry -> lang.put(entry.getKey(), entry.getValue().getAsString()));
+		}
+
+		Field keyName = VariationKeyName.class.getDeclaredField("name");
+		keyName.setAccessible(true);
+		Object previousSupplier = keyName.get(null);
+		Language previousLanguage = Language.getInstance();
+		AtomicReference<Component> boundKey = new AtomicReference<>();
+		try {
+			Language.inject(new MapLanguage(lang));
+			VariationKeyName.use(boundKey::get);
+			for (String key : List.of("Left Control", "Mouse Button 5")) {
+				boundKey.set(Component.literal(key));
+				List<Component> hints = List.of(
+						itemHint(helper, ModItems.KNIFE.get().getDefaultInstance(), "item.jojo_ripples.knife.hint"),
+						itemHint(helper, ModItems.TOMMY_GUN.get().getDefaultInstance(), "item.jojo_ripples.tommy_gun.reload_prompt"),
+						itemHint(helper, ModItems.WOODEN_COFFIN_OAK.get(DyeColor.RED).get().getDefaultInstance(),
+								"block.jojo_ripples.wooden_coffin.hint2"),
+						HamonSkillsText.descLines(ModHamonSkills.LIQUID_WALKING_DEF).getFirst(),
+						HamonSkillsText.descLines(ModHamonSkills.ROPE_TRAP_DEF).getFirst(),
+						HamonSkillsText.descLines(ModHamonSkills.SNAKE_MUFFLER_DEF).getFirst());
+				for (Component hint : hints) {
+					helper.assertTrue(hint.getString().contains(key), "Expected " + key + " in " + hint.getString());
+				}
+			}
+		}
+		finally {
+			Language.inject(previousLanguage);
+			keyName.set(null, previousSupplier);
+		}
+		helper.succeed();
+	}
+
+	private static Component itemHint(GameTestHelper helper, ItemStack stack, String key) {
+		List<Component> tooltip = new ArrayList<>();
+		stack.getItem().appendHoverText(stack, Item.TooltipContext.of(helper.getLevel()), tooltip, TooltipFlag.NORMAL);
+		return tooltip.stream()
+				.filter(line -> line.getContents() instanceof TranslatableContents contents && key.equals(contents.getKey()))
+				.findFirst().orElseThrow(() -> new AssertionError("Missing tooltip " + key));
 	}
 
 	// resolves like vanilla TranslatableContents.decompose

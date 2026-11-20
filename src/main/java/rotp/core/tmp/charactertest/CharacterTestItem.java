@@ -5,6 +5,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 
+import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
 import rotp.core.adventure.npc.PowerUserMobEntity;
 import com.mojang.authlib.properties.PropertyMap;
 
@@ -32,7 +33,7 @@ public class CharacterTestItem extends Item {
 	public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
         ItemStack item = player.getItemInHand(hand);
 		// summon a new character entity
-		if (player.isShiftKeyDown()) {
+		if (StandManualInput.isShiftHeld(player)) {
 			if (level instanceof ServerLevel serverLevel) {
 				String name = "Player" + player.getRandom().nextInt(10000);
 				PowerUserMobEntity entity = new PowerUserMobEntity(serverLevel);

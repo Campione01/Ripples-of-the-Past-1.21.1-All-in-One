@@ -513,6 +513,12 @@ public class InputHandler {
 				getActiveControlScheme(), true, getCurModifier());
 	}
 
+	boolean usesModifiedGrabBinding(ClientKey key, KeyModifier modifier) {
+		return vanillaKeybinds != null && modifier != KeyModifier.NONE
+				&& modifier == vanillaKeybinds.grabChargedHeavy.getKeyModifier()
+				&& new ClientInputBind(vanillaKeybinds.grabChargedHeavy).keyMatches(key, modifier);
+	}
+
 	boolean hasActiveGrabChargedHeavyBinding() {
 		return vanillaKeybinds != null && hasActiveBinding(vanillaKeybinds.grabChargedHeavy);
 	}
@@ -616,9 +622,8 @@ public class InputHandler {
 				controlScheme != null
 						&& controlScheme.powerClassCosmetic == PowerClass.STAND,
 				vanillaUseTrigger,
-				keyModifier == KeyModifier.SHIFT
-						|| vanillaKeybinds != null && keyModifier != KeyModifier.NONE
-								&& keyModifier == vanillaKeybinds.grabChargedHeavy.getKeyModifier(),
+				keyModifier == VariationKey.modifier()
+						|| usesModifiedGrabBinding(ClientKey.fromVanillaKeybind(mc.options.keyUse), keyModifier),
 				standPowerSummonedAndUsable,
 				liveSynchronizedStandEntity,
 				ClientGlobals.isPlayerStandFullBodyUnsummoning());
@@ -628,14 +633,14 @@ public class InputHandler {
 	public static boolean shouldPreserveUnsummonedStandVanillaUsePress(
 			boolean standSchemeSelected,
 			boolean vanillaUseTrigger,
-			boolean shiftHeld,
+			boolean modifiedUse,
 			boolean standPowerSummonedAndUsable,
 			boolean liveSynchronizedStandEntity,
 			boolean fullBodyUnsummoning) {
 		boolean liveReadyStand = standPowerSummonedAndUsable
 				&& liveSynchronizedStandEntity
 				&& !fullBodyUnsummoning;
-		return standSchemeSelected && vanillaUseTrigger && shiftHeld
+		return standSchemeSelected && vanillaUseTrigger && modifiedUse
 				&& !liveReadyStand;
 	}
 
@@ -1466,7 +1471,7 @@ public class InputHandler {
 	}
 
 	private void handleHamonDoubleShiftInput(Player player, Input input) {
-		int shiftPress = hamonDoubleShift.inputUpdate(input);
+		int shiftPress = hamonDoubleShift.inputUpdate(input, isVariationKeyHeld());
 		if (shiftPress == 2 && canSendHamonDoubleShift(player)) {
 			PlayerPower.getPowerData(player, ModPlayerPowers.HAMON).ifPresent(hamon -> {
 				hamon.setDoubleShiftPress(player);
@@ -1536,8 +1541,7 @@ public class InputHandler {
 		private int triggerTime;
 		private boolean triggerGap;
 
-		private int inputUpdate(Input playerInput) {
-			boolean isShiftPressed = playerInput.shiftKeyDown;
+		private int inputUpdate(Input playerInput, boolean variationHeld) {
 			boolean trigger = false;
 
 			if (shiftPresses > 0 && (playerInput.jumping || !checkInputUpdate(playerInput))) {
@@ -1546,7 +1550,7 @@ public class InputHandler {
 			if (triggerTime > 0 && --triggerTime == 0) {
 				reset();
 			}
-			if (isShiftPressed) {
+			if (variationHeld) {
 				trigger = triggerGap && (shiftPresses == 0 || triggerTime > 0);
 				if (trigger) {
 					triggerTime = 7;
@@ -1555,7 +1559,7 @@ public class InputHandler {
 					}
 				}
 			}
-			triggerGap = !isShiftPressed;
+			triggerGap = !variationHeld;
 			return trigger ? shiftPresses : 0;
 		}
 

@@ -893,7 +893,7 @@ public class PowerHudControlsElement extends HudElement {
 		if (key == null) {
 			return NOT_BOUND;
 		}
-		if (modifier == VariationKey.BORROWED_MODIFIER && VariationKey.isBorrowing()) {
+		if (modifier == VariationKey.modifier()) {
 			return Component.empty().append(VariationKey.displayName()).append(" + ").append(keyName);
 		}
 		return modifier != null ? modifier.getCombinedName(key.getVanillaKey(), () -> keyName) : keyName;
@@ -924,7 +924,7 @@ public class PowerHudControlsElement extends HudElement {
 	@Nullable
 	public static Component getModifierName(KeyModifier modifier) {
 		if (modifier == null) return null;
-		if (modifier == VariationKey.BORROWED_MODIFIER && VariationKey.isBorrowing()) return VariationKey.displayName();
+		if (modifier == VariationKey.modifier()) return VariationKey.displayName();
 		return switch (modifier) {
 			case CONTROL -> Minecraft.ON_OSX ? CONTROL_MAC : CONTROL;
 			case SHIFT -> SHIFT;

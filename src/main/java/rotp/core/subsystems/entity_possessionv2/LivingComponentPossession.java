@@ -6,6 +6,7 @@ import java.util.Set;
 
 import javax.annotation.Nullable;
 
+import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
 import rotp.core.core.JojoMod;
 import rotp.core.entityattachment.SynchronizableEntityData;
 import rotp.core.entityattachment.TickingEntityData;
@@ -40,8 +41,8 @@ public class LivingComponentPossession implements TickingEntityData, Synchroniza
 	private Entity possessTarget = null;
 	private Optional<GameType> prePossessGameMode = Optional.empty();
 	public String possessionType;
-	// server: Shift state last tick, so only a new press leaves the possession
-	private boolean shiftWasDown;
+	// Only a new Variation press leaves the possession.
+	private boolean variationWasDown;
 	// server: death type when a player leaves an Angelo rock (null = rock_broken)
 	@Nullable private ResourceKey<DamageType> rockReleaseDeath;
 	
@@ -96,8 +97,7 @@ public class LivingComponentPossession implements TickingEntityData, Synchroniza
 			}
 			else if (!thisEntity.level().isClientSide() && thisEntity instanceof ServerPlayer serverPlayer) {
 				keepServerPlayerInPossessionGameMode(serverPlayer);
-				// 1.16 left the asAlive possession on sneak (ServerPlayer.setCamera(this))
-				if (sneakPressed(serverPlayer) && PILLARMAN_HIDE_IN_ENTITY.equals(possessionType)) {
+				if (variationPressed(serverPlayer) && PILLARMAN_HIDE_IN_ENTITY.equals(possessionType)) {
 					stopPossession();
 				}
 			}
@@ -165,10 +165,10 @@ public class LivingComponentPossession implements TickingEntityData, Synchroniza
 		}
 	}
 
-	private boolean sneakPressed(ServerPlayer player) {
-		boolean down = player.isShiftKeyDown();
-		boolean pressed = down && !shiftWasDown;
-		shiftWasDown = down;
+	private boolean variationPressed(ServerPlayer player) {
+		boolean down = StandManualInput.isShiftHeld(player);
+		boolean pressed = down && !variationWasDown;
+		variationWasDown = down;
 		return pressed;
 	}
 	
@@ -186,7 +186,7 @@ public class LivingComponentPossession implements TickingEntityData, Synchroniza
 		else if (thisEntity instanceof ServerPlayer serverPlayer) {
 			if (target != null) {
 				startServerPlayerPossessionGameMode(serverPlayer);
-				shiftWasDown = serverPlayer.isShiftKeyDown();
+				variationWasDown = StandManualInput.isShiftHeld(serverPlayer);
 			}
 			else if (this.possessTarget != null) {
 				restoreServerPlayerGameMode(serverPlayer);

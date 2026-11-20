@@ -68,7 +68,7 @@ public final class HamonSkillsText {
 	// skill description, plus the Hamon Beat line for Overdrive
 	public static List<Component> descLines(HamonSkillDefinition skill) {
 		List<Component> lines = new ArrayList<>(2);
-		lines.add(Component.translatable("hamonSkill." + skill.name() + ".desc", VariationKeyName.get()));
+		lines.add(Component.translatable("hamonSkill." + skill.name() + ".desc", VariationKeyName.get(), Component.keybind("key.use")));
 		if (ModHamonSkills.OVERDRIVE_DEF.name().equals(skill.name())) {
 			lines.add(Component.translatable("hamonSkill.overdrive_strong.desc", VariationKeyName.get()));
 		}
