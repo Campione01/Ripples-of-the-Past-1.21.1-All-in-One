@@ -1507,6 +1507,8 @@
   "coco_jumbo.arrow.died": "Coco Jumbo died from the Arrow wound.",
   "coco_jumbo.arrow.held": "Mr. President already has a user.",
   "coco_jumbo.arrow.inhibited": "Virus Inhibition weakened the virus and improved the odds of awakening.",
+  "coco_jumbo.arrow.already_infected": "Coco Jumbo already has the Meteorite Virus.",
+  "coco_jumbo.arrow.already_awakened": "Coco Jumbo has already awakened its Stand.",
   "advancements.jojo.abandon_hamon.title": "\"Effort\" is My Most Hated Word!",
   "advancements.jojo.abandon_hamon.description": "Abandon your Hamon training",
   "advancements.jojo.stand_arrow.title": "The Arrow is Drawn to Capable",

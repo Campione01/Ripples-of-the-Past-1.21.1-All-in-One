@@ -240,9 +240,13 @@ public class StandArrowItem extends ArrowItem implements ProjectileItem {
     		return false;
     	}
         boolean coco = livingEntity.getType() == ModEntityTypes.COCO_JUMBO_TURTLE.get();
-        if (livingEntity.hasEffect(ModStatusEffects.STAND_VIRUS) || coco && StandUtil.isEntityStandUser(livingEntity)) {
+        if (coco && StandUtil.isEntityStandUser(livingEntity)) {
+            tellCocoArrowOutcome(arrowShooter.orElse(null), "already_awakened");
+            return false;
+        }
+        if (livingEntity.hasEffect(ModStatusEffects.STAND_VIRUS)) {
             if (coco) {
-                tellCocoArrowOutcome(arrowShooter.orElse(null), "not_chosen");
+                tellCocoArrowOutcome(arrowShooter.orElse(null), "already_infected");
             }
             return false;
         }
@@ -284,10 +288,7 @@ public class StandArrowItem extends ArrowItem implements ProjectileItem {
             }
             int amplifier = arrowVirusLevel(level, arrowItem);
             boolean pierced = applyStandVirusFromArrow(livingEntity, arrowItem, arrowShooter, standToGive, 600, amplifier);
-            if (!pierced) {
-                tellCocoArrowOutcome(arrowShooter.orElse(null), "not_chosen");
-            }
-            else if (amplifier < StandVirusActualEffect.MAX_VIRUS_INHIBITION) {
+            if (pierced && amplifier < StandVirusActualEffect.MAX_VIRUS_INHIBITION) {
                 tellCocoArrowOutcome(arrowShooter.orElse(null), "inhibited");
             }
             return pierced;
@@ -426,9 +427,6 @@ public class StandArrowItem extends ArrowItem implements ProjectileItem {
     		dmgAmount = Math.min(dmgAmount, entity.getHealth() - 1.0F);
     	}
     	entity.hurt(dmgSource, dmgAmount);
-        if (entity.getType() == ModEntityTypes.COCO_JUMBO_TURTLE.get() && !entity.isAlive()) {
-            tellCocoArrowOutcome(responsibleEntity, "died");
-        }
     }
     
     public static boolean healArrowDamage(LivingEntity entity) {
