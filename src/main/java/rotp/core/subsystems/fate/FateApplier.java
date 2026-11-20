@@ -79,6 +79,9 @@ final class FateApplier {
 		finally {
 			FateRuntime.applying = outer;
 		}
+		if (subject instanceof ServerPlayer player) {
+			runtime.rebase(player);
+		}
 		// recorded as what happened this time: to this creature, and into the creature the conversion made now
 		CompoundTag payload = node.payload();
 		if (outcome != null) {
@@ -87,6 +90,28 @@ final class FateApplier {
 		}
 		runtime.reapplied(subject, new FateNode(node.kind(), subject.getUUID(), node.offset(), payload, node.cause(), node.clip()));
 		return outcome;
+	}
+
+	/**
+	 * A player's use of a block: brought about at its place, with his side of it.
+	 *
+	 * @return whether the place took it; one that holds another kind of block now is skipped, and the node is void
+	 */
+	static boolean bringAboutBlockUse(FateRuntime runtime, ServerPlayer player, FateNode node) {
+		boolean outer = FateRuntime.applying;
+		FateRuntime.applying = true;
+		boolean taken;
+		try {
+			taken = BlockUses.apply(player, node);
+		}
+		finally {
+			FateRuntime.applying = outer;
+		}
+		runtime.rebase(player);
+		if (taken) {
+			runtime.reapplied(player, new FateNode(node.kind(), player.getUUID(), node.offset(), node.payload(), node.cause(), null));
+		}
+		return taken;
 	}
 
 	/** A node with no subject: the add-on's scene, shown where its payload says. */
@@ -163,6 +188,11 @@ final class FateApplier {
 				|| kind.equals(FateKinds.EXPERIENCE_SPENT)) {
 			if (subject instanceof ServerPlayer player) {
 				PlayerNodes.apply(player, kind, payload);
+			}
+		}
+		else if (kind.equals(FateKinds.BLOCK_USE)) {
+			if (subject instanceof ServerPlayer player) {
+				BlockUses.apply(player, node);
 			}
 		}
 		else {
@@ -349,7 +379,7 @@ final class FateApplier {
 					}
 				}
 			}
-			if (!dropped && taken > 0) {
+			if ("consumed".equals(payload.getString("How")) && taken > 0) {
 				FoodProperties food = recorded.getFoodProperties(player);
 				if (food != null) {
 					for (int eaten = 0; eaten < taken; eaten++) {

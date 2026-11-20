@@ -597,6 +597,8 @@ public final class FateLedgerGameTests {
 		int[] at = new int[1];
 
 		helper.runAfterDelay(2, () -> {
+			// eaten: the game tells of a use it finished, and only that is eaten again when it comes due
+			EventHooks.onItemUseFinish(player, new ItemStack(Items.BREAD, 2), 0, ItemStack.EMPTY);
 			inventory.getItem(0).shrink(2);
 			inventory.setChanged();
 			player.getItemBySlot(EquipmentSlot.OFFHAND).setDamageValue(7);

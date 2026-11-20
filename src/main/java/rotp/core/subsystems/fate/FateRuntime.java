@@ -29,12 +29,15 @@ import rotp.core.api.history.HistorySession;
 import rotp.core.subsystems.fate.clip.ClipRing;
 import rotp.core.subsystems.history.HistorySettings;
 
+import net.minecraft.core.BlockPos;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.level.Level;
 import net.neoforged.neoforge.common.util.FakePlayer;
 
 /**
@@ -233,6 +236,23 @@ public final class FateRuntime {
 			if (open.takes() && open.follows(subject)) {
 				open.add(node, wantsClip ? subject : null);
 			}
+		}
+	}
+
+	/** A player's use of a block, for every recording that follows him and reaches that place. */
+	void recordAt(ServerPlayer player, FateNode node, ResourceKey<Level> dimension, BlockPos pos) {
+		for (LedgerRecordingImpl open : recordings) {
+			if (open.takes() && open.follows(player) && open.reaches(dimension, pos)) {
+				open.add(node, null);
+			}
+		}
+	}
+
+	/** A node came due on a player: what it changed is not his own change for the next look. */
+	void rebase(ServerPlayer player) {
+		PlayerLook look = looks.get(player.getUUID());
+		if (look != null) {
+			look.rebase(player);
 		}
 	}
 

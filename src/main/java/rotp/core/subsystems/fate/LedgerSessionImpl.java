@@ -306,6 +306,10 @@ final class LedgerSessionImpl implements LedgerSession {
 			if (subject == null) {
 				return FateApplier.bringAboutScene(runtime, node);
 			}
+			if (node.kind().equals(FateKinds.BLOCK_USE)) {
+				// a place that holds another kind of block now does not take it
+				return subject instanceof ServerPlayer player && FateApplier.bringAboutBlockUse(runtime, player, node);
+			}
 			Mob outcome = FateApplier.bringAbout(runtime, subject, node);
 			if (outcome != null && node.kind().equals(FateKinds.CONVERSION) && node.payload().hasUUID("Outcome")) {
 				converted.put(node.payload().getUUID("Outcome"), outcome.getUUID());

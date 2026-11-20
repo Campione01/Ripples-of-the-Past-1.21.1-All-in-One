@@ -12,6 +12,7 @@ import rotp.core.powersystem.standpower.StandAwakening;
 import rotp.core.powersystem.standpower.StandDamageContext;
 import rotp.core.powersystem.standpower.StandInstance;
 
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
@@ -19,6 +20,7 @@ import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtOps;
 import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.damagesource.DamageSource;
@@ -41,6 +43,7 @@ import net.neoforged.neoforge.event.entity.living.LivingEntityUseItemEvent;
 import net.neoforged.neoforge.event.entity.living.LivingEquipmentChangeEvent;
 import net.neoforged.neoforge.event.entity.living.LivingHealEvent;
 import net.neoforged.neoforge.event.entity.living.MobEffectEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 
 /**
  * Turns what the game says befell a creature or a player into nodes. Results are recorded, with their causes: what a
@@ -286,6 +289,23 @@ public final class FateRecorder {
 		if (runtime != null && event.getPlayer() instanceof ServerPlayer player) {
 			runtime.looks.computeIfAbsent(player.getUUID(), uuid -> new PlayerLook()).tossed.add(event.getEntity().getItem().getItem());
 		}
+	}
+
+	// ---- blocks players use
+
+	/** Before a player's use of a block: the place, as it stands now, is looked at again at the tick's end. */
+	static void usedBlock(PlayerInteractEvent.RightClickBlock event) {
+		if (!(event.getEntity() instanceof ServerPlayer player) || player.isCreative() || player.isSpectator()
+				|| !(event.getLevel() instanceof ServerLevel level)) {
+			return;
+		}
+		FateRuntime runtime = recording(player);
+		BlockPos pos = event.getPos();
+		if (runtime == null || !level.isLoaded(pos) || !BlockUses.watched(level, pos, level.getBlockState(pos))) {
+			return;
+		}
+		runtime.looks.computeIfAbsent(player.getUUID(), uuid -> new PlayerLook())
+				.touch(BlockUses.Place.of(level, pos), event.getItemStack());
 	}
 
 	// ---- the core's own typed nodes

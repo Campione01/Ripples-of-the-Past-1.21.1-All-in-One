@@ -19,12 +19,16 @@ import rotp.core.api.fate.LedgerRequest;
 import rotp.core.api.history.HistorySession;
 import rotp.core.api.history.WholeWorldSession;
 
+import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.Level;
 
 /**
  * A ledger being written. Changes of the same subject and kind within {@link #COALESCE_TICKS} ticks become one node at
@@ -111,6 +115,12 @@ final class LedgerRecordingImpl implements LedgerRecording {
 		return reach == null || reach.reaches(subject.level().dimension(), subject.chunkPosition());
 	}
 
+	/** Whether the session's rewind puts a block back: a use of a block it does not reach still stands. */
+	boolean reaches(ResourceKey<Level> dimension, BlockPos pos) {
+		WholeWorldSession reach = request.reach();
+		return reach == null || reach.reaches(dimension, new ChunkPos(pos));
+	}
+
 	// ---- nodes
 
 	/** @param clipOf the subject, if this kind of node may carry a clip */
@@ -129,6 +139,10 @@ final class LedgerRecordingImpl implements LedgerRecording {
 					node = merge(earlier, node);
 					break;
 				}
+			}
+			if (node.kind().equals(FateKinds.BLOCK_USE) && BlockUses.empty(node.payload())) {
+				// what he put in he took out again: no use is left
+				return;
 			}
 		}
 		if (clipOf != null && node.clip() == null && detail == Detail.FULL && wantsClip(node)) {
@@ -180,6 +194,10 @@ final class LedgerRecordingImpl implements LedgerRecording {
 		if (kind.equals(FateKinds.MOD_DATA)) {
 			return kind.getPath() + '|' + payload.getString("Attachment");
 		}
+		if (kind.equals(FateKinds.BLOCK_USE)) {
+			return kind.getPath() + '|' + payload.getString("Dimension") + '|' + payload.getInt("X") + ','
+					+ payload.getInt("Y") + ',' + payload.getInt("Z");
+		}
 		return null;
 	}
 
@@ -201,6 +219,9 @@ final class LedgerRecordingImpl implements LedgerRecording {
 		}
 		else if (kind.equals(FateKinds.MOD_DATA)) {
 			mergeModData(earlier.payload(), payload);
+		}
+		else if (kind.equals(FateKinds.BLOCK_USE)) {
+			payload = BlockUses.merge(earlier.payload(), later.payload());
 		}
 		FateClip clip = earlier.clip() != null ? earlier.clip() : later.clip();
 		return new FateNode(kind, later.subject(), later.offset(), payload, later.cause(), clip);
