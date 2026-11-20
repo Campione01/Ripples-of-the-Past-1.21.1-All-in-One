@@ -63,6 +63,7 @@ import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.powersystem.standpower.type.NoSummonStandType;
 import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
@@ -161,6 +162,7 @@ public class InputHandler {
 		AllControlSchemes.followVariationKey();
 		keepHotbarSelectionsOnUsableSlots();
 		vanillaKeybinds.handleTick();
+		tickOwnStandRecall();
 		tickReleaseEventQueue();
 		tickPendingReleaseUse();
 		tickKeyPressIndication();
@@ -258,6 +260,9 @@ public class InputHandler {
 		lastActionKey = null;
 		inputsDisabled = false;
 		curPowerClassToggle = null;
+		standHudClosedWhileOut = false;
+		standToggledWithStandOut = false;
+		ownStandRecalling = false;
 		hotbarsSelectionTimestamp = 0.0F;
 	}
 
@@ -383,7 +388,41 @@ public class InputHandler {
 	
 	
 	public PowerClass<?> curPowerClassToggle = null;
-	
+	private boolean standHudClosedWhileOut;
+	private boolean standToggledWithStandOut;
+	private boolean ownStandRecalling;
+
+	public NoSummonStandType.StandHud getStandHud() {
+		return new NoSummonStandType.StandHud(curPowerClassToggle, standHudClosedWhileOut, standToggledWithStandOut);
+	}
+
+	public void setStandHud(NoSummonStandType.StandHud hud) {
+		curPowerClassToggle = hud.toggle();
+		standHudClosedWhileOut = hud.closedWhileOut();
+		standToggledWithStandOut = hud.toggledWithStandOut();
+	}
+
+	public boolean isStandHudClosedWhileOut() {
+		return standHudClosedWhileOut;
+	}
+
+	public boolean isOwnStandOut() {
+		StandPower standPower = ClientPowerCache.getPower(PowerClass.STAND);
+		return standPower != null && isStandSummonedForDefaultControls(standPower);
+	}
+
+	// the own Stand's full recall begins: 1.16 ended the Stand mode there (StandEntityUnsummon.onTaskSet)
+	private void tickOwnStandRecall() {
+		boolean recalling = mc.player != null && ClientGlobals.isPlayerStandFullBodyUnsummoning();
+		if (recalling && !ownStandRecalling) {
+			setStandHud(NoSummonStandType.standHudAfterOwnRecall(getStandHud()));
+		}
+		ownStandRecalling = recalling;
+		if (standHudClosedWhileOut && !recalling && !isOwnStandOut()) {
+			standHudClosedWhileOut = false;
+		}
+	}
+
 	public ClientControlScheme getActiveControlScheme() {
 		Power<?> curPower = null;
 		
@@ -396,7 +435,7 @@ public class InputHandler {
 			}
 			else {
 				StandPower standPower = ClientPowerCache.getPower(PowerClass.STAND);
-				if (standPower != null && isStandSummonedForDefaultControls(standPower)) {
+				if (standPower != null && !standHudClosedWhileOut && isStandSummonedForDefaultControls(standPower)) {
 					curPower = standPower;
 				}
 			}
@@ -418,11 +457,8 @@ public class InputHandler {
 	 * summon key press clears again.
 	 */
 	public void keepStandHudAfterForcedUnsummon() {
-		if (curPowerClassToggle == null && mc.player != null) {
-			StandPower standPower = ClientPowerCache.getPower(PowerClass.STAND);
-			if (standPower != null && isStandSummonedForDefaultControls(standPower)) {
-				curPowerClassToggle = PowerClass.STAND;
-			}
+		if (mc.player != null) {
+			setStandHud(NoSummonStandType.standHudAfterForcedUnsummon(getStandHud(), isOwnStandOut()));
 		}
 	}
 
