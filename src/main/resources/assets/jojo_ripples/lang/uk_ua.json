@@ -415,6 +415,7 @@
   "jojo.config.mixHamonTechniques.tooltip": "Чи можна разом вивчати навички технік різних персонажів.",
   "jojo.config.pillarManTempleSpawn": "Поява Храму Людей із Колон",
   "jojo.config.pillarManTempleSpawn.tooltip": "Чи з'являються Храми Людей із Колон у нових чанках.",
+  "jojo.config.goldExperienceLifeformExceptions": "Винятки для форм життя Gold Experience",
   "jojo.config.spawnCocoJumboTurtle": "Поява Коко Джамбо",
   "jojo.config.spawnCocoJumboTurtle.tooltip": "Чи з'являється сама собою черепаха, що може отримати Станд Mr. President.",
   "jojo.config.standArrowMode": "Режим пулу Стандів",

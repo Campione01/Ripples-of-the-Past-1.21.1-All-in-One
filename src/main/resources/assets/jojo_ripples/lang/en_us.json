@@ -2267,6 +2267,8 @@
   "jojo.config.standAbilityFatigueOverrides.tooltip": "Hand-set fatigue of Stand abilities in a player's no-cooldown mode, one ability a line: \"<stand id>/<ability>=<ticks>\" derives its fatigue from that many ticks instead of its normal cooldown (0: none); \"<stand id>/<ability>=practical\" makes its first repeats cheaper.",
   "jojo.config.saveDestroyedBlocks": "Save destroyed blocks",
   "jojo.config.saveDestroyedBlocks.tooltip": "Whether blocks restorable by Crazy Diamond are saved in world data.",
+  "jojo.config.goldExperienceLifeformExceptions": "Gold Experience lifeform exceptions",
+  "jojo.config.goldExperienceLifeformExceptions.tooltip": "Use +namespace:entity to waive the ordinary spawn requirement or -namespace:entity to exclude a type. The exclusion tag, Stand rules and other eligibility limits still apply.",
   "jojo.config.spawnCocoJumboTurtle": "Coco Jumbo turtle spawns",
   "jojo.config.spawnCocoJumboTurtle.tooltip": "Whether the turtle that can get the Mr. President Stand spawns naturally.",
   "jojo.config.endermenBeyondTimeSpace": "Endermen beyond time and space",

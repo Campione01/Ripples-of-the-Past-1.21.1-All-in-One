@@ -1,6 +1,7 @@
 package rotp.core.init;
 
 import rotp.core.core.JojoMod;
+import rotp.core.impl.stands.goldexperience.GoldExperienceLifeformState;
 import rotp.core.powersystem.standpower.datapack.DataDrivenStandsLoader;
 
 import net.minecraft.server.MinecraftServer;
@@ -22,6 +23,10 @@ public class ModDataPackResources {
 	public static void syncDataPack(OnDatapackSyncEvent event) {
 		MinecraftServer server = event.getPlayerList().getServer();
 		DataDrivenStandsLoader.syncDatapackTo(event.getRelevantPlayers(), server);
+		if (event.getPlayer() == null) {
+			event.getRelevantPlayers().filter(player -> player.hasData(ModDataAttachmentTypes.GE_LIFEFORM_STATE))
+					.forEach(player -> GoldExperienceLifeformState.get(player).syncToPlayer(player));
+		}
 	}
 	
 }

@@ -53,6 +53,7 @@ public final class GoldExperienceLifeformState implements TickingEntityData, Syn
     private final Set<String> newUnseenLifeformIds = new LinkedHashSet<>();
     @Nullable private String selectedLifeformId;
     private int animalAgeCooldown;
+    private int rosterRevision;
 
     public GoldExperienceLifeformState(LivingEntity entity) {
         this.entity = entity;
@@ -67,7 +68,15 @@ public final class GoldExperienceLifeformState implements TickingEntityData, Syn
     }
 
     public List<EntitySubtype<?>> visibleLifeforms(Level level) {
+        if (level.isClientSide()) {
+            return GoldExperienceLifeforms.sortedLifeforms(metLifeformIds.stream()
+                    .map(GoldExperienceLifeforms::subtypeFromId).flatMap(Optional::stream));
+        }
         return GoldExperienceLifeforms.knownValidLifeforms(level, metLifeformIds);
+    }
+
+    public int rosterRevision() {
+        return rosterRevision;
     }
 
     public void cycleForward(Level level) {
@@ -80,7 +89,7 @@ public final class GoldExperienceLifeformState implements TickingEntityData, Syn
 
     public void setSelected(String lifeformId) {
         String normalized = normalizeLifeformId(lifeformId);
-        if (normalized == null || !hasMetLifeform(normalized) || !GoldExperienceLifeforms.isKnownSubtypeId(normalized)) {
+        if (eligibleMetSubtype(normalized, entity.level()).isEmpty()) {
             return;
         }
         if (!normalized.equals(selectedLifeformId)) {
@@ -106,32 +115,29 @@ public final class GoldExperienceLifeformState implements TickingEntityData, Syn
     }
 
     public Optional<EntitySubtype<?>> selectedLifeformSubtype(Level level) {
-        String selectedId = selectedOrFirstMetId(level);
-        if (selectedId == null || !hasMetLifeform(selectedId)) {
+        Optional<EntitySubtype<?>> selected = eligibleMetSubtype(selectedLifeformId, level);
+        return selected.or(() -> visibleLifeforms(level).stream().findFirst());
+    }
+
+    Optional<EntitySubtype<?>> eligibleMetSubtype(@Nullable String id, Level level) {
+        String normalized = normalizeLifeformId(id);
+        if (normalized == null || !metLifeformIds.contains(normalized)) {
             return Optional.empty();
         }
-        return GoldExperienceLifeforms.subtypeFromId(selectedId)
-                .filter(subtype -> GoldExperienceLifeforms.isValidLifeform(subtype, level));
+        return GoldExperienceLifeforms.subtypeFromId(normalized)
+                .filter(subtype -> level.isClientSide() || GoldExperienceLifeforms.isValidLifeform(subtype, level));
     }
 
     @Nullable
     public String selectedOrFirstMetId(Level level) {
-        if (selectedLifeformId != null
-                && hasMetLifeform(selectedLifeformId)
-                && GoldExperienceLifeforms.isValidLifeformId(selectedLifeformId, level)) {
-            return selectedLifeformId;
-        }
-        return visibleLifeforms(level).stream()
-                .map(subtype -> subtype.getId().toString())
-                .findFirst()
-                .orElse(null);
+        return selectedLifeformSubtype(level).map(subtype -> subtype.getId().toString()).orElse(null);
     }
 
     @Nullable
     public String nextMetId(Level level, @Nullable String fromId, int direction) {
         List<EntitySubtype<?>> visible = visibleLifeforms(level);
         if (visible.isEmpty()) {
-            return selectedLifeformId;
+            return null;
         }
         int fromIndex = 0;
         if (fromId != null) {
@@ -157,26 +163,26 @@ public final class GoldExperienceLifeformState implements TickingEntityData, Syn
     }
 
     public boolean learnLifeformsForEntity(Entity seenEntity, Level level) {
+        if (GoldExperienceLifeforms.isStandBodyOrPart(seenEntity)) {
+            return false;
+        }
         GoldExperienceLifeforms.ensureExtraEntitySubtypesRegistered();
-        List<String> subtypeIds = EntitySubtype.getMatchingSubtypes(seenEntity)
-                .filter(subtype -> GoldExperienceLifeforms.isValidLifeform(subtype, level))
-                .map(subtype -> subtype.getId().toString())
-                .toList();
         boolean addedAny = false;
-        for (String subtypeId : subtypeIds) {
-            addedAny |= learnLifeformId(subtypeId, false);
+        for (EntitySubtype<?> subtype : EntitySubtype.getMatchingSubtypes(seenEntity).toList()) {
+            if (GoldExperienceLifeforms.isValidLifeform(subtype, level)) {
+                addedAny |= recordLifeform(subtype.getId().toString());
+            }
         }
         if (addedAny) {
-            if (selectedLifeformId == null) {
-                selectedLifeformId = subtypeIds.stream().filter(this::hasMetLifeform).findFirst().orElse(null);
-            }
             syncStateToOwner();
         }
         return addedAny;
     }
 
     public boolean learnLifeformId(String lifeformId) {
-        boolean added = learnLifeformId(lifeformId, true);
+        String normalized = normalizeLifeformId(lifeformId);
+        boolean added = GoldExperienceLifeforms.isValidLifeformId(normalized, entity.level())
+                && recordLifeform(normalized);
         if (added) {
             syncStateToOwner();
         }
@@ -186,7 +192,7 @@ public final class GoldExperienceLifeformState implements TickingEntityData, Syn
     public boolean learnAllValidLifeforms(Level level) {
         boolean addedAny = false;
         for (EntitySubtype<?> subtype : GoldExperienceLifeforms.validLifeforms(level)) {
-            addedAny |= learnLifeformId(subtype.getId().toString(), false);
+            addedAny |= recordLifeform(subtype.getId().toString());
         }
         if (addedAny) {
             syncStateToOwner();
@@ -194,19 +200,12 @@ public final class GoldExperienceLifeformState implements TickingEntityData, Syn
         return addedAny;
     }
 
-    private boolean learnLifeformId(String lifeformId, boolean sync) {
-        String normalized = normalizeLifeformId(lifeformId);
-        if (normalized == null || !GoldExperienceLifeforms.isKnownSubtypeId(normalized)) {
-            return false;
-        }
-        boolean added = metLifeformIds.add(normalized);
+    private boolean recordLifeform(String lifeformId) {
+        boolean added = metLifeformIds.add(lifeformId);
         if (added) {
-            newUnseenLifeformIds.add(normalized);
+            newUnseenLifeformIds.add(lifeformId);
             if (selectedLifeformId == null) {
-                selectedLifeformId = normalized;
-            }
-            if (sync) {
-                syncStateToOwner();
+                selectedLifeformId = lifeformId;
             }
         }
         return added;
@@ -229,7 +228,7 @@ public final class GoldExperienceLifeformState implements TickingEntityData, Syn
 
     public boolean addFavoriteLifeform(String lifeformId) {
         String normalized = normalizeLifeformId(lifeformId);
-        if (normalized == null || !hasMetLifeform(normalized) || !GoldExperienceLifeforms.isKnownSubtypeId(normalized)) {
+        if (eligibleMetSubtype(normalized, entity.level()).isEmpty()) {
             return false;
         }
         boolean added = favoriteLifeformIds.add(normalized);
@@ -303,6 +302,7 @@ public final class GoldExperienceLifeformState implements TickingEntityData, Syn
     }
 
     public void setMetLifeformsFromSync(Collection<String> lifeformIds) {
+        ++rosterRevision;
         metLifeformIds.clear();
         lifeformIds.forEach(this::learnLifeformIdFromSync);
         if (selectedLifeformId != null && !hasMetLifeform(selectedLifeformId)) {
@@ -383,9 +383,15 @@ public final class GoldExperienceLifeformState implements TickingEntityData, Syn
 
     @Override
     public void syncToPlayer(ServerPlayer entityAsPlayer) {
+        List<String> roster = visibleLifeforms(entity.level()).stream().map(subtype -> subtype.getId().toString()).toList();
+        Set<String> eligible = Set.copyOf(roster);
+        if (selectedLifeformId == null || !eligible.contains(selectedLifeformId)) {
+            selectedLifeformId = roster.isEmpty() ? null : roster.getFirst();
+        }
         PacketDistributor.sendToPlayer(entityAsPlayer,
-                new TrGELifeformStatePacket(entity.getId(), selectedLifeformIdForSync(), metLifeformIdsForSync(),
-                        favoriteLifeformIdsForSync(), newUnseenLifeformIdsForSync()));
+                new TrGELifeformStatePacket(entity.getId(), selectedLifeformIdForSync(), roster,
+                        favoriteLifeformIds.stream().filter(eligible::contains).toList(),
+                        newUnseenLifeformIds.stream().filter(eligible::contains).toList()));
     }
 
     @Override

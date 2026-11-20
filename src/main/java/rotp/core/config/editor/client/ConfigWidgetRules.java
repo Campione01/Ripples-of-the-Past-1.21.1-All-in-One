@@ -110,6 +110,7 @@ public final class ConfigWidgetRules {
 			section("vampirism", "maxBloodMultiplier", "bloodDrainMultiplier", "bloodTickDown", "bloodHealCost",
 					"vampiresAggroMobs", "undeadMobsSunDamage", "vampirismCuringDuration"),
 			section("world", "hamonTempleSpawn", "meteoriteSpawn", "pillarManTempleSpawn", "spawnCocoJumboTurtle",
+					"goldExperienceLifeformExceptions",
 					"saveDestroyedBlocks"));
 
 	// One value per difficulty, in the order the game reads them: VampirismUtil.difficultyValue.

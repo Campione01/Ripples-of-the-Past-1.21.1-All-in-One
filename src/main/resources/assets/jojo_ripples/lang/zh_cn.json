@@ -2276,6 +2276,8 @@
   "jojo.config.standAbilityFatigueOverrides.tooltip": "玩家无冷却模式下替身技能疲劳的手动设置，每行一个技能：“替身ID/技能=刻数”以该刻数代替原本的冷却来计算疲劳（0 为无疲劳）；“替身ID/技能=practical”设为实用小技能，前几次连续使用的额外消耗更低。",
   "jojo.config.saveDestroyedBlocks": "保存被破坏方块",
   "jojo.config.saveDestroyedBlocks.tooltip": "是否把可由疯狂钻石修复的方块保存到世界数据中。",
+  "jojo.config.goldExperienceLifeformExceptions": "黄金体验生命形式例外",
+  "jojo.config.goldExperienceLifeformExceptions.tooltip": "用 +命名空间:实体 ID 跳过常规生成要求，用 -命名空间:实体 ID 排除该类型。排除标签、替身规则以及其他资格限制仍然有效。",
   "jojo.config.spawnCocoJumboTurtle": "Coco Jumbo 自然生成",
   "jojo.config.spawnCocoJumboTurtle.tooltip": "能获得替身“总统先生”的乌龟是否会自然生成。",
   "jojo.config.endermenBeyondTimeSpace": "超越时间和空间的末影人",
