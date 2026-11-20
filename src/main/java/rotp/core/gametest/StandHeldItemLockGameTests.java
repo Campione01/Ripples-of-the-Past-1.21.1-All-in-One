@@ -204,18 +204,27 @@ public final class StandHeldItemLockGameTests {
 			StandEntity receiver = (StandEntity) scene.stand.getType().create(helper.getLevel());
 			helper.assertTrue(receiver != null, "Could not create an entity to receive the synced flags");
 			try {
+				StandHandsContainerMenu menu = new StandHandsContainerMenu(0, scene.user.getInventory(), receiver);
 				helper.assertTrue(StandHeldItemLocks.lock(scene.stand, MAIN, OWNER), "Could not lock the main hand");
 				receiver.getEntityData().assignValues(scene.stand.getEntityData().packDirty());
 				helper.assertTrue(StandHeldItemLocks.isLocked(receiver, MAIN) && !StandHeldItemLocks.isLocked(receiver, OFF)
 						&& StandHeldItemLocks.owner(receiver, MAIN) == null, "Main hand lock flag did not sync independently of its owner");
+				helper.assertTrue(!menu.getMainHandSlot().mayPickup(scene.user) && menu.getOffHandSlot().mayPickup(scene.user),
+						"The receiver's hands menu did not refuse pickup only from the synced main hand lock");
+
 				helper.assertTrue(StandHeldItemLocks.lock(scene.stand, OFF, OWNER)
 						&& StandHeldItemLocks.unlock(scene.stand, MAIN, OWNER), "Could not change the locked hand");
 				receiver.getEntityData().assignValues(scene.stand.getEntityData().packDirty());
-				helper.assertTrue(!StandHeldItemLocks.isLocked(receiver, MAIN) && StandHeldItemLocks.isLocked(receiver, OFF),
-						"Off hand lock or main hand unlock did not sync");
+				helper.assertTrue(!StandHeldItemLocks.isLocked(receiver, MAIN) && StandHeldItemLocks.isLocked(receiver, OFF)
+						&& StandHeldItemLocks.owner(receiver, OFF) == null, "Off hand lock or main hand unlock did not sync");
+				helper.assertTrue(menu.getMainHandSlot().mayPickup(scene.user) && !menu.getOffHandSlot().mayPickup(scene.user),
+						"The receiver's hands menu did not refuse pickup only from the synced off hand lock");
+
 				helper.assertTrue(StandHeldItemLocks.unlock(scene.stand, OFF, OWNER), "Could not unlock the off hand");
 				receiver.getEntityData().assignValues(scene.stand.getEntityData().packDirty());
 				helper.assertTrue(!StandHeldItemLocks.isLocked(receiver, OFF), "Off hand unlock did not sync");
+				helper.assertTrue(menu.getMainHandSlot().mayPickup(scene.user) && menu.getOffHandSlot().mayPickup(scene.user),
+						"The receiver's hands menu did not allow pickup from both unlocked slots");
 			}
 			finally {
 				receiver.discard();
