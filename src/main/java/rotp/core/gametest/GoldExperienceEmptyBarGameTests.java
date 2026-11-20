@@ -2,9 +2,11 @@ package rotp.core.gametest;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 import rotp.core.core.JojoMod;
 import rotp.core.init.ModItems;
+import rotp.core.powersystem.ability.controls.InputKey;
 import rotp.core.powersystem.ability.controls.InputMethod;
 
 import net.minecraft.gametest.framework.GameTest;
@@ -38,7 +40,12 @@ public final class GoldExperienceEmptyBarGameTests {
 					staminaWhenSpent.add(scene.power.getStamina());
 				}
 			});
-			helper.assertTrue(scene.pressOnBar("healing_item", InputMethod.CLICK, 0),
+			var slots = scene.type.makeDefaultControlSchemeTemplate().defaultGroup.hotbars.getFirst().slots;
+			var healSlot = slots.stream().filter(slot -> "heal".equals(slot.get(null).get(InputMethod.CLICK)))
+					.findFirst().orElseThrow();
+			String shiftHeal = healSlot.getOrDefault(InputKey.Modifier.SHIFT, Map.of()).get(InputMethod.CLICK);
+			helper.assertTrue("heal_other".equals(shiftHeal), "Heal must use Heal Other on Shift");
+			helper.assertTrue(scene.pressOnBar(shiftHeal, InputMethod.CLICK, 0),
 					"1.16 checked only the material: the healing item must be admitted on an empty bar");
 			helper.runAfterDelay(25, () -> {
 				try {

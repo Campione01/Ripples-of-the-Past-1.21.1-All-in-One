@@ -99,7 +99,6 @@ public class StandInitGoldExperience {
 					.addToHotbar("life_detector", 0, InputMethod.HOLD)
 					.addToHotbar("heal", 0, InputMethod.CLICK)
 					.addHotbarSlotVariation("heal_other", "heal", InputKey.Modifier.SHIFT, InputMethod.CLICK)
-					.addToHotbar("healing_item", 0, InputMethod.CLICK)
 				.finalizeControlScheme()
 
 

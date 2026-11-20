@@ -422,6 +422,7 @@
   "jojo.config.mixHamonTechniques.tooltip": "Si se pueden aprender juntas habilidades de técnicas de distintos personajes.",
   "jojo.config.pillarManTempleSpawn": "Generar Templo de los Hombres del Pilar",
   "jojo.config.pillarManTempleSpawn.tooltip": "Si los Templos de los Hombres del Pilar aparecen en los chunks nuevos.",
+  "jojo.config.goldExperienceLifeformExceptions": "Excepciones de formas de vida de Gold Experience",
   "jojo.config.spawnCocoJumboTurtle": "Aparición de Coco Jumbo",
   "jojo.config.spawnCocoJumboTurtle.tooltip": "Si la tortuga que puede obtener el Stand Mr. President aparece de forma natural.",
   "jojo.config.standArrowMode": "Modo del grupo de Stands",

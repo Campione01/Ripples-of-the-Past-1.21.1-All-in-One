@@ -1,0 +1,15 @@
+{
+  "replace": false,
+  "values": [
+    "highwaystar:highway_star_sole",
+    "rotp_d4c:summoned_player",
+    "rotp_d4c:summon_kick",
+    "rotp_d4c:annihilation_clone",
+    "rotp_d4c:annihilation_player_clone",
+    "rotp_sp:henchman",
+    "rotp_sp:henchman2",
+    "scary_monsters:dinosaur",
+    "rotp_zkq:sheer_heart",
+    "rotp_zkq8:sheer_heart"
+  ]
+}

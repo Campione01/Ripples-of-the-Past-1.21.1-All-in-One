@@ -302,11 +302,8 @@ public class GoldExperienceCreateLifeformAbility extends GoldExperienceChosenLif
 
     static Optional<EntitySubtype<?>> selectedLifeformSubtype(Level level, LivingEntity user, @Nullable String requestedLifeformId) {
         GoldExperienceLifeformState state = GoldExperienceLifeformState.get(user);
-        if (requestedLifeformId != null && state.hasMetLifeform(requestedLifeformId)) {
-            return GoldExperienceLifeforms.subtypeFromId(requestedLifeformId)
-                    .filter(subtype -> GoldExperienceLifeforms.isValidLifeform(subtype, level));
-        }
-        return state.selectedLifeformSubtype(level);
+        return requestedLifeformId == null ? state.selectedLifeformSubtype(level)
+                : state.eligibleMetSubtype(requestedLifeformId, level);
     }
 
     @Nullable

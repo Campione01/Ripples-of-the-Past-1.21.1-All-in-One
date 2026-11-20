@@ -438,6 +438,8 @@
   "jojo.config.mixHamonTechniques.tooltip": "是否允許同時學習不同角色的波紋技巧能力。",
   "jojo.config.pillarManTempleSpawn": "柱之男遺跡生成",
   "jojo.config.pillarManTempleSpawn.tooltip": "柱之男遺跡是否在新生成的區塊中生成。",
+  "jojo.config.goldExperienceLifeformExceptions": "黃金體驗生命形式例外",
+  "jojo.config.goldExperienceLifeformExceptions.tooltip": "用 +命名空間:實體 ID 略過一般生成要求，用 -命名空間:實體 ID 排除該類型。排除標籤、替身規則及其他資格限制仍然適用。",
   "jojo.config.spawnCocoJumboTurtle": "Coco Jumbo 自然生成",
   "jojo.config.spawnCocoJumboTurtle.tooltip": "能獲得替身「總裁先生」的烏龜是否會自然生成。",
   "jojo.config.standArrowMode": "替身池模式",

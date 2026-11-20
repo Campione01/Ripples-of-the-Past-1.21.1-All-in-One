@@ -422,6 +422,7 @@
   "jojo.config.mixHamonTechniques.tooltip": "別のキャラクターの波紋技術を同時に習得できるかどうかです。",
   "jojo.config.pillarManTempleSpawn": "柱の男の遺跡の生成",
   "jojo.config.pillarManTempleSpawn.tooltip": "新しいチャンクに柱の男の遺跡を生成するかどうかです。",
+  "jojo.config.goldExperienceLifeformExceptions": "ゴールド・エクスペリエンスの生命形態の例外",
   "jojo.config.spawnCocoJumboTurtle": "ココ・ジャンボの出現",
   "jojo.config.spawnCocoJumboTurtle.tooltip": "ミスター・プレジデントを得られる亀が自然に出現するかどうかです。",
   "jojo.config.standArrowMode": "スタンド抽選モード",

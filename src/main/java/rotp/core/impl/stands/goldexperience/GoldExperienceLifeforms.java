@@ -2,20 +2,25 @@ package rotp.core.impl.stands.goldexperience;
 
 import java.util.Collection;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.stream.Stream;
 
 import javax.annotation.Nullable;
 
+import rotp.core.JojoModConfig;
 import rotp.core.core.JojoMod;
+import rotp.core.customobjects.EntityStandVisibility;
 import rotp.core.init.ModEntityTypes;
 import rotp.core.init.power.ModStandAbilities;
 import rotp.core.init.power.ModStands;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.powersystem.standpower.type.SummonedStand;
 import rotp.core.powersystem.standpower.effect.UserStandEffects;
 import rotp.core.util.functions.AttributeUtil;
 import rotp.core.util.mc.entitysubtype.EntitySubtype;
@@ -25,10 +30,12 @@ import rotp.core.util.mc.entitysubtype.SubtypeResourceLocation;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.tags.EntityTypeTags;
+import net.minecraft.tags.TagKey;
 import net.minecraft.world.entity.AgeableMob;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
@@ -64,9 +71,14 @@ import net.minecraft.world.level.Level;
 import net.minecraft.util.RandomSource;
 import net.neoforged.neoforge.common.IShearable;
 import net.neoforged.neoforge.common.ItemAbilities;
+import net.neoforged.neoforge.entity.PartEntity;
 
 public final class GoldExperienceLifeforms {
     private static final String COCO_JUMBO_STAND_SUBTYPE = "stand";
+    private static final TagKey<EntityType<?>> EXCLUDED = TagKey.create(
+            Registries.ENTITY_TYPE, JojoMod.resLoc("gold_experience_excluded"));
+    private static final TagKey<EntityType<?>> ORDINARY_SPAWN = TagKey.create(
+            Registries.ENTITY_TYPE, JojoMod.resLoc("gold_experience_ordinary_spawn"));
     private static boolean extraSubtypesRegistered;
 
     private static final Set<String> DISABLED_NAMESPACES = Set.of("rotp_zbc", "rotp_harvest");
@@ -98,8 +110,7 @@ public final class GoldExperienceLifeforms {
             id("alexsmobs", "centipede_head"),
             id("alexsmobs", "guster"),
             id("alexsmobs", "enderiophage"),
-            id("alexsmobs", "mimicube"),
-            id("rotp_zkq", "sheer_heart"));
+            id("alexsmobs", "mimicube"));
 
     private GoldExperienceLifeforms() {
     }
@@ -118,9 +129,11 @@ public final class GoldExperienceLifeforms {
 
     public static List<EntitySubtype<?>> validLifeforms(Level level) {
         ensureExtraEntitySubtypesRegistered();
-        return sortedByStableKeys(
-                EntitySubtype.values().filter(subtype -> isValidLifeform(subtype, level)),
-                subtype -> subtype.getDescription().getString(),
+        return sortedLifeforms(EntitySubtype.values().filter(rosterFilter(level)));
+    }
+
+    static List<EntitySubtype<?>> sortedLifeforms(Stream<EntitySubtype<?>> values) {
+        return sortedByStableKeys(values, subtype -> subtype.getDescription().getString(),
                 subtype -> subtype.getId().toString());
     }
 
@@ -141,9 +154,11 @@ public final class GoldExperienceLifeforms {
             T value, String priorityKey, String tieBreaker) {}
 
     public static List<EntitySubtype<?>> knownValidLifeforms(Level level, Collection<String> knownIds) {
-        return validLifeforms(level).stream()
-                .filter(subtype -> knownIds.contains(subtype.getId().toString()))
-                .toList();
+        if (knownIds.isEmpty()) {
+            return List.of();
+        }
+        return sortedLifeforms(knownIds.stream().map(GoldExperienceLifeforms::subtypeFromId)
+                .flatMap(Optional::stream).filter(rosterFilter(level)));
     }
 
     public static Optional<EntitySubtype<?>> subtypeFromId(@Nullable String id) {
@@ -152,7 +167,9 @@ public final class GoldExperienceLifeforms {
             return Optional.empty();
         }
         try {
-            return Optional.ofNullable(EntitySubtype.getSubtype(new SubtypeResourceLocation(id)));
+            SubtypeResourceLocation key = new SubtypeResourceLocation(id);
+            return Optional.<EntitySubtype<?>>ofNullable(EntitySubtype.getSubtype(key))
+                    .filter(subtype -> subtype.getId().equals(key));
         }
         catch (RuntimeException e) {
             return Optional.empty();
@@ -168,20 +185,51 @@ public final class GoldExperienceLifeforms {
     }
 
     public static boolean isValidLifeform(EntitySubtype<?> entitySubtype, Level level) {
-        ensureExtraEntitySubtypesRegistered();
-        if (isCocoJumboStandSubtype(entitySubtype, level)) {
-            return true;
+        return level instanceof ServerLevel serverLevel
+                && isValidLifeform(entitySubtype, serverLevel, type -> biomeSpawns(serverLevel).contains(type));
+    }
+
+    private static Predicate<EntitySubtype<?>> rosterFilter(Level level) {
+        if (!(level instanceof ServerLevel serverLevel)) {
+            return subtype -> false;
         }
-        Entity entity = EntityTypeToInstance.getEntityInstance(entitySubtype, level);
-        if (!(entity instanceof Mob mob)) {
+        Set<EntityType<?>> naturalSpawns = biomeSpawns(serverLevel);
+        return subtype -> isValidLifeform(subtype, serverLevel, naturalSpawns::contains);
+    }
+
+    private static Set<EntityType<?>> biomeSpawns(ServerLevel level) {
+        Set<EntityType<?>> types = new HashSet<>();
+        level.registryAccess().registryOrThrow(Registries.BIOME).forEach(biome -> {
+            for (MobCategory category : MobCategory.values()) {
+                biome.getMobSettings().getMobs(category).unwrap().forEach(spawn -> types.add(spawn.type));
+            }
+        });
+        return types;
+    }
+
+    private static boolean isValidLifeform(EntitySubtype<?> entitySubtype, ServerLevel level,
+            Predicate<EntityType<?>> hasBiomeSpawn) {
+        EntityType<?> entityType = entitySubtype.vanillaType;
+        ResourceLocation typeId = EntityType.getKey(entityType);
+        List<? extends String> exceptions = JojoModConfig.getCommonConfigInstance(false).goldExperienceLifeformExceptions.get();
+        if (entityType.is(EXCLUDED)
+                || entityType.getCategory() == MobCategory.MISC
+                || exceptions.contains("-" + typeId)
+                || DISABLED_NAMESPACES.contains(typeId.getNamespace())
+                || DISABLED_TYPES.contains(typeId)
+                || entityType.is(EntityTypeTags.UNDEAD)
+                || entityType == EntityType.TRADER_LLAMA
+                || !entityType.canSummon()
+                || entityType == ModEntityTypes.COCO_JUMBO_TURTLE.get()
+                        && COCO_JUMBO_STAND_SUBTYPE.equals(entitySubtype.getId().getSubtypeId())) {
             return false;
         }
-
-        EntityType<?> entityType = entitySubtype.vanillaType;
-        if (entityType.is(EntityTypeTags.UNDEAD)
-                || mob instanceof Raider
-                || entityType == EntityType.TRADER_LLAMA
-                || !entityType.canSummon()) {
+        if (!"minecraft".equals(typeId.getNamespace()) && !entityType.is(ORDINARY_SPAWN)
+                && !exceptions.contains("+" + typeId) && !hasBiomeSpawn.test(entityType)) {
+            return false;
+        }
+        Entity entity = EntityTypeToInstance.getEntityInstance(entitySubtype, level);
+        if (isStandBodyOrPart(entity) || !(entity instanceof Mob mob) || hasStand(mob) || mob instanceof Raider) {
             return false;
         }
 
@@ -201,18 +249,16 @@ public final class GoldExperienceLifeforms {
             return false;
         }
 
-        if (getVolume(entity) >= 7.5F || mob.getMaxHealth() > 60.0F) {
-            return false;
-        }
-
-        ResourceLocation typeId = EntityType.getKey(entity.getType());
-        return !DISABLED_NAMESPACES.contains(typeId.getNamespace()) && !DISABLED_TYPES.contains(typeId);
+        return getVolume(entity) < 7.5F && mob.getMaxHealth() <= 60.0F;
     }
 
-    private static boolean isCocoJumboStandSubtype(EntitySubtype<?> entitySubtype, Level level) {
-        return entitySubtype.vanillaType == ModEntityTypes.COCO_JUMBO_TURTLE.get()
-                && COCO_JUMBO_STAND_SUBTYPE.equals(entitySubtype.getId().getSubtypeId())
-                && isCocoJumboStandSubtype(EntityTypeToInstance.getEntityInstance(entitySubtype, level));
+    static boolean isStandBodyOrPart(Entity entity) {
+        return entity instanceof SummonedStand || entity instanceof PartEntity<?> || entity instanceof EntityStandVisibility;
+    }
+
+    private static boolean hasStand(LivingEntity entity) {
+        StandPower power = StandPower.get(entity);
+        return power != null && power.hasPower();
     }
 
     private static boolean isCocoJumboStandSubtype(Entity entity) {
@@ -246,7 +292,11 @@ public final class GoldExperienceLifeforms {
                     type.getId(), user, e);
             return null;
         }
-        if (lifeFormCreated == null) {
+        if (!(lifeFormCreated instanceof Mob mob) || isStandBodyOrPart(mob)) {
+            return null;
+        }
+        if (hasStand(mob)) {
+            mob.discard();
             return null;
         }
 
@@ -257,9 +307,13 @@ public final class GoldExperienceLifeforms {
         }
         lifeFormCreated.load(nbt);
 
-        if (lifeFormCreated instanceof Mob mob && level instanceof ServerLevel serverLevel) {
+        if (level instanceof ServerLevel serverLevel) {
             mob.finalizeSpawn(serverLevel, serverLevel.getCurrentDifficultyAt(user.blockPosition()),
                     MobSpawnType.COMMAND, null);
+            if (hasStand(mob)) {
+                mob.discard();
+                return null;
+            }
             mob.setPersistenceRequired();
             for (EquipmentSlot slot : EquipmentSlot.values()) {
                 mob.setItemSlot(slot, ItemStack.EMPTY);

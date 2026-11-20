@@ -1,8 +1,11 @@
 package rotp.core.gametest;
 
+import java.util.Arrays;
 import java.util.List;
 
+import rotp.core.client.input.controlscheme.HotbarSelectionRules;
 import rotp.core.core.JojoMod;
+import rotp.core.core.JojoRegistries;
 import rotp.core.powersystem.ability.controls.ControlSchemeSettings;
 import rotp.core.powersystem.ability.controls.ControlSchemeSettings.KeyActiveType;
 import rotp.core.powersystem.ability.controls.ControlSchemeSettings.OnKeyPress;
@@ -31,6 +34,43 @@ public final class ControlSchemeSettingsGameTests {
 				List.of("punch", "barrage", "heavy", "block"), List.of("heavy", "punch", "removed_ability"));
 		helper.assertTrue(merged.equals(List.of("heavy", "punch", "barrage", "block")),
 				"Saved order must come first, removed abilities dropped, new ones appended: " + merged);
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty")
+	public static void savedGoldExperienceBarDropsRemovedBodyPartSlot(GameTestHelper helper) {
+		var stand = JojoRegistries.DEFAULT_STANDS_REG.get(JojoMod.resLoc("gold_experience"));
+		var group = stand.makeDefaultControlSchemeTemplate().defaultGroup;
+		var templateOrder = group.hotbars.getFirst().slots.stream()
+				.map(slot -> slot.get(null).values().iterator().next()).toList();
+		String oldSettings = """
+				{"groups":{"moveset_default_group":{"hotbars":[{"order":[
+				"mark_item","choose_lifeform","create_lifeform","bone_meal","life_detector","heal","healing_item"]}]}}}
+				""";
+		var saved = ControlSchemeSettings.fromJson(JsonParser.parseString(oldSettings).getAsJsonObject());
+		var savedOrder = saved.groups.get(group.name).hotbars.getFirst().order;
+		var order = ControlSchemeSettings.mergeOrder(templateOrder, savedOrder);
+		helper.assertTrue(order.equals(List.of("mark_item", "choose_lifeform", "create_lifeform", "bone_meal",
+				"life_detector", "heal")), "Old controls must keep the surviving order: " + order);
+
+		boolean[] selectable = new boolean[order.size()];
+		Arrays.fill(selectable, true);
+		int selected = HotbarSelectionRules.keepOnUsableSlot(savedOrder.indexOf("healing_item"),
+				order.indexOf("healing_item"), selectable);
+		helper.assertTrue(selected >= 0 && selected < order.size() && "choose_lifeform".equals(order.get(selected)),
+				"A stale selection on slot seven must advance to a usable slot: " + selected);
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 40)
+	public static void geHealHasNoStandaloneBodyPartSlot(GameTestHelper helper) {
+		var stand = JojoRegistries.DEFAULT_STANDS_REG.get(JojoMod.resLoc("gold_experience"));
+		var template = stand.makeDefaultControlSchemeTemplate();
+		var slots = template.defaultGroup.hotbars.getFirst().slots;
+		helper.assertTrue(slots.stream().noneMatch(slot -> slot.values().stream()
+				.anyMatch(methods -> "healing_item".equals(methods.get(InputMethod.CLICK)))),
+				"Create Body Part still occupies a standalone slot");
+		helper.assertTrue(slots.size() == 6, "Gold Experience must have six utility slots");
 		helper.succeed();
 	}
 

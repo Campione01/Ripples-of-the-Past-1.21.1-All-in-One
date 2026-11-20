@@ -1,0 +1,10 @@
+{
+  "type": "neoforge:add_spawns",
+  "biomes": "minecraft:mushroom_fields",
+  "spawners": {
+    "type": "rotp_pf12_fixture:biome_creature",
+    "weight": 1,
+    "minCount": 1,
+    "maxCount": 1
+  }
+}

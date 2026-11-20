@@ -58,6 +58,7 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
     private boolean holdsButton = true;
     private boolean holdMode;
     private boolean selectionDirty;
+    private int rosterRevision = -1;
     private boolean revealChosen = true;
     private GoldExperienceChooseLifeformLayout layout;
     @Nullable private GoldExperienceChooseLifeformList list;
@@ -248,10 +249,7 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
                 CommonComponents.GUI_DONE, () -> {
                     if (selectedLifeformId != null) {
                         PacketDistributor.sendToServer(new ClGELifeformButtonPacket(selectedLifeformId));
-                        GoldExperienceLifeformState currentState = playerState();
-                        if (currentState != null) {
-                            currentState.setSelectedFromSync(selectedLifeformId);
-                        }
+
                     }
                     onClose();
                 }));
@@ -259,12 +257,7 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
 
     private void unlockAll() {
         PacketDistributor.sendToServer(ClGELifeformUiPacket.unlockAll());
-        Minecraft mc = Minecraft.getInstance();
-        GoldExperienceLifeformState currentState = playerState();
-        if (currentState != null && mc.level != null && creative()) {
-            currentState.learnAllValidLifeforms(mc.level);
-            updateChoiceButtons();
-        }
+
     }
 
     private static boolean creative() {
@@ -311,13 +304,13 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
             }
         }
         GoldExperienceLifeformState state = playerState();
-        if (!selectionDirty && state != null && Minecraft.getInstance().level != null) {
-            String syncedId = state.selectedOrFirstMetId(Minecraft.getInstance().level);
-            if (syncedId != null && !syncedId.equals(selectedLifeformId)) {
-                selectedLifeformId = syncedId;
+        if (state != null && rosterRevision != state.rosterRevision()) {
+            if (!selectionDirty || selectedLifeformId == null || !state.hasMetLifeform(selectedLifeformId)) {
+                selectedLifeformId = null;
+                selectionDirty = false;
                 revealChosen = true;
-                updateChoiceButtons();
             }
+            updateChoiceButtons();
         }
     }
 
@@ -338,6 +331,7 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
     private void updateChoiceButtons() {
         GoldExperienceLifeformState state = playerState();
         if (state != null && Minecraft.getInstance().level != null) {
+            rosterRevision = state.rosterRevision();
             visibleChoices = filterChoices(state.visibleLifeforms(Minecraft.getInstance().level), state);
         }
         else {

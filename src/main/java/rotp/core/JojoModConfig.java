@@ -10,6 +10,8 @@ import org.apache.commons.lang3.tuple.Pair;
 
 import rotp.core.api.stand.StandUniquenessApi;
 import rotp.core.core.JojoMod;
+import rotp.core.impl.stands.goldexperience.GoldExperienceLifeformState;
+import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.mechanics.resolve.ResolveCounter;
 import rotp.core.network.NetworkPayloadValidation;
 import rotp.core.network.s2c.CommonConfigPacket;
@@ -84,7 +86,12 @@ public class JojoModConfig {
 	}
 
 	public static void syncWithClients(MinecraftServer server) {
-		server.getPlayerList().getPlayers().forEach(JojoModConfig::syncWithClient);
+		for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+			syncWithClient(player);
+			if (player.hasData(ModDataAttachmentTypes.GE_LIFEFORM_STATE)) {
+				GoldExperienceLifeformState.get(player).syncToPlayer(player);
+			}
+		}
 	}
 
 	public static void resetClientSyncedConfig(ServerPlayer player) {
@@ -125,6 +132,7 @@ public class JojoModConfig {
 		public final ConfigValue<Boolean> mixHamonTechniques;
 		public final ConfigValue<List<? extends Integer>> techniqueSkillRequirements;
 		public final ConfigValue<Boolean> spawnCocoJumboTurtle;
+		public final ConfigValue<List<? extends String>> goldExperienceLifeformExceptions;
 		public final ConfigValue<List<? extends Double>> maxBloodMultiplier;
 		public final ConfigValue<List<? extends Double>> bloodDrainMultiplier;
 		public final ConfigValue<List<? extends Double>> bloodTickDown;
@@ -468,11 +476,25 @@ public class JojoModConfig {
 					builder.comment("Whether or not a turtle mob that can get Mr. President Stand spawns naturally.")
 					.translation("jojo.config.spawnCocoJumboTurtle")
 					.define("spawnCocoJumboTurtle", true), true);
+			goldExperienceLifeformExceptions = ConfigValue.fromSpec(
+					builder.comment("Gold Experience roster exceptions by entity type ID.",
+							"+namespace:entity waives the ordinary spawn requirement; -namespace:entity excludes it.",
+							"Exclusions and the other eligibility rules still apply.")
+					.translation("jojo.config.goldExperienceLifeformExceptions")
+					.defineListAllowEmpty("goldExperienceLifeformExceptions", List.<String>of(),
+							() -> "+example:creature", Common::validLifeformException), List.of());
 			endermenBeyondTimeSpace = ConfigValue.fromSpec(
 					builder.comment("Disable this to make endermen also be frozen in stopped time.",
 							"But what if there is an in-mod lore reason for this...")
 					.translation("jojo.config.endermenBeyondTimeSpace")
 					.define("endermenBeyondTimeSpace", true), true);
+		}
+
+		private static boolean validLifeformException(Object value) {
+			return value instanceof String entry && entry.length() > 3
+					&& (entry.charAt(0) == '+' || entry.charAt(0) == '-')
+					&& entry.indexOf(':') > 1
+					&& ResourceLocation.tryParse(entry.substring(1)) != null;
 		}
 
 		private Common() {
@@ -501,6 +523,7 @@ public class JojoModConfig {
 			mixHamonTechniques = ConfigValue.synced(false);
 			techniqueSkillRequirements = ConfigValue.synced(defaultTechniqueSkillRequirements());
 			spawnCocoJumboTurtle = ConfigValue.synced(true);
+			goldExperienceLifeformExceptions = ConfigValue.synced(List.<String>of());
 			maxBloodMultiplier = ConfigValue.synced(defaultMaxBloodMultiplier());
 			bloodDrainMultiplier = ConfigValue.synced(defaultBloodDrainMultiplier());
 			bloodTickDown = ConfigValue.synced(defaultBloodTickDown());
