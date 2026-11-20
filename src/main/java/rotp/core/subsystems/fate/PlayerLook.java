@@ -7,6 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 import javax.annotation.Nullable;
@@ -203,7 +204,7 @@ final class PlayerLook {
 	 * A node came due on him: he is as it left him, and what it changed (items, wear, levels, mod data, a container he
 	 * has open) is not his own change for the next look.
 	 */
-	void rebase(ServerPlayer player) {
+	void rebase(ServerPlayer player, @Nullable CompoundTag attachmentsBefore) {
 		if (counts != null) {
 			slotsChanged(player);
 			counts = count(player);
@@ -221,7 +222,7 @@ final class PlayerLook {
 			level = player.experienceLevel;
 		}
 		if (attachmentsSeen) {
-			attachments = player.serializeAttachments(player.registryAccess());
+			rebaseAttachments(attachmentsBefore, attachmentSnapshot(player));
 		}
 		if (watched != null) {
 			watched.again(player.server);
@@ -287,6 +288,45 @@ final class PlayerLook {
 		return !stack.isEmpty() && stack.is(other.getItem())
 				&& ItemStack.isSameItemSameComponents(unworn(stack), unworn(other));
 	}
+	@Nullable
+	CompoundTag attachmentSnapshot(ServerPlayer player) {
+		return attachmentsSeen ? player.serializeAttachments(player.registryAccess()) : null;
+	}
+
+	private void rebaseAttachments(@Nullable CompoundTag before, @Nullable CompoundTag after) {
+		if (Objects.equals(before, after)) {
+			return;
+		}
+		Set<String> ids = new LinkedHashSet<>();
+		if (before != null) {
+			ids.addAll(before.getAllKeys());
+		}
+		if (after != null) {
+			ids.addAll(after.getAllKeys());
+		}
+		if (attachments == null) {
+			attachments = new CompoundTag();
+		}
+		for (String id : ids) {
+			Tag old = before != null ? before.get(id) : null;
+			Tag current = after != null ? after.get(id) : null;
+			if (Objects.equals(old, current)) {
+				continue;
+			}
+			Set<String> removed = new LinkedHashSet<>();
+			CompoundTag delta = new CompoundTag();
+			ModDataDiff.write(ModDataDiff.changed(old, current, removed), removed, delta);
+			Tag patched = ModDataDiff.patch(attachments.get(id), delta.getCompound("Set"),
+					delta.getList("Removed", Tag.TAG_STRING));
+			if (patched == null) {
+				attachments.remove(id);
+			}
+			else {
+				attachments.put(id, patched);
+			}
+		}
+	}
+
 
 	static ItemStack unworn(ItemStack stack) {
 		if (!stack.has(DataComponents.DAMAGE)) {

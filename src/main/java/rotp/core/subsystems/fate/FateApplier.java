@@ -64,6 +64,8 @@ final class FateApplier {
 	 */
 	@Nullable
 	static Mob bringAbout(FateRuntime runtime, LivingEntity subject, FateNode node) {
+		ServerPlayer player = subject instanceof ServerPlayer serverPlayer ? serverPlayer : null;
+		CompoundTag before = player != null ? runtime.attachmentSnapshot(player) : null;
 		boolean outer = FateRuntime.applying;
 		FateRuntime.applying = true;
 		Mob outcome = null;
@@ -79,8 +81,8 @@ final class FateApplier {
 		finally {
 			FateRuntime.applying = outer;
 		}
-		if (subject instanceof ServerPlayer player) {
-			runtime.rebase(player);
+		if (player != null) {
+			runtime.rebase(player, before);
 		}
 		// recorded as what happened this time: to this creature, and into the creature the conversion made now
 		CompoundTag payload = node.payload();
@@ -98,6 +100,7 @@ final class FateApplier {
 	 * @return whether the place took it; one that holds another kind of block now is skipped, and the node is void
 	 */
 	static boolean bringAboutBlockUse(FateRuntime runtime, ServerPlayer player, FateNode node) {
+		CompoundTag before = runtime.attachmentSnapshot(player);
 		boolean outer = FateRuntime.applying;
 		FateRuntime.applying = true;
 		boolean taken;
@@ -107,7 +110,7 @@ final class FateApplier {
 		finally {
 			FateRuntime.applying = outer;
 		}
-		runtime.rebase(player);
+		runtime.rebase(player, before);
 		if (taken) {
 			runtime.reapplied(player, new FateNode(node.kind(), player.getUUID(), node.offset(), node.payload(), node.cause(), null));
 		}

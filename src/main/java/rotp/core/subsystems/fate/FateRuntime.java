@@ -30,6 +30,7 @@ import rotp.core.subsystems.fate.clip.ClipRing;
 import rotp.core.subsystems.history.HistorySettings;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
@@ -248,11 +249,17 @@ public final class FateRuntime {
 		}
 	}
 
+	@Nullable
+	CompoundTag attachmentSnapshot(ServerPlayer player) {
+		PlayerLook look = looks.get(player.getUUID());
+		return look != null ? look.attachmentSnapshot(player) : null;
+	}
+
 	/** A node came due on a player: what it changed is not his own change for the next look. */
-	void rebase(ServerPlayer player) {
+	void rebase(ServerPlayer player, @Nullable CompoundTag attachmentsBefore) {
 		PlayerLook look = looks.get(player.getUUID());
 		if (look != null) {
-			look.rebase(player);
+			look.rebase(player, attachmentsBefore);
 		}
 	}
 

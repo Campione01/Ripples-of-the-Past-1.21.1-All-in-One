@@ -835,6 +835,38 @@ public final class FateLedgerGameTests {
 		});
 	}
 
+	@GameTest(template = "empty", timeoutTicks = 70, batch = BATCH + "mod_data_between_samples")
+	public static void injuryDoesNotEraseAnAttachmentChangeBetweenSamples(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		scene.floor(2);
+		ServerPlayer player = scene.player(2.5, 2.0, 2.5);
+		player.setGameMode(GameType.SURVIVAL);
+		String attachment = "jojo_ripples:stands_got_from_arrow";
+		FateRuntime.setModDataFilterForTest(attachment::equals);
+		scene.afterTest(() -> FateRuntime.setModDataFilterForTest(null));
+		player.setData(ModDataAttachmentTypes.STANDS_GOT_FROM_ARROW, 3);
+		LedgerRecording recording = record(scene, "mod_data_between_samples", null);
+		helper.runAfterDelay(8, () -> {
+			player.setData(ModDataAttachmentTypes.STANDS_GOT_FROM_ARROW, 5);
+			scene.when(() -> recording.nodes() > 0, 10, "the first attachment sample", () -> {
+				recording.restart();
+				player.setData(ModDataAttachmentTypes.STANDS_GOT_FROM_ARROW, 9);
+				LedgerSession fate = apply(scene, ledger("injury_between_samples")
+						.injury(player.getUUID(), 2, 5.0F, 20.0F, null).build(), ApplyRequest.plain());
+				scene.when(() -> !fate.running(), 15, "the intervening injury", () -> {
+					helper.assertTrue(player.getHealth() == 5.0F, "Fixture: the injury did not apply");
+					helper.runAfterDelay(6, () -> {
+						List<FateNode> data = nodes(recording.cut(), player.getUUID(), FateKinds.MOD_DATA);
+						helper.assertTrue(data.size() == 1 && IntTag.valueOf(9).equals(
+								data.get(0).payload().getCompound("Set").get(ModDataDiff.encode(ModDataDiff.WHOLE))),
+								"The injury erased a pending attachment change: " + data);
+						helper.succeed();
+					});
+				});
+			});
+		});
+	}
+
 	private static CompoundTag tag(String text) {
 		try {
 			return net.minecraft.nbt.TagParser.parseTag(text);
