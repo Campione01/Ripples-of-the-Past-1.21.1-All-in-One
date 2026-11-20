@@ -4,6 +4,8 @@ import java.util.List;
 import java.util.UUID;
 import java.util.function.Consumer;
 
+import com.mojang.authlib.GameProfile;
+
 import rotp.core.api.fate.ApplyRequest;
 import rotp.core.api.fate.FateKinds;
 import rotp.core.api.fate.FateLedger;
@@ -18,13 +20,17 @@ import rotp.core.api.history.WholeWorldSession;
 import rotp.core.api.history.WorldHistory;
 import rotp.core.core.JojoMod;
 
+import net.minecraft.ReportedException;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ClientInformation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Container;
@@ -50,6 +56,7 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.AnvilUpdateEvent;
 import net.neoforged.neoforge.event.entity.player.AnvilRepairEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -907,16 +914,38 @@ public final class FateBlockUseGameTests {
 			helper.assertTrue(container(scene.level, pos).getItem(0).is(Items.GOLD_INGOT), "Fixture: no chest deposit");
 		});
 		helper.runAfterDelay(9, () -> {
-			List<FateNode> uses = nodes(recording.cut(), player.getUUID(), FateKinds.BLOCK_USE);
+			Ledger ledger = recording.cut();
+			List<FateNode> uses = nodes(ledger, player.getUUID(), FateKinds.BLOCK_USE);
 			helper.assertTrue(uses.size() == 2 && uses.get(0).payload().getString("Block").equals("minecraft:barrel")
 					&& uses.get(1).payload().getString("Block").equals("minecraft:chest"),
 					"The barrel and its replacement shared a fate node: " + uses);
-			helper.succeed();
+			recording.close();
+			Container chest = container(scene.level, pos);
+			chest.clearContent();
+			player.getInventory().setItem(0, new ItemStack(Items.DIAMOND));
+			player.getInventory().setItem(1, new ItemStack(Items.GOLD_INGOT));
+			LedgerSession fate = apply(scene, ledger, ApplyRequest.plain());
+			scene.when(() -> !fate.running(), 25, "both container uses", () -> {
+				helper.assertTrue(fate.summary().voided() == 1 && fate.summary().applied() == 1
+						&& count(chest, Items.DIAMOND) == 0 && count(chest, Items.GOLD_INGOT) == 1
+						&& player.getInventory().countItem(Items.DIAMOND) == 1 && player.getInventory().countItem(Items.GOLD_INGOT) == 0,
+						"The barrel deposit reached the chest or the chest deposit was lost: " + fate.summary());
+				helper.succeed();
+			});
 		});
 	}
 
 	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "composter_reset")
 	public static void composterEmptyingKeepsItsBoneMealWhenRefilled(GameTestHelper helper) {
+		composterEmptyingKeepsItsBoneMeal(helper, false);
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "composter_same_tick")
+	public static void composterEmptyingKeepsItsBoneMealWhenRefilledInTheSameTick(GameTestHelper helper) {
+		composterEmptyingKeepsItsBoneMeal(helper, true);
+	}
+
+	private static void composterEmptyingKeepsItsBoneMeal(GameTestHelper helper, boolean sameTick) {
 		WorldHistoryScene scene = new WorldHistoryScene(helper);
 		scene.floor(2);
 		BlockPos pos = scene.at(2, 2, 2);
@@ -925,13 +954,21 @@ public final class FateBlockUseGameTests {
 		ServerPlayer player = survivor(scene, 2.5, 3.5);
 		player.getInventory().setItem(1, new ItemStack(Items.PUMPKIN_PIE));
 		LedgerRecording recording = record(scene, "composter_reset", null);
-		helper.runAfterDelay(3, () -> use(helper, player, pos));
-		helper.runAfterDelay(5, () -> {
+		Runnable refill = () -> {
 			player.getInventory().selected = 1;
 			use(helper, player, pos);
 			helper.assertTrue(onTheGround(scene, Items.BONE_MEAL) == 1 && scene.level.getBlockState(pos).getValue(ComposterBlock.LEVEL) == 1,
 					"Fixture: the original use did not empty and refill the composter");
+		};
+		helper.runAfterDelay(3, () -> {
+			use(helper, player, pos);
+			if (sameTick) {
+				refill.run();
+			}
 		});
+		if (!sameTick) {
+			helper.runAfterDelay(5, refill);
+		}
 		helper.runAfterDelay(7, () -> {
 			Ledger ledger = recording.cut();
 			recording.close();
@@ -980,6 +1017,194 @@ public final class FateBlockUseGameTests {
 				helper.succeed();
 			});
 		});
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "candle_cake_merge")
+	public static void aCandlePlacedAndBittenInNearbyTicksReturns(GameTestHelper helper) {
+		candleCakeReturns(helper, false);
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "candle_cake_same_tick")
+	public static void aCandlePlacedAndBittenInTheSameTickReturns(GameTestHelper helper) {
+		candleCakeReturns(helper, true);
+	}
+
+	private static void candleCakeReturns(GameTestHelper helper, boolean sameTick) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		scene.floor(2);
+		BlockPos cake = scene.at(2, 2, 2);
+		BlockState whole = Blocks.CAKE.defaultBlockState();
+		scene.level.setBlockAndUpdate(cake, whole);
+		ServerPlayer player = survivor(scene, 2.5, 3.5);
+		player.getFoodData().setFoodLevel(6);
+		player.getInventory().setItem(0, new ItemStack(Items.RED_CANDLE));
+		LedgerRecording recording = record(scene, "candle_cake", null);
+		Runnable bite = () -> {
+			use(helper, player, cake);
+			helper.assertTrue(scene.level.getBlockState(cake).getValue(CakeBlock.BITES) == 1
+					&& onTheGround(scene, Items.RED_CANDLE) == 1, "Fixture: biting the candle cake did not drop its candle");
+		};
+		helper.runAfterDelay(3, () -> {
+			use(helper, player, cake);
+			helper.assertTrue(scene.level.getBlockState(cake).is(Blocks.RED_CANDLE_CAKE)
+					&& player.getMainHandItem().isEmpty(), "Fixture: the candle was not placed");
+			if (sameTick) {
+				bite.run();
+			}
+		});
+		if (!sameTick) {
+			helper.runAfterDelay(5, bite);
+		}
+		helper.runAfterDelay(7, () -> {
+			Ledger ledger = recording.cut();
+			useAt(helper, ledger, player.getUUID(), cake);
+			recording.close();
+			discardGroundItem(scene, cake, Items.RED_CANDLE);
+			scene.level.setBlockAndUpdate(cake, whole);
+			player.getFoodData().setFoodLevel(6);
+			player.getInventory().setItem(0, new ItemStack(Items.RED_CANDLE));
+			LedgerSession fate = apply(scene, ledger, ApplyRequest.plain());
+			scene.when(() -> !fate.running(), 25, "the candle and cake use", () -> {
+				helper.assertTrue(scene.level.getBlockState(cake).is(Blocks.CAKE)
+						&& scene.level.getBlockState(cake).getValue(CakeBlock.BITES) == 1
+						&& player.getFoodData().getFoodLevel() == 8, "Fate did not replay exactly one bite");
+				helper.assertTrue(player.getInventory().countItem(Items.RED_CANDLE) == 0
+						&& onTheGround(scene, Items.RED_CANDLE) == 1, "Fate lost the candle on the cake");
+				discardGroundItem(scene, cake, Items.RED_CANDLE);
+				scene.level.setBlockAndUpdate(cake, sameTick ? whole : whole.setValue(CakeBlock.BITES, 1));
+				player.getFoodData().setFoodLevel(6);
+				player.getInventory().setItem(0, sameTick ? ItemStack.EMPTY : new ItemStack(Items.RED_CANDLE));
+				LedgerSession skipped = apply(scene, ledger, ApplyRequest.plain());
+				scene.when(() -> !skipped.running(), 25, "the skipped candle placement", () -> {
+					helper.assertTrue(scene.level.getBlockState(cake).is(Blocks.CAKE)
+							&& scene.level.getBlockState(cake).getValue(CakeBlock.BITES) == 1
+							&& player.getFoodData().getFoodLevel() == (sameTick ? 8 : 6),
+							"Skipping the candle placement changed which bite was due");
+					helper.assertTrue(onTheGround(scene, Items.RED_CANDLE) == 0
+							&& player.getInventory().countItem(Items.RED_CANDLE) == (sameTick ? 0 : 1),
+							"A skipped candle placement made or took a candle");
+					helper.succeed();
+				});
+			});
+		});
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "modded_anvil_offer")
+	public static void shiftClickRecordsAnAnvilOfferOverriddenWithoutBroadcast(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		scene.floor(2);
+		BlockPos pos = scene.at(2, 2, 2);
+		scene.level.setBlockAndUpdate(pos, Blocks.ANVIL.defaultBlockState());
+		ServerPlayer player = survivor(scene, 2.5, 3.5);
+		player.giveExperienceLevels(30);
+		Consumer<AnvilUpdateEvent> override = event -> {
+			if (event.getPlayer() == player && "Beta".equals(event.getName())) {
+				ItemStack output = event.getLeft().copy();
+				output.set(DataComponents.CUSTOM_NAME, Component.literal("Beta from mod"));
+				event.setOutput(output);
+				event.setCost(3);
+			}
+		};
+		NeoForge.EVENT_BUS.addListener(override);
+		scene.afterTest(() -> NeoForge.EVENT_BUS.unregister(override));
+		LedgerRecording recording = record(scene, "modded_anvil_offer", null);
+		helper.runAfterDelay(3, () -> {
+			use(helper, player, pos);
+			prepareRename(player, Items.IRON_SWORD, "Alpha");
+		});
+		helper.runAfterDelay(5, () -> {
+			((AnvilMenu) player.containerMenu).setItemName("Beta");
+			takeRename(player);
+			helper.assertTrue(player.getInventory().items.stream().anyMatch(stack -> stack.is(Items.IRON_SWORD)
+					&& stack.getHoverName().getString().equals("Beta from mod")), "Fixture: the modded offer was not taken");
+		});
+		helper.runAfterDelay(7, () -> {
+			CompoundTag use = useAt(helper, recording.cut(), player.getUUID(), pos).payload();
+			CompoundTag craft = use.getList("Crafts", Tag.TAG_COMPOUND).getCompound(0);
+			ItemStack result = ItemStack.parseOptional(player.registryAccess(), craft.getCompound("Result"));
+			helper.assertTrue(result.getHoverName().getString().equals("Beta from mod") && craft.getInt("Levels") == 3,
+					"Fate recorded a stale modded anvil offer: " + result.getHoverName().getString());
+			helper.succeed();
+		});
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 45, batch = BATCH + "click_lookup_failure")
+	public static void aFateLookupFailureDoesNotPreventTheMenuClick(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		boolean[] failLookup = { false };
+		ServerPlayer player = new ServerPlayer(scene.server, scene.level,
+				new GameProfile(UUID.randomUUID(), "test-fate-lookup"), ClientInformation.createDefault()) {
+			@Override
+			public UUID getUUID() {
+				if (failLookup[0]) {
+					failLookup[0] = false;
+					throw new IllegalStateException("GameTest: fate player lookup failed");
+				}
+				return super.getUUID();
+			}
+
+			@Override
+			public boolean isCreative() {
+				return false;
+			}
+		};
+		record(scene, "click_lookup_failure", null);
+		int hotbarSlot = 36;
+		player.containerMenu.getSlot(hotbarSlot).set(new ItemStack(Items.DIAMOND));
+		failLookup[0] = true;
+		try {
+			player.containerMenu.clicked(hotbarSlot, 0, ClickType.PICKUP, player);
+		}
+		catch (ReportedException exception) {
+			helper.fail("Fate prevented the original menu click after its lookup failed");
+		}
+		helper.assertTrue(!failLookup[0] && player.containerMenu.getCarried().is(Items.DIAMOND),
+				"The original menu click must still move the diamond to the cursor");
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "jukebox_insert_eject")
+	public static void aJukeboxDepositAndEjectionReplayInOrder(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		scene.floor(2);
+		BlockPos jukebox = scene.at(2, 2, 2);
+		scene.level.setBlockAndUpdate(jukebox, Blocks.JUKEBOX.defaultBlockState());
+		ServerPlayer player = survivor(scene, 2.5, 3.5);
+		player.getInventory().setItem(0, new ItemStack(Items.MUSIC_DISC_CAT));
+		LedgerRecording recording = record(scene, "jukebox_insert_eject", null);
+		helper.runAfterDelay(3, () -> {
+			use(helper, player, jukebox);
+			helper.assertTrue(container(scene.level, jukebox).getItem(0).is(Items.MUSIC_DISC_CAT)
+					&& player.getMainHandItem().isEmpty(), "Fixture: the disc did not enter the jukebox");
+		});
+		helper.runAfterDelay(5, () -> {
+			use(helper, player, jukebox);
+			helper.assertTrue(container(scene.level, jukebox).isEmpty() && onTheGround(scene, Items.MUSIC_DISC_CAT) == 1,
+					"Fixture: the disc did not leave the jukebox");
+		});
+		helper.runAfterDelay(7, () -> {
+			Ledger ledger = recording.cut();
+			helper.assertTrue(nodes(ledger, player.getUUID(), FateKinds.BLOCK_USE).size() == 1,
+					"The coalesced disc insertion and ejection cancelled each other");
+			recording.close();
+			discardGroundItem(scene, jukebox, Items.MUSIC_DISC_CAT);
+			player.getInventory().setItem(0, new ItemStack(Items.MUSIC_DISC_CAT));
+			LedgerSession fate = apply(scene, ledger, ApplyRequest.plain());
+			scene.when(() -> !fate.running(), 25, "the jukebox uses", () -> {
+				helper.assertTrue(container(scene.level, jukebox).isEmpty()
+						&& player.getInventory().countItem(Items.MUSIC_DISC_CAT) == 0
+						&& onTheGround(scene, Items.MUSIC_DISC_CAT) == 1, "Fate did not insert and eject the same disc in order");
+				helper.succeed();
+			});
+		});
+	}
+
+	private static void discardGroundItem(WorldHistoryScene scene, BlockPos pos, Item item) {
+		for (ItemEntity entity : scene.level.getEntitiesOfClass(ItemEntity.class, new AABB(pos).inflate(2))) {
+			if (entity.getItem().is(item)) {
+				entity.discard();
+			}
+		}
 	}
 
 	private static int took(CompoundTag payload, String item) {

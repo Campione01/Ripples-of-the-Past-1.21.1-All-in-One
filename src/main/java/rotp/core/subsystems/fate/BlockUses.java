@@ -43,6 +43,8 @@ import net.minecraft.world.level.block.AnvilBlock;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.CakeBlock;
+import net.minecraft.world.level.block.CandleBlock;
+import net.minecraft.world.level.block.CandleCakeBlock;
 import net.minecraft.world.level.block.ChestBlock;
 import net.minecraft.world.level.block.ComposterBlock;
 import net.minecraft.world.level.block.RespawnAnchorBlock;
@@ -189,6 +191,7 @@ final class BlockUses {
 		@Nullable private ItemStack[] slots;
 		@Nullable private BlockState cakeBefore;
 		@Nullable private BlockState cakeAfter;
+		@Nullable private BlockState candlePlaced;
 		private int cakeBites;
 		private boolean composterEmptied;
 		boolean jukeboxEjection;
@@ -245,6 +248,10 @@ final class BlockUses {
 						: Blocks.CAKE.defaultBlockState().setValue(CakeBlock.BITES, bites);
 				cakeBites++;
 			}
+			else if (!eat && state.is(Blocks.CAKE) && now.is(BlockTags.CANDLE_CAKES)
+					&& held.stream().anyMatch(stack -> candleSuitsCake(stack, now))) {
+				candlePlaced = now;
+			}
 			else if (!eat && family == Family.COMPOSTER && now.getValue(ComposterBlock.LEVEL) == 0) {
 				composterEmptied = true;
 			}
@@ -261,6 +268,7 @@ final class BlockUses {
 			held.clear();
 			cakeBefore = null;
 			cakeAfter = null;
+			candlePlaced = null;
 			cakeBites = 0;
 			composterEmptied = false;
 			jukeboxEjection = false;
@@ -304,8 +312,19 @@ final class BlockUses {
 		CompoundTag payload = new CompoundTag();
 		Family family = family(place.state);
 		if (place.cakeBefore != null && place.cakeAfter != null) {
-			writeStates(payload, place.cakeBefore, place.cakeAfter);
+			writeStates(payload, place.candlePlaced != null ? place.state : place.cakeBefore, place.cakeAfter);
 			payload.putInt("Bites", place.cakeBites);
+			if (place.candlePlaced != null) {
+				ListTag steps = new ListTag();
+				steps.add(states(place.state, place.candlePlaced));
+				CompoundTag bite = states(place.cakeBefore, place.cakeAfter);
+				bite.putInt("Bites", place.cakeBites);
+				steps.add(bite);
+				payload.put("Steps", steps);
+			}
+		}
+		else if (place.candlePlaced != null) {
+			writeStates(payload, place.state, place.candlePlaced);
 		}
 		else if (family != null && family != Family.ANVIL && !state.equals(place.state) && belongs(family, state)
 				&& (family != Family.CAKE || state.is(BlockTags.CANDLE_CAKES))) {
@@ -449,7 +468,7 @@ final class BlockUses {
 			}
 		}
 		if (earlier.contains("Steps") || later.contains("Steps")
-				|| (earlier.contains("To") && later.contains("To") && (composterReset(earlier) || composterReset(later)))) {
+				|| (earlier.contains("To") && later.contains("To") && (hasNonForwardState(earlier) || hasNonForwardState(later)))) {
 			ListTag steps = new ListTag();
 			addSteps(steps, earlier);
 			addSteps(steps, later);
@@ -479,10 +498,12 @@ final class BlockUses {
 		return merged;
 	}
 
-	private static boolean composterReset(CompoundTag payload) {
-		return payload.getString("Block").equals("minecraft:composter")
-				&& payload.getCompound("From").getCompound("Properties").getString("level").equals("8")
-				&& payload.getCompound("To").getCompound("Properties").getString("level").equals("0");
+	private static boolean hasNonForwardState(CompoundTag payload) {
+		HolderLookup.RegistryLookup<Block> blocks = BuiltInRegistries.BLOCK.asLookup();
+		BlockState from = NbtUtils.readBlockState(blocks, payload.getCompound("From"));
+		BlockState to = NbtUtils.readBlockState(blocks, payload.getCompound("To"));
+		Family family = family(from);
+		return family != null && belongs(family, to) && !from.equals(to) && progress(family, to) <= progress(family, from);
 	}
 
 	private static void addSteps(ListTag steps, CompoundTag use) {
@@ -493,6 +514,9 @@ final class BlockUses {
 			CompoundTag step = new CompoundTag();
 			step.put("From", use.getCompound("From").copy());
 			step.put("To", use.getCompound("To").copy());
+			if (use.contains("Bites")) {
+				step.putInt("Bites", use.getInt("Bites"));
+			}
 			steps.add(step);
 		}
 	}
@@ -587,28 +611,59 @@ final class BlockUses {
 				return false;
 			}
 		}
+		ListTag costs = payload.getList("Took", Tag.TAG_COMPOUND).copy();
 		if (payload.contains("Steps")) {
 			ListTag steps = payload.getList("Steps", Tag.TAG_COMPOUND);
 			for (int index = 0; index < steps.size(); index++) {
-				applyState(player, level, pos, steps.getCompound(index));
+				applyState(player, level, pos, steps.getCompound(index), costs);
 			}
 		}
 		else if (payload.contains("To")) {
-			applyState(player, level, pos, payload);
+			applyState(player, level, pos, payload, costs);
 		}
 		if (payload.contains("Moves")) {
 			moveAgain(player, level, pos, payload);
 		}
 		if (payload.contains("Took")) {
-			takeAgain(player, payload.getList("Took", Tag.TAG_COMPOUND));
+			takeAgain(player, costs);
 		}
 		return true;
 	}
 
-	private static void applyState(ServerPlayer player, ServerLevel level, BlockPos pos, CompoundTag step) {
+	private static void applyState(ServerPlayer player, ServerLevel level, BlockPos pos, CompoundTag step, ListTag costs) {
 		HolderLookup.RegistryLookup<Block> blocks = BuiltInRegistries.BLOCK.asLookup();
-		state(player, level, pos, level.getBlockState(pos), NbtUtils.readBlockState(blocks, step.getCompound("From")),
-				NbtUtils.readBlockState(blocks, step.getCompound("To")), step.contains("Bites") ? step.getInt("Bites") : -1);
+		BlockState from = NbtUtils.readBlockState(blocks, step.getCompound("From"));
+		BlockState to = NbtUtils.readBlockState(blocks, step.getCompound("To"));
+		BlockState now = level.getBlockState(pos);
+		if (from.is(Blocks.CAKE) && to.is(BlockTags.CANDLE_CAKES) && !payForCandle(player, to, now.equals(from), costs)) {
+			return;
+		}
+		state(player, level, pos, now, from, to, step.contains("Bites") ? step.getInt("Bites") : -1);
+	}
+
+	private static boolean candleSuitsCake(ItemStack item, BlockState cake) {
+		return item.is(ItemTags.CANDLES) && Block.byItem(item.getItem()) instanceof CandleBlock candle
+				&& CandleCakeBlock.byCandle(candle).is(cake.getBlock());
+	}
+
+	// A skipped placement cannot take a candle, and a later bite cannot drop a candle made for free.
+	private static boolean payForCandle(ServerPlayer player, BlockState cake, boolean canPlace, ListTag costs) {
+		for (int index = 0; index < costs.size(); index++) {
+			CompoundTag cost = costs.getCompound(index);
+			int count = cost.getInt("Count");
+			ItemStack item = ItemStack.parseOptional(player.registryAccess(), cost.getCompound("Item"));
+			if (count <= 0 || !candleSuitsCake(item, cake)) {
+				continue;
+			}
+			if (count == 1) {
+				costs.remove(index);
+			}
+			else {
+				cost.putInt("Count", count - 1);
+			}
+			return canPlace && take(player, item, 1) == 1;
+		}
+		return false;
 	}
 
 	private static void wearAnvil(ServerPlayer player, ServerLevel level, BlockPos pos, BlockState now, CompoundTag craft) {
@@ -812,24 +867,29 @@ final class BlockUses {
 
 	// as far as he has it, the same item first, then any of its kind; never eaten
 	private static void takeAgain(ServerPlayer player, ListTag took) {
-		Inventory inventory = player.getInventory();
 		for (int entry = 0; entry < took.size(); entry++) {
-			ItemStack recorded = ItemStack.parseOptional(player.registryAccess(), took.getCompound(entry).getCompound("Item"));
-			int left = took.getCompound(entry).getInt("Count");
-			for (int pass = 0; pass < 2 && left > 0 && !recorded.isEmpty(); pass++) {
-				for (int index = 0, size = PlayerLook.heldSize(player); index < size && left > 0; index++) {
-					ItemStack stack = PlayerLook.heldAt(player, index);
-					boolean matches = pass == 0 ? PlayerLook.sameIgnoringWear(stack, recorded) : stack.is(recorded.getItem());
-					if (stack.isEmpty() || !matches) {
-						continue;
-					}
-					int take = Math.min(left, stack.getCount());
-					PlayerLook.setHeldAt(player, index, stack.copyWithCount(stack.getCount() - take));
-					left -= take;
+			CompoundTag cost = took.getCompound(entry);
+			ItemStack recorded = ItemStack.parseOptional(player.registryAccess(), cost.getCompound("Item"));
+			take(player, recorded, cost.getInt("Count"));
+		}
+		player.getInventory().setChanged();
+	}
+
+	private static int take(ServerPlayer player, ItemStack recorded, int count) {
+		int left = count;
+		for (int pass = 0; pass < 2 && left > 0 && !recorded.isEmpty(); pass++) {
+			for (int index = 0, size = PlayerLook.heldSize(player); index < size && left > 0; index++) {
+				ItemStack stack = PlayerLook.heldAt(player, index);
+				boolean matches = pass == 0 ? PlayerLook.sameIgnoringWear(stack, recorded) : stack.is(recorded.getItem());
+				if (stack.isEmpty() || !matches) {
+					continue;
 				}
+				int take = Math.min(left, stack.getCount());
+				PlayerLook.setHeldAt(player, index, stack.copyWithCount(stack.getCount() - take));
+				left -= take;
 			}
 		}
-		inventory.setChanged();
+		return count - left;
 	}
 
 	/**

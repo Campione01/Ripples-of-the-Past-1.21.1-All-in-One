@@ -342,18 +342,17 @@ public final class FateRecorder {
 	}
 
 	@Nullable
-	public static Runnable beforeContainerClick(AbstractContainerMenu menu, Player entity) {
-		if (!FateRuntime.recording || !(entity instanceof ServerPlayer player) || player.containerMenu != menu
-				|| player.isCreative() || player.isSpectator()) {
-			return null;
-		}
-		FateRuntime runtime = recording(player);
-		PlayerLook look = runtime != null ? runtime.looks.get(player.getUUID()) : null;
-		if (look == null) {
+	public static Runnable beforeContainerClick(AbstractContainerMenu menu, ServerPlayer player) {
+		if (!FateRuntime.recording || player.containerMenu != menu) {
 			return null;
 		}
 		try {
-			Runnable record = look.beforeContainerClick(runtime, player, menu);
+			if (player.isCreative() || player.isSpectator()) {
+				return null;
+			}
+			FateRuntime runtime = recording(player);
+			PlayerLook look = runtime != null ? runtime.looks.get(player.getUUID()) : null;
+			Runnable record = look != null ? look.beforeContainerClick(runtime, player, menu) : null;
 			if (record == null) {
 				return null;
 			}
