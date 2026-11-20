@@ -1519,6 +1519,8 @@
   "coco_jumbo.arrow.died": "Coco Jumbo 因箭傷死亡。",
   "coco_jumbo.arrow.held": "『總裁先生』已有替身使者。",
   "coco_jumbo.arrow.inhibited": "抑制病毒減弱了病毒，提高了覺醒機率。",
+  "coco_jumbo.arrow.already_infected": "Coco Jumbo 已感染隕石病毒。",
+  "coco_jumbo.arrow.already_awakened": "Coco Jumbo 已經覺醒了替身。",
   "advancements.jojo.abandon_hamon.title": "「努力」是我最討厭的台詞！",
   "advancements.jojo.abandon_hamon.description": "放棄你的波紋訓練",
   "advancements.jojo.stand_arrow.title": "『箭』吸引出潛藏的能力",

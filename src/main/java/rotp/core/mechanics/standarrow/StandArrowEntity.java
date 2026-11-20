@@ -203,9 +203,6 @@ public class StandArrowEntity extends AbstractArrow {
     		//}
     	} else {
     		target.setRemainingFireTicks(prevTargetFireTicks);
-            if (level instanceof ServerLevel && target instanceof CocoJumboTurtleEntity) {
-                StandArrowItem.tellCocoArrowOutcome(shooter, "not_chosen");
-            }
     	}
     	
     	deflect(ProjectileDeflection.REVERSE, target, shooter, false);
