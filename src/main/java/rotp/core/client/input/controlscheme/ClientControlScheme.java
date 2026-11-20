@@ -43,6 +43,7 @@ import rotp.core.powersystem.ability.controls.InputMethod;
 import rotp.core.powersystem.ability.controls.InputUseVanillaMapping;
 import rotp.core.powersystem.ability.controls.ControlSchemeTemplate.AbilitiesHotbar;
 import rotp.core.powersystem.ability.controls.ControlSchemeTemplate.SeparateBindTemplate;
+import rotp.core.powersystem.standpower.type.NoSummonStandType;
 import com.mojang.datafixers.util.Pair;
 
 import net.minecraft.network.chat.Component;
@@ -628,7 +629,13 @@ public class ClientControlScheme {
 						if (hotbar.slots.get(i).hasAbility(bind.ability.abilityName())) {
 							hotbar.pickSlot(i);
 							if (!hudActive) {
-								InputHandler.getInstance().curPowerClassToggle = powerClassCosmetic;
+								InputHandler input = InputHandler.getInstance();
+								if (powerClassCosmetic == PowerClass.STAND) {
+									input.setStandHud(NoSummonStandType.standHudAfterModeKey(input.getStandHud(), input.isOwnStandOut()));
+								}
+								else {
+									input.curPowerClassToggle = powerClassCosmetic;
+								}
 							}
 							return true;
 						}
