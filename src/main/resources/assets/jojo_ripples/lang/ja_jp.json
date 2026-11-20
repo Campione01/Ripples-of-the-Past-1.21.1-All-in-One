@@ -1869,7 +1869,7 @@
   "hamonSkill.bubble_barrier.name": "シャボンバリアー",
   "hamonSkill.bubble_cutter.desc": "円盤状のシャボンを高速で放つ。%sを押しながら放つシャボンカッター・グライディンは命中精度が高く、地面を滑るように進む。",
   "hamonSkill.bubble_cutter.name": "シャボンカッター",
-  "hamonSkill.bubble_launcher.desc": "波紋を帯びたシャボン玉を正面に乱射する。%sを押しながら放つシャボンバリアーは、近くの敵を大きなシャボンに一時的に閉じ込める。",
+  "hamonSkill.bubble_launcher.desc": "波紋を帯びたシャボン玉を連射する。",
   "hamonSkill.bubble_launcher.name": "シャボンランチャー",
   "hamonSkill.cheat_death.desc": "死亡時、死を無効化して一時的に透明化する。（ゲーム内で一日一回）",
   "hamonSkill.cheat_death.name": "死んだふり",
