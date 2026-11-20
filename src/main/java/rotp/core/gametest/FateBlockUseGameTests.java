@@ -4,6 +4,8 @@ import java.util.List;
 import java.util.UUID;
 import java.util.function.Consumer;
 
+import com.mojang.authlib.GameProfile;
+
 import rotp.core.api.fate.ApplyRequest;
 import rotp.core.api.fate.FateKinds;
 import rotp.core.api.fate.FateLedger;
@@ -18,13 +20,17 @@ import rotp.core.api.history.WholeWorldSession;
 import rotp.core.api.history.WorldHistory;
 import rotp.core.core.JojoMod;
 
+import net.minecraft.ReportedException;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ClientInformation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Container;
@@ -50,6 +56,7 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.AnvilUpdateEvent;
 import net.neoforged.neoforge.event.entity.player.AnvilRepairEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -1080,6 +1087,80 @@ public final class FateBlockUseGameTests {
 				});
 			});
 		});
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "modded_anvil_offer")
+	public static void shiftClickRecordsAnAnvilOfferOverriddenWithoutBroadcast(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		scene.floor(2);
+		BlockPos pos = scene.at(2, 2, 2);
+		scene.level.setBlockAndUpdate(pos, Blocks.ANVIL.defaultBlockState());
+		ServerPlayer player = survivor(scene, 2.5, 3.5);
+		player.giveExperienceLevels(30);
+		Consumer<AnvilUpdateEvent> override = event -> {
+			if (event.getPlayer() == player && "Beta".equals(event.getName())) {
+				ItemStack output = event.getLeft().copy();
+				output.set(DataComponents.CUSTOM_NAME, Component.literal("Beta from mod"));
+				event.setOutput(output);
+				event.setCost(3);
+			}
+		};
+		NeoForge.EVENT_BUS.addListener(override);
+		scene.afterTest(() -> NeoForge.EVENT_BUS.unregister(override));
+		LedgerRecording recording = record(scene, "modded_anvil_offer", null);
+		helper.runAfterDelay(3, () -> {
+			use(helper, player, pos);
+			prepareRename(player, Items.IRON_SWORD, "Alpha");
+		});
+		helper.runAfterDelay(5, () -> {
+			((AnvilMenu) player.containerMenu).setItemName("Beta");
+			takeRename(player);
+			helper.assertTrue(player.getInventory().items.stream().anyMatch(stack -> stack.is(Items.IRON_SWORD)
+					&& stack.getHoverName().getString().equals("Beta from mod")), "Fixture: the modded offer was not taken");
+		});
+		helper.runAfterDelay(7, () -> {
+			CompoundTag use = useAt(helper, recording.cut(), player.getUUID(), pos).payload();
+			CompoundTag craft = use.getList("Crafts", Tag.TAG_COMPOUND).getCompound(0);
+			ItemStack result = ItemStack.parseOptional(player.registryAccess(), craft.getCompound("Result"));
+			helper.assertTrue(result.getHoverName().getString().equals("Beta from mod") && craft.getInt("Levels") == 3,
+					"Fate recorded a stale modded anvil offer: " + result.getHoverName().getString());
+			helper.succeed();
+		});
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 45, batch = BATCH + "click_lookup_failure")
+	public static void aFateLookupFailureDoesNotPreventTheMenuClick(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		boolean[] failLookup = { false };
+		ServerPlayer player = new ServerPlayer(scene.server, scene.level,
+				new GameProfile(UUID.randomUUID(), "test-fate-lookup"), ClientInformation.createDefault()) {
+			@Override
+			public UUID getUUID() {
+				if (failLookup[0]) {
+					failLookup[0] = false;
+					throw new IllegalStateException("GameTest: fate player lookup failed");
+				}
+				return super.getUUID();
+			}
+
+			@Override
+			public boolean isCreative() {
+				return false;
+			}
+		};
+		record(scene, "click_lookup_failure", null);
+		int hotbarSlot = 36;
+		player.containerMenu.getSlot(hotbarSlot).set(new ItemStack(Items.DIAMOND));
+		failLookup[0] = true;
+		try {
+			player.containerMenu.clicked(hotbarSlot, 0, ClickType.PICKUP, player);
+		}
+		catch (ReportedException exception) {
+			helper.fail("Fate prevented the original menu click after its lookup failed");
+		}
+		helper.assertTrue(!failLookup[0] && player.containerMenu.getCarried().is(Items.DIAMOND),
+				"The original menu click must still move the diamond to the cursor");
+		helper.succeed();
 	}
 
 	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "jukebox_insert_eject")

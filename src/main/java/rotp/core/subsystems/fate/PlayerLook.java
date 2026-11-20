@@ -343,6 +343,9 @@ final class PlayerLook {
 
 	@Nullable
 	Runnable beforeContainerClick(FateRuntime runtime, ServerPlayer player, AbstractContainerMenu menu) {
+		if (menu == stationMenu && menu instanceof AnvilMenu) {
+			stationResult = menu.getSlot(AnvilMenu.RESULT_SLOT).getItem().copy();
+		}
 		BlockUses.Place place = menu == openedContainerMenu ? openedContainer : menu == watchedMenu ? watched : null;
 		BlockUses.Place snapshot = place != null ? place.beforeContainerClick(player.serverLevel()) : null;
 		if (snapshot == null) {

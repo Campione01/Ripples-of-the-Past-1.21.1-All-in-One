@@ -11,6 +11,7 @@ import rotp.core.subsystems.entity_opencontainer.OpenContainerAsNonPlayer;
 import rotp.core.subsystems.entity_opencontainer.OpenContainerAsNonPlayer.ContainerOpenedAsNonPlayer;
 import rotp.core.subsystems.fate.FateRecorder;
 
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
@@ -24,7 +25,7 @@ public class ContainerMenuMixin implements ContainerOpenedAsNonPlayer {
 			target = "Lnet/minecraft/world/inventory/AbstractContainerMenu;doClick(IILnet/minecraft/world/inventory/ClickType;Lnet/minecraft/world/entity/player/Player;)V"))
 	private void jojo_ripples$recordFateTransfer(AbstractContainerMenu menu, int slot, int button, ClickType click, Player player,
 			Operation<Void> original) {
-		Runnable record = FateRecorder.beforeContainerClick(menu, player);
+		Runnable record = player instanceof ServerPlayer serverPlayer ? FateRecorder.beforeContainerClick(menu, serverPlayer) : null;
 		original.call(menu, slot, button, click, player);
 		if (record != null) {
 			record.run();
