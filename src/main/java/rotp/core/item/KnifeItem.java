@@ -2,6 +2,8 @@ package rotp.core.item;
 
 import java.util.List;
 
+import rotp.core.client.input.controlscheme.VariationKeyName;
+import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
 import rotp.core.customobjects.entity_projectile.KnifeEntity;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.item.StoneMaskItem;
@@ -58,7 +60,7 @@ public class KnifeItem extends Item implements ProjectileItem {
 	@Override
 	public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
 		ItemStack handStack = player.getItemInHand(hand);
-		int knivesToThrow = !player.isShiftKeyDown() ? Math.min(handStack.getCount(), MAX_KNIVES_THROW) : 1;
+		int knivesToThrow = StandManualInput.isShiftHeld(player) ? 1 : Math.min(handStack.getCount(), MAX_KNIVES_THROW);
 		if (!level.isClientSide()) {
 			ItemStack headStack = player.getItemBySlot(EquipmentSlot.HEAD);
 			if (handStack.getCount() == 1 && headStack.getItem() instanceof StoneMaskItem && BleedingEffect.applyStoneMask(player, headStack)) {
@@ -100,7 +102,7 @@ public class KnifeItem extends Item implements ProjectileItem {
 
 	@Override
 	public void appendHoverText(ItemStack stack, Item.TooltipContext context, List<Component> tooltip, TooltipFlag flag) {
-		tooltip.add(Component.translatable("item.jojo_ripples.knife.hint", MAX_KNIVES_THROW).withStyle(ChatFormatting.GRAY));
+		tooltip.add(Component.translatable("item.jojo_ripples.knife.hint", MAX_KNIVES_THROW, VariationKeyName.get()).withStyle(ChatFormatting.GRAY));
 	}
 
 	@Override

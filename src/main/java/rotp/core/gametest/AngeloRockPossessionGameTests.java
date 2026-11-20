@@ -11,6 +11,7 @@ import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.ModEntityTypes;
 import rotp.core.network.c2s.ClAngeloRockButtonPacket;
 import rotp.core.subsystems.entity_possessionv2.LivingComponentPossession;
+import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
 import com.mojang.authlib.GameProfile;
 
 import net.minecraft.gametest.framework.GameTest;
@@ -36,7 +37,7 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
  * 1.16 Angelo rock and possession exits: the rock is pickable and only player melee mines it, leaving a rock kills
- * the sealed player (rockBroken / rockRespawn), and Pillar Man hiding ends on a new Shift press.
+ * the sealed player (rockBroken / rockRespawn), and Pillar Man hiding ends on a fresh Variation press.
  */
 @GameTestHolder(JojoMod.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -189,6 +190,57 @@ public final class AngeloRockPossessionGameTests {
 			rock.discard();
 			host.discard();
 			other.discard();
+			hider.discard();
+		}
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 40)
+	public static void possessionExitUsesFreshVariationReport(GameTestHelper helper) {
+		RecordingPlayer hider = createPlayer(helper, "PossessionReport", GameType.SURVIVAL);
+		Pig host = helper.spawn(EntityType.PIG, new Vec3(1.5D, 2.0D, 1.5D));
+		AngeloRockEntity rock = createRock(helper, new Vec3(3.5D, 2.0D, 3.5D));
+		host.setNoAi(true);
+		try {
+			StandManualInput.setServerVariationKey(hider, true);
+			LivingComponentPossession.setPossessionTarget(hider, host, LivingComponentPossession.PILLARMAN_HIDE_IN_ENTITY);
+			LivingComponentPossession data = possession(hider);
+			data.tick();
+			helper.assertTrue(LivingComponentPossession.getEntityPossessedBy(hider) == host,
+					"Variation already held on entry ended Pillar Man hiding");
+
+			StandManualInput.setServerVariationKey(hider, false);
+			data.tick();
+			helper.assertTrue(LivingComponentPossession.getEntityPossessedBy(hider) == host,
+					"Releasing Variation ended Pillar Man hiding");
+			hider.setShiftKeyDown(true);
+			data.tick();
+			helper.assertTrue(LivingComponentPossession.getEntityPossessedBy(hider) == host,
+					"A fresh Sneak press ended hiding with an explicit Variation release report");
+			hider.setShiftKeyDown(false);
+			StandManualInput.setServerVariationKey(hider, true);
+			data.tick();
+			helper.assertFalse(LivingComponentPossession.isPossessingSomeone(hider),
+					"A fresh Variation report without Sneak did not end hiding");
+			helper.assertTrue(hider.gameMode.getGameModeForPlayer() == GameType.SURVIVAL && hider.hurtSources.isEmpty(),
+					"Leaving a Pillar Man host did not restore survival without damage");
+
+			StandManualInput.setServerVariationKey(hider, false);
+			LivingComponentPossession.setPossessionTarget(hider, rock, "angelo_rock");
+			hider.setShiftKeyDown(true);
+			data.tick();
+			helper.assertTrue(LivingComponentPossession.getEntityPossessedBy(hider) == rock,
+					"Sneak released a player from an Angelo rock with an explicit Variation release report");
+			hider.setShiftKeyDown(false);
+			StandManualInput.setServerVariationKey(hider, true);
+			data.tick();
+			helper.assertTrue(LivingComponentPossession.getEntityPossessedBy(hider) == rock && hider.hurtSources.isEmpty(),
+					"A fresh Variation press released or hurt a player sealed in an Angelo rock");
+			helper.succeed();
+		}
+		finally {
+			StandManualInput.clear(hider);
+			rock.discard();
+			host.discard();
 			hider.discard();
 		}
 	}

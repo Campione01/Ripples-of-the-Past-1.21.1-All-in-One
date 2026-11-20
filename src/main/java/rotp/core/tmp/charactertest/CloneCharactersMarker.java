@@ -2,6 +2,7 @@ package rotp.core.tmp.charactertest;
 
 import java.util.List;
 
+import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
 import rotp.core.client.ui.marker.MarkerRenderer;
 import rotp.core.init.ModItems;
 
@@ -29,7 +30,7 @@ public class CloneCharactersMarker extends MarkerRenderer {
 			Entity hovered = CharacterTestItem.getHovered(mc.player, clones);
 			for (Entity entity : clones) {
 				list.add(new MarkerInstance(entity.getPosition(partialTick).add(0, entity.getBbHeight() + 0.6, 0), 
-						!mc.player.isShiftKeyDown() && entity == hovered));
+						!StandManualInput.isShiftHeld(mc.player) && entity == hovered));
 			}
 		}
 	}

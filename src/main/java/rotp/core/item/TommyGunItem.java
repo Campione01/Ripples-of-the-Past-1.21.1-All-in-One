@@ -3,6 +3,8 @@ package rotp.core.item;
 import java.util.ArrayList;
 import java.util.List;
 
+import rotp.core.client.input.controlscheme.VariationKeyName;
+import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
 import rotp.core.client.sound.ClientsideSoundsHelper;
 import rotp.core.client.sound.sounds.TommyGunLoopSound;
 import rotp.core.core.JojoMod;
@@ -98,7 +100,7 @@ public class TommyGunItem extends Item {
 	@Override
 	public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
 		ItemStack stack = player.getItemInHand(hand);
-		if (player.isShiftKeyDown()) {
+		if (StandManualInput.isShiftHeld(player)) {
 			return reload(stack, player, level)
 					? InteractionResultHolder.consume(stack)
 					: InteractionResultHolder.fail(stack);
@@ -318,7 +320,7 @@ public class TommyGunItem extends Item {
 	@Override
 	public void appendHoverText(ItemStack stack, Item.TooltipContext context, List<Component> tooltip, TooltipFlag flag) {
 		tooltip.add(Component.translatable("item.jojo_ripples.tommy_gun.reload_prompt",
-				Component.keybind("key.sneak"), Component.keybind("key.use")).withStyle(ChatFormatting.GRAY));
+				VariationKeyName.get(), Component.keybind("key.use")).withStyle(ChatFormatting.GRAY));
 		tooltip.add(Component.translatable("item.jojo_ripples.tommy_gun.reference_quote").withStyle(ChatFormatting.GRAY, ChatFormatting.ITALIC));
 	}
 }

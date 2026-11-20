@@ -3,7 +3,10 @@
   "display": {
     "icon": { "id": "jojo_ripples:mr_president_key" },
     "title": { "translate": "advancements.jojo.coco_jumbo_key.title" },
-    "description": { "translate": "advancements.jojo.coco_jumbo_key.description" },
+    "description": {
+      "translate": "advancements.jojo.coco_jumbo_key.description",
+      "with": [{ "keybind": "jojo_ripples.key.variation" }, { "keybind": "key.use" }]
+    },
     "frame": "task",
     "show_toast": true,
     "announce_to_chat": true,

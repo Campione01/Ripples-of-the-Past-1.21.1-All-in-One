@@ -129,15 +129,17 @@ public class ClientStandHeldItemsUI extends ClientExternalContainerUI {
 				Entity standEntity = ((StandHandsContainerMenu) sideContainer).standEntity;
 				slotTooltip.add(Component.translatable("stand_hand_slot." + (hoveredSlot.index == 0 ? "main" : "off"), standEntity.getDisplayName()));
 				if (Screen.hasShiftDown()) {
-					slotTooltip.add(Component.translatable("stand_hand_slot.hint1").withStyle(ChatFormatting.GRAY));
-					slotTooltip.add(Component.translatable("stand_hand_slot.hint2").withStyle(ChatFormatting.GRAY));
+					Component control = Minecraft.ON_OSX ? PowerHudControlsElement.CONTROL_MAC : PowerHudControlsElement.CONTROL;
+					slotTooltip.add(Component.translatable("stand_hand_slot.hint1", control).withStyle(ChatFormatting.GRAY));
+					slotTooltip.add(Component.translatable("stand_hand_slot.hint2", control).withStyle(ChatFormatting.GRAY));
 					slotTooltip.add(Component.translatable("stand_hand_slot.hint3").withStyle(ChatFormatting.GRAY));
 					slotTooltip.add(Component.translatable("stand_hand_slot.hint4", 
 							PowerHudControlsElement.getKeybindNoSpaceAtModifierPlus(InputHandler.getInstance().vanillaKeybinds.swapItems))
 							.withStyle(ChatFormatting.GRAY));
 				}
 				else {
-					slotTooltip.add(Component.translatable("stand_hand_slot.shift").withStyle(ChatFormatting.DARK_GRAY));
+					slotTooltip.add(Component.translatable("stand_hand_slot.shift", PowerHudControlsElement.SHIFT)
+							.withStyle(ChatFormatting.DARK_GRAY));
 				}
 				guiGraphics.renderTooltip(mainScreen.getMinecraft().font, slotTooltip, Optional.empty(), ItemStack.EMPTY, x, y);
 			}

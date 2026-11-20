@@ -16,6 +16,7 @@ import rotp.core.client.standskin.StandSkin;
 import rotp.core.client.standskin.StandSkinsLoader;
 import rotp.core.client.standskin.sprites.AbilityIconSprites;
 import rotp.core.client.ui.hud_power.PowerHud;
+import rotp.core.client.ui.hud_power.PowerHudControlsElement;
 import rotp.core.client.ui.utils.BlitFloat;
 import rotp.core.client.ui.utils.GuiIcon;
 import rotp.core.client.ui.utils.tooltip.TooltipParams;
@@ -287,13 +288,7 @@ public class ControlSchemeScreen extends Screen implements IJojoMenuScreen {
 			label = Component.translatable("key.keyboard.unknown");
 		}
 		else {
-			KeyModifier modifier = bind.input.getKeyModifier();
-			label = switch (modifier) {
-				case CONTROL -> Component.literal("Ctrl + ").append(key.keyName());
-				case SHIFT -> Component.literal("Shift + ").append(key.keyName());
-				case ALT -> Component.literal("Alt + ").append(key.keyName());
-				default -> key.keyName().copy();
-			};
+			label = PowerHudControlsElement.getKeyName(key, key.keyName(), bind.input.getKeyModifier()).copy();
 		}
 		if (capturingBind == bind) {
 			return Component.literal("> ").append(label.withStyle(ChatFormatting.WHITE, ChatFormatting.UNDERLINE)).append(" <")

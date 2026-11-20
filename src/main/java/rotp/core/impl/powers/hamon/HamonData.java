@@ -19,6 +19,7 @@ import java.util.function.BooleanSupplier;
 
 import javax.annotation.Nullable;
 
+import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
 import rotp.core.api.hamon.HamonEfficiencyFactors;
 import rotp.core.api.time.DailyClock;
 import rotp.core.JojoModConfig;
@@ -351,9 +352,9 @@ public class HamonData extends PlayerPowerData {
 		waterWalkingThisTick = false;
 	}
 
-	// 1.16 Rope Trap passive: sneaking on the ground lays string from the hotbar (slot 9 first) as tripwire.
+	// The Rope Trap passive lays string from the hotbar (slot 9 first) as tripwire.
 	private void tickRopeTrapStringPlacing(Player player) {
-		if (!isSkillLearned(ModHamonSkills.ROPE_TRAP.get()) || !player.onGround() || !player.isShiftKeyDown()) {
+		if (!isSkillLearned(ModHamonSkills.ROPE_TRAP.get()) || !player.onGround() || !StandManualInput.isShiftHeld(player)) {
 			return;
 		}
 		Level level = player.level();
@@ -2085,19 +2086,20 @@ public class HamonData extends PlayerPowerData {
 
 	public void setDoubleShiftPress(LivingEntity user) {
 		doubleShiftPress = true;
-		shiftSynced = user != null && user.isShiftKeyDown();
+		shiftSynced = StandManualInput.isShiftHeld(user);
 	}
 
 	private void tickDoubleShift(LivingEntity user) {
 		if (!doubleShiftPress || user == null) {
 			return;
 		}
+		boolean variationHeld = StandManualInput.isShiftHeld(user);
 		if (!shiftSynced) {
-			if (user.isShiftKeyDown()) {
+			if (variationHeld) {
 				shiftSynced = true;
 			}
 		}
-		else if (!user.isShiftKeyDown()) {
+		else if (!variationHeld) {
 			doubleShiftPress = false;
 			shiftSynced = false;
 		}

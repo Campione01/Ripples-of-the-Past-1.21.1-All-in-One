@@ -1,5 +1,6 @@
 package rotp.core.impl.powers.hamon;
 
+import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
 import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.powersystem.playerpower.PlayerPower;
 
@@ -43,7 +44,7 @@ public final class HamonMovementHelper {
 		if (hamon == null || !hamon.isSkillLearned(ModHamonSkills.LIQUID_WALKING.get())) {
 			return false;
 		}
-		if (entity.isShiftKeyDown() && hamon.getDoubleShiftPress()) {
+		if (StandManualInput.isShiftHeld(entity) && hamon.getDoubleShiftPress()) {
 			return false;
 		}
 		if (fluidState.is(FluidTags.WATER) && entity.isOnFire()) {

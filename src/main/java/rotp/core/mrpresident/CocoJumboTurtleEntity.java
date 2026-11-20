@@ -6,6 +6,7 @@ import java.util.function.Predicate;
 
 import javax.annotation.Nullable;
 
+import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
 import rotp.core.JojoModConfig;
 import rotp.core.core.JojoMod;
 import rotp.core.init.ModEntityTypes;
@@ -187,7 +188,7 @@ public class CocoJumboTurtleEntity extends Turtle {
 
 	@Override
 	public InteractionResult mobInteract(Player player, InteractionHand hand) {
-		if (hand == InteractionHand.MAIN_HAND && player.isShiftKeyDown() && hasKey() && player.getItemInHand(hand).isEmpty()) {
+		if (hand == InteractionHand.MAIN_HAND && StandManualInput.isShiftHeld(player) && hasKey() && player.getItemInHand(hand).isEmpty()) {
 			if (!level().isClientSide()) {
 				setHasKey(false);
 				ItemStack keyStack = hasAssignedKey() ? makeBoundKey() : new ItemStack(ModItems.MR_PRESIDENT_KEY.get());

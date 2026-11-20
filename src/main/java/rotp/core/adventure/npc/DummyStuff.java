@@ -2,6 +2,7 @@ package rotp.core.adventure.npc;
 
 import java.util.Optional;
 
+import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
 import rotp.core.init.ModItems;
 import rotp.core.mechanics.standdisc.StandDiscItem;
 import rotp.core.powersystem.PowerClass;
@@ -99,7 +100,7 @@ public class DummyStuff {
 			if (!level.isClientSide()) {
 				StandPower stand = StandPower.get(dummyEntity);
 				if (stand != null && stand.hasPower()) {
-					if (player.isShiftKeyDown()) {
+					if (StandManualInput.isShiftHeld(player)) {
 //						dummyEntity.useAction = !dummyEntity.useAction;
 //						if (!dummyEntity.useAction) {
 //							stand.stopHeldAction(false);

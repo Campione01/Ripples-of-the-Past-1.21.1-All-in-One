@@ -93,11 +93,21 @@ public final class StandManualInput {
 
 	public static void clear(Player player) {
 		SERVER_SHIFT.remove(player.getUUID());
-		SERVER_VARIATION_KEY.remove(player.getUUID());
+		clearServerVariationKey(player);
 	}
 
 	public static void setServerVariationKey(Player player, boolean held) {
 		SERVER_VARIATION_KEY.put(player.getUUID(), held);
+	}
+
+	/** Returns null when the server has no Variation report for the player. */
+	@Nullable
+	public static Boolean getServerVariationKey(Player player) {
+		return SERVER_VARIATION_KEY.get(player.getUUID());
+	}
+
+	public static void clearServerVariationKey(Player player) {
+		SERVER_VARIATION_KEY.remove(player.getUUID());
 	}
 
 	public static void setClientVariationKey(boolean held) {

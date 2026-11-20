@@ -2,6 +2,7 @@ package rotp.core.item;
 
 import javax.annotation.Nullable;
 
+import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
 import rotp.core.init.ModItemDataComponents;
 import rotp.core.init.ModItems;
 
@@ -99,7 +100,7 @@ public class BubbleGlovesItem extends GlovesItem {
 	@Override
 	public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
 		ItemStack stack = player.getItemInHand(hand);
-		if (player.isShiftKeyDown()) {
+		if (StandManualInput.isShiftHeld(player)) {
 			return reload(stack, player, level, null)
 					? InteractionResultHolder.sidedSuccess(stack, level.isClientSide())
 					: InteractionResultHolder.fail(stack);

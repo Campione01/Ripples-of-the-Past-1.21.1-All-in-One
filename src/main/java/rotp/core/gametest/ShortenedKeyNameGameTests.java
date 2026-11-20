@@ -1,14 +1,27 @@
 package rotp.core.gametest;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.lang.reflect.Field;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.regex.Pattern;
+
+import com.google.gson.JsonParser;
 
 import rotp.core.client.input.controlscheme.VariationKeyName;
 import rotp.core.client.ui.text.StandSkillText;
 import rotp.core.client.util.functions.ShortenText;
 import rotp.core.core.JojoMod;
+import rotp.core.impl.powers.hamon.ModHamonSkills;
+import rotp.core.impl.powers.hamon.client.HamonSkillsText;
+import rotp.core.init.ModItems;
 import rotp.core.powersystem.standpower.StandUnlockableSkill;
 
 import net.minecraft.gametest.framework.GameTest;
@@ -18,6 +31,10 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.FormattedText;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.util.FormattedCharSequence;
+import net.minecraft.world.item.DyeColor;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.TooltipFlag;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
@@ -28,6 +45,9 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 @GameTestHolder(JojoMod.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class ShortenedKeyNameGameTests {
+	private static final Pattern SNEAK_WORDING = Pattern.compile("sneak|furtiv|スニーク|подкрад|підкрад",
+			Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+
 	private ShortenedKeyNameGameTests() {}
 
 	@GameTest(template = "empty", timeoutTicks = 20)
@@ -101,6 +121,85 @@ public final class ShortenedKeyNameGameTests {
 			throw new AssertionError("Could not isolate the variation key name fixture", exception);
 		}
 		helper.succeed();
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 20)
+	public static void itemAndHamonHintsFollowTheReboundVariationKey(GameTestHelper helper) throws IOException, ReflectiveOperationException {
+		Map<String, String> lang = readTranslations(helper, "en_us");
+		checkHamonDescriptionTranslations(helper, lang);
+
+		Field keyName = VariationKeyName.class.getDeclaredField("name");
+		keyName.setAccessible(true);
+		Object previousSupplier = keyName.get(null);
+		Language previousLanguage = Language.getInstance();
+		AtomicReference<Component> boundKey = new AtomicReference<>();
+		try {
+			Language.inject(new MapLanguage(lang));
+			VariationKeyName.use(boundKey::get);
+			for (String key : List.of("Left Control", "Mouse Button 5")) {
+				boundKey.set(Component.literal(key));
+				List<Component> hints = List.of(
+						itemHint(helper, ModItems.KNIFE.get().getDefaultInstance(), "item.jojo_ripples.knife.hint"),
+						itemHint(helper, ModItems.TOMMY_GUN.get().getDefaultInstance(), "item.jojo_ripples.tommy_gun.reload_prompt"),
+						itemHint(helper, ModItems.WOODEN_COFFIN_OAK.get(DyeColor.RED).get().getDefaultInstance(),
+								"block.jojo_ripples.wooden_coffin.hint2"),
+						HamonSkillsText.descLines(ModHamonSkills.LIQUID_WALKING_DEF).getFirst(),
+						HamonSkillsText.descLines(ModHamonSkills.ROPE_TRAP_DEF).getFirst(),
+						HamonSkillsText.descLines(ModHamonSkills.SNAKE_MUFFLER_DEF).getFirst());
+				for (Component hint : hints) {
+					helper.assertTrue(hint.getString().contains(key), "Expected " + key + " in " + hint.getString());
+				}
+			}
+		}
+		finally {
+			Language.inject(previousLanguage);
+			keyName.set(null, previousSupplier);
+		}
+		helper.succeed();
+	}
+
+	private static void checkHamonDescriptionTranslations(GameTestHelper helper, Map<String, String> english) throws IOException {
+		String launcher = "hamonSkill.bubble_launcher.desc";
+		String cutter = "hamonSkill.bubble_cutter.desc";
+		Map<String, List<String>> boundBubbleDescriptions = Map.of("ja_jp", List.of(cutter));
+		List<String> launcherLocales = List.of("it_it", "ja_jp", "pt_br", "uk_ua");
+		for (String locale : List.of("en_pt", "en_us", "es_es", "es_ve", "it_it", "ja_jp", "lzh", "pt_br", "ru_ru", "uk_ua", "zh_cn", "zh_tw")) {
+			Map<String, String> translations = locale.equals("en_us") ? english : readTranslations(helper, locale);
+			for (Map.Entry<String, String> entry : translations.entrySet()) {
+				String key = entry.getKey();
+				if (key.startsWith("hamonSkill.") && key.endsWith(".desc") && !key.equals("hamonSkill.jump.desc")) {
+					helper.assertTrue(!SNEAK_WORDING.matcher(entry.getValue()).find(), locale + "/" + key + " still says to sneak");
+				}
+			}
+			if (launcherLocales.contains(locale)) {
+				String description = translations.getOrDefault(launcher, "");
+				helper.assertTrue(!description.isBlank() && !description.contains("%"),
+						locale + "/" + launcher + " must describe the barrage without a modifier key");
+			}
+			for (String key : boundBubbleDescriptions.getOrDefault(locale, List.of())) {
+				String description = translations.getOrDefault(key, "");
+				helper.assertTrue(description.contains("%s") || description.contains("%1$s"),
+						locale + "/" + key + " must include the bound Variation key");
+			}
+		}
+	}
+
+	private static Map<String, String> readTranslations(GameTestHelper helper, String locale) throws IOException {
+		Map<String, String> translations = new HashMap<>();
+		try (InputStream json = ShortenedKeyNameGameTests.class.getResourceAsStream("/assets/jojo_ripples/lang/" + locale + ".json")) {
+			helper.assertTrue(json != null, "Missing core translations for " + locale);
+			JsonParser.parseReader(new InputStreamReader(json, StandardCharsets.UTF_8)).getAsJsonObject()
+					.entrySet().forEach(entry -> translations.put(entry.getKey(), entry.getValue().getAsString()));
+		}
+		return translations;
+	}
+
+	private static Component itemHint(GameTestHelper helper, ItemStack stack, String key) {
+		List<Component> tooltip = new ArrayList<>();
+		stack.getItem().appendHoverText(stack, Item.TooltipContext.of(helper.getLevel()), tooltip, TooltipFlag.NORMAL);
+		return tooltip.stream()
+				.filter(line -> line.getContents() instanceof TranslatableContents contents && key.equals(contents.getKey()))
+				.findFirst().orElseThrow(() -> new AssertionError("Missing tooltip " + key));
 	}
 
 	// resolves like vanilla TranslatableContents.decompose

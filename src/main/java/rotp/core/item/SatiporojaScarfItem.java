@@ -1,5 +1,6 @@
 package rotp.core.item;
 
+import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
 import rotp.core.init.ModArmorMaterials;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.init.power.ModPlayerPowers;
@@ -77,7 +78,7 @@ public class SatiporojaScarfItem extends ArmorItem {
 			}
 			if (hamon.consumeEnergy(MELEE_ENERGY_COST, user)
 					&& HamonAbilityHelpers.hamonHurt(target, user, 0.6F)) {
-				if (user.isShiftKeyDown()
+				if (StandManualInput.isShiftHeld(user)
 						&& hamon.isSkillLearned(ModHamonSkills.SNAKE_MUFFLER.get())
 						&& hamon.consumeEnergy(BINDING_ENERGY_COST, user)) {
 					SatiporojaScarfBindingEntity scarf = new SatiporojaScarfBindingEntity(user, user.level());

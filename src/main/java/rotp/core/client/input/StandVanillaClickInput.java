@@ -26,7 +26,6 @@ import com.mojang.blaze3d.platform.InputConstants;
 
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.HitResult;
@@ -147,11 +146,18 @@ public class StandVanillaClickInput {
 		return !inputHandler.hotbarsSelection.isEmpty();
 	}
 
-	// The Shift key itself, whatever the variation key is: it leaves the button to grab and charged heavy and to the user's own hand
 	private static boolean clickGoesToStand(StandEntity stand) {
-		return !Screen.hasShiftDown()
-				&& (stand.isManuallyControlled() || !InputHandler.inputsDisabled && ServerSideLivingClick.isEntityHoldingAnItem(stand))
-				&& StandItemUse.takesRightClick(ClientPowerCache.getPower(PowerClass.STAND), stand);
+		InputHandler input = InputHandler.getInstance();
+		Minecraft mc = Minecraft.getInstance();
+		boolean sneaking = mc.player != null && (mc.player.isSecondaryUseActive() || mc.options.keyShift.isDown());
+		return clickGoesToStand(sneaking, input != null && input.isVariationKeyHeld(),
+				input != null && input.usesModifiedGrabBinding(InputHandler.RMB, input.getCurModifier()),
+				(stand.isManuallyControlled() || !InputHandler.inputsDisabled && ServerSideLivingClick.isEntityHoldingAnItem(stand))
+						&& StandItemUse.takesRightClick(ClientPowerCache.getPower(PowerClass.STAND), stand));
+	}
+
+	static boolean clickGoesToStand(boolean sneaking, boolean variationHeld, boolean grabChord, boolean standCanUse) {
+		return !sneaking && !variationHeld && !grabChord && standCanUse;
 	}
 
 	/**

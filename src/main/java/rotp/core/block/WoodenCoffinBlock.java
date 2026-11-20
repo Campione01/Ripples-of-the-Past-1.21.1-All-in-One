@@ -8,7 +8,9 @@ import java.util.Optional;
 
 import javax.annotation.Nullable;
 
+import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
 import rotp.core.api.damage.DefencePiercing;
+import rotp.core.client.input.controlscheme.VariationKeyName;
 import rotp.core.core.JojoMod;
 import rotp.core.init.ModCriteriaTriggers;
 import rotp.core.init.ModParticles;
@@ -116,7 +118,8 @@ public class WoodenCoffinBlock extends HorizontalDirectionalBlock {
 	@Override
 	public void appendHoverText(ItemStack stack, Item.TooltipContext context, List<Component> tooltip, TooltipFlag flag) {
 		tooltip.add(Component.translatable("block.jojo_ripples.wooden_coffin.hint").withStyle(ChatFormatting.GRAY));
-		tooltip.add(Component.translatable("block.jojo_ripples.wooden_coffin.hint2").withStyle(ChatFormatting.GRAY));
+		tooltip.add(Component.translatable("block.jojo_ripples.wooden_coffin.hint2", VariationKeyName.get())
+				.withStyle(ChatFormatting.GRAY));
 	}
 
 	@Override
@@ -185,9 +188,10 @@ public class WoodenCoffinBlock extends HorizontalDirectionalBlock {
 
 	private static void sleepInsideCoffin(Player player, Level level, BlockPos headPos, BlockState headState, boolean vampireRespawn) {
 		boolean occupied = headState.getValue(OCCUPIED);
-		if (player.isShiftKeyDown() || occupied) {
+		boolean toggleLid = StandManualInput.isShiftHeld(player);
+		if (toggleLid || occupied) {
 			setCoffinProperties(level, headPos, headState, !headState.getValue(CLOSED), occupied);
-			if (!player.isShiftKeyDown() && occupied) {
+			if (!toggleLid && occupied) {
 				player.displayClientMessage(net.minecraft.network.chat.Component.translatable("block.minecraft.bed.occupied"), true);
 			}
 			return;
