@@ -1,9 +1,11 @@
 package rotp.core.subsystems.fate;
 
+import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -23,15 +25,17 @@ import net.minecraft.nbt.Tag;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.ItemStackLinkedSet;
 
 /**
  * What a ledger learns about a player by looking at him at the tick's end instead of hearing of each cause: the items
- * he used up, the wear of what he holds and wears, the levels he spent, and the changes of other mods' data on him.
- * Each look compares with the one before. Nothing is recorded for what he gained: that came from the world, which was
- * rewound and still holds it.
+ * he used up, the wear of what he holds and wears, the levels he spent, the changes of other mods' data on him, and
+ * his uses of blocks. Each look compares with the one before. Nothing is recorded for what he gained from the world,
+ * which was rewound and still holds it; an item moved between him and a container is a move of his block use, both
+ * sides together.
  */
 final class PlayerLook {
 	/** How often a player's data attachments are looked at, in ticks. */
@@ -59,8 +63,26 @@ final class PlayerLook {
 	final Set<Item> tossed = new LinkedHashSet<>();
 	/** Slots whose item broke: the emptied slot that follows is not an item taken off. */
 	final Map<EquipmentSlot, Integer> broke = new EnumMap<>(EquipmentSlot.class);
+	/** Blocks he used in this tick, each as it stood before his use. */
+	private final List<BlockUses.Place> touched = new ArrayList<>(1);
+	/** The screen he opened at a place, and that place as it stood at the last look: watched while the screen is open. */
+	@Nullable private AbstractContainerMenu watchedMenu;
+	@Nullable private BlockUses.Place watched;
+	@Nullable private AbstractContainerMenu lastMenu;
 
 	private record Worn(Item item, int damage) {}
+
+	/** He used a block whose use fate keeps; the hand's item is what a use that takes its cost takes. */
+	void touch(BlockUses.Place place, ItemStack held) {
+		for (BlockUses.Place known : touched) {
+			if (known.same(place)) {
+				known.hold(held);
+				return;
+			}
+		}
+		place.hold(held);
+		touched.add(place);
+	}
 
 	void look(FateRuntime runtime, ServerPlayer player, int tick) {
 		if (player.isCreative() || player.isSpectator() || player.isDeadOrDying()) {
@@ -68,12 +90,22 @@ final class PlayerLook {
 			forget();
 			return;
 		}
-		Inventory inventory = player.getInventory();
-		if (slotsChanged(inventory) || counts == null) {
-			boolean first = counts == null;
-			Object2IntOpenCustomHashMap<ItemStack> now = count(inventory);
-			if (!first) {
-				itemsUsed(runtime, player, counts, now);
+		boolean changed = slotsChanged(player) || counts == null;
+		Object2IntOpenCustomHashMap<ItemStack> now = changed ? count(player) : counts;
+		Object2IntOpenCustomHashMap<ItemStack> before = counts;
+		if (!touched.isEmpty() || watched != null) {
+			// what moved between him and a container, or what a use took from his hand, is not an item he used up
+			Object2IntOpenCustomHashMap<ItemStack> matched = before != null && changed
+					? new Object2IntOpenCustomHashMap<>(before, ItemStackLinkedSet.TYPE_AND_TAG) : null;
+			places(runtime, player, matched, now);
+			if (matched != null) {
+				before = matched;
+			}
+		}
+		lastMenu = player.containerMenu;
+		if (changed) {
+			if (before != null) {
+				itemsUsed(runtime, player, before, now);
 			}
 			counts = now;
 		}
@@ -98,6 +130,72 @@ final class PlayerLook {
 		level = -1;
 		usedUp = null;
 		tossed.clear();
+		touched.clear();
+		watched = null;
+		watchedMenu = null;
+	}
+
+	/**
+	 * A node came due on him: he is as it left him, and what it changed (items, wear, levels, mod data, a container he
+	 * has open) is not his own change for the next look.
+	 */
+	void rebase(ServerPlayer player) {
+		if (counts != null) {
+			slotsChanged(player);
+			counts = count(player);
+		}
+		for (EquipmentSlot slot : ROLES) {
+			ItemStack stack = player.getItemBySlot(slot);
+			if (stack.isEmpty() || !stack.isDamageableItem()) {
+				worn.remove(slot);
+			}
+			else {
+				worn.put(slot, new Worn(stack.getItem(), stack.getDamageValue()));
+			}
+		}
+		if (level >= 0) {
+			level = player.experienceLevel;
+		}
+		if (attachmentsSeen) {
+			attachments = player.serializeAttachments(player.registryAccess());
+		}
+		if (watched != null) {
+			watched.again(player.server);
+		}
+	}
+
+	// ---- blocks he used
+
+	// Each place he clicked in this tick, and the one whose screen was open, against how it stood. A screen opened in a
+	// tick with a click belongs to that place, which stays watched while the screen is open.
+	private void places(FateRuntime runtime, ServerPlayer player, @Nullable Object2IntOpenCustomHashMap<ItemStack> before,
+			Object2IntOpenCustomHashMap<ItemStack> now) {
+		AbstractContainerMenu menu = player.containerMenu;
+		boolean open = menu != player.inventoryMenu;
+		BlockUses.Place keep = null;
+		if (open && menu == watchedMenu) {
+			keep = watched;
+		}
+		else if (open && menu != lastMenu && !touched.isEmpty()) {
+			keep = touched.get(touched.size() - 1);
+		}
+		List<BlockUses.Place> places = new ArrayList<>(touched);
+		if (watched != null && places.stream().noneMatch(watched::same)) {
+			places.add(watched);
+		}
+		for (BlockUses.Place place : places) {
+			CompoundTag payload = BlockUses.compare(player, place, before, now, touched.contains(place));
+			if (payload != null) {
+				runtime.recordAt(player, new FateNode(FateKinds.BLOCK_USE, player.getUUID(), 0, payload, FateCause.NONE, null),
+						place.dimension, place.pos);
+			}
+		}
+		touched.clear();
+		if (keep != null) {
+			keep.again(player.server);
+		}
+		watched = keep;
+		watchedMenu = keep != null ? menu : null;
 	}
 
 	// ---- items
@@ -108,7 +206,7 @@ final class PlayerLook {
 				&& ItemStack.isSameItemSameComponents(unworn(stack), unworn(other));
 	}
 
-	private static ItemStack unworn(ItemStack stack) {
+	static ItemStack unworn(ItemStack stack) {
 		if (!stack.has(DataComponents.DAMAGE)) {
 			return stack;
 		}
@@ -117,15 +215,31 @@ final class PlayerLook {
 		return copy;
 	}
 
-	private boolean slotsChanged(Inventory inventory) {
+	// His items: the inventory, the stack on his cursor and his 2x2 crafting grid. A stack he carries or leaves in the
+	// grid across a tick's end is still his, not used up.
+	private static int heldSize(ServerPlayer player) {
+		return player.getInventory().getContainerSize() + 1 + player.inventoryMenu.getCraftSlots().getContainerSize();
+	}
+
+	private static ItemStack heldAt(ServerPlayer player, int index) {
+		Inventory inventory = player.getInventory();
 		int size = inventory.getContainerSize();
+		if (index < size) {
+			return inventory.getItem(index);
+		}
+		return index == size ? player.containerMenu.getCarried()
+				: player.inventoryMenu.getCraftSlots().getItem(index - size - 1);
+	}
+
+	private boolean slotsChanged(ServerPlayer player) {
+		int size = heldSize(player);
 		if (slotStacks.length != size) {
 			slotStacks = new ItemStack[size];
 			slotCounts = new int[size];
 		}
 		boolean changed = false;
 		for (int index = 0; index < size; index++) {
-			ItemStack stack = inventory.getItem(index);
+			ItemStack stack = heldAt(player, index);
 			int count = stack.getCount();
 			if (slotStacks[index] != stack || slotCounts[index] != count) {
 				slotStacks[index] = stack;
@@ -136,10 +250,10 @@ final class PlayerLook {
 		return changed;
 	}
 
-	private static Object2IntOpenCustomHashMap<ItemStack> count(Inventory inventory) {
+	private static Object2IntOpenCustomHashMap<ItemStack> count(ServerPlayer player) {
 		Object2IntOpenCustomHashMap<ItemStack> counts = new Object2IntOpenCustomHashMap<>(ItemStackLinkedSet.TYPE_AND_TAG);
-		for (int index = 0; index < inventory.getContainerSize(); index++) {
-			ItemStack stack = inventory.getItem(index);
+		for (int index = 0, size = heldSize(player); index < size; index++) {
+			ItemStack stack = heldAt(player, index);
 			if (!stack.isEmpty()) {
 				counts.addTo(unworn(stack).copyWithCount(1), stack.getCount());
 			}
@@ -175,7 +289,8 @@ final class PlayerLook {
 			CompoundTag payload = new CompoundTag();
 			payload.put("Item", item.save(player.registryAccess()));
 			payload.putInt("Count", lost);
-			payload.putString("How", dropped ? "dropped" : "consumed");
+			// eaten or drunk only when the game finished his use of it; a carrot planted or an apple given is not
+			payload.putString("How", dropped ? "dropped" : consumed ? "consumed" : "used");
 			runtime.record(player, new FateNode(FateKinds.ITEMS_USED, player.getUUID(), 0, payload, FateCause.NONE, null), false);
 		}
 	}

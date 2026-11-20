@@ -16,6 +16,7 @@ import net.neoforged.neoforge.event.entity.living.LivingEntityUseItemEvent;
 import net.neoforged.neoforge.event.entity.living.LivingEquipmentChangeEvent;
 import net.neoforged.neoforge.event.entity.living.LivingHealEvent;
 import net.neoforged.neoforge.event.entity.living.MobEffectEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 import net.neoforged.neoforge.event.server.ServerAboutToStartEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.event.server.ServerStoppingEvent;
@@ -131,6 +132,14 @@ public final class FateEvents {
 	public static void onTossed(ItemTossEvent event) {
 		if (FateRuntime.recording) {
 			FateRecorder.tossed(event);
+		}
+	}
+
+	// last, and only a use nobody cancelled: the place as it stands before the use
+	@SubscribeEvent(priority = EventPriority.LOWEST)
+	public static void onUsedBlock(PlayerInteractEvent.RightClickBlock event) {
+		if (FateRuntime.recording) {
+			FateRecorder.usedBlock(event);
 		}
 	}
 }

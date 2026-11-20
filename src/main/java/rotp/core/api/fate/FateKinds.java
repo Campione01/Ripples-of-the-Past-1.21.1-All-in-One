@@ -30,7 +30,10 @@ public final class FateKinds {
 	public static final ResourceLocation EQUIPMENT = kind("equipment");
 	/** Qualitative, creatures. Payload: "From", "To" (entity types). */
 	public static final ResourceLocation CONVERSION = kind("conversion");
-	/** Quantitative, players. Payload: "Item" (a stack of one), "Count", "How" (consumed, dropped). */
+	/**
+	 * Quantitative, players. Payload: "Item" (a stack of one), "Count", "How": consumed (eaten or drunk: its food comes
+	 * with it), used (placed, thrown, given, fired), dropped.
+	 */
 	public static final ResourceLocation ITEMS_USED = kind("items_used");
 	/** Quantitative, players. Payload: "Role" (an equipment slot), "Item" (its id), "Damage". */
 	public static final ResourceLocation DURABILITY = kind("durability");
@@ -38,6 +41,14 @@ public final class FateKinds {
 	public static final ResourceLocation EXPERIENCE_SPENT = kind("experience_spent");
 	/** Quantitative. Payload: "Attachment" (its id), "Set" (path to value), "Removed" (paths). */
 	public static final ResourceLocation MOD_DATA = kind("mod_data");
+	/**
+	 * Quantitative, players: his use of a block, with its result on the block. Payload: "Dimension", "X", "Y", "Z",
+	 * "Block" (the block he used); "From" and "To" (block states) for an anvil's wear or a cake's, a composter's or a
+	 * respawn anchor's state; "Moves" ("Slot", "Item" (a stack of one), "Count": positive into the block's container from
+	 * him, negative out of it to him); "Took" ("Item", "Count": what the use took from his hand). The place must hold
+	 * the same kind of block; a state only moves forward, and items are moved, never made.
+	 */
+	public static final ResourceLocation BLOCK_USE = kind("block_use");
 
 	private static ResourceLocation kind(String path) {
 		return ResourceLocation.fromNamespaceAndPath("jojo_ripples", "fate/" + path);

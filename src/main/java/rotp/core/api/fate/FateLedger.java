@@ -24,7 +24,9 @@ import net.minecraft.world.entity.EntityType;
  * The core's fate ledger: the fate that a rewind leaves behind. From a landing on, a recording keeps what befell
  * creatures and players as change nodes, each at its offset and with its cause. After a rewind to that landing the
  * ledger is applied: each node comes due at its offset and its result is brought about again, wherever its subject is
- * and whatever he does meanwhile. Nothing else recurs: no tracks, and nothing of the environment.
+ * and whatever he does meanwhile. Nothing else recurs: no tracks, and nothing of the environment but a player's use of
+ * a block ({@link FateKinds#BLOCK_USE}: an anvil's wear, items moved with a container, a cake's bites, a composter's
+ * level, a respawn anchor's charges), which comes with his side of it.
  *
  * <p>It is not the foreseen fate of Epitaph or Made in Heaven: those walk bodies along tracks, this one only settles
  * results.</p>
