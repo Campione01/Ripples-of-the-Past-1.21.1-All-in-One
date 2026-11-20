@@ -22,6 +22,7 @@ import javax.annotation.Nullable;
 import org.jetbrains.annotations.ApiStatus;
 import org.slf4j.Logger;
 
+import rotp.core.api.client.render.StandSkinOverrides;
 import rotp.core.client.ClientPowerCache;
 import rotp.core.client.ModClientResources;
 import rotp.core.client.entityanim.AnimationLoader;
@@ -109,6 +110,7 @@ public class StandSkinsLoader implements PreparableReloadListener {
 	private final Map<ResourceLocation, Map<ResourceLocation, StandSkin>> skins = new HashMap<>();
 	private final Map<ResourceLocation, List<StandSkin>> skinsByStand = new HashMap<>();
 	private final Map<ResourceLocation, StandSkin> defaultSkins = new HashMap<>();
+	private final Map<ResourceLocation, StandSkin> skinsById = new HashMap<>();
 	
 	public StandSkin getDefaultSkin(ResourceLocation standId) {
 		return defaultSkins.get(standId);
@@ -132,10 +134,29 @@ public class StandSkinsLoader implements PreparableReloadListener {
 		return getSkinFromId(standId, selectedSkin);
 	}
 	
+	/**
+	 * The skin a Stand entity shows: the user's selected skin when it is loaded for the Stand's type, otherwise the
+	 * first {@link StandSkinOverrides} provider's loaded skin, otherwise the type's default skin.
+	 */
 	public StandSkin getSkin(StandEntity standEntity) {
-		return getSkinFromId(standEntity.getStandType(), standEntity.getStandSkin());
+		ResourceLocation standId = standEntity.getStandType();
+		Optional<ResourceLocation> selectedSkin = standEntity.getStandSkin();
+		return StandSkinChoice.choose(standId, selectedSkin, this::getLoadedSkin,
+				() -> StandSkinOverrides.resolve(standEntity, skinsById::get));
 	}
-	
+
+	/** Any loaded skin by its own id, whatever Stand it belongs to. */
+	@Nullable
+	public StandSkin getSkinById(ResourceLocation skinId) {
+		return skinId != null ? skinsById.get(skinId) : null;
+	}
+
+	@Nullable
+	private StandSkin getLoadedSkin(ResourceLocation standId, ResourceLocation skinId) {
+		Map<ResourceLocation, StandSkin> standSkins = skins.get(standId);
+		return standSkins != null ? standSkins.get(skinId) : null;
+	}
+
 	public StandSkin getSkinFromId(ResourceLocation standId, Optional<ResourceLocation> selectedSkin) {
 		if (standId == null) return null;
 		
@@ -613,11 +634,13 @@ public class StandSkinsLoader implements PreparableReloadListener {
 		
 		this.skins.clear();
 		this.defaultSkins.clear();
+		this.skinsById.clear();
 		for (var skinBuilder : preps.skinsRead.values()) {
 			if (skinBuilder.isValidSkin(JojoMod.getLogger())) {
 				// XXX move the makeSkin call to prepare?
 				StandSkin skin = skinBuilder.makeSkin();
 				this.skins.computeIfAbsent(skinBuilder.standId, __ -> new HashMap<>()).put(skinBuilder.skinId, skin);
+				this.skinsById.put(skinBuilder.skinId, skin);
 				if (skin.skinId.equals(skinBuilder.standId)) {
 					this.defaultSkins.put(skinBuilder.standId, skin);
 				}
