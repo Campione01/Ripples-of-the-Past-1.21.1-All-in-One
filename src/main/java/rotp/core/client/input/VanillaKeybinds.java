@@ -221,7 +221,7 @@ public class VanillaKeybinds {
 	public void handleTick() {
 		InputHandler inputHandler = InputHandler.getInstance();
 		if (standArmsOnlyHUD.consumeClick()) {
-			inputHandler.curPowerClassToggle = inputHandler.curPowerClassToggle != PowerClass.STAND ? PowerClass.STAND : null;
+			inputHandler.setStandHud(NoSummonStandType.standHudAfterModeKey(inputHandler.getStandHud(), inputHandler.isOwnStandOut()));
 		}
 		
 		if (playerPowerHUD.consumeClick()) {
@@ -230,7 +230,7 @@ public class VanillaKeybinds {
 //		
 		if (summonStand.consumeClick()) {
 			StandPower standPower = ClientPowerCache.getPower(PowerClass.STAND);
-			inputHandler.curPowerClassToggle = NoSummonStandType.hudToggleAfterSummonKey(standPower, inputHandler.curPowerClassToggle);
+			inputHandler.setStandHud(NoSummonStandType.standHudAfterSummonKey(standPower, inputHandler.getStandHud()));
 			PacketDistributor.sendToServer(ClNoParamsPacket.of(PacketType.SUMMON_STAND));
 		}
 		
