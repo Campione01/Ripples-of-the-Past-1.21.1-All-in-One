@@ -7,7 +7,6 @@ out vec4 fragColor;
 
 uniform float SectorCenter;
 uniform float SectorHalfSize;
-uniform vec2 InSize;
 
 vec3 hue(float h) {
     float r = abs(h * 6.0 - 3.0) - 1.0;
