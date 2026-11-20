@@ -1,9 +1,14 @@
 package rotp.core.client.entityanim;
 
+import java.util.HashSet;
+import java.util.Set;
+
 import javax.annotation.Nullable;
 
 import rotp.core.api.client.animation.AddonPlayerAnimations;
 import rotp.core.api.client.animation.AddonPlayerAnimations.PlayerAnimationState;
+import rotp.core.api.client.animation.AddonStandAnimations;
+import rotp.core.api.client.animation.AddonStandAnimations.StandAnimationState;
 import rotp.core.client.entityanim.RotpAnimDefinition.AnimWithId;
 import rotp.core.client.entityanim.barrage.BarrageSwings;
 import rotp.core.client.entityanim.molang.AnimMolangQuery.AnimMolangVariables;
@@ -122,6 +127,12 @@ public class PreFrameEntityAnimCalc {
 		LivingComponentAction actionComponent = poseActionComponent(living);
 		EntityActionInstance action = actionComponent != null ? actionComponent.getAction() : null;
 		@Nullable StandEntity stand = living instanceof StandEntity __ ? __ : null;
+		if (stand != null) {
+			AnimFramePose addonPose = addonStandPose(stand, actionComponent, partialTick, newFrame);
+			if (addonPose != null) {
+				return addonPose;
+			}
+		}
 		// 1.16 StandEntity.getCurPose drew the perform pose its user's time stop left on the Stand before anything else
 		@Nullable EntityActionInstance performPose = stand != null ? stand.getPerformPose() : null;
 		if (performPose != null) {
@@ -403,6 +414,52 @@ public class PreFrameEntityAnimCalc {
 			BarrageSwings barrageSwings = getBarrageSwings(living);
 			if (barrageSwings != null) {
 				barrageSwings.frameWithoutClip(Minecraft.getInstance(), living.tickCount + partialTick);
+			}
+		}
+		return pose;
+	}
+
+	private static final Set<String> MISSING_ADDON_STAND_CLIPS = new HashSet<>();
+
+	/**
+	 * An add-on's clip for this Stand (AddonStandAnimations), from the add-on's own animation file, in place of every
+	 * other Stand pose; null when no provider poses the Stand or the clip is missing.
+	 */
+	@Nullable
+	private static AnimFramePose addonStandPose(StandEntity stand, @Nullable LivingComponentAction actionComponent,
+			float partialTick, boolean newFrame) {
+		StandAnimationState state = AddonStandAnimations.resolve(stand, partialTick);
+		if (state == null) {
+			return null;
+		}
+		AnimationLoader loader = AnimationLoader.getInstance();
+		AnimationSet animSet = loader != null ? loader.getAnimSet(state.animationSet()) : null;
+		RotpAnimDefinition anim = animSet != null
+				? animSet.getNamedAnim(ActionAnimIdentifier.getOrCreate(state.animation(), false), stand.isArmsOnlyMode())
+				: null;
+		if (anim == null) {
+			if (MISSING_ADDON_STAND_CLIPS.add(state.animationSet() + "#" + state.animation())) {
+				JojoMod.getLogger().warn("Addon Stand clip {} is missing from animation set {}",
+						state.animation(), state.animationSet());
+			}
+			return null;
+		}
+		if (actionComponent != null) {
+			actionComponent.clearClientRebuffTail();
+		}
+		AnimMolangVariables molangVariables = AnimMolangVariables.extract(stand, partialTick);
+		AnimFramePose pose = anim.calcAnimPose(molangVariables, null, anim.getAnimTime(state.timeInTicks()), 1);
+		((AnimatedEntity) stand).jojo_ripples$setModelPose(AnimatedEntity.PoseType.UNMODIFIED, pose);
+		if (newFrame) {
+			// the Stand's own poses start over once the add-on lets it go, as after any action
+			stand.nonIdlePoseTimeStamp = stand.tickCount;
+			stand.endSummonPose();
+			if (stand.clientStuff != null) {
+				stand.clientStuff.grabMissTick = -1;
+			}
+			BarrageSwings barrageSwings = getBarrageSwings(stand);
+			if (barrageSwings != null) {
+				barrageSwings.frameWithoutClip(Minecraft.getInstance(), stand.tickCount + partialTick);
 			}
 		}
 		return pose;
