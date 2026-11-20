@@ -22,6 +22,7 @@ import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.stats.Stats;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.damagesource.DamageType;
@@ -43,6 +44,9 @@ import net.neoforged.neoforge.event.entity.living.LivingEntityUseItemEvent;
 import net.neoforged.neoforge.event.entity.living.LivingEquipmentChangeEvent;
 import net.neoforged.neoforge.event.entity.living.LivingHealEvent;
 import net.neoforged.neoforge.event.entity.living.MobEffectEvent;
+import net.neoforged.neoforge.event.StatAwardEvent;
+import net.neoforged.neoforge.event.entity.player.AnvilRepairEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerEnchantItemEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 
 /**
@@ -306,6 +310,41 @@ public final class FateRecorder {
 		}
 		runtime.looks.computeIfAbsent(player.getUUID(), uuid -> new PlayerLook())
 				.touch(BlockUses.Place.of(level, pos), event.getItemStack());
+	}
+
+	// ---- stations: what an anvil or an enchanting table made of his item (G10)
+
+	@Nullable
+	private static PlayerLook lookOf(Player entity) {
+		if (!(entity instanceof ServerPlayer player) || player.isCreative() || player.isSpectator()) {
+			return null;
+		}
+		FateRuntime runtime = recording(player);
+		return runtime != null ? runtime.looks.get(player.getUUID()) : null;
+	}
+
+	static void anvilTaken(AnvilRepairEvent event) {
+		PlayerLook look = lookOf(event.getEntity());
+		if (look != null) {
+			look.anvilTaken((ServerPlayer) event.getEntity(), event.getOutput(), event.getLeft(), event.getRight());
+		}
+	}
+
+	static void enchanted(PlayerEnchantItemEvent event) {
+		PlayerLook look = lookOf(event.getEntity());
+		if (look != null) {
+			look.enchanted((ServerPlayer) event.getEntity(), event.getEnchantedItem());
+		}
+	}
+
+	static void statAwarded(StatAwardEvent event) {
+		if (event.getStat().getType() != Stats.CUSTOM || !Stats.ENCHANT_ITEM.equals(event.getStat().getValue())) {
+			return;
+		}
+		PlayerLook look = lookOf(event.getEntity());
+		if (look != null) {
+			look.enchantCounted((ServerPlayer) event.getEntity());
+		}
 	}
 
 	// ---- the core's own typed nodes

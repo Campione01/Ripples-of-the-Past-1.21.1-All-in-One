@@ -149,9 +149,32 @@ final class BlockUses {
 		return whole.getContainerSize() <= MAX_SLOTS ? whole : null;
 	}
 
-	/** Whether a use of this block is watched: one of the families, or a container. */
+	/** A block whose screen turns an item he puts in into another for levels and materials: an anvil, an enchanting table. */
+	static boolean station(BlockState state) {
+		return state.is(BlockTags.ANVIL) || state.is(Blocks.ENCHANTING_TABLE);
+	}
+
+	/** Whether a use of this block is watched: one of the families, a station, or a container. */
 	static boolean watched(Level level, BlockPos pos, BlockState state) {
-		return family(state) != null || containerAt(level, pos, state) != null;
+		return family(state) != null || station(state) || containerAt(level, pos, state) != null;
+	}
+
+	/**
+	 * One use of a station (G10): the item he put in, what it cost, and what it became.
+	 *
+	 * @param materialCount how many of the material the use took
+	 */
+	static CompoundTag craft(ItemStack input, ItemStack material, int materialCount, ItemStack result, int levels,
+			HolderLookup.Provider registries) {
+		CompoundTag craft = new CompoundTag();
+		craft.put("Input", input.save(registries));
+		if (!material.isEmpty() && materialCount > 0) {
+			craft.put("Material", material.copyWithCount(1).save(registries));
+			craft.putInt("MaterialCount", materialCount);
+		}
+		craft.put("Result", result.save(registries));
+		craft.putInt("Levels", levels);
+		return craft;
 	}
 
 	// ---- recording
@@ -215,10 +238,11 @@ final class BlockUses {
 	 * @param before his items at the last look, or null at a first look: what is matched as moved or taken by the use
 	 *               is taken out of it, so that the look at his items does not count it again
 	 * @param click  whether the place was clicked in this tick: only a click takes a cost from his hand
+	 * @param crafts the uses of its screen in this tick, if it is a station ({@link #craft})
 	 */
 	@Nullable
 	static CompoundTag compare(ServerPlayer player, Place place, @Nullable Object2IntOpenCustomHashMap<ItemStack> before,
-			Object2IntOpenCustomHashMap<ItemStack> now, boolean click) {
+			Object2IntOpenCustomHashMap<ItemStack> now, boolean click, List<CompoundTag> crafts) {
 		ServerLevel level = player.server.getLevel(place.dimension);
 		if (level == null || !level.isLoaded(place.pos)) {
 			return null;
@@ -278,6 +302,11 @@ final class BlockUses {
 				payload.put("Took", took);
 			}
 		}
+		if (!crafts.isEmpty()) {
+			ListTag list = new ListTag();
+			list.addAll(crafts);
+			payload.put("Crafts", list);
+		}
 		if (payload.isEmpty()) {
 			return null;
 		}
@@ -320,6 +349,13 @@ final class BlockUses {
 		}
 		putSummed(merged, "Moves", earlier, later, true);
 		putSummed(merged, "Took", earlier, later, false);
+		// each use of a station is its own: they come again one after the other
+		ListTag crafts = earlier.getList("Crafts", Tag.TAG_COMPOUND).copy();
+		crafts.addAll(later.getList("Crafts", Tag.TAG_COMPOUND).copy());
+		merged.remove("Crafts");
+		if (!crafts.isEmpty()) {
+			merged.put("Crafts", crafts);
+		}
 		return merged;
 	}
 
@@ -352,7 +388,7 @@ final class BlockUses {
 
 	/** Whether coalesced uses came to nothing: what went in came out again. */
 	static boolean empty(CompoundTag payload) {
-		return !payload.contains("To") && !payload.contains("Moves") && !payload.contains("Took");
+		return !payload.contains("To") && !payload.contains("Moves") && !payload.contains("Took") && !payload.contains("Crafts");
 	}
 
 	// ---- coming due
@@ -378,6 +414,33 @@ final class BlockUses {
 		if (recorded.isEmpty() || !sameKind(recorded.get(), now)) {
 			skip(player, payload, "the place holds " + BuiltInRegistries.BLOCK.getKey(now.getBlock()) + " now");
 			return false;
+		}
+		if (payload.contains("Crafts")) {
+			// a station's use comes again only with the item he put in; without it nothing of the use happens, the
+			// anvil's wear neither
+			ListTag crafts = payload.getList("Crafts", Tag.TAG_COMPOUND);
+			int done = 0;
+			for (int index = 0; index < crafts.size(); index++) {
+				CompoundTag craft = crafts.getCompound(index);
+				if (craftAgain(player, craft)) {
+					done++;
+				}
+				else {
+					skip(player, payload, "he no longer has the " + craft.getCompound("Input").getString("id")
+							+ " he put in" + (crafts.size() > 1 ? " (use " + (index + 1) + " of " + crafts.size() + ")" : ""));
+				}
+			}
+			if (done == 0) {
+				return false;
+			}
+			if (!payload.contains("To")) {
+				if (now.is(Blocks.ENCHANTING_TABLE)) {
+					level.playSound(null, pos, SoundEvents.ENCHANTMENT_TABLE_USE, SoundSource.BLOCKS, 1.0F, 1.0F);
+				}
+				else {
+					level.levelEvent(1030, pos, 0);
+				}
+			}
 		}
 		if (payload.contains("To")) {
 			HolderLookup.RegistryLookup<Block> blocks = BuiltInRegistries.BLOCK.asLookup();
@@ -589,5 +652,74 @@ final class BlockUses {
 			}
 		}
 		inventory.setChanged();
+	}
+
+	/**
+	 * A station's use again (G10): the item he put in becomes what it became then, and the levels and the material are
+	 * taken as far as he has them. It is the one node that leaves him an item he did not have: not given, made out of
+	 * his own item by the same use, so it comes only while he still has that item.
+	 *
+	 * @return whether he had the item he put in
+	 */
+	private static boolean craftAgain(ServerPlayer player, CompoundTag craft) {
+		HolderLookup.Provider registries = player.registryAccess();
+		ItemStack input = ItemStack.parseOptional(registries, craft.getCompound("Input"));
+		ItemStack result = ItemStack.parseOptional(registries, craft.getCompound("Result"));
+		Inventory inventory = player.getInventory();
+		if (input.isEmpty() || result.isEmpty()) {
+			return false;
+		}
+		int have = 0;
+		int first = -1;
+		for (int index = 0; index < inventory.getContainerSize(); index++) {
+			ItemStack stack = inventory.getItem(index);
+			if (PlayerLook.sameIgnoringWear(stack, input)) {
+				have += stack.getCount();
+				first = first < 0 ? index : first;
+			}
+		}
+		if (have < input.getCount()) {
+			return false;
+		}
+		ItemStack his = inventory.getItem(first);
+		if (result.is(his.getItem()) && result.isDamageableItem() && his.isDamageableItem()) {
+			// his item's own wear, moved by what the use did to the wear then (a repair lowers it, an enchant leaves it)
+			int change = result.getDamageValue() - input.getDamageValue();
+			result.setDamageValue(Math.max(0, Math.min(result.getMaxDamage() - 1, his.getDamageValue() + change)));
+		}
+		int left = input.getCount();
+		for (int index = first; index < inventory.getContainerSize() && left > 0; index++) {
+			ItemStack stack = inventory.getItem(index);
+			if (PlayerLook.sameIgnoringWear(stack, input)) {
+				int take = Math.min(left, stack.getCount());
+				stack.shrink(take);
+				left -= take;
+			}
+		}
+		if (inventory.getItem(first).isEmpty()) {
+			inventory.setItem(first, result);
+		}
+		else {
+			inventory.placeItemBackInInventory(result);
+		}
+		// the material of the same data only: the result itself may be of its kind (two swords made one)
+		if (craft.contains("Material")) {
+			ItemStack material = ItemStack.parseOptional(registries, craft.getCompound("Material"));
+			int wanted = craft.getInt("MaterialCount");
+			for (int index = 0; index < inventory.getContainerSize() && wanted > 0 && !material.isEmpty(); index++) {
+				ItemStack stack = inventory.getItem(index);
+				if (PlayerLook.sameIgnoringWear(stack, material)) {
+					int take = Math.min(wanted, stack.getCount());
+					stack.shrink(take);
+					wanted -= take;
+				}
+			}
+		}
+		int levels = Math.min(craft.getInt("Levels"), player.experienceLevel);
+		if (levels > 0) {
+			player.giveExperienceLevels(-levels);
+		}
+		inventory.setChanged();
+		return true;
 	}
 }

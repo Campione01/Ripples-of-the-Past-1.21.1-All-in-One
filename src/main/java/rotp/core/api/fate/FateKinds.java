@@ -45,8 +45,11 @@ public final class FateKinds {
 	 * Quantitative, players: his use of a block, with its result on the block. Payload: "Dimension", "X", "Y", "Z",
 	 * "Block" (the block he used); "From" and "To" (block states) for an anvil's wear or a cake's, a composter's or a
 	 * respawn anchor's state; "Moves" ("Slot", "Item" (a stack of one), "Count": positive into the block's container from
-	 * him, negative out of it to him); "Took" ("Item", "Count": what the use took from his hand). The place must hold
-	 * the same kind of block; a state only moves forward, and items are moved, never made.
+	 * him, negative out of it to him); "Took" ("Item", "Count": what the use took from his hand); "Crafts" (an anvil's or
+	 * an enchanting table's uses: "Input", "Material", "MaterialCount", "Result", "Levels"). The place must hold the
+	 * same kind of block; a state only moves forward, and items are moved, never made. The one exception is a craft:
+	 * the item he put in becomes its result again, and only while he still has that item; without it the whole use,
+	 * the anvil's wear included, does not come.
 	 */
 	public static final ResourceLocation BLOCK_USE = kind("block_use");
 

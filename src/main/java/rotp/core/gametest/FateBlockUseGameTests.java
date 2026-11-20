@@ -34,6 +34,7 @@ import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.inventory.AnvilMenu;
 import net.minecraft.world.inventory.ChestMenu;
 import net.minecraft.world.inventory.ClickType;
+import net.minecraft.world.inventory.EnchantmentMenu;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -144,11 +145,12 @@ public final class FateBlockUseGameTests {
 
 	// ---- tests
 
-	// An anvil he wore in the span is worn again at its moment, facing as it stands; the levels he paid are taken once,
-	// and the next loop's record holds the use and the levels once each. A place that holds another block at the
-	// moment does not take it: the node is void.
-	@GameTest(template = "empty", timeoutTicks = 120, batch = BATCH + "anvil")
-	public static void anAnvilWornInTheSpanIsWornAgainAtItsMoment(GameTestHelper helper) {
+	// An anvil repair in the span comes again at its moment as a whole (G10): the sword he put in becomes the repaired
+	// one again, with the wear it has now moved by what the repair did; the ingot and the levels are taken once; the
+	// anvil is worn again, facing as it stands. The next loop's record holds the use once. The same use is skipped when
+	// he no longer has the sword, the anvil's wear with it, and a place that holds another block does not take it.
+	@GameTest(template = "empty", timeoutTicks = 140, batch = BATCH + "anvil")
+	public static void anAnvilRepairComesAgainWithItsResultAtItsMoment(GameTestHelper helper) {
 		WorldHistoryScene scene = new WorldHistoryScene(helper);
 		ServerLevel level = scene.level;
 		scene.floor(2);
@@ -176,6 +178,7 @@ public final class FateBlockUseGameTests {
 		int[] at = new int[1];
 		int[] cost = new int[1];
 		FateNode[] recorded = new FateNode[1];
+		ItemStack[] made = new ItemStack[1];
 		WorldHistory.runAtSafePoint(scene.server, () -> recording[0] = record(scene, "anvil", session));
 
 		helper.runAfterDelay(3, () -> {
@@ -197,6 +200,14 @@ public final class FateBlockUseGameTests {
 			helper.assertTrue(worn.is(Blocks.CHIPPED_ANVIL) && worn.getValue(AnvilBlock.FACING) == Direction.EAST
 					&& first.experienceLevel == 30 - cost[0], "Fixture: the repair did not wear the anvil or take the levels: "
 							+ worn + ", level " + first.experienceLevel);
+			made[0] = ItemStack.EMPTY;
+			for (int slot = 0; slot < first.getInventory().getContainerSize(); slot++) {
+				if (first.getInventory().getItem(slot).is(Items.IRON_SWORD)) {
+					made[0] = first.getInventory().getItem(slot).copy();
+				}
+			}
+			helper.assertTrue(made[0].is(Items.IRON_SWORD) && made[0].getDamageValue() < 100,
+					"Fixture: the repaired sword is not in his inventory: " + made[0]);
 		});
 		helper.runAfterDelay(6, first::closeContainer);
 		helper.runAfterDelay(8, () -> {
@@ -207,9 +218,17 @@ public final class FateBlockUseGameTests {
 					&& use.payload().getCompound("To").getString("Name").equals("minecraft:chipped_anvil")
 					&& !use.payload().contains("Moves") && !use.payload().contains("Took"),
 					"the use is the anvil's wear, at its moment: " + use);
-			List<FateNode> spent = nodes(ledger, id, FateKinds.EXPERIENCE_SPENT);
-			helper.assertTrue(spent.size() == 1 && spent.get(0).payload().getInt("Levels") == cost[0],
-					"and the levels he paid are a node of their own: " + spent);
+			ListTag crafts = use.payload().getList("Crafts", Tag.TAG_COMPOUND);
+			CompoundTag craft = crafts.isEmpty() ? new CompoundTag() : crafts.getCompound(0);
+			ItemStack input = ItemStack.parseOptional(level.registryAccess(), craft.getCompound("Input"));
+			ItemStack result = ItemStack.parseOptional(level.registryAccess(), craft.getCompound("Result"));
+			helper.assertTrue(crafts.size() == 1 && input.is(Items.IRON_SWORD) && input.getDamageValue() == 100
+					&& ItemStack.matches(result, made[0]) && craft.getInt("Levels") == cost[0]
+					&& craft.getCompound("Material").getString("id").equals("minecraft:iron_ingot")
+					&& craft.getInt("MaterialCount") == 1,
+					"with the repair: the sword he put in, the ingot, the levels and the sword it made: " + craft);
+			helper.assertTrue(nodes(ledger, id, FateKinds.EXPERIENCE_SPENT).isEmpty(),
+					"the levels are the repair's own cost, no node of their own: " + nodes(ledger, id, FateKinds.EXPERIENCE_SPENT));
 			helper.assertTrue(nodes(ledger, id, FateKinds.ITEMS_USED).isEmpty(),
 					"what went into the anvil's screen is no item used up: " + nodes(ledger, id, FateKinds.ITEMS_USED));
 			rewindAndApply(scene, session, ledger, fate, failure);
@@ -217,21 +236,59 @@ public final class FateBlockUseGameTests {
 		helper.runAfterDelay(9, () -> {
 			helper.assertTrue(failure[0] == null && fate[0] != null, String.valueOf(failure[0]));
 			ServerPlayer player = scene.online(id);
-			helper.assertTrue(level.getBlockState(anvil).is(Blocks.ANVIL) && player.experienceLevel == 30,
-					"Fixture: the rewind put the anvil and his levels back");
+			Inventory inventory = player.getInventory();
+			helper.assertTrue(level.getBlockState(anvil).is(Blocks.ANVIL) && player.experienceLevel == 30
+					&& inventory.getItem(0).is(Items.IRON_SWORD) && inventory.getItem(0).getDamageValue() == 100
+					&& inventory.countItem(Items.IRON_INGOT) == 1, "Fixture: the rewind put the anvil, his sword, his ingot and his levels back");
+			// this time the sword is worn more before the moment: the repair is put on the wear it has
+			inventory.getItem(0).setDamageValue(120);
+			int expected = 120 + made[0].getDamageValue() - 100;
 			scene.when(() -> fate[0].offset() > at[0], 30, "the anvil's moment", () -> {
 				BlockState now = level.getBlockState(anvil);
 				helper.assertTrue(now.is(Blocks.CHIPPED_ANVIL) && now.getValue(AnvilBlock.FACING) == Direction.EAST,
 						"at its moment the anvil is worn again, facing as it stands: " + now);
-				helper.assertTrue(player.experienceLevel == 30 - cost[0], "and the levels are taken once: " + player.experienceLevel);
+				ItemStack expect = made[0].copy();
+				expect.setDamageValue(expected);
+				helper.assertTrue(inventory.countItem(Items.IRON_SWORD) == 1 && ItemStack.matches(inventory.getItem(0), expect),
+						"the sword he put in is the repaired one again, its wear moved by the repair: " + inventory.getItem(0)
+								+ " for " + expect);
+				helper.assertTrue(player.experienceLevel == 30 - cost[0] && inventory.countItem(Items.IRON_INGOT) == 0,
+						"and the levels and the ingot are taken once: " + player.experienceLevel + ", "
+								+ inventory.countItem(Items.IRON_INGOT));
 				helper.runAfterDelay(2, () -> {
 					Ledger again = recording[0].cut();
 					helper.assertTrue(nodes(again, id, FateKinds.BLOCK_USE).size() == 1
-							&& nodes(again, id, FateKinds.EXPERIENCE_SPENT).size() == 1,
-							"the next loop's record holds the use and the levels once each, as they came due: " + again.nodes());
-					aPlaceThatHoldsAnotherBlockDoesNotTakeTheUse(scene, anvil, id, recorded[0]);
+							&& nodes(again, id, FateKinds.EXPERIENCE_SPENT).isEmpty()
+							&& nodes(again, id, FateKinds.ITEMS_USED).isEmpty(),
+							"the next loop's record holds the use once, as it came due: " + again.nodes());
+					theUseIsSkippedWhenTheSwordIsGone(scene, anvil, player, recorded[0]);
 				});
 			});
+		});
+	}
+
+	private static void theUseIsSkippedWhenTheSwordIsGone(WorldHistoryScene scene, BlockPos anvil, ServerPlayer player,
+			FateNode use) {
+		GameTestHelper helper = scene.helper;
+		Inventory inventory = player.getInventory();
+		scene.level.setBlockAndUpdate(anvil, Blocks.ANVIL.defaultBlockState().setValue(AnvilBlock.FACING, Direction.EAST));
+		for (int slot = 0; slot < inventory.getContainerSize(); slot++) {
+			if (inventory.getItem(slot).is(Items.IRON_SWORD)) {
+				inventory.setItem(slot, ItemStack.EMPTY);
+			}
+		}
+		inventory.add(new ItemStack(Items.IRON_INGOT));
+		player.giveExperienceLevels(30 - player.experienceLevel);
+		LedgerSession fate = apply(scene, Ledger.builder(JojoMod.resLoc("gametest_fate_block_anvil_no_input"))
+				.node(FateKinds.BLOCK_USE, player.getUUID(), 2, use.payload(), null).build(), ApplyRequest.plain());
+		scene.when(() -> !fate.running(), 20, "the node of the use without its sword came due", () -> {
+			helper.assertTrue(scene.level.getBlockState(anvil).is(Blocks.ANVIL) && player.experienceLevel == 30
+					&& inventory.countItem(Items.IRON_INGOT) == 1 && inventory.countItem(Items.IRON_SWORD) == 0,
+					"without the sword he put in nothing of the use comes, the anvil's wear neither: "
+							+ scene.level.getBlockState(anvil) + ", level " + player.experienceLevel);
+			helper.assertTrue(fate.summary().applied() == 0 && fate.summary().voided() == 1,
+					"and the node is void: " + fate.summary());
+			aPlaceThatHoldsAnotherBlockDoesNotTakeTheUse(scene, anvil, player.getUUID(), use);
 		});
 	}
 
@@ -247,6 +304,82 @@ public final class FateBlockUseGameTests {
 					&& fate.summary().applied() == 0 && fate.summary().voided() == 1,
 					"a place that holds stone does not take the anvil's use, and the node is void: " + fate.summary());
 			helper.succeed();
+		});
+	}
+
+	// An enchant at an enchanting table comes again at its moment (G10): the sword he put in becomes the enchanted one he
+	// made then, and the lapis and the level it took are taken once. The levels are the enchant's own, no node of
+	// their own.
+	@GameTest(template = "empty", timeoutTicks = 120, batch = BATCH + "enchanting")
+	public static void anEnchantComesAgainWithItsResultAtItsMoment(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		ServerLevel level = scene.level;
+		scene.floor(2);
+		BlockPos table = scene.at(2, 2, 2);
+		level.setBlockAndUpdate(table, Blocks.ENCHANTING_TABLE.defaultBlockState());
+		ServerPlayer first = survivor(scene, 2.5, 3.5);
+		UUID id = first.getUUID();
+		first.getInventory().setItem(0, new ItemStack(Items.IRON_SWORD));
+		first.getInventory().setItem(1, new ItemStack(Items.LAPIS_LAZULI, 3));
+		first.giveExperienceLevels(30);
+		WholeWorldSession session = scene.open("fate_block_enchanting");
+		LedgerRecording[] recording = new LedgerRecording[1];
+		LedgerSession[] fate = new LedgerSession[1];
+		String[] failure = new String[1];
+		int[] at = new int[1];
+		ItemStack[] made = new ItemStack[1];
+		WorldHistory.runAtSafePoint(scene.server, () -> recording[0] = record(scene, "enchanting", session));
+
+		helper.runAfterDelay(3, () -> {
+			use(helper, first, table);
+			helper.assertTrue(first.containerMenu instanceof EnchantmentMenu, "Fixture: the enchanting table's screen did not open");
+		});
+		helper.runAfterDelay(4, () -> {
+			// the sword and the lapis into the table, as a shift-click puts them there
+			first.containerMenu.clicked(29, 0, ClickType.QUICK_MOVE, first);
+			first.containerMenu.clicked(30, 0, ClickType.QUICK_MOVE, first);
+			helper.assertTrue(((EnchantmentMenu) first.containerMenu).costs[0] > 0, "Fixture: the table offers no enchant");
+		});
+		helper.runAfterDelay(5, () -> {
+			at[0] = recording[0].offset();
+			helper.assertTrue(first.containerMenu.clickMenuButton(first, 0), "Fixture: the enchant was refused");
+			made[0] = first.containerMenu.getSlot(0).getItem().copy();
+			helper.assertTrue(made[0].is(Items.IRON_SWORD) && made[0].isEnchanted() && first.experienceLevel == 29
+					&& first.containerMenu.getSlot(1).getItem().getCount() == 2,
+					"Fixture: the enchant did not happen as the game makes it: " + made[0] + ", level " + first.experienceLevel);
+		});
+		helper.runAfterDelay(6, first::closeContainer);
+		helper.runAfterDelay(8, () -> {
+			Ledger ledger = recording[0].cut();
+			CompoundTag use = useAt(helper, ledger, id, table).payload();
+			ListTag crafts = use.getList("Crafts", Tag.TAG_COMPOUND);
+			CompoundTag craft = crafts.isEmpty() ? new CompoundTag() : crafts.getCompound(0);
+			ItemStack input = ItemStack.parseOptional(level.registryAccess(), craft.getCompound("Input"));
+			ItemStack result = ItemStack.parseOptional(level.registryAccess(), craft.getCompound("Result"));
+			helper.assertTrue(crafts.size() == 1 && input.is(Items.IRON_SWORD) && !input.isEnchanted()
+					&& ItemStack.matches(result, made[0]) && craft.getInt("Levels") == 1
+					&& craft.getCompound("Material").getString("id").equals("minecraft:lapis_lazuli")
+					&& craft.getInt("MaterialCount") == 1 && !use.contains("To"),
+					"the use is the enchant: the plain sword, one lapis, one level and the sword it made: " + use);
+			helper.assertTrue(nodes(ledger, id, FateKinds.EXPERIENCE_SPENT).isEmpty() && nodes(ledger, id, FateKinds.ITEMS_USED).isEmpty(),
+					"the level is the enchant's own cost and nothing is used up: " + ledger.nodes());
+			rewindAndApply(scene, session, ledger, fate, failure);
+		});
+		helper.runAfterDelay(9, () -> {
+			helper.assertTrue(failure[0] == null && fate[0] != null, String.valueOf(failure[0]));
+			ServerPlayer player = scene.online(id);
+			Inventory inventory = player.getInventory();
+			helper.assertTrue(player.experienceLevel == 30 && inventory.countItem(Items.LAPIS_LAZULI) == 3
+					&& inventory.getItem(0).is(Items.IRON_SWORD) && !inventory.getItem(0).isEnchanted(),
+					"Fixture: the rewind put his plain sword, his lapis and his levels back");
+			scene.when(() -> fate[0].offset() > at[0], 30, "the enchant's moment", () -> {
+				helper.assertTrue(inventory.countItem(Items.IRON_SWORD) == 1 && ItemStack.matches(inventory.getItem(0), made[0]),
+						"the sword he put in is the enchanted one he made then: " + inventory.getItem(0) + " for " + made[0]);
+				helper.assertTrue(player.experienceLevel == 29 && inventory.countItem(Items.LAPIS_LAZULI) == 2,
+						"and the level and the lapis are taken once: " + player.experienceLevel + ", "
+								+ inventory.countItem(Items.LAPIS_LAZULI));
+				helper.succeed();
+			});
 		});
 	}
 
