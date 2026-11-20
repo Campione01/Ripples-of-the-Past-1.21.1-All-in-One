@@ -95,6 +95,7 @@ import net.minecraft.world.level.GameType;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.scores.PlayerTeam;
 import net.minecraft.world.scores.Scoreboard;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.EventHooks;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
@@ -510,10 +511,20 @@ public final class FateLedgerGameTests {
 		grantJosephCheatDeath(helper, ordinary);
 		helper.assertTrue(scene.level.getGameRules().getBoolean(GameRules.RULE_SHOWDEATHMESSAGES),
 				"Fixture: death messages are off in this world");
+		int[] deathAttempts = { 0 };
+		Consumer<LivingDeathEvent> countDeaths = event -> {
+			if (event.getEntity() == joseph && FateLedger.isFate(event.getSource())) {
+				deathAttempts[0]++;
+			}
+		};
+		NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, true, LivingDeathEvent.class, countDeaths);
+		scene.afterTest(() -> NeoForge.EVENT_BUS.unregister(countDeaths));
 		FateCause cause = FateCause.of(scene.level.damageSources().magic(), null);
 		apply(scene, ledger("joseph_death").death(joseph.getUUID(), 2, cause).build(), ApplyRequest.plain());
 		helper.runAfterDelay(5, () -> {
 			helper.assertTrue(joseph.isDeadOrDying(), "fate did not kill Joseph");
+			helper.assertTrue(deathAttempts[0] == 1 && !joseph.hasEffect(MobEffects.INVISIBILITY),
+					"Cheat Death fired and retried Joseph's fated death: " + deathAttempts[0]);
 			helper.assertTrue(deathChats(scene) == 0, "Joseph announced a fated death in chat: " + deathChats(scene) + " lines");
 			List<Component> screens = deathScreens(scene, joseph);
 			helper.assertTrue(screens.equals(List.of(Component.translatable("death.attack.magic", joseph.getDisplayName()))),

@@ -243,7 +243,7 @@ public class EventHandler {
 	}
 
 	private static boolean handleCheatDeath(LivingDeathEvent event, LivingEntity dead) {
-		if (!dead.hasEffect(ModStatusEffects.CHEAT_DEATH)) {
+		if (FateLedger.isFate(event.getSource()) || !dead.hasEffect(ModStatusEffects.CHEAT_DEATH)) {
 			return false;
 		}
 		event.setCanceled(true);
@@ -263,9 +263,7 @@ public class EventHandler {
 			hamon.markCheatDeathConsumed(dead);
 			// 1.16: Joseph fakes a death message and only he hears the giggle (a voice line would be muted by the invisibility)
 			if (hamon.characterIs(ModHamonSkills.CHARACTER_JOSEPH.get()) && dead instanceof ServerPlayer joseph) {
-				if (!FateLedger.isFate(event.getSource())) {
-					sendMemeDeathMessage(joseph, event.getSource().getLocalizedDeathMessage(dead));
-				}
+				sendMemeDeathMessage(joseph, event.getSource().getLocalizedDeathMessage(dead));
 				sendSoundToOnePlayer(joseph, ModSoundEvents.JOSEPH_GIGGLE, SoundSource.PLAYERS, 1.0F, 1.0F);
 			}
 		});
