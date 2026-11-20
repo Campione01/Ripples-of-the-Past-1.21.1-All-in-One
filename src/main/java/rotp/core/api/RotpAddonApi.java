@@ -46,6 +46,9 @@ public final class RotpAddonApi {
 	/** {@link rotp.core.api.client.animation.AddonStandAnimations}: an add-on's own clip on any Stand entity. */
 	public static final String FEATURE_ADDON_STAND_ANIMATIONS_V1 =
 			"addon_stand_animations_v1";
+	/** {@link rotp.core.api.client.render.StandSkinOverrides}: an add-on picks the loaded skin a Stand entity shows. */
+	public static final String FEATURE_STAND_SKIN_OVERRIDES_V1 =
+			"stand_skin_overrides_v1";
 	public static final String FEATURE_DIRECTIONAL_GRAVITY_V1 =
 			"directional_gravity_v1";
 	public static final String FEATURE_DIRECTIONAL_GRAVITY_V2 =
@@ -499,6 +502,7 @@ public final class RotpAddonApi {
 			FEATURE_FIRST_PERSON_POST_ARM_LAYERS_V1,
 			FEATURE_ADDON_PLAYER_ANIMATIONS_V1,
 			FEATURE_ADDON_STAND_ANIMATIONS_V1,
+			FEATURE_STAND_SKIN_OVERRIDES_V1,
 			FEATURE_DIRECTIONAL_GRAVITY_V1,
 			FEATURE_DIRECTIONAL_GRAVITY_V2,
 			FEATURE_STAND_MOVESET_EXTENSIONS_V1,

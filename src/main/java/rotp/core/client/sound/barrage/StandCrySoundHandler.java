@@ -42,6 +42,8 @@ public final class StandCrySoundHandler {
 	private final BooleanSupplier stopWhen;
 	private final RandomSource random = RandomSource.create();
 	private final List<Weighted<Sound>> notPlayed = new ArrayList<>();
+	// the resolved normal event the queue was filled from; a different one (another skin, a reload) refills it
+	private Object notPlayedSource;
 	private SoundInstance currentSound;
 	private int soundsPlayed;
 	private boolean stopped;
@@ -106,17 +108,19 @@ public final class StandCrySoundHandler {
 	}
 
 	private ResolvedCrySound pickNextSound() {
+		// one effective skin (StandSkinOverrides included) for the whole sample: its event and its file
+		StandSkin standSkin = StandSkinsLoader.getInstance().getSkin(stand);
 		SoundEvent soundEvent = pickNextSoundEvent();
-		SoundsResolved resolved = resolve(soundEvent);
+		SoundsResolved resolved = resolve(soundEvent, standSkin);
 		boolean consumesNormalQueue = soundEvent == sound;
 		if (!consumesNormalQueue && resolved.sounds.isEmpty()) {
 			soundEvent = sound;
-			resolved = resolve(soundEvent);
+			resolved = resolve(soundEvent, standSkin);
 			consumesNormalQueue = true;
 		}
 		Weighted<Sound> weightedSound = pickWeightedSound(resolved, consumesNormalQueue);
 		Sound pickedSound = weightedSound != null ? weightedSound.getSound(random) : SoundManager.EMPTY_SOUND;
-		pickedSound = applyStandSkinSoundOverride(pickedSound);
+		pickedSound = applyStandSkinSoundOverride(pickedSound, standSkin);
 		soundsPlayed++;
 		return new ResolvedCrySound(soundEvent, pickedSound, resolved.subtitle);
 	}
@@ -131,9 +135,7 @@ public final class StandCrySoundHandler {
 	private Weighted<Sound> pickWeightedSound(SoundsResolved resolved, boolean consumesNormalQueue) {
 		List<Weighted<Sound>> pickFrom;
 		if (consumesNormalQueue) {
-			if (notPlayed.isEmpty()) {
-				notPlayed.addAll(resolved.sounds);
-			}
+			notPlayedSource = refillQueue(notPlayed, notPlayedSource, resolved.source, resolved.sounds);
 			pickFrom = notPlayed;
 		}
 		else {
@@ -159,28 +161,36 @@ public final class StandCrySoundHandler {
 		return null;
 	}
 
-	private SoundsResolved resolve(SoundEvent soundEvent) {
+	/**
+	 * The samples left to draw from: {@code queue} as it is while it still comes from {@code source} and has samples,
+	 * otherwise refilled with {@code all}. Returns the queue's source from now on.
+	 */
+	static <W> Object refillQueue(List<W> queue, Object queueSource, Object source, List<? extends W> all) {
+		if (queueSource != source) {
+			queue.clear();
+		}
+		if (queue.isEmpty()) {
+			queue.addAll(all);
+		}
+		return source;
+	}
+
+	private SoundsResolved resolve(SoundEvent soundEvent, StandSkin standSkin) {
 		SoundManager soundManager = Minecraft.getInstance().getSoundManager();
-		WeighedSoundEvents sounds = getStandSkinSoundEvent(soundEvent);
+		WeighedSoundEvents sounds = standSkin != null ? standSkin.getSoundEvent(soundEvent.getLocation()) : null;
 		if (sounds == null) {
 			sounds = soundManager.getSoundEvent(soundEvent.getLocation());
 		}
 		if (sounds == null) {
 			return SoundsResolved.EMPTY;
 		}
-		return new SoundsResolved(sounds.list, sounds.getSubtitle());
+		return new SoundsResolved(sounds, sounds.list, sounds.getSubtitle());
 	}
 
-	private WeighedSoundEvents getStandSkinSoundEvent(SoundEvent soundEvent) {
-		StandSkin standSkin = StandSkinsLoader.getInstance().getSkin(stand);
-		return standSkin != null ? standSkin.getSoundEvent(soundEvent.getLocation()) : null;
-	}
-
-	private Sound applyStandSkinSoundOverride(Sound pickedSound) {
+	private Sound applyStandSkinSoundOverride(Sound pickedSound, StandSkin standSkin) {
 		if (pickedSound == null || pickedSound == SoundManager.EMPTY_SOUND) {
 			return SoundManager.EMPTY_SOUND;
 		}
-		StandSkin standSkin = StandSkinsLoader.getInstance().getSkin(stand);
 		if (standSkin != null) {
 			Sound standSkinSound = standSkin.overrideSound(pickedSound);
 			if (standSkinSound != null) {
@@ -226,12 +236,14 @@ public final class StandCrySoundHandler {
 	}
 
 	private static final class SoundsResolved {
-		private static final SoundsResolved EMPTY = new SoundsResolved(List.of(), null);
+		private static final SoundsResolved EMPTY = new SoundsResolved(null, List.of(), null);
 
+		private final Object source;
 		private final List<Weighted<Sound>> sounds;
 		private final Component subtitle;
 
-		private SoundsResolved(List<Weighted<Sound>> sounds, Component subtitle) {
+		private SoundsResolved(Object source, List<Weighted<Sound>> sounds, Component subtitle) {
+			this.source = source;
 			this.sounds = sounds;
 			this.subtitle = subtitle;
 		}
