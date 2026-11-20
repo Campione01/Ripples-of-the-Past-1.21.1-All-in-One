@@ -14,7 +14,6 @@ import rotp.core.client.input.controlscheme.ClientKey;
 import rotp.core.client.ui.ScreenLetsUseWASD;
 import rotp.core.client.ui.utils.tooltip.TooltipParams;
 import rotp.core.config.client.screen.PaperKit;
-import rotp.core.network.c2s.ClGELifeformButtonPacket;
 import rotp.core.network.c2s.ClGELifeformUiPacket;
 import rotp.core.util.mc.entitysubtype.EntitySubtype;
 import rotp.core.impl.stands.goldexperience.GoldExperienceLifeformState;
@@ -247,10 +246,7 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
                 PaperKit.CONTROL_HEIGHT, CommonComponents.GUI_CANCEL, this::onClose));
         doneButton = addRenderableWidget(new PaperKit.Action(right - doneWidth, lastY, doneWidth, PaperKit.CONTROL_HEIGHT,
                 CommonComponents.GUI_DONE, () -> {
-                    if (selectedLifeformId != null) {
-                        PacketDistributor.sendToServer(new ClGELifeformButtonPacket(selectedLifeformId));
-
-                    }
+                    GoldExperienceLifeformSelection.confirm(playerState(), selectedLifeformId, PacketDistributor::sendToServer);
                     onClose();
                 }));
     }
