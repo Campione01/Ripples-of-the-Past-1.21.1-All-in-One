@@ -16,6 +16,9 @@ import net.neoforged.neoforge.event.entity.living.LivingEntityUseItemEvent;
 import net.neoforged.neoforge.event.entity.living.LivingEquipmentChangeEvent;
 import net.neoforged.neoforge.event.entity.living.LivingHealEvent;
 import net.neoforged.neoforge.event.entity.living.MobEffectEvent;
+import net.neoforged.neoforge.event.StatAwardEvent;
+import net.neoforged.neoforge.event.entity.player.AnvilRepairEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerEnchantItemEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 import net.neoforged.neoforge.event.server.ServerAboutToStartEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
@@ -140,6 +143,28 @@ public final class FateEvents {
 	public static void onUsedBlock(PlayerInteractEvent.RightClickBlock event) {
 		if (FateRuntime.recording) {
 			FateRecorder.usedBlock(event);
+		}
+	}
+
+	@SubscribeEvent(priority = EventPriority.LOWEST)
+	public static void onAnvilTaken(AnvilRepairEvent event) {
+		if (FateRuntime.recording) {
+			FateRecorder.anvilTaken(event);
+		}
+	}
+
+	@SubscribeEvent(priority = EventPriority.LOWEST)
+	public static void onEnchanted(PlayerEnchantItemEvent event) {
+		if (FateRuntime.recording) {
+			FateRecorder.enchanted(event);
+		}
+	}
+
+	// the enchant has happened whether or not somebody keeps the stat from being counted
+	@SubscribeEvent(priority = EventPriority.LOWEST, receiveCanceled = true)
+	public static void onStatAwarded(StatAwardEvent event) {
+		if (FateRuntime.recording) {
+			FateRecorder.statAwarded(event);
 		}
 	}
 }

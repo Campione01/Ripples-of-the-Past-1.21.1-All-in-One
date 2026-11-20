@@ -26,6 +26,8 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.AnvilMenu;
+import net.minecraft.world.inventory.EnchantmentMenu;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.ItemStackLinkedSet;
@@ -69,8 +71,62 @@ final class PlayerLook {
 	@Nullable private AbstractContainerMenu watchedMenu;
 	@Nullable private BlockUses.Place watched;
 	@Nullable private AbstractContainerMenu lastMenu;
+	/** The uses of a station's screen in this tick, each with the screen it was made in. */
+	private final List<Craft> crafts = new ArrayList<>(1);
+	/** What lay in a station's item slot at the last look: what an enchant in this tick was made of. */
+	private ItemStack stationInput = ItemStack.EMPTY;
+	/** What an anvil's screen offered at the last look: what a shift-click took in this tick. */
+	private ItemStack stationResult = ItemStack.EMPTY;
+	@Nullable private Enchanting enchanting;
 
 	private record Worn(Item item, int damage) {}
+
+	private record Craft(AbstractContainerMenu menu, CompoundTag craft, int levels) {}
+
+	// an enchant heard of, waiting for its lapis to be taken: that count is its levels too
+	private record Enchanting(AbstractContainerMenu menu, ItemStack input, ItemStack result, ItemStack lapis, int lapisBefore) {}
+
+	/** He took what an anvil made: the event tells it before the anvil's screen takes its inputs. */
+	void anvilTaken(ServerPlayer player, ItemStack output, ItemStack left, ItemStack right) {
+		if (!(player.containerMenu instanceof AnvilMenu anvil) || left.isEmpty()) {
+			return;
+		}
+		// a shift-click hands the event the stack it has already moved, emptied: the result is what the screen offered
+		ItemStack made = !output.isEmpty() ? output.copy() : anvil == watchedMenu ? stationResult.copy() : ItemStack.EMPTY;
+		if (made.isEmpty()) {
+			return;
+		}
+		int levels = anvil.getCost();
+		// as AnvilMenu.onTake takes the right input: its repair count, or all of it when the use was no repair
+		int material = right.isEmpty() ? 0
+				: anvil.repairItemCountCost > 0 ? Math.min(anvil.repairItemCountCost, right.getCount()) : right.getCount();
+		crafts.add(new Craft(anvil, BlockUses.craft(left.copy(), right, material, made, levels, player.registryAccess()), levels));
+	}
+
+	/** An enchanting table enchanted what lay in it: the input is what lay there at the last look. */
+	void enchanted(ServerPlayer player, ItemStack result) {
+		AbstractContainerMenu menu = player.containerMenu;
+		if (!(menu instanceof EnchantmentMenu) || menu != watchedMenu || stationInput.isEmpty()) {
+			return;
+		}
+		ItemStack lapis = menu.getSlot(1).getItem();
+		enchanting = new Enchanting(menu, stationInput.copy(), result.copy(), lapis.copyWithCount(1), lapis.getCount());
+	}
+
+	/** The game counts an enchant after it took the lapis, which is as many as the levels the enchant took. */
+	void enchantCounted(ServerPlayer player) {
+		Enchanting done = enchanting;
+		enchanting = null;
+		if (done == null || player.containerMenu != done.menu() || done.lapisBefore() <= 0) {
+			return;
+		}
+		ItemStack left = done.menu().getSlot(1).getItem();
+		int used = done.lapisBefore() - (ItemStack.isSameItemSameComponents(left, done.lapis()) ? left.getCount() : 0);
+		if (used > 0) {
+			crafts.add(new Craft(done.menu(), BlockUses.craft(done.input(), done.lapis(), used, done.result(), used,
+					player.registryAccess()), used));
+		}
+	}
 
 	/** He used a block whose use fate keeps; the hand's item is what a use that takes its cost takes. */
 	void touch(BlockUses.Place place, ItemStack held) {
@@ -93,15 +149,18 @@ final class PlayerLook {
 		boolean changed = slotsChanged(player) || counts == null;
 		Object2IntOpenCustomHashMap<ItemStack> now = changed ? count(player) : counts;
 		Object2IntOpenCustomHashMap<ItemStack> before = counts;
-		if (!touched.isEmpty() || watched != null) {
+		int craftLevels = 0;
+		if (!touched.isEmpty() || watched != null || !crafts.isEmpty()) {
 			// what moved between him and a container, or what a use took from his hand, is not an item he used up
 			Object2IntOpenCustomHashMap<ItemStack> matched = before != null && changed
 					? new Object2IntOpenCustomHashMap<>(before, ItemStackLinkedSet.TYPE_AND_TAG) : null;
-			places(runtime, player, matched, now);
+			craftLevels = places(runtime, player, matched, now);
 			if (matched != null) {
 				before = matched;
 			}
 		}
+		crafts.clear();
+		enchanting = null;
 		lastMenu = player.containerMenu;
 		if (changed) {
 			if (before != null) {
@@ -110,9 +169,10 @@ final class PlayerLook {
 			counts = now;
 		}
 		wear(runtime, player);
-		if (level >= 0 && player.experienceLevel < level) {
+		// the levels a station's use took are that use's own cost
+		if (level >= 0 && player.experienceLevel < level - craftLevels) {
 			CompoundTag payload = new CompoundTag();
-			payload.putInt("Levels", level - player.experienceLevel);
+			payload.putInt("Levels", level - craftLevels - player.experienceLevel);
 			runtime.record(player, new FateNode(FateKinds.EXPERIENCE_SPENT, player.getUUID(), 0, payload, FateCause.NONE, null), false);
 		}
 		level = player.experienceLevel;
@@ -133,6 +193,10 @@ final class PlayerLook {
 		touched.clear();
 		watched = null;
 		watchedMenu = null;
+		crafts.clear();
+		enchanting = null;
+		stationInput = ItemStack.EMPTY;
+		stationResult = ItemStack.EMPTY;
 	}
 
 	/**
@@ -167,8 +231,10 @@ final class PlayerLook {
 	// ---- blocks he used
 
 	// Each place he clicked in this tick, and the one whose screen was open, against how it stood. A screen opened in a
-	// tick with a click belongs to that place, which stays watched while the screen is open.
-	private void places(FateRuntime runtime, ServerPlayer player, @Nullable Object2IntOpenCustomHashMap<ItemStack> before,
+	// tick with a click belongs to that place, which stays watched while the screen is open; a station's use made in a
+	// screen belongs to that screen's place.
+	// Returns the levels of the stations' uses it recorded.
+	private int places(FateRuntime runtime, ServerPlayer player, @Nullable Object2IntOpenCustomHashMap<ItemStack> before,
 			Object2IntOpenCustomHashMap<ItemStack> now) {
 		AbstractContainerMenu menu = player.containerMenu;
 		boolean open = menu != player.inventoryMenu;
@@ -183,11 +249,23 @@ final class PlayerLook {
 		if (watched != null && places.stream().noneMatch(watched::same)) {
 			places.add(watched);
 		}
+		int craftLevels = 0;
 		for (BlockUses.Place place : places) {
-			CompoundTag payload = BlockUses.compare(player, place, before, now, touched.contains(place));
+			List<CompoundTag> made = new ArrayList<>(0);
+			int levels = 0;
+			for (Craft craft : crafts) {
+				boolean here = craft.menu() == watchedMenu && watched != null ? watched.same(place)
+						: craft.menu() == menu && keep != null && keep.same(place);
+				if (here) {
+					made.add(craft.craft());
+					levels += craft.levels();
+				}
+			}
+			CompoundTag payload = BlockUses.compare(player, place, before, now, touched.contains(place), made);
 			if (payload != null) {
 				runtime.recordAt(player, new FateNode(FateKinds.BLOCK_USE, player.getUUID(), 0, payload, FateCause.NONE, null),
 						place.dimension, place.pos);
+				craftLevels += levels;
 			}
 		}
 		touched.clear();
@@ -196,6 +274,10 @@ final class PlayerLook {
 		}
 		watched = keep;
 		watchedMenu = keep != null ? menu : null;
+		stationInput = keep != null && menu instanceof EnchantmentMenu ? menu.getSlot(0).getItem().copy() : ItemStack.EMPTY;
+		stationResult = keep != null && menu instanceof AnvilMenu ? menu.getSlot(AnvilMenu.RESULT_SLOT).getItem().copy()
+				: ItemStack.EMPTY;
+		return craftLevels;
 	}
 
 	// ---- items
