@@ -1,7 +1,19 @@
 package rotp.core.gametest;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.Arrays;
+import java.util.UUID;
+
+import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.MethodInsnNode;
+
+import com.mojang.authlib.GameProfile;
+
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.core.JojoMod;
+import rotp.core.init.ModSpecialActions;
 import rotp.core.init.power.ModStands;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.controls.InputMethod;
@@ -20,6 +32,7 @@ import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
@@ -32,6 +45,10 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 @GameTestHolder(JojoMod.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class StandHudRecallGameTests {
+	private static final String INPUT = "rotp/core/client/input/InputHandler";
+	private static final String SCHEME = "rotp/core/client/input/controlscheme/ClientControlScheme";
+	private static final String STAND_TYPE = "rotp/core/powersystem/standpower/type/NoSummonStandType";
+
 	private StandHudRecallGameTests() {}
 
 	@GameTest(template = "empty", timeoutTicks = 20)
@@ -56,9 +73,59 @@ public final class StandHudRecallGameTests {
 		helper.succeed();
 	}
 
-	// the player's steps on the client's state, then a left click the bar would send as the Stand's punch
 	@GameTest(template = "empty", timeoutTicks = 20)
+	public static void aCustomSelectReopensTheStandBarUntilRecall(GameTestHelper helper) {
+		helper.assertTrue(calls(SCHEME, "selectByCustomKey", STAND_TYPE, "standHudAfterModeKey")
+				&& calls(SCHEME, "selectByCustomKey", INPUT, "setStandHud"),
+				"The custom Select key bypasses the Stand HUD transition that marks an open bar for recall");
+		StandHud closed = NoSummonStandType.standHudAfterModeKey(StandHud.NONE, true);
+		StandHud selected = NoSummonStandType.standHudAfterModeKey(closed, true);
+		helper.assertTrue(NoSummonStandType.standBarUp(selected, true), "Select did not reopen the Stand bar");
+		helper.assertTrue(!NoSummonStandType.standBarUp(NoSummonStandType.standHudAfterOwnRecall(selected), false),
+				"Recall kept the bar reopened by Select");
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 20)
+	public static void aForcedUnsummonKeepsTheBarWhenItsUserBecomesSpectator(GameTestHelper helper) {
+		FakePlayer player = new FakePlayer(helper.getLevel(), new GameProfile(UUID.randomUUID(), "SpectatorHud"));
+		StandPower power = PowerClass.STAND.attachGet(player);
+		try {
+			player.moveTo(helper.absoluteVec(new Vec3(1.5, 2, 1.5)));
+			helper.assertTrue(helper.getLevel().addFreshEntity(player), "Could not add the player");
+			helper.assertTrue(StandPowerTransitions.insert(power, new StandInstance(ModStands.STAR_PLATINUM.get())).status()
+					== StandPowerTransitions.Status.APPLIED, "Could not give Star Platinum");
+			helper.assertTrue(power.getPowerType().summon(player, power), "Could not summon Star Platinum");
+			player.setGameMode(GameType.SPECTATOR);
+			helper.assertTrue(power.isSummoned() && !power.canUsePower(),
+					"Fixture: the spectator update must precede the forced unsummon");
+			helper.assertTrue(calls(INPUT, "keepStandHudAfterForcedUnsummon", INPUT, "hasSummonedOwnStand")
+					&& calls(INPUT, "tickOwnStandRecall", INPUT, "hasSummonedOwnStand")
+					&& !calls(INPUT, "hasSummonedOwnStand", "rotp/core/powersystem/standpower/StandPower", "canUsePower"),
+					"The spectator update hides the still-summoned Stand from forced HUD preservation");
+			StandHud kept = NoSummonStandType.standHudAfterForcedUnsummon(StandHud.NONE, power.isSummoned());
+			StandHud closedWhileOut = NoSummonStandType.standHudAfterModeKey(StandHud.NONE, true);
+			StandHud stillClosed = NoSummonStandType.standHudAfterForcedUnsummon(closedWhileOut, power.isSummoned());
+			power.tick();
+			player.setGameMode(GameType.SURVIVAL);
+			helper.assertTrue(!power.isSummoned() && NoSummonStandType.standBarUp(kept, false),
+					"The default Stand bar did not survive the spectator unsummon");
+			helper.assertTrue(!NoSummonStandType.standBarUp(stillClosed, false), "The unsummon reopened a closed bar");
+		}
+		finally {
+			GameTestPlayers.discardAfterFailedSetup(player);
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 200)
 	public static void aClickAfterTheRecallDoesNotBringTheStandBack(GameTestHelper helper) {
+		// The dedicated server can verify the hook without loading Minecraft client classes.
+		helper.assertTrue(calls(INPUT, "handleKeyBindingsPost", INPUT, "tickOwnStandRecall")
+				&& calls(INPUT, "tickOwnStandRecall", "rotp/core/client/ClientGlobals", "isPlayerStandFullBodyUnsummoning")
+				&& calls(INPUT, "tickOwnStandRecall", STAND_TYPE, "standHudAfterOwnRecall")
+				&& calls(INPUT, "tickOwnStandRecall", INPUT, "setStandHud"),
+				"The client tick no longer applies the full recall to the Stand HUD");
 		Player player = GameTestPlayers.makeServerMockPlayer(helper, GameType.SURVIVAL);
 		Vec3 at = Vec3.atBottomCenterOf(helper.absolutePos(new BlockPos(1, 2, 1)));
 		player.moveTo(at.x, at.y, at.z, 0, 0);
@@ -70,25 +137,59 @@ public final class StandHudRecallGameTests {
 			StandHud hud = NoSummonStandType.standHudAfterSummonKey(power, StandHud.NONE);
 			power.getPowerType().onUserSummonCommand(player, power);
 			helper.assertTrue(power.isSummoned(), "setup: the summon key did not bring Star Platinum out");
-			hud = NoSummonStandType.standHudAfterModeKey(hud, true);
-			hud = NoSummonStandType.standHudAfterSummonKey(power, hud);
-			hud = NoSummonStandType.standHudAfterOwnRecall(hud);
-			// the recall's end, at once
-			power.getPowerType().forceUnsummon(player, power);
-			helper.assertTrue(!power.isSummoned(), "setup: the Stand is still out");
-			if (NoSummonStandType.standBarUp(hud, false)) {
-				StandEntityAbility punch = (StandEntityAbility) power.getAbility("punch");
-				punch.onKeyPress(helper.getLevel(), player, new FriendlyByteBuf(Unpooled.buffer()), InputMethod.CLICK, 0.0F,
-						BufferingState.clickOnly());
-			}
-			helper.assertTrue(!power.isSummoned(), "A left click after summon, Stand HUD key and recall brought Star Platinum out again");
+			StandHud closed = NoSummonStandType.standHudAfterModeKey(hud, true);
+			StandHud reopened = NoSummonStandType.standHudAfterModeKey(closed, true);
+			helper.assertTrue(reopened.toggle() == PowerClass.STAND && reopened.toggledWithStandOut(),
+					"setup: the Stand HUD key did not explicitly reopen the bar while the Stand was out");
+			var stand = power.getSummonedStandEntity();
+			power.getPowerType().onUserSummonCommand(player, power);
+			helper.assertTrue(stand.getCurStandAction() != null
+					&& stand.getCurStandAction().ability == ModSpecialActions.STAND_UNSUMMON.get(),
+					"setup: the summon key did not start full recall");
+			StandHud recalled = NoSummonStandType.standHudAfterOwnRecall(reopened);
+			var sequence = helper.startSequence();
+			sequence.thenWaitUntil(() -> helper.assertTrue(stand.isRemoved(), "The Stand is still recalling"));
+			sequence.thenExecute(() -> {
+				try {
+					if (NoSummonStandType.standBarUp(recalled, false)) {
+						StandEntityAbility punch = (StandEntityAbility) power.getAbility("punch");
+						FriendlyByteBuf input = new FriendlyByteBuf(Unpooled.buffer());
+						try {
+							punch.onKeyPress(helper.getLevel(), player, input, InputMethod.CLICK, 0.0F,
+									BufferingState.clickOnly());
+						}
+						finally {
+							input.release();
+						}
+					}
+					helper.assertTrue(!power.isSummoned() && !NoSummonStandType.standBarUp(recalled, false),
+							"A left click after full recall must leave the bar closed and Star Platinum away");
+				}
+				finally {
+					GameTestPlayers.discardAfterFailedSetup(player);
+				}
+			}).thenSucceed();
 		}
-		finally {
-			if (power.isSummoned() && power.getPowerType() != null) {
-				power.getPowerType().forceUnsummon(player, power);
-			}
-			player.discard();
+		catch (RuntimeException | Error failure) {
+			GameTestPlayers.discardAfterFailedSetup(player);
+			throw failure;
 		}
-		helper.succeed();
+	}
+
+	private static boolean calls(String type, String method, String owner, String name) {
+		try (InputStream in = StandHudRecallGameTests.class.getResourceAsStream("/" + type + ".class")) {
+			if (in == null) {
+				throw new IllegalStateException("Missing class file " + type);
+			}
+			ClassNode node = new ClassNode();
+			new ClassReader(in).accept(node, ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
+			return node.methods.stream()
+					.filter(candidate -> candidate.name.equals(method))
+					.flatMap(candidate -> Arrays.stream(candidate.instructions.toArray()))
+					.anyMatch(insn -> insn instanceof MethodInsnNode call && call.owner.equals(owner) && call.name.equals(name));
+		}
+		catch (IOException e) {
+			throw new IllegalStateException("Could not read " + type, e);
+		}
 	}
 }

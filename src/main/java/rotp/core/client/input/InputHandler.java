@@ -411,6 +411,11 @@ public class InputHandler {
 		return standPower != null && isStandSummonedForDefaultControls(standPower);
 	}
 
+	private boolean hasSummonedOwnStand() {
+		StandPower standPower = ClientPowerCache.getPower(PowerClass.STAND);
+		return standPower != null && standPower.hasPower() && standPower.isSummoned();
+	}
+
 	// the own Stand's full recall begins: 1.16 ended the Stand mode there (StandEntityUnsummon.onTaskSet)
 	private void tickOwnStandRecall() {
 		boolean recalling = mc.player != null && ClientGlobals.isPlayerStandFullBodyUnsummoning();
@@ -418,7 +423,7 @@ public class InputHandler {
 			setStandHud(NoSummonStandType.standHudAfterOwnRecall(getStandHud()));
 		}
 		ownStandRecalling = recalling;
-		if (standHudClosedWhileOut && !recalling && !isOwnStandOut()) {
+		if (standHudClosedWhileOut && !recalling && !hasSummonedOwnStand()) {
 			standHudClosedWhileOut = false;
 		}
 	}
@@ -458,7 +463,8 @@ public class InputHandler {
 	 */
 	public void keepStandHudAfterForcedUnsummon() {
 		if (mc.player != null) {
-			setStandHud(NoSummonStandType.standHudAfterForcedUnsummon(getStandHud(), isOwnStandOut()));
+			// A game-mode update can disable the power before the Stand is taken away.
+			setStandHud(NoSummonStandType.standHudAfterForcedUnsummon(getStandHud(), hasSummonedOwnStand()));
 		}
 	}
 
