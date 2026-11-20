@@ -52,8 +52,8 @@ public class StandSkin {
 	
 	protected Map<ResourceLocation, LayerDefinition> models = new HashMap<>();
 	protected LayerDefinition standModel;
-	// keyed by the consuming model factory or renderer; weak, since renderers are rebuilt on every resource reload
-	protected final Map<ResourceLocation, Map<Object, Optional<Object>>> createdModelsCache = new HashMap<>();
+	// generic models by path and factory class; Stand models by renderer (weak: renderers are rebuilt on every reload)
+	protected final Map<ResourceLocation, Map<Class<?>, Optional<Object>>> createdModelsCache = new HashMap<>();
 	protected final Map<Object, Optional<Object>> createdStandModels = new WeakHashMap<>();
 	
 	protected Map<ResourceLocation, AnimationSet> animations = new HashMap<>();
@@ -277,22 +277,25 @@ public class StandSkin {
 	}
 	
 	/**
-	 * The model at {@code modelPath} as {@code newModelFactory} builds it. Each factory gets its own model, also for a
-	 * model this skin takes from its default skin: a skin shown by a foreign Stand (StandSkinOverrides) must not hand a
-	 * model made for one renderer to another.
+	 * The model at {@code modelPath} as {@code newModelFactory} builds it. Each kind of factory (its class: one per
+	 * lambda or method-reference call site) gets its own model, also for a model this skin takes from its default skin:
+	 * a skin shown by a foreign Stand (StandSkinOverrides) must not hand a model made for one renderer to another. The
+	 * class, not the factory object, is the key, so a caller that writes {@code renderer::createModel} anew for every
+	 * draw still gets the model it built the first time.
 	 */
 	@SuppressWarnings("unchecked")
 	public <M extends Model> M getModel(ResourceLocation modelPath, Function<LayerDefinition, M> newModelFactory) {
-		Map<Object, Optional<Object>> byFactory = createdModelsCache.get(modelPath);
-		Optional<Object> cached = byFactory != null ? byFactory.get(newModelFactory) : null;
+		Class<?> factoryKind = newModelFactory.getClass();
+		Map<Class<?>, Optional<Object>> byFactory = createdModelsCache.get(modelPath);
+		Optional<Object> cached = byFactory != null ? byFactory.get(factoryKind) : null;
 		if (cached != null) {
 			return (M) cached.orElse(null);
 		}
 		LayerDefinition modelDefinition = models.get(modelPath);
 		if (modelDefinition != null) {
 			M model = newModelFactory.apply(modelDefinition);
-			createdModelsCache.computeIfAbsent(modelPath, __ -> new WeakHashMap<>())
-					.put(newModelFactory, Optional.ofNullable(model));
+			createdModelsCache.computeIfAbsent(modelPath, __ -> new HashMap<>())
+					.put(factoryKind, Optional.ofNullable(model));
 			return model;
 		}
 

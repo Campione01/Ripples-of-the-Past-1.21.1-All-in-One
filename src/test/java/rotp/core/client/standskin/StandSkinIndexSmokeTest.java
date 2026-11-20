@@ -31,6 +31,7 @@ public final class StandSkinIndexSmokeTest {
 	private static ResourceLocation wanted;
 	private static StandSkinIndex nestedIndex;
 	private static StandSkin nestedAnswer;
+	private static int providerCalls;
 
 	private StandSkinIndexSmokeTest() {}
 
@@ -40,6 +41,7 @@ public final class StandSkinIndexSmokeTest {
 
 	public static void run() {
 		StandSkinOverrides.register(PROVIDER, 1000, stand -> {
+			providerCalls++;
 			if (nestedIndex != null) {
 				StandSkinIndex index = nestedIndex;
 				nestedIndex = null;
@@ -79,8 +81,12 @@ public final class StandSkinIndexSmokeTest {
 		wanted = HIDDEN;
 		check(index.forEntity(null, STAND, Optional.empty()) == hidden,
 				"the provider's hidden skin did not replace the default skin");
+		int callsBefore = providerCalls;
 		check(index.forEntity(null, STAND, Optional.of(PICKED)) == picked,
 				"the user's own loaded skin did not win over the provider's");
+		check(providerCalls == callsBefore, "the providers were asked although the user's own skin is loaded");
+		check(index.forEntity(null, STAND, Optional.of(id("rotp_test", "absent"))) == hidden
+				&& providerCalls == callsBefore + 1, "a selected skin this client lacks did not ask the providers once");
 		check(index.forEntity(null, STAND, Optional.of(id("rotp_test", "absent"))) == hidden,
 				"a selected skin this client lacks did not leave the choice to the provider");
 		check(index.fromId(STAND, Optional.empty()) == base, "the type lookup asked the providers");
@@ -161,6 +167,31 @@ public final class StandSkinIndexSmokeTest {
 		check(withPart.createdModelsCache.get(part).size() == 1 && withPart.getModel(part, alsoNoModel) == null
 				&& withPart.createdModelsCache.get(part).size() == 2,
 				"a generic model was not cached per model factory");
+
+		// D4C's damage layer writes its renderer's bound factory anew on every draw: the model is baked once all the same
+		LayerConsumer harmLayer = new LayerConsumer();
+		for (int draw = 0; draw < 5; draw++) {
+			harmLayer.draw(withPart, part);
+		}
+		check(harmLayer.bakes == 1, "a factory written anew for every draw baked the model " + harmLayer.bakes + " times");
+		LayerConsumer otherLayer = new LayerConsumer();
+		otherLayer.draw(withPart, part);
+		check(otherLayer.bakes == 0, "a second consumer of the same call site baked its own model again");
+		check(withPart.createdModelsCache.get(part).size() == 3, "the per-draw factory filled the cache with "
+				+ withPart.createdModelsCache.get(part).size() + " entries, not one more");
+	}
+
+	private static final class LayerConsumer {
+		int bakes;
+
+		void draw(StandSkin skin, ResourceLocation part) {
+			skin.getModel(part, this::bake);
+		}
+
+		private net.minecraft.client.model.Model bake(LayerDefinition definition) {
+			bakes++;
+			return null;
+		}
 	}
 
 	private static void aHiddenSkinWithoutADefaultFallsBackSafely() {
