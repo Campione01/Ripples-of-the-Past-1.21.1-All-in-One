@@ -64,6 +64,7 @@ import rotp.core.api.client.render.ScopedPlayerModelVisibilitySmokeTest;
 import rotp.core.api.client.render.ScopedPlayerModelPoseSmokeTest;
 import rotp.core.api.client.animation.AddonPlayerAnimationsSmokeTest;
 import rotp.core.api.client.animation.AddonStandAnimationsSmokeTest;
+import rotp.core.client.entityanim.AddonStandOverrideSmokeTest;
 import rotp.core.client.entityanim.AnimPoseThreadIsolationSmokeTest;
 import rotp.core.client.entityrender.stand.HeldBlockViewClearanceSmokeTest;
 import rotp.core.client.input.KeyPairsToldApartSmokeTest;
@@ -502,6 +503,7 @@ public final class RotpAddonApiSmokeTest {
 		FirstPersonPostArmLayersSmokeTest.run();
 		AddonPlayerAnimationsSmokeTest.run();
 		AddonStandAnimationsSmokeTest.run();
+		AddonStandOverrideSmokeTest.run();
 		ScopedPlayerModelVisibilitySmokeTest.run();
 		PlayerBaseModelVisibilityPoliciesSmokeTest.run();
 		ScopedPlayerModelPoseSmokeTest.run();
