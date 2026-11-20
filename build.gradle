@@ -90,6 +90,12 @@ neoForge {
             systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
         }
 
+        goldExperiencePackedExclusionsGameTestServer {
+            type = 'gameTestServer'
+            gameDirectory = project.layout.buildDirectory.dir('run-gametest-ge-packed-exclusions')
+            systemProperty 'neoforge.enabledGameTestNamespaces', 'rotp_pf12_pack'
+        }
+
         backendConfigGameTestServer {
             type = 'gameTestServer'
             gameDirectory = project.layout.buildDirectory.dir('run-gametest-backend-config')
