@@ -134,6 +134,9 @@ final class LedgerRecordingImpl implements LedgerRecording {
 					break;
 				}
 				if (Objects.equals(earlier.subject(), node.subject()) && key.equals(coalesceKey(earlier))) {
+					if (node.kind().equals(FateKinds.BLOCK_USE) && !BlockUses.sameKind(earlier.payload(), node.payload())) {
+						break;
+					}
 					nodes.remove(index);
 					bytes -= earlier.bytes();
 					node = merge(earlier, node);

@@ -3,6 +3,7 @@ package rotp.core.core;
 import javax.annotation.Nullable;
 
 import rotp.core.api.damage.DefencePiercing;
+import rotp.core.api.fate.FateLedger;
 import rotp.core.api.time.event.RewindAppliedEvent;
 import rotp.core.JojoModConfig;
 import rotp.core.entityattachment.DataEventListeners;
@@ -262,7 +263,9 @@ public class EventHandler {
 			hamon.markCheatDeathConsumed(dead);
 			// 1.16: Joseph fakes a death message and only he hears the giggle (a voice line would be muted by the invisibility)
 			if (hamon.characterIs(ModHamonSkills.CHARACTER_JOSEPH.get()) && dead instanceof ServerPlayer joseph) {
-				sendMemeDeathMessage(joseph, event.getSource().getLocalizedDeathMessage(dead));
+				if (!FateLedger.isFate(event.getSource())) {
+					sendMemeDeathMessage(joseph, event.getSource().getLocalizedDeathMessage(dead));
+				}
 				sendSoundToOnePlayer(joseph, ModSoundEvents.JOSEPH_GIGGLE, SoundSource.PLAYERS, 1.0F, 1.0F);
 			}
 		});

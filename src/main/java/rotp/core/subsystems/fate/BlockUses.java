@@ -39,6 +39,7 @@ import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.AnvilBlock;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.CakeBlock;
@@ -46,6 +47,7 @@ import net.minecraft.world.level.block.ChestBlock;
 import net.minecraft.world.level.block.ComposterBlock;
 import net.minecraft.world.level.block.RespawnAnchorBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.entity.JukeboxBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.Property;
 
@@ -185,6 +187,11 @@ final class BlockUses {
 		final BlockPos pos;
 		private BlockState state;
 		@Nullable private ItemStack[] slots;
+		@Nullable private BlockState cakeBefore;
+		@Nullable private BlockState cakeAfter;
+		private int cakeBites;
+		private boolean composterEmptied;
+		boolean jukeboxEjection;
 		/** What he held in the hands he used it with: a use that takes its cost takes it from these. */
 		private final List<ItemStack> held = new ArrayList<>(2);
 
@@ -203,6 +210,46 @@ final class BlockUses {
 			return dimension.equals(other.dimension) && pos.equals(other.pos);
 		}
 
+		boolean hasContainer() {
+			return slots != null;
+		}
+
+		@Nullable
+		Place beforeContainerClick(ServerLevel level) {
+			if (!hasContainer() || !level.dimension().equals(dimension) || !level.isLoaded(pos)
+					|| !level.getBlockState(pos).is(state.getBlock())) {
+				return null;
+			}
+			Place snapshot = of(level, pos);
+			return snapshot.hasContainer() ? snapshot : null;
+		}
+
+		boolean station() {
+			return BlockUses.station(state);
+		}
+
+		@Nullable
+		BlockState stateNow(MinecraftServer server) {
+			ServerLevel level = server.getLevel(dimension);
+			return level != null && level.isLoaded(pos) ? level.getBlockState(pos) : null;
+		}
+
+		void blockGameEvent(BlockState now, boolean eat) {
+			Family family = family(now);
+			if (eat && family == Family.CAKE) {
+				if (cakeBefore == null) {
+					cakeBefore = now;
+				}
+				int bites = progress(Family.CAKE, now) + 1;
+				cakeAfter = bites > CakeBlock.MAX_BITES ? Blocks.AIR.defaultBlockState()
+						: Blocks.CAKE.defaultBlockState().setValue(CakeBlock.BITES, bites);
+				cakeBites++;
+			}
+			else if (!eat && family == Family.COMPOSTER && now.getValue(ComposterBlock.LEVEL) == 0) {
+				composterEmptied = true;
+			}
+		}
+
 		void hold(ItemStack stack) {
 			if (!stack.isEmpty()) {
 				held.add(stack.copyWithCount(1));
@@ -212,6 +259,11 @@ final class BlockUses {
 		/** How it stands now, for the next look; what he held went with the click. */
 		void again(MinecraftServer server) {
 			held.clear();
+			cakeBefore = null;
+			cakeAfter = null;
+			cakeBites = 0;
+			composterEmptied = false;
+			jukeboxEjection = false;
 			ServerLevel level = server.getLevel(dimension);
 			if (level != null && level.isLoaded(pos)) {
 				take(level);
@@ -251,18 +303,37 @@ final class BlockUses {
 		BlockState state = level.getBlockState(place.pos);
 		CompoundTag payload = new CompoundTag();
 		Family family = family(place.state);
-		if (family != null && !state.equals(place.state) && belongs(family, state)) {
-			payload.put("From", NbtUtils.writeBlockState(place.state));
-			payload.put("To", NbtUtils.writeBlockState(state));
+		if (place.cakeBefore != null && place.cakeAfter != null) {
+			writeStates(payload, place.cakeBefore, place.cakeAfter);
+			payload.putInt("Bites", place.cakeBites);
 		}
-		if (place.slots != null && before != null) {
+		else if (family != null && family != Family.ANVIL && !state.equals(place.state) && belongs(family, state)
+				&& (family != Family.CAKE || state.is(BlockTags.CANDLE_CAKES))) {
+			writeStates(payload, place.state, state);
+			if (family == Family.COMPOSTER && place.composterEmptied && place.state.getValue(ComposterBlock.LEVEL) == 8
+					&& state.getValue(ComposterBlock.LEVEL) > 0) {
+				BlockState empty = state.setValue(ComposterBlock.LEVEL, 0);
+				ListTag steps = new ListTag();
+				steps.add(states(place.state, empty));
+				steps.add(states(empty, state));
+				payload.put("Steps", steps);
+			}
+		}
+		if (place.slots != null && (before != null || place.jukeboxEjection)) {
 			Container container = containerAt(level, place.pos, state);
 			if (container != null && container.getContainerSize() == place.slots.length) {
 				ListTag moves = new ListTag();
 				for (int slot = 0; slot < place.slots.length; slot++) {
 					ItemStack was = place.slots[slot];
 					ItemStack is = container.getItem(slot);
-					if (ItemStack.matches(was, is)) {
+					if (click && place.jukeboxEjection && container instanceof JukeboxBlockEntity
+							&& !was.isEmpty() && is.isEmpty()) {
+						CompoundTag ejection = move(slot, was, -was.getCount(), registries);
+						ejection.putBoolean("Eject", true);
+						moves.add(ejection);
+						continue;
+					}
+					if (before == null || ItemStack.matches(was, is)) {
 						continue;
 					}
 					if (!was.isEmpty() && !is.isEmpty() && ItemStack.isSameItemSameComponents(was, is)) {
@@ -304,7 +375,22 @@ final class BlockUses {
 		}
 		if (!crafts.isEmpty()) {
 			ListTag list = new ListTag();
-			list.addAll(crafts);
+			for (int index = 0; index < crafts.size(); index++) {
+				CompoundTag craft = crafts.get(index);
+				if (craft.contains("AnvilFrom")) {
+					HolderLookup.RegistryLookup<Block> blocks = BuiltInRegistries.BLOCK.asLookup();
+					BlockState from = NbtUtils.readBlockState(blocks, craft.getCompound("AnvilFrom"));
+					BlockState to = index + 1 < crafts.size() && crafts.get(index + 1).contains("AnvilFrom")
+							? NbtUtils.readBlockState(blocks, crafts.get(index + 1).getCompound("AnvilFrom")) : state;
+					if (belongs(Family.ANVIL, to) && progress(Family.ANVIL, to) == progress(Family.ANVIL, from) + 1) {
+						craft.put("AnvilTo", NbtUtils.writeBlockState(to));
+					}
+					else {
+						craft.remove("AnvilFrom");
+					}
+				}
+				list.add(craft);
+			}
 			payload.put("Crafts", list);
 		}
 		if (payload.isEmpty()) {
@@ -316,6 +402,17 @@ final class BlockUses {
 		payload.putInt("Z", place.pos.getZ());
 		payload.putString("Block", BuiltInRegistries.BLOCK.getKey(place.state.getBlock()).toString());
 		return payload;
+	}
+
+	private static void writeStates(CompoundTag payload, BlockState from, BlockState to) {
+		payload.put("From", NbtUtils.writeBlockState(from));
+		payload.put("To", NbtUtils.writeBlockState(to));
+	}
+
+	private static CompoundTag states(BlockState from, BlockState to) {
+		CompoundTag step = new CompoundTag();
+		writeStates(step, from, to);
+		return step;
 	}
 
 	// a slot's change of an item, as far as his own opposite change of that item accounts for it: the rest is the
@@ -331,11 +428,15 @@ final class BlockUses {
 		}
 		// his count before is moved by what the container accounts for: less for what went in, more for what came out
 		before.addTo(key, -count);
+		moves.add(move(slot, item, count, registries));
+	}
+
+	private static CompoundTag move(int slot, ItemStack item, int count, HolderLookup.Provider registries) {
 		CompoundTag move = new CompoundTag();
 		move.putInt("Slot", slot);
 		move.put("Item", item.copyWithCount(1).save(registries));
 		move.putInt("Count", count);
-		moves.add(move);
+		return move;
 	}
 
 	/** Two uses of one place within the coalescing window: the first state before, the last after, moves summed. */
@@ -347,7 +448,26 @@ final class BlockUses {
 				merged.put("To", earlier.getCompound("To").copy());
 			}
 		}
-		putSummed(merged, "Moves", earlier, later, true);
+		if (earlier.contains("Steps") || later.contains("Steps")
+				|| (earlier.contains("To") && later.contains("To") && (composterReset(earlier) || composterReset(later)))) {
+			ListTag steps = new ListTag();
+			addSteps(steps, earlier);
+			addSteps(steps, later);
+			merged.put("Steps", steps);
+		}
+		if (earlier.contains("Bites") || later.contains("Bites")) {
+			merged.putInt("Bites", earlier.getInt("Bites") + later.getInt("Bites"));
+		}
+		if (merged.getString("Block").equals("minecraft:jukebox")) {
+			ListTag moves = earlier.getList("Moves", Tag.TAG_COMPOUND).copy();
+			moves.addAll(later.getList("Moves", Tag.TAG_COMPOUND).copy());
+			if (!moves.isEmpty()) {
+				merged.put("Moves", moves);
+			}
+		}
+		else {
+			putSummed(merged, "Moves", earlier, later, true);
+		}
 		putSummed(merged, "Took", earlier, later, false);
 		// each use of a station is its own: they come again one after the other
 		ListTag crafts = earlier.getList("Crafts", Tag.TAG_COMPOUND).copy();
@@ -357,6 +477,24 @@ final class BlockUses {
 			merged.put("Crafts", crafts);
 		}
 		return merged;
+	}
+
+	private static boolean composterReset(CompoundTag payload) {
+		return payload.getString("Block").equals("minecraft:composter")
+				&& payload.getCompound("From").getCompound("Properties").getString("level").equals("8")
+				&& payload.getCompound("To").getCompound("Properties").getString("level").equals("0");
+	}
+
+	private static void addSteps(ListTag steps, CompoundTag use) {
+		if (use.contains("Steps")) {
+			steps.addAll(use.getList("Steps", Tag.TAG_COMPOUND).copy());
+		}
+		else if (use.contains("To")) {
+			CompoundTag step = new CompoundTag();
+			step.put("From", use.getCompound("From").copy());
+			step.put("To", use.getCompound("To").copy());
+			steps.add(step);
+		}
 	}
 
 	private static void putSummed(CompoundTag merged, String key, CompoundTag earlier, CompoundTag later, boolean bySlot) {
@@ -422,8 +560,23 @@ final class BlockUses {
 			int done = 0;
 			for (int index = 0; index < crafts.size(); index++) {
 				CompoundTag craft = crafts.getCompound(index);
-				if (craftAgain(player, craft)) {
+				BlockState station = level.getBlockState(pos);
+				if (!sameKind(recorded.get(), station)) {
+					skip(player, payload, "the station is no longer there");
+				}
+				else if (craftAgain(player, craft)) {
 					done++;
+					if (craft.contains("AnvilTo")) {
+						wearAnvil(player, level, pos, station, craft);
+					}
+					else if (!payload.contains("To")) {
+						if (station.is(Blocks.ENCHANTING_TABLE)) {
+							level.playSound(null, pos, SoundEvents.ENCHANTMENT_TABLE_USE, SoundSource.BLOCKS, 1.0F, 1.0F);
+						}
+						else {
+							level.levelEvent(1030, pos, 0);
+						}
+					}
 				}
 				else {
 					skip(player, payload, "he no longer has the " + craft.getCompound("Input").getString("id")
@@ -433,19 +586,15 @@ final class BlockUses {
 			if (done == 0) {
 				return false;
 			}
-			if (!payload.contains("To")) {
-				if (now.is(Blocks.ENCHANTING_TABLE)) {
-					level.playSound(null, pos, SoundEvents.ENCHANTMENT_TABLE_USE, SoundSource.BLOCKS, 1.0F, 1.0F);
-				}
-				else {
-					level.levelEvent(1030, pos, 0);
-				}
+		}
+		if (payload.contains("Steps")) {
+			ListTag steps = payload.getList("Steps", Tag.TAG_COMPOUND);
+			for (int index = 0; index < steps.size(); index++) {
+				applyState(player, level, pos, steps.getCompound(index));
 			}
 		}
-		if (payload.contains("To")) {
-			HolderLookup.RegistryLookup<Block> blocks = BuiltInRegistries.BLOCK.asLookup();
-			state(player, level, pos, now, NbtUtils.readBlockState(blocks, payload.getCompound("From")),
-					NbtUtils.readBlockState(blocks, payload.getCompound("To")));
+		else if (payload.contains("To")) {
+			applyState(player, level, pos, payload);
 		}
 		if (payload.contains("Moves")) {
 			moveAgain(player, level, pos, payload);
@@ -456,6 +605,20 @@ final class BlockUses {
 		return true;
 	}
 
+	private static void applyState(ServerPlayer player, ServerLevel level, BlockPos pos, CompoundTag step) {
+		HolderLookup.RegistryLookup<Block> blocks = BuiltInRegistries.BLOCK.asLookup();
+		state(player, level, pos, level.getBlockState(pos), NbtUtils.readBlockState(blocks, step.getCompound("From")),
+				NbtUtils.readBlockState(blocks, step.getCompound("To")), step.contains("Bites") ? step.getInt("Bites") : -1);
+	}
+
+	private static void wearAnvil(ServerPlayer player, ServerLevel level, BlockPos pos, BlockState now, CompoundTag craft) {
+		BlockState target = NbtUtils.readBlockState(BuiltInRegistries.BLOCK.asLookup(), craft.getCompound("AnvilTo"));
+		if (progress(Family.ANVIL, now) < progress(Family.ANVIL, target)) {
+			BlockState next = AnvilBlock.damage(now);
+			state(player, level, pos, now, now, next != null ? next : Blocks.AIR.defaultBlockState(), -1);
+		}
+	}
+
 	private static void skip(ServerPlayer player, CompoundTag payload, String why) {
 		LOGGER.info("Fate ledger: {}'s use of {} at {} {} {} in {} is skipped: {}", player.getGameProfile().getName(),
 				payload.getString("Block"), payload.getInt("X"), payload.getInt("Y"), payload.getInt("Z"),
@@ -463,6 +626,17 @@ final class BlockUses {
 	}
 
 	// the same block, or one of the same family: any anvil for an anvil, a cake or a candle cake for a cake
+	static boolean sameKind(CompoundTag first, CompoundTag second) {
+		ResourceLocation firstId = ResourceLocation.tryParse(first.getString("Block"));
+		ResourceLocation secondId = ResourceLocation.tryParse(second.getString("Block"));
+		if (firstId == null || secondId == null) {
+			return false;
+		}
+		Optional<Block> left = BuiltInRegistries.BLOCK.getOptional(firstId);
+		Optional<Block> right = BuiltInRegistries.BLOCK.getOptional(secondId);
+		return left.isPresent() && right.isPresent() && sameKind(left.get(), right.get().defaultBlockState());
+	}
+
 	private static boolean sameKind(Block recorded, BlockState now) {
 		Family family = family(recorded.defaultBlockState());
 		return family != null ? family(now) == family : now.is(recorded);
@@ -470,9 +644,9 @@ final class BlockUses {
 
 	// forward only: an anvil is never repaired, a cake never grows back, a level or a charge never drops
 	private static void state(ServerPlayer player, ServerLevel level, BlockPos pos, BlockState now, BlockState from,
-			BlockState to) {
+			BlockState to, int bites) {
 		Family family = family(from);
-		if (family == null || !belongs(family, to)) {
+		if (family == null || family(now) != family || !belongs(family, to)) {
 			return;
 		}
 		int was = progress(family, from);
@@ -508,7 +682,7 @@ final class BlockUses {
 					Block.dropResources(now, level, pos);
 				}
 				// only the bites of his own use, and not one the cake had lost already
-				for (int bite = Math.min(goal - here, goal - was); bite > 0; bite--) {
+				for (int bite = Math.min(goal - here, bites >= 0 ? bites : goal - was); bite > 0; bite--) {
 					player.getFoodData().eat(BITE_NUTRITION, BITE_SATURATION);
 				}
 			}
@@ -550,11 +724,16 @@ final class BlockUses {
 			if (item.isEmpty() || count == 0) {
 				continue;
 			}
-			if (count < 0) {
+			if (move.getBoolean("Eject") && container instanceof JukeboxBlockEntity jukebox) {
+				if (PlayerLook.sameIgnoringWear(jukebox.getTheItem(), item)) {
+					jukebox.popOutTheItem();
+				}
+			}
+			else if (count < 0) {
 				outOf(container, slot, item, -count, inventory);
 			}
 			else {
-				into(container, slot, item, count, inventory);
+				into(container, slot, item, count, player);
 			}
 		}
 		container.setChanged();
@@ -581,10 +760,10 @@ final class BlockUses {
 		}
 	}
 
-	private static void into(Container container, int slot, ItemStack item, int wanted, Inventory inventory) {
+	private static void into(Container container, int slot, ItemStack item, int wanted, ServerPlayer player) {
 		int left = wanted;
-		for (int index = 0; index < inventory.getContainerSize() && left > 0; index++) {
-			ItemStack his = inventory.getItem(index);
+		for (int index = 0, size = PlayerLook.heldSize(player); index < size && left > 0; index++) {
+			ItemStack his = PlayerLook.heldAt(player, index);
 			if (!PlayerLook.sameIgnoringWear(his, item)) {
 				continue;
 			}
@@ -593,7 +772,7 @@ final class BlockUses {
 				// no room for it: the rest stays with him
 				return;
 			}
-			his.shrink(put);
+			PlayerLook.setHeldAt(player, index, his.copyWithCount(his.getCount() - put));
 			left -= put;
 		}
 	}
@@ -607,8 +786,7 @@ final class BlockUses {
 					continue;
 				}
 				ItemStack there = container.getItem(index);
-				if ((pass == 1 && there.isEmpty()) || (pass == 2 && !there.isEmpty())
-						|| !container.canPlaceItem(index, stack)) {
+				if ((pass == 1 && there.isEmpty()) || (pass == 2 && !there.isEmpty())) {
 					continue;
 				}
 				int room;
@@ -622,7 +800,7 @@ final class BlockUses {
 					continue;
 				}
 				int put = Math.min(left, room);
-				if (put <= 0) {
+				if (put <= 0 || !container.canPlaceItem(index, stack.copyWithCount(put))) {
 					continue;
 				}
 				container.setItem(index, there.isEmpty() ? stack.copyWithCount(put) : there.copyWithCount(there.getCount() + put));
@@ -639,14 +817,14 @@ final class BlockUses {
 			ItemStack recorded = ItemStack.parseOptional(player.registryAccess(), took.getCompound(entry).getCompound("Item"));
 			int left = took.getCompound(entry).getInt("Count");
 			for (int pass = 0; pass < 2 && left > 0 && !recorded.isEmpty(); pass++) {
-				for (int index = 0; index < inventory.getContainerSize() && left > 0; index++) {
-					ItemStack stack = inventory.getItem(index);
+				for (int index = 0, size = PlayerLook.heldSize(player); index < size && left > 0; index++) {
+					ItemStack stack = PlayerLook.heldAt(player, index);
 					boolean matches = pass == 0 ? PlayerLook.sameIgnoringWear(stack, recorded) : stack.is(recorded.getItem());
 					if (stack.isEmpty() || !matches) {
 						continue;
 					}
 					int take = Math.min(left, stack.getCount());
-					stack.shrink(take);
+					PlayerLook.setHeldAt(player, index, stack.copyWithCount(stack.getCount() - take));
 					left -= take;
 				}
 			}
@@ -671,8 +849,9 @@ final class BlockUses {
 		}
 		int have = 0;
 		int first = -1;
-		for (int index = 0; index < inventory.getContainerSize(); index++) {
-			ItemStack stack = inventory.getItem(index);
+		int size = PlayerLook.heldSize(player);
+		for (int index = 0; index < size; index++) {
+			ItemStack stack = PlayerLook.heldAt(player, index);
 			if (PlayerLook.sameIgnoringWear(stack, input)) {
 				have += stack.getCount();
 				first = first < 0 ? index : first;
@@ -681,39 +860,39 @@ final class BlockUses {
 		if (have < input.getCount()) {
 			return false;
 		}
-		ItemStack his = inventory.getItem(first);
+		ItemStack his = PlayerLook.heldAt(player, first);
 		if (result.is(his.getItem()) && result.isDamageableItem() && his.isDamageableItem()) {
 			// his item's own wear, moved by what the use did to the wear then (a repair lowers it, an enchant leaves it)
 			int change = result.getDamageValue() - input.getDamageValue();
 			result.setDamageValue(Math.max(0, Math.min(result.getMaxDamage() - 1, his.getDamageValue() + change)));
 		}
 		int left = input.getCount();
-		for (int index = first; index < inventory.getContainerSize() && left > 0; index++) {
-			ItemStack stack = inventory.getItem(index);
+		for (int index = first; index < size && left > 0; index++) {
+			ItemStack stack = PlayerLook.heldAt(player, index);
 			if (PlayerLook.sameIgnoringWear(stack, input)) {
 				int take = Math.min(left, stack.getCount());
-				stack.shrink(take);
+				PlayerLook.setHeldAt(player, index, stack.copyWithCount(stack.getCount() - take));
 				left -= take;
 			}
 		}
-		if (inventory.getItem(first).isEmpty()) {
-			inventory.setItem(first, result);
-		}
-		else {
-			inventory.placeItemBackInInventory(result);
-		}
-		// the material of the same data only: the result itself may be of its kind (two swords made one)
+		// Take material before placing the result, which may itself match the material.
 		if (craft.contains("Material")) {
 			ItemStack material = ItemStack.parseOptional(registries, craft.getCompound("Material"));
 			int wanted = craft.getInt("MaterialCount");
-			for (int index = 0; index < inventory.getContainerSize() && wanted > 0 && !material.isEmpty(); index++) {
-				ItemStack stack = inventory.getItem(index);
+			for (int index = 0; index < size && wanted > 0 && !material.isEmpty(); index++) {
+				ItemStack stack = PlayerLook.heldAt(player, index);
 				if (PlayerLook.sameIgnoringWear(stack, material)) {
 					int take = Math.min(wanted, stack.getCount());
-					stack.shrink(take);
+					PlayerLook.setHeldAt(player, index, stack.copyWithCount(stack.getCount() - take));
 					wanted -= take;
 				}
 			}
+		}
+		if (PlayerLook.heldAt(player, first).isEmpty()) {
+			PlayerLook.setHeldAt(player, first, result);
+		}
+		else {
+			inventory.placeItemBackInInventory(result);
 		}
 		int levels = Math.min(craft.getInt("Levels"), player.experienceLevel);
 		if (levels > 0) {
