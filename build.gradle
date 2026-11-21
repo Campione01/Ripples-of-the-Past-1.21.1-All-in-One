@@ -267,6 +267,17 @@ tasks.withType(Jar).configureEach {
     }
 }
 
+tasks.register('gameTestChunkMarginSmokeTest', JavaExec) {
+    group = 'verification'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.gametest.GameTestChunkMarginSmokeTest'
+}
+
+tasks.named('check') {
+    dependsOn tasks.named('gameTestChunkMarginSmokeTest')
+}
+
 tasks.register('clientSettingsSmokeTest', JavaExec) {
     group = 'verification'
     description = 'Runs focused client settings load smoke tests.'

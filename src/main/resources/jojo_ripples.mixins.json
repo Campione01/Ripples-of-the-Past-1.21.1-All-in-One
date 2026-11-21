@@ -142,7 +142,8 @@
 	
 	"EntityMixinSuperclass",
 	
-	"gametest.StructureUtilsMixin",
+	"gametest.GameTestRegistryMixin",
+	"gametest.GameTestRunnerMixin",
 	"gametest.GameTestInfoMixin",
 	
 	"debughelper.CodecErrorMessageMixin",

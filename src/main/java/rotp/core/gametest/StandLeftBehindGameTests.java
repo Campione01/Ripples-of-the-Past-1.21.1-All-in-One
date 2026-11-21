@@ -54,6 +54,7 @@ public final class StandLeftBehindGameTests {
 
 	private StandLeftBehindGameTests() {}
 
+	@NoGameTestChunkMargin
 	@GameTest(template = "empty", timeoutTicks = 400, batch = "stand_left_behind_far_teleport")
 	public static void aStandLeftBehindByAFarTeleportComesAlongAndItsKeyAnswers(GameTestHelper helper) {
 		Scene scene = new Scene(helper, "star_platinum", new Vec3(0.0D, 0.0D, 1600.0D));
@@ -68,6 +69,7 @@ public final class StandLeftBehindGameTests {
 		});
 	}
 
+	@NoGameTestChunkMargin
 	@GameTest(template = "empty", timeoutTicks = 60, batch = "stand_left_behind_set_unloaded")
 	public static void aStandSetIntoAChunkNothingLoadsComesAlongAndItsKeyAnswers(GameTestHelper helper) {
 		Scene scene = new Scene(helper, "star_platinum", new Vec3(0.0D, 0.0D, 598.0D), false);
@@ -126,6 +128,7 @@ public final class StandLeftBehindGameTests {
 		helper.succeed();
 	}
 
+	@NoGameTestChunkMargin
 	@GameTest(template = "empty", timeoutTicks = 400, batch = "stand_left_behind_manual_in_range")
 	public static void aManuallyControlledStandWithinItsRangeStaysWhereItIs(GameTestHelper helper) {
 		Scene scene = new Scene(helper, "hierophant_green", new Vec3(1600.0D, 0.0D, 0.0D));
@@ -160,6 +163,7 @@ public final class StandLeftBehindGameTests {
 	 * placed it back into it. The scene holds one chunk off the test grid, where the framework's margin does not reach, and
 	 * stands the user 0.2 blocks inside its north edge, facing south.
 	 */
+	@NoGameTestChunkMargin
 	@GameTest(template = "empty", timeoutTicks = 100, batch = "stand_left_behind_chunk_edge")
 	public static void aStandSummonedAtTheEdgeOfTheTickingAreaStandsInATickingChunkAndItsKeyAnswers(GameTestHelper helper) {
 		BlockPos cell = GameTestChunkTickets.offGridCell(helper, EDGE_LANE);
@@ -227,7 +231,12 @@ public final class StandLeftBehindGameTests {
 		}
 
 		Scene(GameTestHelper helper, String standId, Vec3 offset, boolean forceFar) {
-			this(helper, standId, helper.absoluteVec(new Vec3(1.5D, 3.0D, 1.5D)), offset, forceFar);
+			this(helper, standId, homePosition(helper), offset, forceFar);
+		}
+
+		private static Vec3 homePosition(GameTestHelper helper) {
+			BlockPos cell = helper.absolutePos(BlockPos.ZERO);
+			return Vec3.atBottomCenterOf(new ChunkPos(cell).getMiddleBlockPosition(cell.getY() + 3));
 		}
 
 		Scene(GameTestHelper helper, String standId, Vec3 origin, Vec3 offset, boolean forceFar) {

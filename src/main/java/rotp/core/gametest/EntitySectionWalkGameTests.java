@@ -28,6 +28,7 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 public final class EntitySectionWalkGameTests {
 	private EntitySectionWalkGameTests() {}
 
+	@NoGameTestChunkMargin
 	@GameTest(template = "empty", timeoutTicks = 300)
 	public static void removingAnEntityInItsLeaveEventWhileItsChunkLosesItsTicketKeepsTheServerUp(GameTestHelper helper) {
 		ServerLevel level = helper.getLevel();

@@ -443,6 +443,7 @@ public final class GoldExperienceLifeformRosterGameTests {
 		helper.succeed();
 	}
 
+	@NoGameTestChunkMargin
 	@GameTest(template = "empty", batch = BATCH)
 	public static void goldExperienceLifeformSentIntoAnUnloadedChunkOfAnotherDimensionShowsWhereItWent(GameTestHelper helper) {
 		Scene scene = new Scene(helper);

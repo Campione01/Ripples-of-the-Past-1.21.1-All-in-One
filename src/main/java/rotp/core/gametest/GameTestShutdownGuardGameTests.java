@@ -26,6 +26,7 @@ public final class GameTestShutdownGuardGameTests {
 	private GameTestShutdownGuardGameTests() {}
 
 	// a batch of its own: settling runs every chunk task of the level at once, which no other test should feel
+	@NoGameTestChunkMargin
 	@GameTest(template = "empty", batch = "gametest_shutdown_guard")
 	public static void settleFinishesChunkGenerationThatWaitsForTheServerThread(GameTestHelper helper) {
 		ServerLevel level = helper.getLevel();

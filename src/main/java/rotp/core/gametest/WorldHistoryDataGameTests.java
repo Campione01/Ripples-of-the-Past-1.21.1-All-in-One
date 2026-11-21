@@ -339,6 +339,7 @@ public final class WorldHistoryDataGameTests {
 
 	// A chunk that is not loaded at the rewind gets a patch that is saved with the world and applied when the chunk
 	// loads; an entity stored with it in a later state is replaced, and its stale copy does not come back.
+	@NoGameTestChunkMargin
 	@GameTest(template = "empty", timeoutTicks = 600, batch = BATCH + "unloaded")
 	public static void anUnloadedChunkIsPatchedWhenItLoads(GameTestHelper helper) {
 		WorldHistoryScene scene = new WorldHistoryScene(helper);
@@ -420,6 +421,7 @@ public final class WorldHistoryDataGameTests {
 	// A server restart between a committed rewind and the day a patched chunk loads: the store is saved with the world
 	// and read again when its level comes up. What was read still does all of it: the patch, the stale copy that must
 	// not come back, and the offline player's data.
+	@NoGameTestChunkMargin
 	@GameTest(template = "empty", timeoutTicks = 600, batch = BATCH + "pending_restart")
 	public static void whatWaitsInThePendingStoreIsReadAgainAndStillApplied(GameTestHelper helper) {
 		WorldHistoryScene scene = new WorldHistoryScene(helper);
@@ -513,6 +515,7 @@ public final class WorldHistoryDataGameTests {
 	// Over its cap the pending store loads the chunk whose patch has waited longest, which applies it. A patch whose
 	// chunk is loaded is applied already and only waits for that chunk's save: it is passed over, so the next call
 	// loads the next oldest.
+	@NoGameTestChunkMargin
 	@GameTest(template = "empty", timeoutTicks = 600, batch = BATCH + "pending_relief")
 	public static void overItsCapThePendingStoreLoadsItsOldestPatchedChunks(GameTestHelper helper) {
 		WorldHistoryScene scene = new WorldHistoryScene(helper);
