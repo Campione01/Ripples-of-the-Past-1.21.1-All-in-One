@@ -448,6 +448,14 @@ tasks.register('timeStopBehaviorPolicySmokeTest', JavaExec) {
             'rotp.core.api.timestop.TimeStopBehaviorPoliciesSmokeTest'
 }
 
+tasks.register('temporalSuspensionSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Runs the time stop and time erase suspension state machine tests.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'rotp.core.api.temporal.TemporalSuspensionSmokeTest'
+}
+
 tasks.register('entitySoftLandingProvidersSmokeTest', JavaExec) {
     group = 'verification'
     description = 'Runs the owner-keyed all-entity soft-landing provider smoke test.'
@@ -731,6 +739,7 @@ tasks.named('check').configure {
     dependsOn tasks.named('clientSettingsSmokeTest')
     dependsOn tasks.named('addonApiSmokeTest')
     dependsOn tasks.named('timeStopBehaviorPolicySmokeTest')
+    dependsOn tasks.named('temporalSuspensionSmokeTest')
     dependsOn tasks.named('entitySoftLandingProvidersSmokeTest')
     dependsOn tasks.named('networkPayloadSafetySmokeTest')
     dependsOn tasks.named('addonRuntimeCompatibilityGuardsSmokeTest')

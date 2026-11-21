@@ -25,6 +25,7 @@ public final class CommonConfigEditor {
 	private static final Set<String> SYNCED = Set.of(
 			"keepStandOnDeath", "keepVampirismOnDeath", "keepHamonOnDeath", "dropStandDisc",
 			"skipStandProgression", "resolveLvlPoints", "timeStopRangeChunks", "timeStopChargeSeconds", "standPowerMultiplier",
+			"frozenPlayersCanSee", "maxSuspensions", "tempCancelOpenerTicks", "holdWindowSeconds", "extraCooldownSeconds",
 			"standResistanceMultiplier", "standBodyThroughWalls", "hamonPointsMultiplier",
 			"breathingTrainingMultiplier", "breathingTrainingDeterioration", "breathingHamonStatGap",
 			"hamonEnergyTicksDown", "mixHamonTechniques", "techniqueSkillRequirements", "maxBloodMultiplier",
@@ -165,7 +166,7 @@ public final class CommonConfigEditor {
 		if (kind == Kind.INTEGER) return new Bounds(0, Integer.MAX_VALUE);
 		if (kind == Kind.DECIMAL) {
 			double minimum = switch (key) {
-				case "resolveLvlPoints", "maxBloodMultiplier" -> Double.MIN_VALUE;
+				case "resolveLvlPoints", "maxBloodMultiplier", "holdWindowSeconds" -> Double.MIN_VALUE;
 				default -> 0;
 			};
 			return new Bounds(minimum, Double.MAX_VALUE);

@@ -34,6 +34,7 @@ public class TimeEraseStartEvent extends Event implements ICancellableEvent {
 	private final long gameTime;
 	private final int durationTicks;
 	private final Kind kind;
+	private final boolean swiftReentry;
 
 	/** A full erase ({@link Kind#ERASE}). */
 	public TimeEraseStartEvent(LivingEntity eraser, ServerLevel level, Vec3 position, long gameTime, int durationTicks) {
@@ -42,12 +43,18 @@ public class TimeEraseStartEvent extends Event implements ICancellableEvent {
 
 	public TimeEraseStartEvent(LivingEntity eraser, ServerLevel level, Vec3 position, long gameTime, int durationTicks,
 			Kind kind) {
+		this(eraser, level, position, gameTime, durationTicks, kind, false);
+	}
+
+	public TimeEraseStartEvent(LivingEntity eraser, ServerLevel level, Vec3 position, long gameTime, int durationTicks,
+			Kind kind, boolean swiftReentry) {
 		this.eraser = eraser;
 		this.level = level;
 		this.position = position;
 		this.gameTime = gameTime;
 		this.durationTicks = durationTicks;
 		this.kind = Objects.requireNonNull(kind, "kind");
+		this.swiftReentry = swiftReentry;
 	}
 
 	/** Posts the event for a full erase starting now where the eraser stands; whether the erase may start. */
@@ -57,11 +64,15 @@ public class TimeEraseStartEvent extends Event implements ICancellableEvent {
 
 	/** Posts the event for an erase of this kind starting now where the eraser stands; whether it may start. */
 	public static boolean post(LivingEntity eraser, int durationTicks, Kind kind) {
+		return post(eraser, durationTicks, kind, false);
+	}
+
+	public static boolean post(LivingEntity eraser, int durationTicks, Kind kind, boolean swiftReentry) {
 		if (!(eraser.level() instanceof ServerLevel level)) {
 			return true;
 		}
 		return !NeoForge.EVENT_BUS.post(new TimeEraseStartEvent(eraser, level, eraser.position(),
-				level.getGameTime(), durationTicks, kind)).isCanceled();
+				level.getGameTime(), durationTicks, kind, swiftReentry)).isCanceled();
 	}
 
 	/** Who erases time. */
@@ -91,5 +102,9 @@ public class TimeEraseStartEvent extends Event implements ICancellableEvent {
 	/** A full erase or a step. */
 	public Kind getKind() {
 		return kind;
+	}
+
+	public boolean isSwiftReentry() {
+		return swiftReentry;
 	}
 }

@@ -350,7 +350,10 @@ public final class OwnAbilityPressDuringTask116GameTests {
 	@GameTest(template = "empty", timeoutTicks = 20)
 	public static void aClickHoldKeyTakesTheOwnPressRefusalAtItsPressAsIn116(GameTestHelper helper) {
 		String handler = squashedSource(helper, "client/input/InputHandler.java");
-		String input = block(helper, handler, handler.indexOf("publicbooleaninput(ClientKeykey,intinputType,intmodifiers){"));
+		String directInput = block(helper, handler, handler.indexOf("publicbooleaninput(ClientKeykey,intinputType,intmodifiers){"));
+		helper.assertTrue(directInput.equals("{returninput(key,inputType,modifiers,true);}"),
+				"the direct key entry must delegate to the fresh-input path: " + directInput);
+		String input = block(helper, handler, handler.indexOf("privatebooleaninput(ClientKeykey,intinputType,intmodifiers,booleanfreshDown){"));
 		int ambiguous = input.indexOf("if(ambiguity>=2){");
 		int holdAnswer = input.indexOf("booleanholdRefusedAtPress=heldAbility!=null&&AvailableAbilities.refusesOwnPressOfReleasedAction("
 				+ "ClientPowerCache.getPower(heldAbility.baseAbility.abilityId.powerClass()),heldAbility.curActiveAbility);", ambiguous);

@@ -212,6 +212,11 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 		StandType oldStand = getPowerType();
 		boolean standChanged = newStandInstance.map(newStand -> oldStand != newStand.getStandType())
 				.orElseGet(() -> oldStand != null);
+		if (standChanged && oldStand != null && user instanceof ServerPlayer player) {
+			net.neoforged.neoforge.common.NeoForge.EVENT_BUS.post(
+					new rotp.core.api.temporal.TemporalSuspensionInvalidationEvent(player,
+							rotp.core.api.temporal.TemporalSuspensionInvalidationEvent.Reason.STAND_CHANGE));
+		}
 		if (oldStand != null) {
 			oldStand.forceUnsummon(user, this);
 		}

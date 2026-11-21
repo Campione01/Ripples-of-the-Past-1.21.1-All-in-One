@@ -83,7 +83,7 @@ public class TimeResumeAbility extends Ability {
 	private static boolean requestManualResume(Level level, LivingEntity user) {
 		if (!level.isClientSide() && level instanceof ServerLevel serverLevel) {
 			TimeStopState state = serverLevel.getData(ModDataAttachmentTypes.TIME_STOP.get());
-			return state.requestManualResume(user.getId());
+			return !state.hasSuspensionSession(user) && state.requestManualResume(user.getId());
 		}
 		return false;
 	}

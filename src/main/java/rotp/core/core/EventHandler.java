@@ -982,6 +982,9 @@ public class EventHandler {
 	@SubscribeEvent
 	public static void onPlayerClone(PlayerEvent.Clone event) {
 		Player original = event.getOriginal();
+		if (original instanceof ServerPlayer serverPlayer) {
+			endTimeStopSuspension(serverPlayer, serverPlayer.serverLevel());
+		}
 		DataEventListeners data = entityEventListeners(original);
 		if (data != null) {
 			Player newEntity = event.getEntity();
@@ -1005,6 +1008,7 @@ public class EventHandler {
 	@SubscribeEvent
 	public static void onPlayerLoggedOut(PlayerEvent.PlayerLoggedOutEvent event) {
 		if (event.getEntity() instanceof ServerPlayer player) {
+			endTimeStopSuspension(player, player.serverLevel());
 			JojoModConfig.resetClientSyncedConfig(player);
 			handleTimeStopPlayerLogout(player);
 		}
@@ -1092,6 +1096,17 @@ public class EventHandler {
 			state.resendCurrentStateToPlayer(player);
 			state.reconcileFrozenEntity(player);
 		}
+		else {
+			PacketDistributor.sendToPlayer(player, new rotp.core.network.s2c.TrTimeStopPlayerStatePacket(
+					true, true, false, level.dimension()));
+		}
+	}
+
+	private static void endTimeStopSuspension(ServerPlayer player, ServerLevel level) {
+		var attachmentType = ModDataAttachmentTypes.TIME_STOP.get();
+		if (level.hasData(attachmentType)) {
+			level.getData(attachmentType).endSuspension(player);
+		}
 	}
 
 	private static void clearTimeStopStateFromPreviousLevel(ServerPlayer player, ResourceKey<Level> previousDimension) {
@@ -1105,6 +1120,7 @@ public class EventHandler {
 		}
 		var attachmentType = ModDataAttachmentTypes.TIME_STOP.get();
 		if (previousLevel.hasData(attachmentType)) {
+			endTimeStopSuspension(player, previousLevel);
 			previousLevel.getData(attachmentType).clearActiveInstancesFromPlayer(player);
 		}
 	}

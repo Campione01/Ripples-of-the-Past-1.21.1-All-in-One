@@ -1,0 +1,801 @@
+package rotp.core.gametest;
+
+import java.lang.reflect.Field;
+import java.lang.reflect.Proxy;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import java.util.function.Consumer;
+
+import javax.annotation.Nullable;
+
+import com.mojang.authlib.GameProfile;
+
+import io.netty.buffer.Unpooled;
+import io.netty.channel.embedded.EmbeddedChannel;
+import net.minecraft.core.BlockPos;
+import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestAssertException;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.gametest.framework.GameTestInfo;
+import net.minecraft.gametest.framework.GameTestListener;
+import net.minecraft.gametest.framework.GameTestRunner;
+import net.minecraft.network.Connection;
+import net.minecraft.network.PacketSendListener;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.network.protocol.game.ClientboundBundlePacket;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.network.CommonListenerCookie;
+import net.minecraft.server.network.ServerGamePacketListenerImpl;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.phys.Vec3;
+import net.neoforged.bus.api.EventPriority;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.common.util.FakePlayer;
+import net.neoforged.neoforge.event.PlayLevelSoundEvent;
+import net.neoforged.neoforge.gametest.GameTestHolder;
+import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import net.neoforged.neoforge.network.handling.IPayloadContext;
+import rotp.core.api.power.PowerSkillUnlocks;
+import rotp.core.api.stand.StandAbilityFatigue;
+import rotp.core.api.stand.StandPowerTransitions;
+import rotp.core.api.temporal.TemporalSuspension.Action;
+import rotp.core.api.temporal.TemporalSuspension.Phase;
+import rotp.core.api.temporal.TemporalSuspension.Snapshot;
+import rotp.core.api.timestop.TimeStopLifecycleEvent;
+import rotp.core.core.JojoMod;
+import rotp.core.core.JojoRegistries;
+import rotp.core.impl.stands.theworld.TimeStopAbility;
+import rotp.core.init.ModDataAttachmentTypes;
+import rotp.core.init.ModSoundEvents;
+import rotp.core.init.ModStatusEffects;
+import rotp.core.network.c2s.ClAbilityInputPacket;
+import rotp.core.network.s2c.TrTemporalSuspensionPacket;
+import rotp.core.network.s2c.TrTimeStopInstancePacket;
+import rotp.core.network.s2c.TrTimeStopPlayerStatePacket;
+import rotp.core.powersystem.PowerClass;
+import rotp.core.powersystem.ability.Ability;
+import rotp.core.powersystem.ability.input.AbilityInput.InputEventType;
+import rotp.core.powersystem.entityaction.ActionPhase;
+import rotp.core.powersystem.entityaction.EntityActionInstance;
+import rotp.core.powersystem.entityaction.LivingComponentAction;
+import rotp.core.powersystem.standpower.StandInstance;
+import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.powersystem.standpower.packet.TrStandAbilityCooldownPacket;
+import rotp.core.powersystem.standpower.type.StandType;
+import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
+import rotp.core.subsystems.timestop.TimeStopCooldowns;
+import rotp.core.subsystems.timestop.TimeStopLearning;
+import rotp.core.subsystems.timestop.TimeStopState;
+import rotp.core.subsystems.timestop.TimeStopState.SegmentPresentation;
+
+@GameTestHolder(JojoMod.MOD_ID)
+@PrefixGameTestTemplate(false)
+public final class TimeStopSuspensionGameTests {
+	private static final short KEY = 143;
+	private static final int TRAINED = 90;
+	private static final String TIME_STOP = TimeStopLearning.TIME_STOP;
+	private static final PowerSkillUnlocks.Owner TEST_UNLOCKS =
+			PowerSkillUnlocks.register(JojoMod.resLoc("time_stop_suspension_gametest"));
+
+	private TimeStopSuspensionGameTests() {}
+
+	@GameTest(template = "empty", timeoutTicks = 170, batch = GameTestBatches.TIME_STOP)
+	public static void fullChargeLocksThenTemporarilyCancelsAndSwiftsThroughPackets(GameTestHelper helper) {
+		Scene scene = new Scene(helper, 41);
+		Snapshot opening = scene.fullCharge();
+		int opener = opening.openerTicksRemaining();
+		helper.assertTrue(opening.phase() == Phase.OPENING && opening.normalAction() == Action.TEMP_CANCEL && opener > 1,
+				"A full charge must publish the locked Temporary Cancel opener: " + opening);
+		scene.assertOwnerSnapshot(opening);
+		TimeStopState.Instance initial = scene.requireInstance();
+		TrTimeStopInstancePacket initialPacket = scene.nativeAdd(initial.id());
+		helper.assertTrue(initialPacket.openingVisual() && initialPacket.presentation() == SegmentPresentation.FULL_OPENING,
+				"Full Time Stop must keep its opening ring");
+		helper.assertTrue(scene.soundCount(ModSoundEvents.JOTARO_STAR_PLATINUM_THE_WORLD.value().getLocation().toString()) == 1
+				&& scene.soundCount(ModSoundEvents.STAR_PLATINUM_TIME_STOP.value().getLocation().toString()) == 1,
+				"Full Time Stop lost its start voice or start sound");
+		scene.temporal(Action.TEMP_CANCEL, opening);
+		helper.assertTrue(scene.requireInstance().id() == initial.id(), "A press bypassed the opener lock");
+		helper.runAfterDelay(opener - 1, () -> scene.guarded(() -> {
+			Snapshot lastOpeningTick = scene.requireSnapshot();
+			helper.assertTrue(lastOpeningTick.phase() == Phase.OPENING && lastOpeningTick.openerTicksRemaining() == 1,
+					"The last opener tick is unlocked too early: " + lastOpeningTick);
+			scene.temporal(Action.TEMP_CANCEL, lastOpeningTick);
+			helper.assertTrue(scene.requireInstance().id() == initial.id(), "Temporary Cancel accepted one tick too early");
+		}));
+		helper.runAfterDelay(opener + 7, () -> scene.guarded(() -> {
+			Snapshot active = scene.requireSnapshot();
+			helper.assertTrue(active.phase() == Phase.ACTIVE && active.normalAction() == Action.TEMP_CANCEL
+					&& active.variationAction() != Action.FINAL_CANCEL, "The unlocked slot has the wrong actions: " + active);
+			TimeStopState.Instance before = scene.requireInstance();
+			float staminaBefore = scene.power.getStamina();
+			long voicesBefore = scene.voices();
+			int soundsBefore = scene.sounds.size();
+			long suspendGeneration = scene.temporal(Action.TEMP_CANCEL, active);
+			Snapshot held = scene.requireSnapshot();
+			helper.assertTrue(scene.instance() == null && !scene.user.hasEffect(ModStatusEffects.TIME_STOP)
+					&& !scene.state.isTimeStopped(scene.footprint) && scene.nativeSuspendEnd(initialPacket),
+					"Temporary Cancel must remove the native instance, status, frozen area and viewer instance immediately");
+			helper.assertTrue(held.phase() == Phase.SUSPENDED && held.suspensionsUsed() == 1
+					&& held.normalAction() == Action.SWIFT && held.variationAction() == Action.FINAL_CANCEL
+					&& held.storedDurationTicks() == before.ticksLeft() && held.holdTicksRemaining() == 100,
+					"The first reservation must keep the exact remaining duration and 100-tick hold: " + held);
+			helper.assertTrue(scene.voices() == voicesBefore && scene.sounds.size() > soundsBefore,
+					"Temporary Cancel should dispatch an ending sound without a voice line");
+			scene.assertUnsettled(staminaBefore);
+			scene.assertOwnerSnapshot(held);
+
+			scene.temporal(Action.SWIFT, held, suspendGeneration);
+			scene.temporal(Action.SWIFT, active);
+			scene.temporal(Action.FINAL_CANCEL, held);
+			scene.nativePress(scene.power.getAbility(TimeStopCooldowns.TIME_STOP_BLINK), InputEventType.PRESS_CLICK);
+			helper.assertTrue(scene.instance() == null && scene.requireSnapshot().equals(held),
+					"Duplicate generation, stale revision, unreported Variation or linked Blink changed the saved reservation");
+			scene.assertUnsettled(staminaBefore);
+
+			scene.after(held.holdTicksRemaining() - 1, () -> {
+				Snapshot lastTick = scene.requireSnapshot();
+				helper.assertTrue(lastTick.holdTicksRemaining() == 1 && lastTick.storedDurationTicks() == held.storedDurationTicks(),
+						"Waiting for Swift must leave the saved active duration intact");
+				ChunkPos startedAt = scene.preStarts.getFirst().centerPos();
+				int soundsBeforeSwift = scene.sounds.size();
+				float staminaBeforeSwift = scene.power.getStamina();
+				ChunkPos swiftCenter = scene.swift(lastTick);
+				TimeStopState.Instance swift = scene.requireInstance();
+				Snapshot resumed = scene.requireSnapshot();
+				helper.assertTrue(scene.preStarts.size() == 2 && !swiftCenter.equals(startedAt)
+						&& scene.preStarts.getLast().centerPos().equals(swiftCenter)
+						&& swift.centerPos().equals(swiftCenter) && swift.chunkRange() == before.chunkRange(),
+						"Swift must run PreStart and restore the saved range around the caster's current chunk");
+				helper.assertTrue(swift.ticksLeft() == held.storedDurationTicks() && !swift.isStartupSettling()
+						&& scene.user.hasEffect(ModStatusEffects.TIME_STOP) && scene.state.isTimeStopped(swiftCenter),
+						"Swift must restart the exact saved native state at once");
+				helper.assertTrue(resumed.sessionId() == held.sessionId() && resumed.revision() > held.revision()
+						&& resumed.segmentOrdinal() == held.segmentOrdinal() + 1 && resumed.phase() == Phase.ACTIVE
+						&& resumed.openerTicksRemaining() == 0 && resumed.normalAction() == Action.TEMP_CANCEL,
+						"Swift changes the segment and revision within the existing session: " + resumed);
+				TrTimeStopInstancePacket swiftPacket = scene.nativeAdd(swift.id());
+				helper.assertTrue(!swiftPacket.openingVisual() && swiftPacket.presentation() == SegmentPresentation.SWIFT_STEADY
+						&& swiftPacket.segmentToken() != initialPacket.segmentToken() && scene.sounds.size() == soundsBeforeSwift
+						&& !scene.isCharging(), "Swift emitted an opening ring or sound, or made a held charge");
+				scene.assertUnsettled(staminaBeforeSwift);
+				scene.assertOwnerSnapshot(resumed);
+				helper.succeed();
+			});
+		}));
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 200, batch = GameTestBatches.TIME_STOP)
+	public static void secondSuspensionUsesSecondWindowAndVariationSettlesBothSegments(GameTestHelper helper) {
+		Scene scene = new Scene(helper, 42);
+		int opening = scene.fullCharge().openerTicksRemaining();
+		helper.runAfterDelay(opening + 19, () -> scene.guarded(() -> {
+			TimeStopState.Instance first = scene.requireInstance();
+			scene.temporal(Action.TEMP_CANCEL, scene.requireSnapshot());
+			Snapshot firstHold = scene.requireSnapshot();
+			helper.assertTrue(first.ticksPassed() > 0 && firstHold.holdTicksRemaining() == 100, "Fixture did not enter hold one");
+			scene.swift(firstHold);
+			scene.after(50 - first.ticksPassed(), () -> {
+				TimeStopState.Instance second = scene.requireInstance();
+				scene.temporal(Action.TEMP_CANCEL, scene.requireSnapshot());
+				Snapshot secondHold = scene.requireSnapshot();
+				helper.assertTrue(secondHold.suspensionsUsed() == 2 && secondHold.holdTicksRemaining() == 60
+						&& secondHold.storedDurationTicks() == second.ticksLeft(),
+						"The second hold must use its own 60-tick window and retain exact remaining duration");
+				helper.assertTrue(first.ticksPassed() + second.ticksPassed() == 50 && scene.points() == scene.initialPoints
+						&& scene.power.getAbilityCooldown(TIME_STOP) == 0,
+						"The two active segments must total 50 ticks and stay unsettled on suspension");
+				StandManualInput.setServerVariationKey(scene.user, true);
+				scene.temporal(Action.SWIFT, secondHold);
+				helper.assertTrue(scene.requireSnapshot().equals(secondHold), "Swift ignored the server's reported Variation");
+				int soundsBeforeCancel = scene.sounds.size();
+				scene.temporal(Action.FINAL_CANCEL, secondHold);
+				scene.assertSettled(secondHold, 50, 60);
+				helper.assertTrue(scene.sounds.size() == soundsBeforeCancel,
+						"Final Cancel while suspended replayed the segment's end cues");
+				float settledPoints = scene.points();
+				scene.temporal(Action.FINAL_CANCEL, secondHold);
+				scene.release();
+				scene.assertCooldownSettlement(TIME_STOP, 210);
+				scene.assertCooldownSettlement(TimeStopCooldowns.TIME_STOP_BLINK, 35);
+				helper.assertTrue(scene.points() == settledPoints && scene.snapshot() == null && !scene.isCharging(),
+						"Stale Cancel or input-up repeated settlement or started a new charge");
+				helper.succeed();
+			});
+		}));
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 180, batch = GameTestBatches.TIME_STOP)
+	public static void expiredHoldAndIntentionalRecallSettleWithoutReopening(GameTestHelper helper) {
+		Scene expires = new Scene(helper);
+		Scene recalled = new Scene(helper);
+		Scene vetoed = new Scene(helper, 43);
+		int opening = expires.fullCharge().openerTicksRemaining();
+		recalled.fullCharge();
+		vetoed.fullCharge();
+		expires.after(opening + 12, () -> {
+			int expiredUsed = expires.requireInstance().ticksPassed();
+			int recalledUsed = recalled.requireInstance().ticksPassed();
+			int vetoedUsed = vetoed.requireInstance().ticksPassed();
+			expires.temporal(Action.TEMP_CANCEL, expires.requireSnapshot());
+			recalled.temporal(Action.TEMP_CANCEL, recalled.requireSnapshot());
+			vetoed.temporal(Action.TEMP_CANCEL, vetoed.requireSnapshot());
+			Snapshot expiredHold = expires.requireSnapshot();
+			Snapshot recalledHold = recalled.requireSnapshot();
+			Snapshot vetoedHold = vetoed.requireSnapshot();
+			recalled.type.onUserSummonCommand(recalled.user, recalled.power);
+			recalled.assertSettled(recalledHold, recalledUsed, 30);
+			recalled.temporal(Action.SWIFT, recalledHold);
+			helper.assertTrue(recalled.instance() == null, "Recall allowed an old Swift packet to reopen the stop");
+			vetoed.vetoStart = true;
+			vetoed.swift(vetoedHold);
+			vetoed.assertSettled(vetoedHold, vetoedUsed, 30);
+			helper.assertTrue(vetoed.preStarts.size() == 2, "Swift bypassed the native PreStart veto");
+			expires.after(expiredHold.holdTicksRemaining() - 1, () -> {
+				Snapshot lastTick = expires.requireSnapshot();
+				helper.assertTrue(lastTick.holdTicksRemaining() == 1 && lastTick.storedDurationTicks() == expiredHold.storedDurationTicks(),
+						"The last live hold tick should be usable with an unchanged saved duration");
+				expires.after(1, () -> {
+					expires.temporal(Action.SWIFT, lastTick);
+					helper.assertTrue(expires.instance() == null, "Swift accepted at the expired hold boundary");
+					if (expires.snapshot() == null) {
+						expires.assertSettled(expiredHold, expiredUsed, 30);
+						helper.succeed();
+					}
+					else {
+						expires.after(1, () -> {
+							expires.assertSettled(expiredHold, expiredUsed, 30);
+							helper.succeed();
+						});
+					}
+				});
+			});
+		});
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 120, batch = GameTestBatches.TIME_STOP)
+	public static void twoSwiftSegmentsRestoreOriginalCancelAndItsNativeTail(GameTestHelper helper) {
+		Scene scene = new Scene(helper, 44);
+		int opening = scene.fullCharge().openerTicksRemaining();
+		scene.after(opening + 5, () -> {
+			int firstUsed = scene.requireInstance().ticksPassed();
+			scene.temporal(Action.TEMP_CANCEL, scene.requireSnapshot());
+			scene.swift(scene.requireSnapshot());
+			scene.after(8, () -> {
+				int secondUsed = scene.requireInstance().ticksPassed();
+				scene.temporal(Action.TEMP_CANCEL, scene.requireSnapshot());
+				scene.swift(scene.requireSnapshot());
+				Snapshot active = scene.requireSnapshot();
+				helper.assertTrue(active.suspensionsUsed() == 2 && active.normalAction() == Action.FINAL_CANCEL,
+						"The original Cancel did not return after two suspensions");
+				scene.temporal(Action.TEMP_CANCEL, active);
+				helper.assertTrue(scene.requireSnapshot().equals(active), "A third Temporary Cancel changed the live stop");
+				scene.temporal(Action.FINAL_CANCEL, active);
+				Snapshot ending = scene.requireSnapshot();
+				int tail = TimeStopState.Instance.TIME_RESUME_FIRST_CLICK_TICKS;
+				helper.assertTrue(ending.phase() == Phase.ENDING && scene.requireInstance().ticksLeft() == tail
+						&& scene.power.getAbilityCooldown(TIME_STOP) == 0, "Original Cancel lost its existing eleven-tick tail");
+				scene.after(tail, () -> {
+					scene.assertSettled(ending, firstUsed + secondUsed + tail, 60);
+					helper.succeed();
+				});
+			});
+		});
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 100, batch = GameTestBatches.TIME_STOP)
+	public static void overlappingStoppersKeepVictimFrozenUntilLastCoverLeaves(GameTestHelper helper) {
+		BlockPos location = GameTestChunkTickets.offGridCell(helper, 45).above(2);
+		ChunkPos shared = new ChunkPos(location);
+		new GameTestChunkTickets(helper).holdChunk(shared);
+		Scene first = new Scene(helper);
+		Scene second = new Scene(helper);
+		first.footprint = shared;
+		second.footprint = shared;
+		RecordingPlayer victim = first.addViewer(location);
+		int opening = first.fullCharge().openerTicksRemaining();
+		second.fullCharge();
+		first.assertViewerAwareness(victim, false);
+		first.after(opening + 8, () -> {
+			int otherId = second.requireInstance().id();
+			first.temporal(Action.TEMP_CANCEL, first.requireSnapshot());
+			helper.assertTrue(first.instance() == null && second.requireInstance().id() == otherId
+					&& first.state.isTimeStopped(shared), "Suspending one stopper removed the surviving cover");
+			first.assertViewerAwareness(victim, false);
+			second.temporal(Action.TEMP_CANCEL, second.requireSnapshot());
+			helper.assertTrue(second.instance() == null && !first.state.isTimeStopped(shared),
+					"Final overlap exit left a native frozen area");
+			first.assertViewerAwareness(victim, true);
+			helper.assertTrue(victim.packets.stream().noneMatch(TrTemporalSuspensionPacket.class::isInstance),
+					"A bystander received another player's private hotbar reservation");
+			helper.succeed();
+		});
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 100, batch = GameTestBatches.TIME_STOP)
+	public static void suspendedDeathSettlesOnceAndResolveTuningDoesNotScaleSurcharge(GameTestHelper helper) {
+		Scene dying = new Scene(helper);
+		Scene noCooldown = new Scene(helper);
+		noCooldown.user.getData(ModDataAttachmentTypes.PLAYER_BROADCASTED_SETTINGS.get()).noStandAbilityCooldown = true;
+		int opening = dying.fullCharge().openerTicksRemaining();
+		noCooldown.fullCharge();
+		dying.after(opening + 7, () -> {
+			int used = dying.requireInstance().ticksPassed();
+			int noCooldownUsed = noCooldown.requireInstance().ticksPassed();
+			dying.temporal(Action.TEMP_CANCEL, dying.requireSnapshot());
+			noCooldown.temporal(Action.TEMP_CANCEL, noCooldown.requireSnapshot());
+			Snapshot held = dying.requireSnapshot();
+			Snapshot disabled = noCooldown.requireSnapshot();
+			StandManualInput.setServerVariationKey(noCooldown.user, true);
+			noCooldown.temporal(Action.FINAL_CANCEL, disabled);
+			noCooldown.assertCleared(disabled);
+			int nativeCooldown = TimeStopCooldowns.timeStopCooldown(noCooldown.power, noCooldownUsed);
+			int nativeBlink = TimeStopCooldowns.timeStopBlinkCooldown(noCooldown.power, noCooldownUsed);
+			noCooldown.assertCooldownSettlement(TIME_STOP, noCooldown.power.getAbilityCooldownShare(nativeCooldown));
+			noCooldown.assertCooldownSettlement(TimeStopCooldowns.TIME_STOP_BLINK,
+					noCooldown.power.getAbilityCooldownShare(nativeBlink));
+			helper.assertTrue(StandAbilityFatigue.getFatigueTicks(noCooldown.power, TIME_STOP) == nativeCooldown,
+					"Cooldown-disabled mode added a surcharge to the native fatigue");
+
+			dying.user.addEffect(new MobEffectInstance(ModStatusEffects.RESOLVE, 100));
+			// Resolve gives four times the training. Keep this case below the cap so duplicate learning is visible.
+			float expectedTraining = dying.initialPoints + 4F * TimeStopLearning.learningPerTick(dying.power) * used;
+			helper.assertTrue(used == 7 && expectedTraining < TimeStopLearning.getMaxTrainingPoints(dying.power),
+					"Fixture must use seven active ticks and leave room below the training cap");
+			dying.user.setHealth(0);
+			dying.after(1, () -> {
+				int settledDuration = dying.assertSettled(held, used, 30, 4F);
+				helper.assertTrue(settledDuration == used + 30,
+						"Resolve's one-third tuning must apply before the flat 30-tick surcharge");
+				float settledPoints = dying.points();
+				dying.temporal(Action.SWIFT, held);
+				dying.after(1, () -> {
+					dying.assertCleared(held);
+					dying.assertCooldownSettlement(TIME_STOP, settledDuration);
+					helper.assertTrue(dying.points() == settledPoints, "Death and stale Swift settled the same reservation twice");
+					helper.succeed();
+				});
+			});
+		});
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 30, batch = GameTestBatches.TIME_STOP)
+	public static void partialEmergencyAndVetoedFullChargeHaveNoReservation(GameTestHelper helper) {
+		Scene partial = new Scene(helper);
+		partial.startCharge();
+		partial.tickCharge(TimeStopAbility.getMinReleaseChargeTicks(partial.chargeLength()));
+		partial.release();
+		helper.assertTrue(partial.requireInstance().totalTicks() == TRAINED / 2 && partial.snapshot() == null,
+				"A partial release can start its normal stop but must not enable Temporary Cancel");
+
+		Scene emergency = new Scene(helper);
+		emergency.startCharge();
+		emergency.release();
+		emergency.nativePress(emergency.ability, InputEventType.PRESS_HOLD);
+		helper.assertTrue(emergency.instance() != null && emergency.snapshot() == null,
+				"An emergency double press can start its normal stop but must not enable Temporary Cancel");
+
+		Scene vetoed = new Scene(helper);
+		vetoed.vetoStart = true;
+		vetoed.startCharge();
+		vetoed.tickCharge(vetoed.chargeLength());
+		vetoed.release();
+		helper.assertTrue(vetoed.instance() == null && vetoed.snapshot() == null && vetoed.ownerSnapshots().isEmpty(),
+				"A vetoed full charge published a phantom suspension session");
+		helper.succeed();
+	}
+
+	private static final class Scene implements GameTestListener {
+		private final GameTestHelper helper;
+		private final ServerLevel level;
+		private final TimeStopState state;
+		private final RecordingPlayer user;
+		private final StandType type;
+		private final StandPower power;
+		private final StandEntity stand;
+		private final TimeStopAbility ability;
+		private ChunkPos footprint;
+		private final int swiftLane;
+		private final float initialPoints;
+		private final IPayloadContext context;
+		private final List<RecordingPlayer> viewers = new ArrayList<>();
+		private final List<TimeStopState.Instance> preStarts = new ArrayList<>();
+		private final List<SoundCue> sounds = new ArrayList<>();
+		private final Consumer<TimeStopLifecycleEvent.PreStart> preStart = this::isolate;
+		private final Consumer<PlayLevelSoundEvent.AtPosition> sound = this::recordSound;
+		private boolean vetoStart;
+		private boolean closed;
+		private long generation;
+		@Nullable private ChunkPos swiftDestination;
+
+		private Scene(GameTestHelper helper) {
+			this(helper, 41);
+		}
+
+		private Scene(GameTestHelper helper, int swiftLane) {
+			this.helper = helper;
+			this.swiftLane = swiftLane;
+			level = helper.getLevel();
+			state = level.getData(ModDataAttachmentTypes.TIME_STOP.get());
+			user = new RecordingPlayer(level);
+			footprint = new ChunkPos(51700 + user.getId() * 2, 51700);
+			BlockPos cell = helper.absolutePos(new BlockPos(0, 2, 0));
+			user.moveTo(cell.getX() + 0.5, cell.getY(), cell.getZ() + 0.5, 0, 0);
+			user.setNoGravity(true);
+			user.noPhysics = true;
+			helper.assertTrue(level.addFreshEntity(user), "Fixture could not add its user");
+			try {
+				type = JojoRegistries.DEFAULT_STANDS_REG.get(JojoMod.resLoc("star_platinum"));
+				power = PowerClass.STAND.attachGet(user);
+				helper.assertTrue(type != null && StandPowerTransitions.insert(power, new StandInstance(type)).status()
+						== StandPowerTransitions.Status.APPLIED, "Fixture could not grant Star Platinum");
+				power.setResolveLevel(4);
+				TEST_UNLOCKS.forceUnlock(power, TIME_STOP);
+				power.getCurTypeData().setAbilityLearningProgressPoints(TIME_STOP, TRAINED - TimeStopLearning.MIN_TIME_STOP_TICKS,
+						TimeStopLearning.getMaxTrainingPoints(power), power);
+				power.setStamina(power.getMaxStamina());
+				ability = (TimeStopAbility) power.getAbility(TIME_STOP);
+				initialPoints = points();
+				helper.assertTrue(type.summon(user, power), "Fixture could not summon Star Platinum");
+				stand = power.getSummonedStandEntity();
+				helper.assertTrue(stand != null, "Fixture has no Star Platinum entity");
+				stand.summonLockTicks = 0;
+				stand.gradualSummonWeaknessTicks = 0;
+			}
+			catch (RuntimeException | Error failure) {
+				GameTestPlayers.discardAfterFailedSetup(user);
+				throw failure;
+			}
+			context = (IPayloadContext) Proxy.newProxyInstance(IPayloadContext.class.getClassLoader(),
+					new Class<?>[] { IPayloadContext.class }, (proxy, method, args) -> {
+						if (method.getName().equals("player")) {
+							return user;
+						}
+						throw new UnsupportedOperationException("Unexpected ability input context access: " + method.getName());
+					});
+			NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, false, TimeStopLifecycleEvent.PreStart.class, preStart);
+			NeoForge.EVENT_BUS.addListener(sound);
+			helper.testInfo.addListener(this);
+		}
+
+		private void isolate(TimeStopLifecycleEvent.PreStart event) {
+			if (event.getLevel() != level || event.getInstance().userId() != user.getId()) {
+				return;
+			}
+			preStarts.add(event.getInstance());
+			event.setInstance(event.getInstance().withArea(footprint, 1));
+			event.setCanceled(vetoStart);
+		}
+
+		private void recordSound(PlayLevelSoundEvent.AtPosition event) {
+			if (event.getLevel() == level && event.getSound() != null && event.getPosition().distanceToSqr(user.position()) < 1) {
+				sounds.add(new SoundCue(event.getSound().value().getLocation().toString(), event.getSource()));
+			}
+		}
+
+		private long soundCount(String id) {
+			return sounds.stream().filter(cue -> cue.id().equals(id)).count();
+		}
+
+		private long voices() {
+			return sounds.stream().filter(cue -> cue.source() == SoundSource.VOICE).count();
+		}
+
+		private void send(ClAbilityInputPacket packet) {
+			try {
+				Field packetType = ClAbilityInputPacket.class.getDeclaredField("type");
+				packetType.setAccessible(true);
+				Object registeredType = packetType.get(null);
+				RegistryFriendlyByteBuf buffer = new RegistryFriendlyByteBuf(Unpooled.buffer(), level.registryAccess());
+				try {
+					ClAbilityInputPacket.Handler handler = new ClAbilityInputPacket.Handler(JojoMod.resLoc("clkey"));
+					handler.encode(packet, buffer);
+					handler.handle(handler.decode(buffer), context);
+				}
+				finally {
+					buffer.release();
+					packetType.set(null, registeredType);
+				}
+			}
+			catch (ReflectiveOperationException failure) {
+				throw new IllegalStateException("Could not restore the registered ability input packet type", failure);
+			}
+		}
+
+		private void nativePress(Ability active, InputEventType input) {
+			send(ClAbilityInputPacket.keyPress(KEY, ++generation, user, ability, active, input, 0));
+		}
+
+		private long temporal(Action action, Snapshot shown) {
+			temporal(action, shown, ++generation);
+			return generation;
+		}
+
+		private void temporal(Action action, Snapshot shown, long inputGeneration) {
+			send(ClAbilityInputPacket.temporalPress(KEY, inputGeneration, ability.getAbilityId(), action,
+					shown.sessionId(), shown.revision()));
+		}
+
+		private ChunkPos swift(Snapshot shown) {
+			// Re-enter somewhere this scene alone covers. Keep the holder in the test cell between inputs.
+			Vec3 previous = user.position();
+			if (swiftDestination == null) {
+				swiftDestination = new ChunkPos(GameTestChunkTickets.offGridCell(helper, swiftLane));
+				new GameTestChunkTickets(helper).holdChunk(swiftDestination);
+			}
+			user.setPos(swiftDestination.getMiddleBlockX() + 0.5, previous.y(), swiftDestination.getMiddleBlockZ() + 0.5);
+			try {
+				ChunkPos center = user.chunkPosition();
+				temporal(Action.SWIFT, shown);
+				return center;
+			}
+			finally {
+				user.setPos(previous.x(), previous.y(), previous.z());
+			}
+		}
+
+		private RecordingPlayer addViewer(BlockPos position) {
+			RecordingPlayer viewer = new RecordingPlayer(level);
+			viewer.moveTo(position.getX() + 0.5, position.getY(), position.getZ() + 0.5);
+			viewer.setNoGravity(true);
+			viewer.noPhysics = true;
+			viewers.add(viewer);
+			helper.assertTrue(level.addFreshEntity(viewer) && level.players().contains(viewer),
+					"Fixture could not track its frozen viewer");
+			return viewer;
+		}
+
+		private void assertViewerAwareness(RecordingPlayer viewer, boolean free) {
+			TimeStopState.Awareness awareness = state.canPlayerSeeAndMove(viewer);
+			TrTimeStopPlayerStatePacket latest = viewer.packets.stream().filter(TrTimeStopPlayerStatePacket.class::isInstance)
+					.map(TrTimeStopPlayerStatePacket.class::cast).reduce((earlier, later) -> later)
+					.orElseThrow(() -> new GameTestAssertException("No Time Stop awareness packet reached the viewer"));
+			helper.assertTrue(awareness.canSee() == free && awareness.canMove() == free
+					&& latest.canSee() == free && latest.canMove() == free && latest.frozenView() != free,
+					"The viewer's native awareness and frozen-view packet disagree with coverage: " + latest);
+		}
+
+		private void release() {
+			send(ClAbilityInputPacket.releaseHold(KEY, generation));
+		}
+
+		private LivingComponentAction slot() {
+			return LivingComponentAction.getComponent(user, PowerClass.STAND);
+		}
+
+		private boolean isCharging() {
+			EntityActionInstance action = slot().getAction();
+			return action != null && action.getPhase() == ActionPhase.BUTTON_CHARGE;
+		}
+
+		private void startCharge() {
+			nativePress(ability, InputEventType.PRESS_HOLD);
+			helper.assertTrue(isCharging(), "Fixture could not start a real Time Stop charge");
+		}
+
+		private int chargeLength() {
+			return Math.round(slot().getAction().getCurPhaseLength());
+		}
+
+		// This fixture advances only the initial held action. The World and hold window then advance on real level ticks.
+		private void tickCharge(int ticks) {
+			for (int tick = 0; tick < ticks; tick++) {
+				stand.tickCount++;
+				slot().tick();
+			}
+		}
+
+		private Snapshot fullCharge() {
+			startCharge();
+			tickCharge(chargeLength());
+			release();
+			helper.assertTrue(requireInstance().totalTicks() == TRAINED && !isCharging(),
+					"The real full charge did not give the trained duration, or release restarted it");
+			return requireSnapshot();
+		}
+
+		@Nullable
+		private TimeStopState.Instance instance() {
+			return state.getInstance(user.getId()).orElse(null);
+		}
+
+		private TimeStopState.Instance requireInstance() {
+			TimeStopState.Instance instance = instance();
+			helper.assertTrue(instance != null, "No native Time Stop instance");
+			return instance;
+		}
+
+		@Nullable
+		private Snapshot snapshot() {
+			return ability.temporalSuspensionSnapshot(user);
+		}
+
+		private Snapshot requireSnapshot() {
+			Snapshot snapshot = snapshot();
+			helper.assertTrue(snapshot != null, "No live temporal suspension snapshot");
+			return snapshot;
+		}
+
+		private List<Snapshot> ownerSnapshots() {
+			return user.packets.stream().filter(TrTemporalSuspensionPacket.class::isInstance)
+					.map(TrTemporalSuspensionPacket.class::cast).filter(packet -> packet.abilityId().equals(ability.getAbilityId()))
+					.map(TrTemporalSuspensionPacket::snapshot).toList();
+		}
+
+		private void assertOwnerSnapshot(Snapshot actual) {
+			helper.assertTrue(ownerSnapshots().contains(actual), "The owner did not receive the committed snapshot: " + actual);
+		}
+
+		private TrTimeStopInstancePacket nativeAdd(int instanceId) {
+			return user.packets.stream().filter(TrTimeStopInstancePacket.class::isInstance)
+					.map(TrTimeStopInstancePacket.class::cast).filter(packet -> packet.id() == instanceId && !packet.remove())
+					.reduce((earlier, later) -> later)
+					.orElseThrow(() -> new GameTestAssertException("No native add packet for instance " + instanceId));
+		}
+
+		private boolean nativeSuspendEnd(TrTimeStopInstancePacket initial) {
+			return user.packets.stream().filter(TrTimeStopInstancePacket.class::isInstance)
+					.map(TrTimeStopInstancePacket.class::cast)
+					.anyMatch(packet -> packet.id() == initial.id() && packet.remove()
+							&& packet.presentation() == SegmentPresentation.SUSPEND_END
+							&& packet.segmentToken() == initial.segmentToken());
+		}
+
+		private float points() {
+			return power.getCurTypeData().getAbilityLearningProgressPoints(TIME_STOP);
+		}
+
+		private void assertUnsettled(float previousStamina) {
+			helper.assertTrue(power.getAbilityCooldown(TIME_STOP) == 0 && points() == initialPoints
+					&& Math.abs(power.getStamina() - previousStamina) < 0.01F,
+					"A segment boundary paid cooldown, learning, or an extra startup cost/refund");
+		}
+
+		private int assertSettled(Snapshot held, int usedTicks, int surcharge) {
+			return assertSettled(held, usedTicks, surcharge, 1F);
+		}
+
+		private int assertSettled(Snapshot held, int usedTicks, int surcharge, float trainingMultiplier) {
+			assertCleared(held);
+			int expectedCooldown = power.getAbilityCooldownShare(TimeStopCooldowns.timeStopCooldown(power, usedTicks)) + surcharge;
+			TrStandAbilityCooldownPacket packet = assertCooldownSettlement(TIME_STOP, expectedCooldown);
+			float expectedPoints = Math.min(TimeStopLearning.getMaxTrainingPoints(power),
+					initialPoints + TimeStopLearning.learningPerTick(power) * usedTicks * trainingMultiplier);
+			float actualPoints = points();
+			helper.assertTrue(Math.abs(actualPoints - expectedPoints) < 0.01F,
+					"Wrong final learning for " + usedTicks + " active ticks at " + trainingMultiplier
+							+ "x: expected " + expectedPoints + " points, got " + actualPoints);
+			return packet.totalCooldown();
+		}
+
+		private TrStandAbilityCooldownPacket assertCooldownSettlement(String abilityName, int expectedDuration) {
+			List<SentCooldown> settlements = user.cooldowns.stream()
+					.filter(sent -> sent.packet().entityId() == user.getId() && !sent.packet().resetAll()
+							&& sent.packet().abilityName().equals(abilityName))
+					.toList();
+			helper.assertTrue(settlements.size() == 1,
+					"Expected one owner cooldown settlement for " + abilityName + ", saw " + settlements);
+			SentCooldown settlement = settlements.getFirst();
+			TrStandAbilityCooldownPacket packet = settlement.packet();
+			helper.assertTrue(packet.cooldown() == expectedDuration && packet.totalCooldown() == expectedDuration,
+					"Wrong emitted settlement duration for " + abilityName + ": expected " + expectedDuration + ", got " + packet);
+			// A settlement in the level pre-tick begins one game tick before the post-tick test callback.
+			long elapsed = level.getGameTime() - settlement.gameTick();
+			int expectedRemaining = (int) Math.max(0L, expectedDuration - elapsed);
+			int remaining = power.getAbilityCooldown(abilityName);
+			helper.assertTrue(elapsed >= 0 && remaining == expectedRemaining,
+					"Wrong live cooldown for " + abilityName + " after " + elapsed + " ticks: expected " + expectedRemaining
+							+ ", got " + remaining);
+			return packet;
+		}
+
+		private void assertCleared(Snapshot held) {
+			helper.assertTrue(snapshot() == null && instance() == null, "Final settlement retained the saved or active stop");
+			helper.assertTrue(ownerSnapshots().stream().filter(packet -> packet.sessionId() == held.sessionId()
+					&& packet.revision() > held.revision() && packet.phase() == Phase.IDLE).count() == 1,
+					"Owner did not receive one terminal snapshot for the settled session");
+		}
+
+		private void after(long delay, Runnable step) {
+			helper.runAfterDelay(delay, () -> guarded(step));
+		}
+
+		private void guarded(Runnable step) {
+			try {
+				step.run();
+			}
+			catch (RuntimeException | Error failure) {
+				close();
+				throw failure;
+			}
+		}
+
+		@Override
+		public void testStructureLoaded(GameTestInfo test) {}
+
+		@Override
+		public void testPassed(GameTestInfo test, GameTestRunner runner) {
+			close();
+		}
+
+		@Override
+		public void testFailed(GameTestInfo test, GameTestRunner runner) {
+			close();
+		}
+
+		@Override
+		public void testAddedForRerun(GameTestInfo oldTest, GameTestInfo newTest, GameTestRunner runner) {
+			close();
+		}
+
+		private void close() {
+			if (closed) {
+				return;
+			}
+			closed = true;
+			NeoForge.EVENT_BUS.unregister(preStart);
+			NeoForge.EVENT_BUS.unregister(sound);
+			StandManualInput.clear(user);
+			type.unsummon(user, power);
+			state.removeInstance(user.getId());
+			user.removeAllEffects();
+			stand.discard();
+			viewers.forEach(RecordingPlayer::discard);
+			user.discard();
+		}
+	}
+
+	private record SoundCue(String id, SoundSource source) {}
+
+	private record SentCooldown(TrStandAbilityCooldownPacket packet, long gameTick) {}
+
+	private static final class RecordingPlayer extends FakePlayer {
+		private final List<CustomPacketPayload> packets = new ArrayList<>();
+		private final List<SentCooldown> cooldowns = new ArrayList<>();
+
+		private RecordingPlayer(ServerLevel level) {
+			super(level, new GameProfile(UUID.randomUUID(), "ts-suspend-test"));
+			getAbilities().instabuild = false;
+			connection = new RecordingConnection(level, this);
+		}
+	}
+
+	private static final class RecordingConnection extends ServerGamePacketListenerImpl {
+		private final RecordingPlayer recorder;
+
+		private RecordingConnection(ServerLevel level, RecordingPlayer player) {
+			super(level.getServer(), openConnection(), player, CommonListenerCookie.createInitial(player.getGameProfile(), false));
+			recorder = player;
+		}
+
+		private static Connection openConnection() {
+			Connection connection = new Connection(PacketFlow.SERVERBOUND);
+			new EmbeddedChannel(connection);
+			return connection;
+		}
+
+		@Override
+		public void send(Packet<?> packet, @Nullable PacketSendListener listener) {
+			if (recorder == null) {
+				return;
+			}
+			if (packet instanceof ClientboundBundlePacket bundle) {
+				bundle.subPackets().forEach(sub -> send(sub, null));
+			}
+			else if (packet instanceof ClientboundCustomPayloadPacket custom) {
+				recorder.packets.add(custom.payload());
+				if (custom.payload() instanceof TrStandAbilityCooldownPacket cooldown) {
+					recorder.cooldowns.add(new SentCooldown(cooldown, recorder.level().getGameTime()));
+				}
+			}
+		}
+	}
+}

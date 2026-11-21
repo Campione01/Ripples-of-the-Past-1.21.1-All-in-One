@@ -3,8 +3,10 @@ package rotp.core.subsystems.timestop;
 import javax.annotation.Nullable;
 
 import rotp.core.api.stand.StandAbilityFatigue;
+import rotp.core.api.temporal.TemporalSuspension;
 import rotp.core.api.timestop.TimeStopBehaviorPolicies;
 import rotp.core.api.timestop.TimeStopProgressionPolicy;
+import rotp.core.config.client.PlayerClientBroadcastedSettings;
 import rotp.core.impl.stands.theworld.TimeStopBlinkAbility;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.powersystem.ability.Ability;
@@ -45,6 +47,26 @@ public final class TimeStopCooldowns {
 		if (blinkAbilityName != null) {
 			power.setAbilityCooldown(blinkAbilityName, blinkCooldown);
 		}
+	}
+
+	static void setSuspendedTimeStopCooldown(StandPower power, Ability ability, int usedTicks, int surchargeTicks) {
+		int base = timeStopCooldown(power, usedTicks);
+		boolean addSurcharge = surchargeTicks > 0 && !power.isUserCreative()
+				&& !PlayerClientBroadcastedSettings.isNoStandAbilityCooldownEnabled(power);
+		StandAbilityFatigue.withoutFatigue(() -> {
+			if (!addSurcharge) {
+				setTimeStopCooldownsOnTimeStopEnd(power, ability.name(), usedTicks);
+			}
+			else {
+				int finalTicks = TemporalSuspension.settledCooldown(power.getAbilityCooldownShare(base), surchargeTicks, true);
+				power.restoreAbilityCooldown(ability.name(), finalTicks);
+				String blink = getTimeStopBlinkAbilityName(power, ability.name());
+				if (blink != null) {
+					power.restoreAbilityCooldown(blink, (int) (finalTicks * TIME_STOP_BLINK_COOLDOWN_RATIO));
+				}
+			}
+		});
+		StandAbilityFatigue.addFatigue(power, ability, base);
 	}
 
 	@Nullable
