@@ -1,0 +1,10 @@
+{
+  "vertex": "jojo_ripples:frozen_view",
+  "fragment": "jojo_ripples:frozen_view",
+  "samplers": [
+    { "name": "StillSampler" }
+  ],
+  "uniforms": [
+    { "name": "UvScale", "type": "float", "count": 2, "values": [ 1.0, 1.0 ] }
+  ]
+}

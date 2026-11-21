@@ -49,6 +49,7 @@ public class ModShaders implements ResourceManagerReloadListener, AutoCloseable 
 
 	public StandTranslucencyFramebuffer standTranslucencyFramebuffer;
 	public TimeStopPostShader timeStopPostShader;
+	public FrozenViewStill frozenViewStill;
 	public TimeStopShaderManager timeStopShaderManager;
 	public ResolvePostShader resolvePostShader;
 	public ResolveShaderManager resolveShaderManager;
@@ -65,6 +66,8 @@ public class ModShaders implements ResourceManagerReloadListener, AutoCloseable 
 		timeStopShaderManager = new TimeStopShaderManager();
 		resolveShaderManager = new ResolveShaderManager();
 		_allShaders.add(timeStopPostShader = new TimeStopPostShader(mc, fixedRenderBuffers, timeStopShaderManager));
+		// after the time-stop post chain at the same stage: a frozen player's still covers whatever was drawn
+		_allShaders.add(frozenViewStill = new FrozenViewStill());
 		_allShaders.add(resolvePostShader = new ResolvePostShader(mc, fixedRenderBuffers, resolveShaderManager));
 	}
 
