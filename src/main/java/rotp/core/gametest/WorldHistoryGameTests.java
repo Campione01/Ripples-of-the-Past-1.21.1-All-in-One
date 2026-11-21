@@ -75,7 +75,9 @@ public final class WorldHistoryGameTests {
 		scene.level.setBlockAndUpdate(stone, Blocks.STONE.defaultBlockState());
 		scene.level.setBlockAndUpdate(chest, Blocks.CHEST.defaultBlockState());
 		scene.level.setBlockAndUpdate(barrel, Blocks.BARREL.defaultBlockState());
-		((ChestBlockEntity) scene.level.getBlockEntity(chest)).setItem(0, new ItemStack(Items.DIAMOND, 5));
+		ChestBlockEntity originalChest = (ChestBlockEntity) scene.level.getBlockEntity(chest);
+		BarrelBlockEntity originalBarrel = (BarrelBlockEntity) scene.level.getBlockEntity(barrel);
+		originalChest.setItem(0, new ItemStack(Items.DIAMOND, 5));
 		WholeWorldSession session = scene.open("blocks");
 		helper.assertTrue(session.state() == HistorySession.State.OPENING && session.markGameTime() == -1L,
 				"a whole-world session is sampled at the end of the tick that opened it");
@@ -100,16 +102,23 @@ public final class WorldHistoryGameTests {
 			helper.assertTrue(scene.level.getBlockState(stone).is(Blocks.STONE), "the removed stone is back");
 			helper.assertTrue(scene.level.getBlockState(empty).isAir(), "the placed gold block is gone");
 			helper.assertTrue(scene.level.getBlockState(chest).is(Blocks.CHEST), "the broken chest is back");
-			ItemStack diamonds = ((ChestBlockEntity) scene.level.getBlockEntity(chest)).getItem(0);
-			helper.assertTrue(diamonds.is(Items.DIAMOND) && diamonds.getCount() == 5,
-					"the chest holds its five diamonds again, holds " + diamonds);
-			helper.assertTrue(((BarrelBlockEntity) scene.level.getBlockEntity(barrel)).isEmpty(),
-					"the barrel is empty as at the mark");
+			ChestBlockEntity restoredChest = (ChestBlockEntity) scene.level.getBlockEntity(chest);
+			BarrelBlockEntity restoredBarrel = (BarrelBlockEntity) scene.level.getBlockEntity(barrel);
+			ItemStack diamonds = restoredChest.getItem(0);
+			int totalDiamonds = restoredChest.countItem(Items.DIAMOND);
+			helper.assertTrue(diamonds.is(Items.DIAMOND) && diamonds.getCount() == 5 && totalDiamonds == 5,
+					"the chest holds its five diamonds in slot zero, found " + diamonds + " there and " + totalDiamonds + " total");
+			helper.assertTrue(restoredBarrel.isEmpty(), "the barrel is empty as at the mark");
 			helper.assertTrue(scene.itemsAround() == 0, "what the chest dropped is gone with the rewind, left: "
 					+ scene.itemsAround());
 			helper.assertTrue(summary.blocksRestored() == 3, "three blocks were written back, " + summary.blocksRestored());
-			helper.assertTrue(summary.blockEntitiesRestored() == 2,
-					"the chest's and the barrel's block entities were replaced, " + summary.blockEntitiesRestored());
+			// The summary also counts block entities elsewhere in the loaded world.
+			helper.assertTrue(originalChest.isRemoved() && restoredChest != originalChest,
+					"the broken chest's block entity was replaced");
+			helper.assertTrue(originalBarrel.isRemoved() && restoredBarrel != originalBarrel,
+					"the barrel's block entity was replaced");
+			helper.assertTrue(summary.blockEntitiesRestored() >= 2,
+					"the world count includes at least the two fixture replacements, " + summary.blockEntitiesRestored());
 			helper.assertTrue(summary.entitiesRemoved() >= 2, "the drops were removed, " + summary.entitiesRemoved());
 			helper.assertTrue(session.usage().journalledBlocks() == 0, "after its rewind the journal starts from the mark");
 			session.close();
