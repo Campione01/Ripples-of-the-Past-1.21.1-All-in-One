@@ -63,7 +63,7 @@ public final class TimeStopFrozenViewGameTests {
             power.setStand(ModStands.MAGICIANS_RED.get());
             power.setResolveLevel(power.getMaxResolveLevel());
             helper.assertTrue(state.shouldFreezePlayerView(viewer), "An ordinary Stand at max Resolve still needs the frame");
-            for (String standId : List.of("rotp_mih:made_in_heaven", "rotp_cm:cmoon", "cmoon_rm:cmoon")) {
+            for (String standId : List.of("rotp_mih:made_in_heaven", "rotp_cm:cmoon", "cmoon_rm:cmoon", "geraddon:ger_stand")) {
                 grantFixtureStand(power, ResourceLocation.parse(standId));
                 power.setResolveLevel(0);
                 helper.assertFalse(state.shouldFreezePlayerView(viewer), "The always-visible Stand lost sight: " + standId);
