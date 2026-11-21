@@ -80,6 +80,7 @@ public final class GameTestBatchSourcePinGameTests {
 					GameTestBatches.WORLD_BUTTON),
 			Map.entry("TimeStopWorldGameTests.buildingInStoppedTimeShowsAndOnlyRedstoneWaits", GameTestBatches.WORLD_BUILDING),
 			Map.entry("TimeStopWorldGameTests.everyEndOfAStopDrainsWhatItHeld", GameTestBatches.WORLD_ENDS),
+			Map.entry("TimeStopMovementAuthorityGameTests.returningOwnedGrantReachesEveryTracker", GameTestBatches.WORLD_MOVEMENT_GRANTS),
 			Map.entry("TimeStopWorldGameTests.theHeldQueueKeepsOrderDropsDuplicatesAndFlushesWhenFull",
 					GameTestBatches.WORLD_QUEUE),
 			Map.entry("GameTestTimeStopsGameTests.aStopHeldWithNoUserLastsUntilReleased",

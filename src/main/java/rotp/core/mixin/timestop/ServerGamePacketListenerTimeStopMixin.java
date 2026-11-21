@@ -30,6 +30,7 @@ import rotp.core.subsystems.timestop.TimeStopState;
 import rotp.core.subsystems.timestop.TimeStopTravel;
 import rotp.core.subsystems.timestop.TimeStopTravel.AirMoveCost;
 import rotp.core.subsystems.timestop.TimeStopTravel.AirMovementBudget;
+import rotp.core.subsystems.timestop.TimeStopTravel.LandingCollisionAccess;
 import rotp.core.subsystems.timestop.TimeStopTravel.MovePermit;
 
 @Mixin(ServerGamePacketListenerImpl.class)
@@ -82,8 +83,13 @@ public abstract class ServerGamePacketListenerTimeStopMixin {
                     && jojo_ripples$isSupported(gravity, box.move(worldMove));
             if (!staysSupported) {
                 boolean takingOff = startsSupported && move.y > 0 && !packet.isOnGround();
-                AirMoveCost cost = jojo_ripples$airBudget.cost(permit, gravity, move, startsSupported, takingOff);
-                if (!jojo_ripples$airBudget.allows(cost)) {
+                // A descending step can end higher when native collision clips the fall and steps up.
+                boolean landingStep = !startsSupported && !player.onGround() && packet.isOnGround()
+                        && move.y > TimeStopTravel.VERTICAL_SPEED && move.y <= player.maxUpStep() + MOVE_EPSILON;
+                Vec3 prediction = landingStep ? new Vec3(move.x, -TimeStopTravel.VERTICAL_SPEED, move.z) : move;
+                AirMoveCost cost = jojo_ripples$airBudget.cost(permit, gravity, prediction, startsSupported, takingOff);
+                if (!jojo_ripples$airBudget.allows(cost)
+                        || landingStep && !jojo_ripples$matchesLandingStep(gravity, prediction, worldMove)) {
                     teleport(player.getX(), player.getY(), player.getZ(), player.getYRot(), player.getXRot());
                     ci.cancel();
                     return;
@@ -93,6 +99,13 @@ public abstract class ServerGamePacketListenerTimeStopMixin {
         }
         scope.set(permit);
         player.resetFallDistance();
+    }
+
+    @Unique
+    private boolean jojo_ripples$matchesLandingStep(Direction gravity, Vec3 prediction, Vec3 reportedMove) {
+        Vec3 request = DirectionalGravityTransforms.toWorld(gravity, prediction);
+        Vec3 clipped = ((LandingCollisionAccess) player).jojo_ripples$probeLandingCollision(request);
+        return clipped.distanceToSqr(reportedMove) <= MOVE_EPSILON * MOVE_EPSILON;
     }
 
     @Unique

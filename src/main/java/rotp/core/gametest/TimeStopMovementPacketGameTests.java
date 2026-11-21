@@ -9,6 +9,7 @@ import com.mojang.authlib.GameProfile;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.embedded.EmbeddedChannel;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.Connection;
@@ -30,8 +31,14 @@ import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.vehicle.Boat;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.SnowLayerBlock;
+import net.minecraft.world.level.block.StairBlock;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.ModConfigSpec;
 import net.neoforged.neoforge.common.util.FakePlayer;
@@ -41,7 +48,10 @@ import rotp.core.JojoModConfig;
 import rotp.core.core.JojoMod;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.ModStatusEffects;
+import rotp.core.mechanics.KnockbackCollisionImpact;
 import rotp.core.subsystems.timestop.TimeStopState;
+import rotp.core.subsystems.timestop.TimeStopTravel;
+import rotp.core.subsystems.timestop.TimeStopTravel.LandingCollisionAccess;
 import rotp.core.subsystems.timestop.TimeStopVehicles;
 
 @GameTestHolder(JojoMod.MOD_ID)
@@ -241,6 +251,127 @@ public final class TimeStopMovementPacketGameTests {
     }
 
     @GameTest(template = "empty", batch = GameTestBatches.TIME_STOP)
+    public static void ordinaryAirLandingStepsConvergeThroughNativePackets(GameTestHelper helper) {
+        BlockPos floor = transitionFloor(helper);
+        BlockPos step = floor.east().above();
+        Vec3 origin = Vec3.atBottomCenterOf(helper.absolutePos(floor)).add(5.0 / 32, 1 + 1.0 / 64, 0);
+        TimeStopState state = state(helper);
+        helper.setBlock(floor, Blocks.STONE);
+        helper.setBlock(step.below(), Blocks.STONE);
+        try {
+            for (BlockState surface : List.of(Blocks.STONE_SLAB.defaultBlockState(),
+                    Blocks.STONE_STAIRS.defaultBlockState().setValue(StairBlock.FACING, Direction.EAST),
+                    Blocks.SNOW.defaultBlockState().setValue(SnowLayerBlock.LAYERS, 5),
+                    Blocks.WHITE_CARPET.defaultBlockState())) {
+                helper.setBlock(step, surface);
+                Vec3 landing = predictAirLandingStep(helper, state, origin, step, surface);
+                if (surface.is(Blocks.STONE_SLAB)) {
+                    assertFreeAirRejectsLandingLift(helper, state, origin, landing.subtract(origin));
+                }
+                try (PacketPlayer caster = new PacketPlayer(helper, 1)) {
+                    caster.player.setPos(origin.add(0, TimeStopTravel.VERTICAL_SPEED, 0));
+                    caster.player.connection.resetPosition();
+                    start(helper, state, caster.player);
+                    try {
+                        caster.moveTo(origin);
+                        helper.assertTrue(caster.player.position().equals(origin) && !caster.player.onGround()
+                                        && !caster.sentPositionCorrection(),
+                                "Fixture: the first descent did not reach the unsupported start");
+                        caster.moveTo(landing, true);
+                        helper.assertTrue(caster.player.position().equals(landing) && !caster.sentPositionCorrection()
+                                        && caster.player.onGround() && caster.player.isSupportedBy(helper.absolutePos(step)),
+                                "Native packet handling corrected the predicted landing step onto " + surface);
+                        if (landing.y - origin.y > TimeStopTravel.VERTICAL_SPEED) {
+                            caster.moveTo(landing.add(0, TimeStopTravel.VERTICAL_SPEED, 0));
+                            helper.assertTrue(caster.player.position().equals(landing) && caster.sentPositionCorrection(),
+                                    "The landing step did not spend its descending air allowance on " + surface);
+                        }
+                    }
+                    finally {
+                        state.removeInstance(caster.player.getId());
+                    }
+                }
+            }
+        }
+        finally {
+            helper.setBlock(step, Blocks.AIR);
+            helper.setBlock(step.below(), Blocks.AIR);
+            helper.setBlock(floor, Blocks.AIR);
+        }
+        helper.succeed();
+    }
+
+    private static Vec3 predictAirLandingStep(GameTestHelper helper, TimeStopState state, Vec3 origin, BlockPos step,
+            BlockState surface) {
+        Player local = GameTestPlayers.makeServerMockPlayer(helper, GameType.SURVIVAL);
+        local.setPos(origin);
+        try {
+            start(helper, state, local);
+            helper.assertTrue(local.isControlledByLocalInstance() && TimeStopTravel.canHover(local)
+                            && TimeStopTravel.gravityOff(local),
+                    "Fixture: prediction must start in locally controlled stopped-time air travel");
+            local.setShiftKeyDown(true);
+            local.setDeltaMovement(0.08, 0, 0);
+            local.travel(new Vec3(1, 0, 0));
+            double height = surface.is(Blocks.WHITE_CARPET) ? 1.0 / 16 : 0.5;
+            helper.assertTrue(local.onGround() && local.isSupportedBy(helper.absolutePos(step)) && local.getX() > origin.x
+                            && Math.abs(local.getY() - helper.absolutePos(step).getY() - height) < 1.0E-5,
+                    "Fixture: descending native travel did not step onto " + surface);
+            return local.position();
+        }
+        finally {
+            state.removeInstance(local.getId());
+            local.discard();
+        }
+    }
+
+    @GameTest(template = "empty")
+    public static void landingProbeDoesNotConsumeAnArmedKnockbackImpact(GameTestHelper helper) {
+        BlockPos floor = new BlockPos(1, 5, 1);
+        helper.setBlock(floor, Blocks.STONE);
+        try (PacketPlayer caster = new PacketPlayer(helper, 1)) {
+            Vec3 origin = Vec3.atBottomCenterOf(helper.absolutePos(floor)).add(0, 1.5, 0);
+            caster.player.setPos(origin);
+            Vec3 request = new Vec3(0, -0.6, 0);
+            int[] impacts = {0};
+            caster.player.setData(ModDataAttachmentTypes.KB_IMPACT, new KnockbackCollisionImpact(caster.player) {
+                @Override
+                public boolean collideBreakBlocks(Vec3 requested, Vec3 clipped, Level level) {
+                    impacts[0]++;
+                    return false;
+                }
+            }.onPunchSetKnockbackImpact(request, null));
+            Vec3 clipped = ((LandingCollisionAccess) caster.player).jojo_ripples$probeLandingCollision(request);
+            helper.assertTrue(clipped.y > request.y && caster.player.position().equals(origin),
+                    "Fixture did not probe a real supported collision without moving");
+            helper.assertTrue(impacts[0] == 0, "An admission-only collision replay invoked the knockback impact hook");
+            caster.player.move(MoverType.SELF, request);
+            helper.assertTrue(impacts[0] == 1, "Actual native movement did not invoke the knockback impact hook");
+        }
+        finally {
+            helper.setBlock(floor, Blocks.AIR);
+        }
+        helper.succeed();
+    }
+
+    private static void assertFreeAirRejectsLandingLift(GameTestHelper helper, TimeStopState state, Vec3 origin, Vec3 lift) {
+        try (PacketPlayer caster = new PacketPlayer(helper, 1)) {
+            Vec3 freeAir = origin.add(0, 2, 0);
+            caster.player.setPos(freeAir);
+            caster.player.connection.resetPosition();
+            start(helper, state, caster.player);
+            try {
+                caster.moveTo(freeAir.add(lift), true);
+                helper.assertTrue(caster.player.position().equals(freeAir) && caster.sentPositionCorrection(),
+                        "The slab landing's displacement and ground flag were accepted in open air");
+            }
+            finally {
+                state.removeInstance(caster.player.getId());
+            }
+        }
+    }
+
+    @GameTest(template = "empty", batch = GameTestBatches.TIME_STOP)
     public static void nativeLedgeDeparturePreservesHoverAndAirBudget(GameTestHelper helper) {
         BlockPos floor = transitionFloor(helper);
         TimeStopState state = state(helper);
@@ -371,7 +502,7 @@ public final class TimeStopMovementPacketGameTests {
         return (helper.absolutePos(floor).getX() & 15) == 15 ? floor.west() : floor;
     }
 
-    private static void start(GameTestHelper helper, TimeStopState state, ServerPlayer user) {
+    private static void start(GameTestHelper helper, TimeStopState state, Player user) {
         user.addEffect(new MobEffectInstance(ModStatusEffects.TIME_STOP, 100, 0, false, false));
         helper.assertTrue(state.tryPutInstance(new TimeStopState.Instance(user.getId(), 100, 100,
                 user.chunkPosition(), 1, user.getId(), "time_stop_packet_gametest")), "Fixture: could not stop time");

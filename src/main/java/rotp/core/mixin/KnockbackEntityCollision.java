@@ -8,13 +8,14 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import rotp.core.mechanics.KnockbackCollisionImpact;
+import rotp.core.subsystems.timestop.TimeStopTravel.LandingCollisionAccess;
 
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 
 @Mixin(Entity.class)
-public abstract class KnockbackEntityCollision {
+public abstract class KnockbackEntityCollision implements LandingCollisionAccess {
 
 	@Shadow public Level level;
 	@Unique private boolean jojo_ripples$repeatCollide;
@@ -40,6 +41,19 @@ public abstract class KnockbackEntityCollision {
 			}
 		}
 	}
+
+    @Override
+    public Vec3 jojo_ripples$probeLandingCollision(Vec3 request) {
+        // Packet admission needs the collision result before an actual move may apply impact.
+        boolean wasSuppressed = jojo_ripples$repeatCollide;
+        jojo_ripples$repeatCollide = true;
+        try {
+            return collide(request);
+        }
+        finally {
+            jojo_ripples$repeatCollide = wasSuppressed;
+        }
+    }
 
     @Shadow protected abstract Vec3 collide(Vec3 pVec);
 }
