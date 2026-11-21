@@ -6,10 +6,15 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 
+import rotp.core.api.temporal.TemporalSuspension.Action;
+import rotp.core.api.temporal.TemporalSuspension.Phase;
 import rotp.core.api.temporal.TemporalSuspensionInput.SlotIcons;
 import rotp.core.client.shader.FrozenViewCover;
 import rotp.core.client.ui.hud_power.TemporalSlotProgress;
 import rotp.core.core.JojoMod;
+import rotp.core.impl.stands.theworld.TimeResumeAbility;
+import rotp.core.init.power.ModStandAbilities;
+import rotp.core.powersystem.ability.AbilityId;
 
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestAssertException;
@@ -79,6 +84,33 @@ public final class TemporalSuspensionFrontendGameTests {
 				&& program.contains("jojo_ripples:frozen_view"), "the still's program names its own shaders, sampler and scale");
 		String fragment = text("/assets/jojo_ripples/shaders/core/frozen_view.fsh");
 		check(fragment.contains("UvScale") && fragment.contains("0.299"), "the still is drawn cropped and in greyscale");
+		helper.succeed();
+	}
+
+	// R773 (owner's call, given to the coordinator): every Cancel reads as resume, apart from start, Temporary Cancel and Swift
+	@GameTest(template = "empty")
+	public static void everyCancelShowsTheResumeArt(GameTestHelper helper) {
+		for (Phase phase : List.of(Phase.ACTIVE, Phase.SUSPENDED, Phase.ENDING)) {
+			check(SlotIcons.TIME_STOP.spriteIdFor(Action.FINAL_CANCEL, phase).toString().equals("jojo_ripples:time_resume"),
+					"Time Stop's original Cancel shows the resume art in " + phase);
+			check(SlotIcons.TIME_ERASE.spriteIdFor(Action.FINAL_CANCEL, phase).toString()
+					.equals("rotp_kingcrimson:kingcrimson_timeerase_end"), "Time Erase's original Cancel shows the End art in " + phase);
+		}
+		for (SlotIcons icons : List.of(SlotIcons.TIME_STOP, SlotIcons.TIME_ERASE)) {
+			ResourceLocation cancel = icons.spriteIdFor(Action.FINAL_CANCEL, Phase.ACTIVE);
+			check(!cancel.equals(icons.legacySprite()) && !cancel.equals(icons.temporaryCancel()) && !cancel.equals(icons.swift()),
+					"the Cancel art differs from start, Temporary Cancel and Swift: " + cancel);
+			check(icons.spriteIdFor(Action.BASE, Phase.ACTIVE).equals(icons.legacySprite()), "the slot's own move keeps its start art");
+		}
+		TimeResumeAbility resume = ModStandAbilities.TIME_RESUME.get().createInstance(
+				new AbilityId(null, ResourceLocation.fromNamespaceAndPath("jojo_ripples", "the_world"), "time_resume"));
+		check(resume.getSpriteId(null).toString().equals("jojo_ripples:time_resume"),
+				"the resume ability shows the resume art: " + resume.getSpriteId(null));
+		for (String path : List.of("/assets/jojo_ripples/textures/ability/time_resume.png",
+				"/assets/jojo_ripples/stand_skins/star_platinum/assets/jojo_ripples/textures/ability/time_resume.png",
+				"/assets/jojo_ripples/stand_skins/the_world/assets/jojo_ripples/textures/ability/time_resume.png")) {
+			check(pngSize(path) == 32 * 65536 + 32, path + " is a 32x32 icon");
+		}
 		helper.succeed();
 	}
 

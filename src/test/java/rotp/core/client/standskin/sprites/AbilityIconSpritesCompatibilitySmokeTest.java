@@ -94,6 +94,51 @@ public final class AbilityIconSpritesCompatibilitySmokeTest {
 		}
 
 		checkSkillIconAgreesWithHud();
+		checkCancelArtFallsBackOnTheSkinsOwnStartArt();
+	}
+
+	// R773: every Cancel shows the resume art; a skin with no resume art keeps its own start art, never another skin's
+	private static void checkCancelArtFallsBackOnTheSkinsOwnStartArt() {
+		ResourceLocation platinum = ResourceLocation.fromNamespaceAndPath("jojo_ripples", "star_platinum");
+		ResourceLocation alternate = ResourceLocation.fromNamespaceAndPath("rotp_test", "star_platinum_alt");
+		ResourceLocation bare = ResourceLocation.fromNamespaceAndPath("rotp_test", "star_platinum_bare");
+		ResourceLocation addonStand = ResourceLocation.fromNamespaceAndPath("rotp_test", "addon_world");
+		ResourceLocation crimson = ResourceLocation.fromNamespaceAndPath("rotp_kingcrimson", "kingcrimson");
+		ResourceLocation donor = ResourceLocation.fromNamespaceAndPath("rotp_kingcrimson", "skina");
+		Set<String> sprites = Set.of(
+				"jojo_ripples:star_platinum/time_stop", "jojo_ripples:star_platinum/time_resume",
+				"rotp_test:star_platinum_alt/time_stop",
+				"rotp_test:addon_world/time_stop",
+				"rotp_kingcrimson:kingcrimson/kingcrimson_timeerase", "rotp_kingcrimson:kingcrimson/kingcrimson_timeerase_end",
+				"rotp_kingcrimson:skina/kingcrimson_timeerase");
+
+		checkEquals("time_stop", AbilityIconSprites.skinOwnFallback("time_resume"), "a Time Stop Cancel falls back on time_stop");
+		checkEquals("kingcrimson_timeerase", AbilityIconSprites.skinOwnFallback("kingcrimson_timeerase_end"),
+				"a Time Erase End falls back on the erase");
+		check(AbilityIconSprites.skinOwnFallback("grab") == null && AbilityIconSprites.skinOwnFallback("time_stop") == null,
+				"other icons keep the usual order, the skin's own alias does not come first for them");
+		checkEquals("jojo_ripples:star_platinum/time_resume", skinOwn("time_resume", platinum, platinum, true, sprites),
+				"a default skin with resume art shows it");
+		checkEquals("rotp_test:star_platinum_alt/time_stop", skinOwn("time_resume", alternate, platinum, false, sprites),
+				"a skin with no resume art shows its own time_stop, not its Stand's resume art");
+		checkEquals("jojo_ripples:star_platinum/time_resume", skinOwn("time_resume", bare, platinum, false, sprites),
+				"a skin with neither takes its Stand's resume art");
+		checkEquals("rotp_test:addon_world/time_stop", skinOwn("time_resume", addonStand, addonStand, true, sprites),
+				"an add-on Stand's default skin with no resume art shows its own time_stop");
+		checkEquals("rotp_kingcrimson:kingcrimson/kingcrimson_timeerase_end",
+				skinOwn("kingcrimson_timeerase_end", crimson, crimson, true, sprites), "King Crimson's own skin shows the End art");
+		checkEquals("rotp_kingcrimson:skina/kingcrimson_timeerase",
+				skinOwn("kingcrimson_timeerase_end", donor, crimson, false, sprites),
+				"a King Crimson skin with its own erase art and no End art shows its own erase art");
+		checkEquals(MISSING, skinOwn("time_resume", ResourceLocation.fromNamespaceAndPath("rotp_test", "nothing"),
+				ResourceLocation.fromNamespaceAndPath("rotp_test", "nothing"), true, sprites),
+				"no skin art leaves the icon to the namespace's own art");
+	}
+
+	private static String skinOwn(String name, ResourceLocation skin, ResourceLocation stand, boolean isDefault, Set<String> sprites) {
+		return AbilityIconSprites.skinOwnIcon(name, AbilityIconSprites.skinOwnFallback(name),
+				AbilityIconSprites.skinLevels(skin, stand, isDefault),
+				id -> sprites.contains(id.toString()) ? id.toString() : MISSING, MISSING);
 	}
 
 	// The skills screen must not take the core's icon of a name while the HUD shows the add-on's.

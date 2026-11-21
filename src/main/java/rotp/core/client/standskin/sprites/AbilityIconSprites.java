@@ -102,6 +102,13 @@ public class AbilityIconSprites implements AutoCloseable {
 			Map.entry("turquoise_blue_overdrive", List.of("hamon_turquoise_blue_overdrive")),
 			Map.entry("wall_climbing", List.of("hamon_wall_climbing")),
 			Map.entry("zoom_punch", List.of("hamon_zoom_punch")));
+	/**
+	 * R773: a Cancel shows the resume art, but a skin with its own start art and no resume art keeps its own start art
+	 * rather than another skin's resume art.
+	 */
+	private static final Map<String, String> SKIN_OWN_FALLBACKS = Map.of(
+			"time_resume", "time_stop",
+			"kingcrimson_timeerase_end", "kingcrimson_timeerase");
 
 	protected final TextureAtlas textureAtlas;
 	protected final Set<MetadataSectionSerializer<?>> metadataSections;
@@ -205,6 +212,16 @@ public class AbilityIconSprites implements AutoCloseable {
 	}
 
 	public TextureAtlasSprite getAbilityIcon(ResourceLocation abilitySpriteId, @Nullable StandSkin curStandSkin) {
+		String ownFallback = skinOwnFallback(abilitySpriteId.getPath());
+		if (ownFallback != null && curStandSkin != null) {
+			TextureAtlasSprite own = skinOwnIcon(abilitySpriteId.getPath(), ownFallback,
+					skinLevels(curStandSkin.skinId, curStandSkin.standTypeId, curStandSkin.isDefault),
+					path -> textureAtlas.texturesByName.getOrDefault(path, textureAtlas.missingSprite),
+					textureAtlas.missingSprite);
+			if (own != textureAtlas.missingSprite) {
+				return own;
+			}
+		}
 		TextureAtlasSprite exactSprite = getAbilityIconExact(abilitySpriteId, curStandSkin);
 		if (exactSprite != textureAtlas.missingSprite) {
 			return exactSprite;
@@ -220,6 +237,30 @@ public class AbilityIconSprites implements AutoCloseable {
 		}
 		
 		return textureAtlas.missingSprite;
+	}
+
+	@Nullable
+	static String skinOwnFallback(String spriteName) {
+		return SKIN_OWN_FALLBACKS.get(spriteName);
+	}
+
+	/** The skins asked in turn: the skin itself, then, for another skin, its Stand's default skin. */
+	static List<ResourceLocation> skinLevels(ResourceLocation skinId, ResourceLocation standTypeId, boolean isDefault) {
+		return isDefault ? List.of(skinId) : List.of(skinId, standTypeId);
+	}
+
+	/** Each skin in turn: its sprite of the name, else its own of the fallback; missing when no skin has either. */
+	static <S> S skinOwnIcon(String spriteName, String fallback, List<ResourceLocation> skinLevels,
+			Function<ResourceLocation, S> sprites, S missing) {
+		for (ResourceLocation skin : skinLevels) {
+			for (String name : List.of(spriteName, fallback)) {
+				S sprite = sprites.apply(skinSpritePath(skin, name));
+				if (sprite != missing) {
+					return sprite;
+				}
+			}
+		}
+		return missing;
 	}
 
 	private TextureAtlasSprite getAbilityIconExact(ResourceLocation abilitySpriteId, @Nullable StandSkin curStandSkin) {
