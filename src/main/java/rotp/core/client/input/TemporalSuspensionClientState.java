@@ -24,6 +24,7 @@ import rotp.core.powersystem.ability.controls.InputMethod;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.player.Player;
 import net.neoforged.neoforge.client.settings.KeyModifier;
@@ -135,6 +136,10 @@ public final class TemporalSuspensionClientState {
 
 	public record Slot(Ability baseAbility, @Nullable AbilityConditionCheck ability, SlotIcons icons, Snapshot snapshot,
 			Action action, boolean modifierAllowsPress) {
+		public ResourceLocation spriteId() {
+			return icons.spriteIdFor(action, snapshot.phase());
+		}
+
 		public boolean canPress() {
 			return modifierAllowsPress && snapshot.phase() != Phase.OPENING
 					&& (snapshot.phase() != Phase.SUSPENDED || holdRemaining(0) > 0);

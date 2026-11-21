@@ -48,6 +48,7 @@ import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.api.temporal.TemporalSuspension.Action;
 import rotp.core.api.temporal.TemporalSuspension.Phase;
 import rotp.core.api.temporal.TemporalSuspension.Snapshot;
+import rotp.core.api.temporal.TemporalSuspensionInput.SlotIcons;
 import rotp.core.api.timestop.TimeStopLifecycleEvent;
 import rotp.core.core.JojoMod;
 import rotp.core.core.JojoRegistries;
@@ -94,6 +95,9 @@ public final class TimeStopSuspensionGameTests {
 		int opener = opening.openerTicksRemaining();
 		helper.assertTrue(opening.phase() == Phase.OPENING && opening.normalAction() == Action.TEMP_CANCEL && opener > 1,
 				"A full charge must publish the locked Temporary Cancel opener: " + opening);
+		assertTemporalSprites(helper, opening, "temporary_cancel_locked");
+		helper.assertTrue(opening.openerTotalTicks() == opener && opening.openerElapsedTicks() == 0,
+				"The published opener must start at zero elapsed ticks: " + opening);
 		scene.assertOwnerSnapshot(opening);
 		TimeStopState.Instance initial = scene.requireInstance();
 		TrTimeStopInstancePacket initialPacket = scene.nativeAdd(initial.id());
@@ -108,6 +112,9 @@ public final class TimeStopSuspensionGameTests {
 			Snapshot lastOpeningTick = scene.requireSnapshot();
 			helper.assertTrue(lastOpeningTick.phase() == Phase.OPENING && lastOpeningTick.openerTicksRemaining() == 1,
 					"The last opener tick is unlocked too early: " + lastOpeningTick);
+			assertTemporalSprites(helper, lastOpeningTick, "temporary_cancel_locked");
+			helper.assertTrue(lastOpeningTick.openerElapsedTicks() == opener - 1,
+					"The last locked tick is one tick short of a full gate: " + lastOpeningTick);
 			scene.temporal(Action.TEMP_CANCEL, lastOpeningTick);
 			helper.assertTrue(scene.requireInstance().id() == initial.id(), "Temporary Cancel accepted one tick too early");
 		}));
@@ -115,6 +122,8 @@ public final class TimeStopSuspensionGameTests {
 			Snapshot active = scene.requireSnapshot();
 			helper.assertTrue(active.phase() == Phase.ACTIVE && active.normalAction() == Action.TEMP_CANCEL
 					&& active.variationAction() != Action.FINAL_CANCEL, "The unlocked slot has the wrong actions: " + active);
+			assertTemporalSprites(helper, active, "temporary_cancel");
+			helper.assertTrue(active.openerElapsedTicks() == opener, "The unlocked gate must show its full duration");
 			TimeStopState.Instance before = scene.requireInstance();
 			float staminaBefore = scene.power.getStamina();
 			long voicesBefore = scene.voices();
@@ -126,8 +135,10 @@ public final class TimeStopSuspensionGameTests {
 					"Temporary Cancel must remove the native instance, status, frozen area and viewer instance immediately");
 			helper.assertTrue(held.phase() == Phase.SUSPENDED && held.suspensionsUsed() == 1
 					&& held.normalAction() == Action.SWIFT && held.variationAction() == Action.FINAL_CANCEL
-					&& held.storedDurationTicks() == before.ticksLeft() && held.holdTicksRemaining() == 100,
+					&& held.storedDurationTicks() == before.ticksLeft() && held.holdTicksRemaining() == 100
+					&& held.holdWindowTotalTicks() == 100,
 					"The first reservation must keep the exact remaining duration and 100-tick hold: " + held);
+			assertTemporalSprites(helper, held, "swift");
 			helper.assertTrue(scene.voices() == voicesBefore && scene.sounds.size() > soundsBefore,
 					"Temporary Cancel should dispatch an ending sound without a voice line");
 			scene.assertUnsettled(staminaBefore);
@@ -143,7 +154,8 @@ public final class TimeStopSuspensionGameTests {
 
 			scene.after(held.holdTicksRemaining() - 1, () -> {
 				Snapshot lastTick = scene.requireSnapshot();
-				helper.assertTrue(lastTick.holdTicksRemaining() == 1 && lastTick.storedDurationTicks() == held.storedDurationTicks(),
+				helper.assertTrue(lastTick.holdTicksRemaining() == 1 && lastTick.holdWindowTotalTicks() == 100
+						&& lastTick.storedDurationTicks() == held.storedDurationTicks(),
 						"Waiting for Swift must leave the saved active duration intact");
 				ChunkPos startedAt = scene.preStarts.getFirst().centerPos();
 				int soundsBeforeSwift = scene.sounds.size();
@@ -162,6 +174,7 @@ public final class TimeStopSuspensionGameTests {
 						&& resumed.segmentOrdinal() == held.segmentOrdinal() + 1 && resumed.phase() == Phase.ACTIVE
 						&& resumed.openerTicksRemaining() == 0 && resumed.normalAction() == Action.TEMP_CANCEL,
 						"Swift changes the segment and revision within the existing session: " + resumed);
+				assertTemporalSprites(helper, resumed, "temporary_cancel");
 				TrTimeStopInstancePacket swiftPacket = scene.nativeAdd(swift.id());
 				helper.assertTrue(!swiftPacket.openingVisual() && swiftPacket.presentation() == SegmentPresentation.SWIFT_STEADY
 						&& swiftPacket.segmentToken() != initialPacket.segmentToken() && scene.sounds.size() == soundsBeforeSwift
@@ -171,6 +184,15 @@ public final class TimeStopSuspensionGameTests {
 				helper.succeed();
 			});
 		}));
+	}
+
+	private static void assertTemporalSprites(GameTestHelper helper, Snapshot snapshot, String suffix) {
+		helper.assertTrue(SlotIcons.TIME_STOP.spriteIdFor(snapshot.normalAction(), snapshot.phase()).toString()
+						.equals("jojo_ripples:time_stop_" + suffix),
+				"Time Stop has the wrong sprite for " + snapshot.phase());
+		helper.assertTrue(SlotIcons.TIME_ERASE.spriteIdFor(snapshot.normalAction(), snapshot.phase()).toString()
+						.equals("rotp_kingcrimson:kingcrimson_timeerase_" + suffix),
+				"Time Erase has the wrong sprite for " + snapshot.phase());
 	}
 
 	@GameTest(template = "empty", timeoutTicks = 200, batch = GameTestBatches.TIME_STOP)
@@ -631,7 +653,17 @@ public final class TimeStopSuspensionGameTests {
 		}
 
 		private void assertOwnerSnapshot(Snapshot actual) {
-			helper.assertTrue(ownerSnapshots().contains(actual), "The owner did not receive the committed snapshot: " + actual);
+			var packet = new TrTemporalSuspensionPacket(ability.getAbilityId(), actual);
+			helper.assertTrue(user.packets.contains(packet), "The owner did not receive the committed snapshot: " + actual);
+			var buffer = new RegistryFriendlyByteBuf(Unpooled.buffer(), level.registryAccess());
+			try {
+				TrTemporalSuspensionPacket.STREAM_CODEC.encode(buffer, packet);
+				helper.assertTrue(packet.equals(TrTemporalSuspensionPacket.STREAM_CODEC.decode(buffer)) && !buffer.isReadable(),
+						"The owner snapshot changed on the wire: " + actual);
+			}
+			finally {
+				buffer.release();
+			}
 		}
 
 		private TrTimeStopInstancePacket nativeAdd(int instanceId) {

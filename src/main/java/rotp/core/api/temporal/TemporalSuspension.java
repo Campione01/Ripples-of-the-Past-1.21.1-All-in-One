@@ -28,7 +28,11 @@ public final class TemporalSuspension {
     public record Snapshot(long sessionId, int revision, int segmentOrdinal, Phase phase, long serverGameTick,
             int holdWindowTotalTicks, int holdTicksRemaining, int storedDurationTicks, int activeDurationTicksRemaining,
             int suspensionsUsed, int maxSuspensions, Action normalAction, Action variationAction,
-            int openerTotalTicks, int openerTicksRemaining) {}
+            int openerTotalTicks, int openerTicksRemaining) {
+        public int openerElapsedTicks() {
+            return openerTotalTicks - openerTicksRemaining;
+        }
+    }
 
     private final long sessionId = SESSION_IDS.incrementAndGet();
     private final Settings settings;
