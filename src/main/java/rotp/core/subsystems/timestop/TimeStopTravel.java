@@ -67,6 +67,10 @@ public final class TimeStopTravel {
         }
     }
 
+    public interface LandingCollisionAccess {
+        Vec3 jojo_ripples$probeLandingCollision(Vec3 request);
+    }
+
     /** Accesses the same power used by native jumpFromGround, including block and effect modifiers. */
     public interface JumpPowerAccess {
         float jojo_ripples$groundJumpPower();

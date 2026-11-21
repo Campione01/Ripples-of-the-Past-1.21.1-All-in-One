@@ -538,8 +538,9 @@ public class TimeStopState {
     public void resendCurrentStateToPlayer(ServerPlayer player) {
         clearClientInstancesForPlayer(player);
         resendActiveInstancesToPlayer(player);
-        restoreOwnedMovementGrant(player);
-        syncMovementGrant(player, player);
+        if (!restoreOwnedMovementGrant(player)) {
+            syncMovementGrant(player, player);
+        }
         SuspensibleStop stop = suspensions.get(player.getId());
         if (stop != null && stop.owner == player) {
             publishSuspension(stop);
@@ -1030,7 +1031,9 @@ public class TimeStopState {
         List<Instance> removedInstances = new ArrayList<>(instances.values());
         instances.clear();
         movementSegments.clear();
-        movementGrants.clear();
+        for (LivingEntity user : List.copyOf(movementGrants.keySet())) {
+            updateMovementGrant(user, null);
+        }
         heldWithoutUser.clear();
         for (Instance removed : removedInstances) {
             LivingEntity user = getLivingEntityById(removed.userId());
@@ -2112,30 +2115,51 @@ public class TimeStopState {
             List<Long> covered = state.instances.values().stream()
                     .filter(Instance::isActive).filter(stop -> stop.covers(user.chunkPosition()))
                     .map(state::getMovementSegmentToken).toList();
-            state.movementGrants.put(user, new MovementGrant(effect, covered));
-            PacketDistributor.sendToPlayersTrackingEntityAndSelf(user, state.movementGrantPacket(user, covered));
+            state.updateMovementGrant(user, new MovementGrant(effect, covered));
         }
     }
 
     public static void revokeMovementGrant(LivingEntity user) {
         if (user.level() instanceof ServerLevel level && level.hasData(ModDataAttachmentTypes.TIME_STOP.get())) {
             TimeStopState state = level.getData(ModDataAttachmentTypes.TIME_STOP.get());
-            if (state.movementGrants.remove(user) != null) {
-                PacketDistributor.sendToPlayersTrackingEntityAndSelf(user, state.movementGrantPacket(user, null));
+            state.updateMovementGrant(user, null);
+        }
+    }
+
+    public static void revokeInvalidMovementGrant(LivingEntity user) {
+        if (user.level() instanceof ServerLevel level && level.hasData(ModDataAttachmentTypes.TIME_STOP.get())) {
+            TimeStopState state = level.getData(ModDataAttachmentTypes.TIME_STOP.get());
+            if (state.authorizedSegments(user) == null) {
+                state.updateMovementGrant(user, null);
             }
         }
     }
 
-    private void restoreOwnedMovementGrant(ServerPlayer player) {
-        if (player.level() != level || authorizedSegments(player) != null) {
+    private void updateMovementGrant(LivingEntity user, @Nullable MovementGrant grant) {
+        if (grant != null) {
+            movementGrants.put(user, grant);
+        }
+        else if (movementGrants.remove(user) == null) {
             return;
+        }
+        if (user.level() == level && !user.isRemoved()) {
+            PacketDistributor.sendToPlayersTrackingEntityAndSelf(user,
+                    movementGrantPacket(user, grant == null ? null : grant.segmentTokens()));
+        }
+    }
+
+    private boolean restoreOwnedMovementGrant(ServerPlayer player) {
+        if (player.level() != level || authorizedSegments(player) != null) {
+            return false;
         }
         MobEffectInstance effect = player.getEffect(ModStatusEffects.TIME_STOP);
         if (effect != null && instances.values().stream().anyMatch(
                 instance -> instance.isActive() && instance.userId() == player.getId())) {
             // The surviving cast proves ownership here. It does not renew foreign grants.
-            movementGrants.put(player, new MovementGrant(effect, List.of()));
+            updateMovementGrant(player, new MovementGrant(effect, List.of()));
+            return true;
         }
+        return false;
     }
 
     public void syncMovementGrant(ServerPlayer viewer, LivingEntity user) {

@@ -44,6 +44,7 @@ final class GameTestBatches {
 	static final String WORLD_BUTTON = "jojo_ripples_time_stop_world_button";
 	static final String WORLD_BUILDING = "jojo_ripples_time_stop_world_building";
 	static final String WORLD_ENDS = "jojo_ripples_time_stop_world_ends";
+	static final String WORLD_MOVEMENT_GRANTS = "jojo_ripples_time_stop_movement_grants";
 	static final String WORLD_QUEUE = "jojo_ripples_time_stop_world_queue";
 
 	/** The stop GameTestTimeStops holds with no user stays over its cells for several ticks. */

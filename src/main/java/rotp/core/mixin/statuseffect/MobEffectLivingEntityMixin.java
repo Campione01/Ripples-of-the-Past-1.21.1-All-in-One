@@ -12,6 +12,8 @@ import rotp.core.customobjects.StatusEffectModified;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.subsystems.timestop.TimeStopState;
 
+import net.minecraft.core.Holder;
+import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
@@ -31,6 +33,21 @@ public abstract class MobEffectLivingEntityMixin extends Entity {
 	private void jojo_ripples$onAcceptedTimeStopEffect(MobEffectInstance effect, @Nullable Entity source, CallbackInfoReturnable<Boolean> cir) {
 		if (cir.getReturnValueZ() && effect.is(ModStatusEffects.TIME_STOP)) {
 			TimeStopState.captureMovementGrant((LivingEntity) (Entity) this);
+		}
+	}
+
+	@Inject(method = "forceAddEffect", at = @At("RETURN"))
+	private void jojo_ripples$onRawTimeStopReplacement(MobEffectInstance effect, @Nullable Entity source, CallbackInfo ci) {
+		if (effect.is(ModStatusEffects.TIME_STOP)) {
+			TimeStopState.revokeInvalidMovementGrant((LivingEntity) (Entity) this);
+		}
+	}
+
+	@Inject(method = "removeEffectNoUpdate", at = @At("RETURN"))
+	private void jojo_ripples$onDirectTimeStopRemoval(Holder<MobEffect> effect, CallbackInfoReturnable<MobEffectInstance> cir) {
+		MobEffectInstance removed = cir.getReturnValue();
+		if (removed != null && removed.is(ModStatusEffects.TIME_STOP)) {
+			TimeStopState.revokeMovementGrant((LivingEntity) (Entity) this);
 		}
 	}
 
