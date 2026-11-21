@@ -27,6 +27,10 @@ public abstract class EntityFluidPushMixin {
     private Vec3 jojo_ripples$cancelFluidPushInTimeStop(FluidState fluidState, net.minecraft.world.level.BlockGetter level, BlockPos blockPos,
             TagKey<Fluid> fluidTag, double motionScale) {
         Entity entity = (Entity) (Object) this;
+        if (entity.level().isClientSide()
+                && TimeStopState.getClientDisplayInstance(entity.chunkPosition()).isPresent()) {
+            return Vec3.ZERO;
+        }
         if (entity.level() instanceof ServerLevel serverLevel) {
             var attachmentType = ModDataAttachmentTypes.TIME_STOP.get();
             if (serverLevel.hasData(attachmentType)) {

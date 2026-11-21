@@ -6,9 +6,11 @@ import java.util.List;
 import java.util.UUID;
 
 import rotp.core.api.stand.StandPowerTransitions;
+import rotp.core.api.time.event.RewindAppliedEvent;
 import rotp.core.core.JojoMod;
 import rotp.core.core.JojoRegistries;
 import rotp.core.init.ModDataAttachmentTypes;
+import rotp.core.init.ModStatusEffects;
 import rotp.core.mechanics.KnockbackCollisionImpact;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.Ability;
@@ -29,11 +31,20 @@ import com.mojang.authlib.GameProfile;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.animal.Cow;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.vehicle.Boat;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.common.util.FakePlayerFactory;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -45,11 +56,12 @@ public final class FrozenGrabThrowGameTests {
 	private FrozenGrabThrowGameTests() {}
 
 	@GameTest(template = "empty", timeoutTicks = 80, batch = GameTestBatches.TIME_STOP)
-	public static void frozenGrabRelocatesAnchorAndPlainReleaseClearsOldMomentum(GameTestHelper helper) {
+	public static void frozenGrabRelocatesAnchorAndPlainReleasePreservesPendingMomentum(GameTestHelper helper) {
 		for (boolean originalNoAi : new boolean[] {false, true}) {
 			try (Fixture f = new Fixture(helper, "anchor_" + originalNoAi)) {
 				f.target.setNoAi(originalNoAi);
-				f.target.setDeltaMovement(0.4, 0.2, -0.1);
+				Vec3 originalMotion = new Vec3(0.4, 0.2, -0.1);
+				f.target.setDeltaMovement(originalMotion);
 				f.target.fallDistance = 7;
 				int stop = f.stop();
 				Vec3 original = f.target.position();
@@ -58,6 +70,9 @@ public final class FrozenGrabThrowGameTests {
 				helper.assertTrue(held.distanceToSqr(original) > 0.1, "Grab did not relocate the frozen target");
 				f.frozenTick();
 				f.assertPosition(held, "Frozen tick restored the pre-grab anchor");
+				f.assertMotion(originalMotion, "Carrying erased the frozen target's waiting motion");
+				Vec3 stackedMotion = originalMotion.add(-0.3, 0.2, 0.8);
+				f.target.setDeltaMovement(stackedMotion);
 				f.stand.setPos(f.stand.position().add(1.5, 0.5, 0));
 				f.targetGrab.setGrabbedPos();
 				held = f.target.position();
@@ -65,9 +80,11 @@ public final class FrozenGrabThrowGameTests {
 				f.assertPosition(held, "Reconciliation lost the relocated grip anchor");
 				f.standGrab.setGrabTarget(null);
 				f.frozenTick();
+				f.assertPosition(held, "A plain release moved before time resumed");
+				f.assertMotion(stackedMotion, "A plain release erased accumulated motion");
 				f.resume(stop);
 				f.assertPosition(held, "Plain release snapped back after resume");
-				f.assertMotion(Vec3.ZERO, "Plain release resurrected pre-grab momentum");
+				f.assertMotion(stackedMotion, "Plain release did not preserve the pending motion through resume");
 				helper.assertTrue(f.target.fallDistance == 0 && f.target.isNoAi() == originalNoAi,
 						"Grab relocation did not preserve the original AI state or clear fall distance");
 			}
@@ -78,6 +95,8 @@ public final class FrozenGrabThrowGameTests {
 	@GameTest(template = "empty", timeoutTicks = 80, batch = GameTestBatches.TIME_STOP)
 	public static void frozenThrowResumesOnceWithCollisionImpact(GameTestHelper helper) {
 		try (Fixture f = new Fixture(helper, "resume")) {
+			Vec3 waitingMotion = new Vec3(-0.25, 0.1, 0.2);
+			f.target.setDeltaMovement(waitingMotion);
 			int stop = f.stop();
 			f.grab();
 			Vec3 earlierGrip = f.target.position();
@@ -86,11 +105,11 @@ public final class FrozenGrabThrowGameTests {
 			Vec3 release = f.target.position();
 			helper.assertTrue(release.distanceToSqr(earlierGrip) > 1,
 					"Throw release did not capture the final authoritative grip position");
-			f.assertDeferred();
+			f.assertDeferred(waitingMotion);
 			for (int tick = 0; tick < 3; tick++) {
 				f.frozenTick();
 				f.assertPosition(release, "Queued throw moved or snapped back while frozen");
-				f.assertDeferred();
+				f.assertDeferred(waitingMotion);
 			}
 			f.resume(stop);
 			f.assertMotion(expectedMotion, "Resume lost the throw vector");
@@ -198,6 +217,185 @@ public final class FrozenGrabThrowGameTests {
 		helper.succeed();
 	}
 
+	@GameTest(template = "empty", timeoutTicks = 80, batch = GameTestBatches.TIME_STOP)
+	public static void frozenGrabCannotCarryThroughAWallAndReleasePinsOnTheNearSide(GameTestHelper helper) {
+		try (Fixture f = new Fixture(helper, "carry_wall")) {
+			int stop = f.stopForCarry();
+			f.grab();
+			Vec3 origin = f.target.position();
+			BlockPos wall = BlockPos.containing(origin).east(2);
+			List<BlockPos> blocks = new ArrayList<>();
+			List<BlockState> before = new ArrayList<>();
+			for (int y = -1; y <= 2; y++) {
+				for (int z = -1; z <= 1; z++) {
+					BlockPos pos = wall.offset(0, y, z);
+					blocks.add(pos);
+					before.add(helper.getLevel().getBlockState(pos));
+					helper.getLevel().setBlockAndUpdate(pos, Blocks.STONE.defaultBlockState());
+				}
+			}
+			try {
+				f.stand.setPos(f.stand.position().add(4, 0, 0));
+				f.targetGrab.setGrabbedPos();
+				helper.assertTrue(f.target.getBoundingBox().maxX <= wall.getX() + 1.0E-6,
+						"Frozen carry passed through solid blocks");
+				Vec3 release = f.target.position();
+				Vec3 throwVec = f.throwTarget();
+				f.frozenTick();
+				f.assertPosition(release, "Frozen throw lost the collision-checked release anchor");
+				f.assertDeferred();
+				f.resume(stop);
+				f.assertPosition(release, "Resume moved the target through the wall");
+				f.assertMotion(throwVec, "Resume lost the waiting throw");
+			}
+			finally {
+				for (int i = 0; i < blocks.size(); i++) {
+					helper.getLevel().setBlockAndUpdate(blocks.get(i), before.get(i));
+				}
+			}
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 80, batch = GameTestBatches.TIME_STOP)
+	public static void endingTheCarrierSegmentReleasesTheGripImmediately(GameTestHelper helper) {
+		try (Fixture f = new Fixture(helper, "carry_segment")) {
+			int carrierStop = f.stopForCarry();
+			int overlappingStop = f.stop(-1);
+			f.grab();
+			Vec3 held = f.target.position();
+			f.resume(carrierStop);
+			f.assertReleased("The grip survived the carrier's segment ending under another stop");
+			f.frozenTick();
+			f.assertPosition(held, "Ending the carrier's segment lost the victim's frozen anchor");
+			f.resume(overlappingStop);
+			f.assertMotion(Vec3.ZERO, "Ending a held grip created unintended motion");
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 80, batch = GameTestBatches.TIME_STOP)
+	public static void carrierDeathClearsFrozenGripAndPendingThrow(GameTestHelper helper) {
+		for (boolean throwing : new boolean[] {false, true}) {
+			try (Fixture f = new Fixture(helper, "carry_death_" + throwing)) {
+				int stop = f.stopForCarry();
+				f.grab();
+				if (throwing) f.throwTarget();
+				Vec3 held = f.target.position();
+				f.user.setHealth(0);
+				f.targetGrab.setGrabbedPos();
+				f.assertReleased("A dead carrier kept the frozen grip");
+				f.resume(stop);
+				f.assertPosition(held, "Carrier death moved the target from its last pinned position");
+				f.assertDeferred();
+			}
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 80, batch = GameTestBatches.TIME_STOP)
+	public static void carrierDismountClearsFrozenGripAndPendingThrow(GameTestHelper helper) {
+		for (boolean throwing : new boolean[] {false, true}) {
+			try (Fixture f = new Fixture(helper, GameTestPlayers.makeServerMockPlayer(helper, GameType.SURVIVAL))) {
+				Boat boat = EntityType.BOAT.create(helper.getLevel());
+				helper.assertTrue(boat != null, "Could not create the carrier's mount");
+				boat.setPos(f.user.getX(), f.user.getY(), f.user.getZ() - 0.75);
+				helper.assertTrue(helper.getLevel().addFreshEntity(boat) && f.user.startRiding(boat, true),
+						"The carrier did not mount");
+				try {
+					int stop = f.stopForCarry();
+					f.grab();
+					if (throwing) f.throwTarget();
+					Vec3 held = f.target.position();
+					f.user.stopRiding();
+					f.assertReleased("Dismount did not clear the frozen grip immediately");
+					f.resume(stop);
+					f.assertPosition(held, "Dismount moved the target from its last pinned position");
+					f.assertDeferred();
+				}
+				finally {
+					boat.discard();
+				}
+			}
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 80, batch = GameTestBatches.TIME_STOP)
+	public static void aRewindClearsFrozenGripAndPendingThrowWithoutUndoingItsPosition(GameTestHelper helper) {
+		for (boolean throwing : new boolean[] {false, true}) {
+			try (Fixture f = new Fixture(helper, "carry_rewind_" + throwing)) {
+				int stop = f.stopForCarry();
+				f.grab();
+				if (throwing) f.throwTarget();
+				Vec3 restored = f.target.position().add(0, 0, 1.5);
+				f.target.setPos(restored);
+				helper.assertTrue(TimeStopState.repinOrReleaseOnServer(f.target), "The restored target must stay frozen");
+				RewindAppliedEvent.post(f.user, helper.getLevel(), helper.getLevel().getGameTime(),
+						f.target.getBoundingBox().inflate(2), JojoMod.resLoc("test_frozen_carry_rewind"));
+				helper.assertTrue(f.state.getInstance(stop).isPresent(), "The control stop ended during rewind");
+				f.assertReleased("Rewind left a stale grip after restoring the target");
+				f.frozenTick();
+				f.assertPosition(restored, "Stale grab state replaced the rewound freeze anchor");
+				f.resume(stop);
+				f.assertDeferred();
+			}
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 80, batch = GameTestBatches.TIME_STOP)
+	public static void stoppedItemPickupUsesVanillaInventoryAndKeepsTheRemainder(GameTestHelper helper) {
+		try (Fixture f = new Fixture(helper, "carry_pickup")) {
+			FakePlayer frozenPlayer = new FakePlayer(helper.getLevel(), new GameProfile(UUID.randomUUID(), "FrozenPickup"));
+			frozenPlayer.setGameMode(GameType.SURVIVAL);
+			frozenPlayer.setPos(f.user.position());
+			ItemEntity item = new ItemEntity(helper.getLevel(), f.user.getX(), f.user.getY(), f.user.getZ(),
+					new ItemStack(Items.APPLE, 3));
+			try {
+				helper.assertTrue(helper.getLevel().addFreshEntity(frozenPlayer) && helper.getLevel().addFreshEntity(item),
+						"Could not add the frozen player and item");
+				f.user.getAbilities().instabuild = false;
+				f.stopForCarry();
+				helper.assertTrue(f.state.shouldFreeze(item) && f.state.shouldFreeze(frozenPlayer)
+						&& !f.state.shouldFreeze(f.user), "Pickup fixture did not separate the frozen and moving actors");
+				item.setPickUpDelay(0);
+				item.playerTouch(frozenPlayer);
+				helper.assertTrue(frozenPlayer.getInventory().countItem(Items.APPLE) == 0 && item.getItem().getCount() == 3,
+						"A frozen player took a dropped stack");
+				item.setPickUpDelay(2);
+				item.playerTouch(f.user);
+				helper.assertTrue(f.user.getInventory().countItem(Items.APPLE) == 0, "Pickup bypassed the vanilla delay");
+				item.setPickUpDelay(0);
+				item.setTarget(frozenPlayer.getUUID());
+				item.playerTouch(f.user);
+				helper.assertTrue(f.user.getInventory().countItem(Items.APPLE) == 0, "Pickup bypassed the vanilla owner");
+				item.setTarget(null);
+				for (int slot = 0; slot < f.user.getInventory().items.size(); slot++) {
+					f.user.getInventory().setItem(slot, new ItemStack(Items.COBBLESTONE, 64));
+				}
+				item.playerTouch(f.user);
+				helper.assertTrue(!item.isRemoved() && item.getItem().getCount() == 3, "A full inventory lost the frozen stack");
+				f.user.getInventory().setItem(0, new ItemStack(Items.APPLE, 63));
+				item.playerTouch(f.user);
+				f.user.setPos(f.user.position().add(1, 0, 0));
+				helper.assertTrue(f.user.getInventory().countItem(Items.APPLE) == 64
+						&& !item.isRemoved() && item.getItem().getCount() == 2,
+						"Partial pickup failed to carry exactly one apple and leave two in the drop");
+				f.user.setPos(item.position());
+				f.user.getInventory().setItem(1, ItemStack.EMPTY);
+				item.playerTouch(f.user);
+				helper.assertTrue(item.isRemoved() && f.user.getInventory().countItem(Items.APPLE) == 66,
+						"Final pickup failed to consume the drop exactly once");
+			}
+			finally {
+				item.discard();
+				frozenPlayer.discard();
+			}
+		}
+		helper.succeed();
+	}
+
 	private static final class Fixture implements AutoCloseable {
 		private final GameTestHelper helper;
 		private final Player user;
@@ -214,10 +412,18 @@ public final class FrozenGrabThrowGameTests {
 		private int nextStopId;
 
 		private Fixture(GameTestHelper helper, String name) {
-			this.helper = helper;
+			this(helper, fakeUser(helper, name));
+		}
+
+		private static Player fakeUser(GameTestHelper helper, String name) {
 			String profileName = "FrozenGrab_" + name;
-			user = FakePlayerFactory.get(helper.getLevel(), new GameProfile(
+			return FakePlayerFactory.get(helper.getLevel(), new GameProfile(
 					UUID.nameUUIDFromBytes(profileName.getBytes(StandardCharsets.US_ASCII)), profileName));
+		}
+
+		private Fixture(GameTestHelper helper, Player user) {
+			this.helper = helper;
+			this.user = user;
 			Vec3 origin = Vec3.atCenterOf(helper.absolutePos(new BlockPos(2, 2, 2)));
 			user.moveTo(origin.x, origin.y, origin.z);
 			user.getAbilities().instabuild = true;
@@ -246,9 +452,18 @@ public final class FrozenGrabThrowGameTests {
 		}
 
 		private int stop() {
+			return stop(user.getId());
+		}
+
+		private int stopForCarry() {
+			user.addEffect(new MobEffectInstance(ModStatusEffects.TIME_STOP, 200));
+			return stop();
+		}
+
+		private int stop(int ownerId) {
 			int id = nextStopId--;
 			helper.assertTrue(state.tryPutInstance(new TimeStopState.Instance(id, 200, 200,
-					new ChunkPos(target.blockPosition()), 2, user.getId(), "frozen_grab_test", user.getId(), 0)),
+					new ChunkPos(target.blockPosition()), 2, ownerId, "frozen_grab_test", ownerId, 0)),
 					"Could not start frozen-grab time stop");
 			stops.add(id);
 			helper.assertTrue(state.shouldFreeze(target), "Grab victim did not freeze");
@@ -289,9 +504,18 @@ public final class FrozenGrabThrowGameTests {
 		}
 
 		private void assertDeferred() {
-			assertMotion(Vec3.ZERO, "Throw applied motion before time resumed");
+			assertDeferred(Vec3.ZERO);
+		}
+
+		private void assertDeferred(Vec3 waitingMotion) {
+			assertMotion(waitingMotion, "Throw changed the waiting motion before time resumed");
 			helper.assertTrue(!target.hurtMarked && !impact.isActive(),
 					"Throw armed motion synchronization or collision impact while frozen");
+		}
+
+		private void assertReleased(String message) {
+			helper.assertTrue(standGrab.getGrabbedEntity() == null && LivingComponentGrab.getEntityGrabbing(target) == null,
+					message);
 		}
 
 		private void assertImpact() {

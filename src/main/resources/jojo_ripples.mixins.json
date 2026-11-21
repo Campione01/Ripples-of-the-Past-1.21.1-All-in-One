@@ -115,6 +115,8 @@
 	"item_use.LivingEntityItemUseParticlesMixin",
 	"timestop.EntityFluidPushMixin",
 	"timestop.TimeStopFloatTravelMixin",
+	"timestop.TimeStopFallDistanceMixin",
+	"timestop.EntitySoftPushMixin",
 	"timestop.ServerLevelTimeStopTickMixin",
 	"timestop.LevelTicksTimeStopMixin",
 	"timestop.TimeStopBlockEntityTickMixin",

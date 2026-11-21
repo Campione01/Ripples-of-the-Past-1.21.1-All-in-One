@@ -10,6 +10,7 @@ import org.apache.commons.lang3.tuple.Pair;
 
 import rotp.core.api.stand.StandUniquenessApi;
 import rotp.core.api.temporal.TemporalSuspension;
+import rotp.core.subsystems.timestop.TimeStopVehicles;
 import rotp.core.core.JojoMod;
 import rotp.core.impl.stands.goldexperience.GoldExperienceLifeformState;
 import rotp.core.init.ModDataAttachmentTypes;
@@ -36,6 +37,9 @@ public class JojoModConfig {
 	public static final ModConfigSpec COMMON_SPEC;
 	private static final Common COMMON_FROM_FILE;
 	private static final Common COMMON_SYNCED_TO_CLIENT;
+	public enum TimeStopMovementMode { NO_GRAVITY, VANILLA_TRAVEL, LEGACY_SPRINT_FLOAT }
+	public enum FrozenEntityContact { NO_SOFT_PUSHBACK, VANILLA }
+
 	public static final String BODY_MODE_STANDARD = "standard";
 	public static final String BODY_MODE_PHASING = "phasing";
 	// the values of R770 test builds; a file that still has them reads as the mode they meant
@@ -124,6 +128,9 @@ public class JojoModConfig {
 		public final ConfigValue<List<? extends Double>> resolveLvlPoints;
 		public final ConfigValue<Double> standExpMultiplier;
 		public final ConfigValue<Integer> timeStopChunkRange;
+		public final ConfigValue<TimeStopMovementMode> ownerMovementMode;
+		public final ConfigValue<TimeStopVehicles.Mode> ownerVehicleMode;
+		public final ConfigValue<FrozenEntityContact> frozenEntityContact;
 		public final ConfigValue<Double> timeStopDamageMultiplier;
 		public final ConfigValue<Double> timeStopChargeSeconds;
 		public final ConfigValue<Boolean> frozenPlayersCanSee;
@@ -347,6 +354,18 @@ public class JojoModConfig {
 							"A positive value limits the range in chunks.")
 					.translation("jojo.config.timeStopChunkRange")
 					.defineInRange("timeStopRangeChunks", 0, 0, Integer.MAX_VALUE), 0);
+			ownerMovementMode = ConfigValue.fromSpec(
+					builder.comment("Travel for actors who can move by their Time Stop permission.")
+							.defineEnum("ownerMovementMode", TimeStopMovementMode.NO_GRAVITY),
+					TimeStopMovementMode.NO_GRAVITY);
+			ownerVehicleMode = ConfigValue.fromSpec(
+					builder.comment("Which vehicles can move with an eligible rider in stopped time.")
+							.defineEnum("ownerVehicleMode", TimeStopVehicles.Mode.DONOR_SPECIALS),
+					TimeStopVehicles.Mode.DONOR_SPECIALS);
+			frozenEntityContact = ConfigValue.fromSpec(
+					builder.comment("Whether frozen soft entities shove time-stop movers.")
+							.defineEnum("frozenEntityContact", FrozenEntityContact.NO_SOFT_PUSHBACK),
+					FrozenEntityContact.NO_SOFT_PUSHBACK);
 			timeStopDamageMultiplier = ConfigValue.fromSpec(
 					builder.comment("Damage multiplier for entities frozen in time.")
 					.translation("jojo.config.timeStopDamageMultiplier")
@@ -550,6 +569,9 @@ public class JojoModConfig {
 			resolveLvlPoints = ConfigValue.synced(defaultResolveLvlPoints());
 			standExpMultiplier = ConfigValue.synced(1.0D);
 			timeStopChunkRange = ConfigValue.synced(0);
+			ownerMovementMode = ConfigValue.synced(TimeStopMovementMode.NO_GRAVITY);
+			ownerVehicleMode = ConfigValue.synced(TimeStopVehicles.Mode.DONOR_SPECIALS);
+			frozenEntityContact = ConfigValue.synced(FrozenEntityContact.NO_SOFT_PUSHBACK);
 			timeStopDamageMultiplier = ConfigValue.synced(1.0D);
 			timeStopChargeSeconds = ConfigValue.synced(TIME_STOP_CHARGE_SECONDS_DEFAULT);
 			frozenPlayersCanSee = ConfigValue.synced(false);
@@ -652,6 +674,9 @@ public class JojoModConfig {
 			skipStandProgression.set(values.skipStandProgression);
 			resolveLvlPoints.set(List.copyOf(values.resolveLvlPoints));
 			timeStopChunkRange.set(values.timeStopChunkRange);
+			ownerMovementMode.set(values.ownerMovementMode);
+			ownerVehicleMode.set(values.ownerVehicleMode);
+			frozenEntityContact.set(values.frozenEntityContact);
 			timeStopChargeSeconds.set(values.timeStopChargeSeconds);
 			frozenPlayersCanSee.set(values.frozenPlayersCanSee);
 			maxSuspensions.set(values.maxSuspensions);
@@ -690,6 +715,9 @@ public class JojoModConfig {
 			skipStandProgression.clearCache();
 			resolveLvlPoints.clearCache();
 			timeStopChunkRange.clearCache();
+			ownerMovementMode.clearCache();
+			ownerVehicleMode.clearCache();
+			frozenEntityContact.clearCache();
 			timeStopDamageMultiplier.clearCache();
 			timeStopChargeSeconds.clearCache();
 			frozenPlayersCanSee.clearCache();
@@ -730,6 +758,9 @@ public class JojoModConfig {
 			private final boolean skipStandProgression;
 			private final List<Double> resolveLvlPoints;
 			private final int timeStopChunkRange;
+			private final TimeStopMovementMode ownerMovementMode;
+			private final TimeStopVehicles.Mode ownerVehicleMode;
+			private final FrozenEntityContact frozenEntityContact;
 			private final double timeStopChargeSeconds;
 			private final boolean frozenPlayersCanSee;
 			private final int maxSuspensions;
@@ -772,6 +803,9 @@ public class JojoModConfig {
 				this.skipStandProgression = config.skipStandProgression.get();
 				this.resolveLvlPoints = config.resolveLvlPoints.get().stream().map(Double::valueOf).toList();
 				this.timeStopChunkRange = config.timeStopChunkRange.get();
+				this.ownerMovementMode = config.ownerMovementMode.get();
+				this.ownerVehicleMode = config.ownerVehicleMode.get();
+				this.frozenEntityContact = config.frozenEntityContact.get();
 				this.timeStopChargeSeconds = config.timeStopChargeSeconds.get();
 				this.frozenPlayersCanSee = config.frozenPlayersCanSee.get();
 				this.maxSuspensions = config.maxSuspensions.get();
@@ -836,6 +870,9 @@ public class JojoModConfig {
 				}
 				this.techniqueSkillRequirements = List.copyOf(requirements);
 				this.timeStopChunkRange = Math.max(0, buf.readVarInt());
+				this.ownerMovementMode = buf.readEnum(TimeStopMovementMode.class);
+				this.ownerVehicleMode = buf.readEnum(TimeStopVehicles.Mode.class);
+				this.frozenEntityContact = buf.readEnum(FrozenEntityContact.class);
 				this.timeStopChargeSeconds = timeStopChargeSecondsInRange(buf.readDouble());
 				this.frozenPlayersCanSee = buf.readBoolean();
 				this.maxSuspensions = Mth.clamp(buf.readVarInt(), 0, MAX_TIME_STOP_SUSPENSIONS);
@@ -896,6 +933,9 @@ public class JojoModConfig {
 					buf.writeVarInt(value);
 				}
 				buf.writeVarInt(timeStopChunkRange);
+				buf.writeEnum(ownerMovementMode);
+				buf.writeEnum(ownerVehicleMode);
+				buf.writeEnum(frozenEntityContact);
 				buf.writeDouble(timeStopChargeSeconds);
 				buf.writeBoolean(frozenPlayersCanSee);
 				buf.writeVarInt(maxSuspensions);

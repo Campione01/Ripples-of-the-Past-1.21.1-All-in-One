@@ -1,5 +1,8 @@
 package rotp.core.mixin.directional_gravity;
 
+import com.llamalad7.mixinextras.sugar.Share;
+import com.llamalad7.mixinextras.sugar.ref.LocalRef;
+
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -12,6 +15,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import rotp.core.api.gravity.DirectionalGravityApi;
 import rotp.core.api.gravity.DirectionalGravityTransforms;
+import rotp.core.subsystems.timestop.TimeStopTravel;
 
 import net.minecraft.core.Direction;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
@@ -45,6 +49,16 @@ public abstract class ServerGamePacketListenerDirectionalGravityMixin {
 		if (DirectionalGravityApi.getEffectiveDirection(player)
 				== Direction.DOWN) {
 			player.jumpFromGround();
+		}
+	}
+
+	@Inject(method = "handleMovePlayer", at = @At(value = "INVOKE",
+			target = "Lnet/minecraft/server/level/ServerPlayer;move(Lnet/minecraft/world/entity/MoverType;Lnet/minecraft/world/phys/Vec3;)V"))
+	private void jojo_ripples$captureStoppedTimeMove(ServerboundMovePlayerPacket packet, CallbackInfo ci,
+			@Share("stoppedTimeMove") LocalRef<TimeStopTravel.MovePermit> scope) {
+		scope.set(TimeStopTravel.beginMove(player));
+		if (scope.get() != null) {
+			player.resetFallDistance();
 		}
 	}
 
@@ -102,7 +116,11 @@ public abstract class ServerGamePacketListenerDirectionalGravityMixin {
 							+ "noBlocksAround"
 							+ "(Lnet/minecraft/world/entity/Entity;)Z"))
 	private boolean jojo_ripples$directionalGravityFloatingProbe(
-			ServerGamePacketListenerImpl listener, Entity entity) {
+			ServerGamePacketListenerImpl listener, Entity entity,
+			@Share("stoppedTimeMove") LocalRef<TimeStopTravel.MovePermit> scope) {
+		if (entity == player && scope.get() != null && scope.get().appliesTo(player)) {
+			return false;
+		}
 		Direction direction =
 				DirectionalGravityApi.getEffectiveDirection(entity);
 		Vec3 probe = direction == Direction.DOWN

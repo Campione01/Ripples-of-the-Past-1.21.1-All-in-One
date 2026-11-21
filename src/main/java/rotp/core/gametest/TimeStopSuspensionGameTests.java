@@ -76,6 +76,7 @@ import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
 import rotp.core.subsystems.timestop.TimeStopCooldowns;
 import rotp.core.subsystems.timestop.TimeStopLearning;
 import rotp.core.subsystems.timestop.TimeStopState;
+import rotp.core.subsystems.timestop.TimeStopTravel;
 import rotp.core.subsystems.timestop.TimeStopState.SegmentPresentation;
 
 @GameTestHolder(JojoMod.MOD_ID)
@@ -126,11 +127,15 @@ public final class TimeStopSuspensionGameTests {
 			assertTemporalSprites(helper, active, "temporary_cancel");
 			helper.assertTrue(active.openerElapsedTicks() == opener, "The unlocked gate must show its full duration");
 			TimeStopState.Instance before = scene.requireInstance();
+			var movementBefore = scene.movementPermitIn(before.centerPos());
+			helper.assertTrue(movementBefore != null, "Active segment did not allow stopped-time travel");
 			float staminaBefore = scene.power.getStamina();
 			long voicesBefore = scene.voices();
 			int soundsBefore = scene.sounds.size();
 			long suspendGeneration = scene.temporal(Action.TEMP_CANCEL, active);
 			Snapshot held = scene.requireSnapshot();
+			helper.assertTrue(scene.movementPermitIn(before.centerPos()) == null,
+					"Temporary Cancel left gravity off within the old footprint");
 			helper.assertTrue(scene.instance() == null && !scene.user.hasEffect(ModStatusEffects.TIME_STOP)
 					&& !scene.state.isTimeStopped(scene.footprint) && scene.nativeSuspendEnd(initialPacket),
 					"Temporary Cancel must remove the native instance, status, frozen area and viewer instance immediately");
@@ -165,6 +170,9 @@ public final class TimeStopSuspensionGameTests {
 				ChunkPos swiftCenter = scene.swift(lastTick);
 				TimeStopState.Instance swift = scene.requireInstance();
 				Snapshot resumed = scene.requireSnapshot();
+				var swiftMovement = scene.movementPermitIn(swiftCenter);
+				helper.assertTrue(swiftMovement != null && swiftMovement.segment() != movementBefore.segment(),
+						"Swift did not immediately restore gravity-free travel with a new segment");
 				helper.assertTrue(scene.preStarts.size() == 2 && !swiftCenter.equals(startedAt)
 						&& scene.preStarts.getLast().centerPos().equals(swiftCenter)
 						&& swift.centerPos().equals(swiftCenter) && swift.chunkRange() == before.chunkRange(),
@@ -694,6 +702,17 @@ public final class TimeStopSuspensionGameTests {
 		private void temporal(Action action, Snapshot shown, long inputGeneration) {
 			send(ClAbilityInputPacket.temporalPress(KEY, inputGeneration, ability.getAbilityId(), action,
 					shown.sessionId(), shown.revision()));
+		}
+
+		private @Nullable TimeStopTravel.MovePermit movementPermitIn(ChunkPos chunk) {
+			Vec3 previous = user.position();
+			user.setPos(chunk.getMiddleBlockX() + 0.5, previous.y, chunk.getMiddleBlockZ() + 0.5);
+			try {
+				return TimeStopTravel.beginMove(user);
+			}
+			finally {
+				user.setPos(previous);
+			}
 		}
 
 		private ChunkPos swift(Snapshot shown) {

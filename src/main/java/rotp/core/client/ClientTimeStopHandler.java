@@ -12,6 +12,7 @@ import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.soul.SoulEntity;
 import rotp.core.subsystems.timestop.TimeStopClientAwareness;
 import rotp.core.subsystems.timestop.TimeStopState;
+import rotp.core.subsystems.timestop.TimeStopVehicles;
 
 import com.mojang.blaze3d.platform.InputConstants;
 
@@ -235,6 +236,9 @@ public final class ClientTimeStopHandler {
 			LivingEntity origin = soul.getOriginEntity();
 			return origin == null || isEntityVisuallyFrozen(origin);
 		}
+		if (TimeStopVehicles.canMoveOnClient(entity)) {
+			return false;
+		}
 		if (entity instanceof KnifeEntity knife) {
 			return !knife.canMoveInStoppedTime();
 		}
@@ -311,9 +315,8 @@ public final class ClientTimeStopHandler {
 			return;
 		}
 		boolean inputHeld = isTimeStopFloatInput(mc, player);
-		TimeStopState.Instance instance = TimeStopState.getClientDisplayInstance(new ChunkPos(player.blockPosition()))
-				.orElse(null);
-		if (instance == null || instance.userId() != player.getId() || instance.isStartupSettling()) {
+		TimeStopState.Instance instance = TimeStopState.getOwnMovementStop(player);
+		if (!TimeStopState.usesLegacySprintFloat(player.level()) || instance == null || instance.isStartupSettling()) {
 			TimeStopState.clearTimeStopFloat(player);
 			return;
 		}
