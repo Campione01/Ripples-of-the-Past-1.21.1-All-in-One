@@ -44,6 +44,7 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 import rotp.core.api.power.PowerSkillUnlocks;
 import rotp.core.api.stand.StandAbilityFatigue;
+import rotp.core.api.stand.StandNullificationEvent;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.api.temporal.TemporalSuspension.Action;
 import rotp.core.api.temporal.TemporalSuspension.Phase;
@@ -239,28 +240,22 @@ public final class TimeStopSuspensionGameTests {
 	public static void expiredHoldAndIntentionalRecallSettleWithoutReopening(GameTestHelper helper) {
 		Scene expires = new Scene(helper);
 		Scene recalled = new Scene(helper);
-		Scene vetoed = new Scene(helper, 43);
 		int opening = expires.fullCharge().openerTicksRemaining();
 		recalled.fullCharge();
-		vetoed.fullCharge();
 		expires.after(opening + 12, () -> {
 			int expiredUsed = expires.requireInstance().ticksPassed();
 			int recalledUsed = recalled.requireInstance().ticksPassed();
-			int vetoedUsed = vetoed.requireInstance().ticksPassed();
 			expires.temporal(Action.TEMP_CANCEL, expires.requireSnapshot());
 			recalled.temporal(Action.TEMP_CANCEL, recalled.requireSnapshot());
-			vetoed.temporal(Action.TEMP_CANCEL, vetoed.requireSnapshot());
 			Snapshot expiredHold = expires.requireSnapshot();
 			Snapshot recalledHold = recalled.requireSnapshot();
-			Snapshot vetoedHold = vetoed.requireSnapshot();
+			float recalledStamina = recalled.power.getStamina();
 			recalled.type.onUserSummonCommand(recalled.user, recalled.power);
 			recalled.assertSettled(recalledHold, recalledUsed, 30);
+			helper.assertTrue(recalled.power.getStamina() > recalledStamina,
+					"Intentional recall should still refund the unused share of the full charge");
 			recalled.temporal(Action.SWIFT, recalledHold);
 			helper.assertTrue(recalled.instance() == null, "Recall allowed an old Swift packet to reopen the stop");
-			vetoed.vetoStart = true;
-			vetoed.swift(vetoedHold);
-			vetoed.assertSettled(vetoedHold, vetoedUsed, 30);
-			helper.assertTrue(vetoed.preStarts.size() == 2, "Swift bypassed the native PreStart veto");
 			expires.after(expiredHold.holdTicksRemaining() - 1, () -> {
 				Snapshot lastTick = expires.requireSnapshot();
 				helper.assertTrue(lastTick.holdTicksRemaining() == 1 && lastTick.storedDurationTicks() == expiredHold.storedDurationTicks(),
@@ -283,13 +278,95 @@ public final class TimeStopSuspensionGameTests {
 		});
 	}
 
+	@GameTest(template = "empty", timeoutTicks = 100, batch = GameTestBatches.TIME_STOP)
+	public static void retryableSwiftVetoKeepsTheOriginalHold(GameTestHelper helper) {
+		Scene scene = new Scene(helper, 43);
+		int opening = scene.fullCharge().openerTicksRemaining();
+		scene.after(opening + 12, () -> {
+			scene.temporal(Action.TEMP_CANCEL, scene.requireSnapshot());
+			Snapshot held = scene.requireSnapshot();
+			float staminaBefore = scene.power.getStamina();
+			int snapshotsBefore = scene.ownerSnapshots().size();
+			scene.vetoStart = true;
+			scene.swift(held);
+			helper.assertTrue(scene.preStarts.size() == 2 && scene.instance() == null && held.equals(scene.snapshot()),
+					"An ordinary PreStart cancellation must preserve the Swift reservation");
+			helper.assertTrue(scene.ownerSnapshots().size() == snapshotsBefore,
+					"The denied Swift published a changed reservation");
+			scene.assertUnsettled(staminaBefore);
+			scene.after(4, () -> {
+				Snapshot retry = scene.requireSnapshot();
+				helper.assertTrue(retry.phase() == Phase.SUSPENDED && retry.sessionId() == held.sessionId()
+						&& retry.revision() == held.revision() && retry.storedDurationTicks() == held.storedDurationTicks()
+						&& retry.holdTicksRemaining() == held.holdTicksRemaining() - 4,
+						"The original Swift deadline and stored duration must survive an ordinary veto");
+				scene.vetoStart = false;
+				scene.swift(retry);
+				Snapshot resumed = scene.requireSnapshot();
+				helper.assertTrue(scene.preStarts.size() == 3 && resumed.phase() == Phase.ACTIVE
+						&& resumed.sessionId() == held.sessionId() && resumed.segmentOrdinal() == held.segmentOrdinal() + 1
+						&& scene.requireInstance().ticksLeft() == held.storedDurationTicks(),
+						"Clearing the temporary restriction should let Swift resume the original reservation");
+				helper.succeed();
+			});
+		});
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 100, batch = GameTestBatches.TIME_STOP)
+	public static void hostileSwiftVetoAndDirectNullificationSettleOnce(GameTestHelper helper) {
+		Scene vetoed = new Scene(helper, 46);
+		Scene nullified = new Scene(helper);
+		int opening = vetoed.fullCharge().openerTicksRemaining();
+		nullified.fullCharge();
+		vetoed.after(opening + 12, () -> {
+			int vetoedUsed = vetoed.requireInstance().ticksPassed();
+			int nullifiedUsed = nullified.requireInstance().ticksPassed();
+			vetoed.temporal(Action.TEMP_CANCEL, vetoed.requireSnapshot());
+			nullified.temporal(Action.TEMP_CANCEL, nullified.requireSnapshot());
+			Snapshot vetoedHold = vetoed.requireSnapshot();
+			Snapshot nullifiedHold = nullified.requireSnapshot();
+			float vetoedStamina = vetoed.power.getStamina();
+			float nullifiedStamina = nullified.power.getStamina();
+			Consumer<TimeStopLifecycleEvent.PreStart> hostile = event -> {
+				if (event.getLevel() == vetoed.level && event.getInstance().userId() == vetoed.user.getId()
+						&& event.isSwiftReentry()) {
+					event.rejectHostile();
+				}
+			};
+			NeoForge.EVENT_BUS.addListener(TimeStopLifecycleEvent.PreStart.class, hostile);
+			try {
+				vetoed.swift(vetoedHold);
+			}
+			finally {
+				NeoForge.EVENT_BUS.unregister(hostile);
+			}
+			Vec3 centre = new Vec3(nullified.footprint.getMiddleBlockX() + 0.5, nullified.user.getY(),
+					nullified.footprint.getMiddleBlockZ() + 0.5);
+			StandNullificationEvent.post(vetoed.user, centre, 8.0, JojoMod.resLoc("suspension_nullification_gametest"));
+			vetoed.swift(vetoedHold);
+			nullified.temporal(Action.SWIFT, nullifiedHold);
+			StandNullificationEvent.post(vetoed.user, centre, 8.0, JojoMod.resLoc("suspension_nullification_gametest"));
+			vetoed.assertSettled(vetoedHold, vetoedUsed, 30);
+			nullified.assertSettled(nullifiedHold, nullifiedUsed, 30);
+			helper.assertTrue(vetoed.preStarts.size() == 2 && nullified.preStarts.size() == 1,
+					"A stale Swift reached PreStart after hostile settlement");
+			helper.assertTrue(vetoed.power.getStamina() == vetoedStamina && nullified.power.getStamina() == nullifiedStamina,
+					"A hostile answer refunded part of the original charge");
+			helper.succeed();
+		});
+	}
+
 	@GameTest(template = "empty", timeoutTicks = 120, batch = GameTestBatches.TIME_STOP)
 	public static void twoSwiftSegmentsRestoreOriginalCancelAndItsNativeTail(GameTestHelper helper) {
 		Scene scene = new Scene(helper, 44);
 		int opening = scene.fullCharge().openerTicksRemaining();
 		scene.after(opening + 5, () -> {
 			int firstUsed = scene.requireInstance().ticksPassed();
+			StandManualInput.setServerVariationKey(scene.user, true);
 			scene.temporal(Action.TEMP_CANCEL, scene.requireSnapshot());
+			helper.assertTrue(scene.requireSnapshot().phase() == Phase.SUSPENDED,
+					"Active Star Platinum Variation must fall back to Temporary Cancel when Blink is unavailable");
+			StandManualInput.setServerVariationKey(scene.user, false);
 			scene.swift(scene.requireSnapshot());
 			scene.after(8, () -> {
 				int secondUsed = scene.requireInstance().ticksPassed();
@@ -300,15 +377,71 @@ public final class TimeStopSuspensionGameTests {
 						"The original Cancel did not return after two suspensions");
 				scene.temporal(Action.TEMP_CANCEL, active);
 				helper.assertTrue(scene.requireSnapshot().equals(active), "A third Temporary Cancel changed the live stop");
+				StandManualInput.setServerVariationKey(scene.user, true);
 				scene.temporal(Action.FINAL_CANCEL, active);
 				Snapshot ending = scene.requireSnapshot();
 				int tail = TimeStopState.Instance.TIME_RESUME_FIRST_CLICK_TICKS;
 				helper.assertTrue(ending.phase() == Phase.ENDING && scene.requireInstance().ticksLeft() == tail
-						&& scene.power.getAbilityCooldown(TIME_STOP) == 0, "Original Cancel lost its existing eleven-tick tail");
+						&& scene.power.getAbilityCooldown(TIME_STOP) == 0, "Variation fallback lost the original eleven-tick Cancel tail");
 				scene.after(tail, () -> {
 					scene.assertSettled(ending, firstUsed + secondUsed + tail, 60);
 					helper.succeed();
 				});
+			});
+		});
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 90, batch = GameTestBatches.TIME_STOP)
+	public static void theWorldVariationFallsBackFromUnavailableBlink(GameTestHelper helper) {
+		Scene scene = new Scene(helper, 41, "the_world", TRAINED);
+		TEST_UNLOCKS.forceUnlock(scene.power, TimeStopCooldowns.TIME_STOP_BLINK);
+		Ability blink = scene.power.getAbility(TimeStopCooldowns.TIME_STOP_BLINK);
+		helper.assertTrue(blink != null && blink.isAbilityAvailable(scene.power), "Fixture must have the normal Blink variation");
+		Snapshot opening = scene.fullCharge();
+		StandManualInput.setServerVariationKey(scene.user, true);
+		scene.temporal(Action.TEMP_CANCEL, opening);
+		helper.assertTrue(scene.requireSnapshot().phase() == Phase.OPENING, "Variation must respect the opener lock");
+		scene.after(opening.openerTicksRemaining() + 1, () -> {
+			helper.assertTrue(!blink.isAbilityAvailable(scene.power), "Blink must be unavailable in the owner's Time Stop");
+			scene.temporal(Action.TEMP_CANCEL, scene.requireSnapshot());
+			helper.assertTrue(scene.requireSnapshot().phase() == Phase.SUSPENDED,
+					"Active The World Variation must fall back to Temporary Cancel");
+			helper.succeed();
+		});
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 155, batch = GameTestBatches.TIME_STOP)
+	public static void swiftKeepsTheOriginalEndingVoiceEligibility(GameTestHelper helper) {
+		assertSwiftEnding(helper, 60, 1);
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 155, batch = GameTestBatches.TIME_STOP)
+	public static void shortSwiftStillPlaysItsOutstandingEndingSound(GameTestHelper helper) {
+		assertSwiftEnding(helper, 8, 0);
+	}
+
+	private static void assertSwiftEnding(GameTestHelper helper, int savedTicks, int endingVoices) {
+		Scene scene = new Scene(helper, 41, "star_platinum", 100);
+		scene.fullCharge();
+		TimeStopState.Instance initial = scene.requireInstance();
+		scene.after(Math.max(-initial.ticksPassed(), 0) + initial.ticksLeft() - savedTicks, () -> {
+			int usedBefore = scene.requireInstance().ticksPassed();
+			scene.temporal(Action.TEMP_CANCEL, scene.requireSnapshot());
+			Snapshot held = scene.requireSnapshot();
+			helper.assertTrue(held.storedDurationTicks() == savedTicks, "Fixture reserved the wrong Swift duration: " + held);
+			String resume = ModSoundEvents.STAR_PLATINUM_TIME_RESUME.value().getLocation().toString();
+			long soundsBefore = scene.soundCount(resume);
+			long voicesBefore = scene.voices();
+			scene.swift(held);
+			helper.assertTrue(scene.soundCount(resume) == soundsBefore && scene.voices() == voicesBefore,
+					"Swift must be silent at re-entry");
+			scene.after(savedTicks, () -> {
+				helper.assertTrue(scene.voices() - voicesBefore == endingVoices,
+						"Swift ending did not preserve the original activation's voice eligibility");
+				helper.assertTrue(scene.soundCount(resume) - soundsBefore == 1,
+						"Swift must play its own outstanding resume sound exactly once");
+				scene.assertSettled(held, usedBefore + savedTicks, 30);
+				helper.succeed();
 			});
 		});
 	}
@@ -426,6 +559,7 @@ public final class TimeStopSuspensionGameTests {
 		private final TimeStopAbility ability;
 		private ChunkPos footprint;
 		private final int swiftLane;
+		private final int trainedTicks;
 		private final float initialPoints;
 		private final IPayloadContext context;
 		private final List<RecordingPlayer> viewers = new ArrayList<>();
@@ -443,8 +577,13 @@ public final class TimeStopSuspensionGameTests {
 		}
 
 		private Scene(GameTestHelper helper, int swiftLane) {
+			this(helper, swiftLane, "star_platinum", TRAINED);
+		}
+
+		private Scene(GameTestHelper helper, int swiftLane, String standName, int trainedTicks) {
 			this.helper = helper;
 			this.swiftLane = swiftLane;
+			this.trainedTicks = trainedTicks;
 			level = helper.getLevel();
 			state = level.getData(ModDataAttachmentTypes.TIME_STOP.get());
 			user = new RecordingPlayer(level);
@@ -455,20 +594,20 @@ public final class TimeStopSuspensionGameTests {
 			user.noPhysics = true;
 			helper.assertTrue(level.addFreshEntity(user), "Fixture could not add its user");
 			try {
-				type = JojoRegistries.DEFAULT_STANDS_REG.get(JojoMod.resLoc("star_platinum"));
+				type = JojoRegistries.DEFAULT_STANDS_REG.get(JojoMod.resLoc(standName));
 				power = PowerClass.STAND.attachGet(user);
 				helper.assertTrue(type != null && StandPowerTransitions.insert(power, new StandInstance(type)).status()
-						== StandPowerTransitions.Status.APPLIED, "Fixture could not grant Star Platinum");
+						== StandPowerTransitions.Status.APPLIED, "Fixture could not grant " + standName);
 				power.setResolveLevel(4);
 				TEST_UNLOCKS.forceUnlock(power, TIME_STOP);
-				power.getCurTypeData().setAbilityLearningProgressPoints(TIME_STOP, TRAINED - TimeStopLearning.MIN_TIME_STOP_TICKS,
+				power.getCurTypeData().setAbilityLearningProgressPoints(TIME_STOP, trainedTicks - TimeStopLearning.MIN_TIME_STOP_TICKS,
 						TimeStopLearning.getMaxTrainingPoints(power), power);
 				power.setStamina(power.getMaxStamina());
 				ability = (TimeStopAbility) power.getAbility(TIME_STOP);
 				initialPoints = points();
-				helper.assertTrue(type.summon(user, power), "Fixture could not summon Star Platinum");
+				helper.assertTrue(type.summon(user, power), "Fixture could not summon " + standName);
 				stand = power.getSummonedStandEntity();
-				helper.assertTrue(stand != null, "Fixture has no Star Platinum entity");
+				helper.assertTrue(stand != null, "Fixture has no Stand entity: " + standName);
 				stand.summonLockTicks = 0;
 				stand.gradualSummonWeaknessTicks = 0;
 			}
@@ -619,7 +758,7 @@ public final class TimeStopSuspensionGameTests {
 			startCharge();
 			tickCharge(chargeLength());
 			release();
-			helper.assertTrue(requireInstance().totalTicks() == TRAINED && !isCharging(),
+			helper.assertTrue(requireInstance().totalTicks() == trainedTicks && !isCharging(),
 					"The real full charge did not give the trained duration, or release restarted it");
 			return requireSnapshot();
 		}

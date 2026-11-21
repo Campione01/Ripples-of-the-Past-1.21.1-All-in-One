@@ -28,6 +28,13 @@ public class TimeEraseStartEvent extends Event implements ICancellableEvent {
 		STEP
 	}
 
+	/** The answer to a start attempt. Only a hostile veto settles a saved Swift re-entry. */
+	public enum StartResult {
+		ALLOWED,
+		RETRYABLE_VETO,
+		HOSTILE_VETO
+	}
+
 	private final LivingEntity eraser;
 	private final ServerLevel level;
 	private final Vec3 position;
@@ -35,6 +42,7 @@ public class TimeEraseStartEvent extends Event implements ICancellableEvent {
 	private final int durationTicks;
 	private final Kind kind;
 	private final boolean swiftReentry;
+	private boolean hostileVeto;
 
 	/** A full erase ({@link Kind#ERASE}). */
 	public TimeEraseStartEvent(LivingEntity eraser, ServerLevel level, Vec3 position, long gameTime, int durationTicks) {
@@ -68,11 +76,20 @@ public class TimeEraseStartEvent extends Event implements ICancellableEvent {
 	}
 
 	public static boolean post(LivingEntity eraser, int durationTicks, Kind kind, boolean swiftReentry) {
+		return postForResult(eraser, durationTicks, kind, swiftReentry) == StartResult.ALLOWED;
+	}
+
+	/** Posts the start attempt and identifies a veto that should settle a saved Swift re-entry. */
+	public static StartResult postForResult(LivingEntity eraser, int durationTicks, Kind kind, boolean swiftReentry) {
 		if (!(eraser.level() instanceof ServerLevel level)) {
-			return true;
+			return StartResult.ALLOWED;
 		}
-		return !NeoForge.EVENT_BUS.post(new TimeEraseStartEvent(eraser, level, eraser.position(),
-				level.getGameTime(), durationTicks, kind, swiftReentry)).isCanceled();
+		TimeEraseStartEvent event = NeoForge.EVENT_BUS.post(new TimeEraseStartEvent(eraser, level, eraser.position(),
+				level.getGameTime(), durationTicks, kind, swiftReentry));
+		if (!event.isCanceled()) {
+			return StartResult.ALLOWED;
+		}
+		return event.isHostileVeto() ? StartResult.HOSTILE_VETO : StartResult.RETRYABLE_VETO;
 	}
 
 	/** Who erases time. */
@@ -106,5 +123,16 @@ public class TimeEraseStartEvent extends Event implements ICancellableEvent {
 
 	public boolean isSwiftReentry() {
 		return swiftReentry;
+	}
+
+	/** Cancels this attempt as a hostile nullification, which settles a saved Swift re-entry. */
+	public void rejectHostile() {
+		hostileVeto = true;
+		setCanceled(true);
+	}
+
+	/** Whether the attempt is currently cancelled by an explicit hostile answer. */
+	public boolean isHostileVeto() {
+		return hostileVeto && isCanceled();
 	}
 }

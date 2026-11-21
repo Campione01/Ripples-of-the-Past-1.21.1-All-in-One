@@ -298,7 +298,8 @@ public class ClAbilityInputPacket implements CustomPacketPayload {
 				return;
 			}
 			boolean variation = Boolean.TRUE.equals(StandManualInput.getServerVariationKey(player));
-			if (!matchesTemporalPress(current, press, variation)) {
+			Action expected = current != null ? temporal.temporalActionForInput(power, current, variation) : Action.BASE;
+			if (!matchesTemporalPress(current, press, expected)) {
 				if (current != null) {
 					TrTemporalSuspensionPacket.send(player, id, current);
 				}
@@ -314,12 +315,12 @@ public class ClAbilityInputPacket implements CustomPacketPayload {
 					player, ability, payload.key, payload.inputEvent.name(), 0, press.action().name());
 		}
 
-		private static boolean matchesTemporalPress(@Nullable Snapshot current, TemporalPress press, boolean variation) {
+		private static boolean matchesTemporalPress(@Nullable Snapshot current, TemporalPress press, Action expected) {
 			return current != null && current.phase() != Phase.IDLE && current.phase() != Phase.OPENING
 					&& (current.phase() != Phase.SUSPENDED || current.holdTicksRemaining() > 0)
 					&& matchesTemporalSession(current, press)
 					&& press.action() != Action.BASE
-					&& press.action() == (variation ? current.variationAction() : current.normalAction());
+					&& press.action() == expected;
 		}
 
 		private static boolean matchesTemporalSession(Snapshot current, TemporalPress press) {

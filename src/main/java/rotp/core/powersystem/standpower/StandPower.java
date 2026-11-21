@@ -98,8 +98,7 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 	protected Lerp.FloatValue staminaLerp = new Lerp.FloatValue();
 	protected float staminaAddNextTick = 0;
 	private int leapCooldown;
-	private final Map<String, Integer> abilityCooldowns = new HashMap<>();
-	private final Map<String, Integer> abilityCooldownTotals = new HashMap<>();
+	private final Map<String, AbilityCooldown> abilityCooldowns = new HashMap<>();
 	private final Map<String, Integer> abilityCooldownSets = new HashMap<>();
 	private final AbilityFatigueTracker abilityFatigue = new AbilityFatigueTracker();
 	private boolean willSoulSpawn;
@@ -840,10 +839,7 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 			return;
 		}
 		if (scaled != cooldownsScaled || user.tickCount % 10 == 0) {
-			for (Map.Entry<String, Integer> entry : abilityCooldowns.entrySet()) {
-				syncAbilityCooldown(entry.getKey(), entry.getValue(),
-						abilityCooldownTotals.getOrDefault(entry.getKey(), entry.getValue()));
-			}
+			abilityCooldowns.forEach(this::syncAbilityCooldown);
 			serverPlayerUser.ifPresent(player -> PacketDistributor.sendToPlayer(player, new TrStandLeapCooldownPacket(user.getId(), leapCooldown)));
 		}
 		cooldownsScaled = scaled;
@@ -856,30 +852,33 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 	}
 
 	private void tickAbilityCooldowns(int steps) {
-		if (steps == 0) {
-			return;
-		}
-		for (Iterator<Map.Entry<String, Integer>> iterator = abilityCooldowns.entrySet().iterator(); iterator.hasNext();) {
-			Map.Entry<String, Integer> entry = iterator.next();
-			int cooldown = entry.getValue() - steps;
-			if (cooldown > 0) {
+		for (Iterator<Map.Entry<String, AbilityCooldown>> iterator = abilityCooldowns.entrySet().iterator(); iterator.hasNext();) {
+			Map.Entry<String, AbilityCooldown> entry = iterator.next();
+			String abilityName = entry.getKey();
+			AbilityCooldown previous = entry.getValue();
+			AbilityCooldown cooldown = previous.tick(steps);
+			if (cooldown.remainingTicks() > 0) {
 				entry.setValue(cooldown);
 			}
 			else {
-				abilityCooldownTotals.remove(entry.getKey());
 				iterator.remove();
+			}
+			if (previous.serverTailTicks() > 0 && previous.isServerTail() != cooldown.isServerTail()) {
+				// Re-anchor the client at the phase boundary, even when only the server knows the base rate.
+				syncAbilityCooldown(abilityName, cooldown);
 			}
 		}
 	}
 
 	public int getAbilityCooldown(String abilityName) {
-		return abilityCooldowns.getOrDefault(abilityName, 0);
+		AbilityCooldown cooldown = abilityCooldowns.get(abilityName);
+		return cooldown != null ? cooldown.remainingTicks() : 0;
 	}
 
 	@ApiStatus.Internal
 	public int getAbilityCooldownTotal(String abilityName) {
-		int cooldown = getAbilityCooldown(abilityName);
-		return abilityCooldownTotals.getOrDefault(abilityName, cooldown);
+		AbilityCooldown cooldown = abilityCooldowns.get(abilityName);
+		return cooldown != null ? cooldown.totalTicks() : 0;
 	}
 
 	public boolean isAbilityOnCooldown(String abilityName) {
@@ -896,17 +895,16 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 	}
 
 	public float getAbilityCooldownRatio(String abilityName, float partialTick) {
-		int cooldown = getAbilityCooldown(abilityName);
-		if (cooldown <= 0) {
-			return 0.0F;
-		}
-		int totalCooldown = abilityCooldownTotals.getOrDefault(abilityName, cooldown);
-		if (totalCooldown <= 0) {
+		AbilityCooldown cooldown = abilityCooldowns.get(abilityName);
+		if (cooldown == null) {
 			return 0.0F;
 		}
 		RateStepper clock = cooldownClock;
-		float progress = clock != null ? clock.partialSteps(partialTick) : partialTick;
-		return Mth.clamp(((float) cooldown - progress) / (float) totalCooldown, 0.0F, 1.0F);
+		float progress = partialTick;
+		if (clock != null && !cooldown.isServerTail()) {
+			progress = Math.min(clock.partialSteps(partialTick), cooldown.remainingTicks() - cooldown.serverTailTicks());
+		}
+		return Mth.clamp((cooldown.remainingTicks() - progress) / cooldown.totalTicks(), 0.0F, 1.0F);
 	}
 
 	public void setAbilityCooldown(String abilityName, int cooldown) {
@@ -950,48 +948,59 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 	 * lock of fixed length that is no cooldown of the Stand's own (a timer an ability or another Stand sets).
 	 */
 	public void restoreAbilityCooldown(String abilityName, int cooldown, int totalCooldown) {
+		restoreAbilityCooldown(abilityName, cooldown, totalCooldown, 0);
+	}
+
+	/** Apply an already tuned cooldown, followed by a fixed number of ordinary server ticks. */
+	public void restoreAbilityCooldownWithServerTail(String abilityName, int baseTicks, int tailTicks) {
+		restoreAbilityCooldown(abilityName, AbilityCooldown.startWithServerTail(baseTicks, tailTicks));
+	}
+
+	/** Restore the combined authoritative values and the part that still runs on the server tick clock. */
+	@ApiStatus.Internal
+	public void restoreAbilityCooldown(String abilityName, int cooldown, int totalCooldown, int serverTailTicks) {
+		restoreAbilityCooldown(abilityName, AbilityCooldown.restore(cooldown, totalCooldown, serverTailTicks));
+	}
+
+	private void restoreAbilityCooldown(String abilityName, AbilityCooldown cooldown) {
 		if (abilityName == null || abilityName.isEmpty()) {
 			return;
 		}
-		int newCooldown = Math.max(cooldown, 0);
-		int newTotalCooldown = Math.max(totalCooldown, newCooldown);
 		abilityCooldownSets.merge(abilityName, 1, Integer::sum);
-		if (newCooldown > 0) {
-			abilityCooldowns.put(abilityName, newCooldown);
-			abilityCooldownTotals.put(abilityName, newTotalCooldown);
+		if (cooldown.remainingTicks() > 0) {
+			abilityCooldowns.put(abilityName, cooldown);
 		}
 		else {
 			abilityCooldowns.remove(abilityName);
-			abilityCooldownTotals.remove(abilityName);
 		}
-		syncAbilityCooldown(abilityName, newCooldown, newTotalCooldown);
+		syncAbilityCooldown(abilityName, cooldown);
 	}
 
 	public void resetAbilityCooldowns() {
 		abilityCooldowns.clear();
-		abilityCooldownTotals.clear();
 		abilityFatigue.clear();
 		if (!user.level().isClientSide()) {
 			serverPlayerUser.ifPresent(player -> PacketDistributor.sendToPlayer(player, TrStandAbilityCooldownPacket.resetAll(user.getId())));
 		}
 	}
 
-	private void syncAbilityCooldown(String abilityName, int cooldown, int totalCooldown) {
+	private void syncAbilityCooldown(String abilityName, AbilityCooldown cooldown) {
 		if (!user.level().isClientSide()) {
-			serverPlayerUser.ifPresent(player -> PacketDistributor.sendToPlayer(player,
-					new TrStandAbilityCooldownPacket(user.getId(), abilityName, cooldown, totalCooldown)));
+			serverPlayerUser.ifPresent(player -> syncAbilityCooldownTo(player, abilityName, cooldown));
 		}
 	}
 
-	private void syncAbilityCooldownsTo(ServerPlayer player) {
-		for (Map.Entry<String, Integer> entry : abilityCooldowns.entrySet()) {
-			String abilityName = entry.getKey();
-			int cooldown = entry.getValue();
-			if (cooldown > 0) {
-				PacketDistributor.sendToPlayer(player, new TrStandAbilityCooldownPacket(user.getId(), abilityName, cooldown,
-						abilityCooldownTotals.getOrDefault(abilityName, cooldown)));
-			}
+	private void syncAbilityCooldownTo(ServerPlayer player, String abilityName, AbilityCooldown cooldown) {
+		int tail = cooldown.serverTailTicks();
+		if (tail > 0 && !TrStandAbilityCooldownPacket.supportsServerTail(player)) {
+			tail = 0;
 		}
+		PacketDistributor.sendToPlayer(player, new TrStandAbilityCooldownPacket(user.getId(), abilityName,
+				cooldown.remainingTicks(), cooldown.totalTicks(), tail));
+	}
+
+	private void syncAbilityCooldownsTo(ServerPlayer player) {
+		abilityCooldowns.forEach((name, cooldown) -> syncAbilityCooldownTo(player, name, cooldown));
 	}
 
 	public boolean isLeapUnlocked() {
@@ -1323,8 +1332,6 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 		newEntityData.leapCooldown = this.leapCooldown;
 		newEntityData.abilityCooldowns.clear();
 		newEntityData.abilityCooldowns.putAll(this.abilityCooldowns);
-		newEntityData.abilityCooldownTotals.clear();
-		newEntityData.abilityCooldownTotals.putAll(this.abilityCooldownTotals);
 		newEntityData.abilityFatigue.copyFrom(this.abilityFatigue);
 		newEntityData.resolveCounter.copyValues(this.resolveCounter, wasDeath);
 		newEntityData.userStandEffects.transferFrom(this.userStandEffects, newEntityData);
@@ -1350,7 +1357,6 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 		newEntityData.staminaLerp = new Lerp.FloatValue();
 		newEntityData.leapCooldown = 0;
 		newEntityData.abilityCooldowns.clear();
-		newEntityData.abilityCooldownTotals.clear();
 		newEntityData.abilityFatigue.clear();
 		newEntityData.resolveCounter = new ResolveCounter();
 		newEntityData.userStandEffects = new UserStandEffects(newEntityData);
@@ -1372,7 +1378,9 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 		if (!abilityCooldowns.isEmpty()) {
 			CompoundTag cooldowns = new CompoundTag();
 			abilityCooldowns.forEach((abilityName, cooldown) -> cooldowns.putIntArray(abilityName,
-					new int[] { cooldown, abilityCooldownTotals.getOrDefault(abilityName, cooldown) }));
+					cooldown.serverTailTicks() > 0
+							? new int[] { cooldown.remainingTicks(), cooldown.totalTicks(), cooldown.serverTailTicks() }
+							: new int[] { cooldown.remainingTicks(), cooldown.totalTicks() }));
 			nbt.put("AbilityCooldowns", cooldowns);
 		}
 		if (!abilityFatigue.isEmpty()) {
@@ -1398,23 +1406,23 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 		staminaLerp.set(nbt.getFloat("Stamina"), false);
 		leapCooldown = nbt.getInt("LeapCd");
 		abilityCooldowns.clear();
-		abilityCooldownTotals.clear();
 		NBTUtil.getCompoundOptional(nbt, "AbilityCooldowns").ifPresent(cooldowns -> {
 			for (String abilityName : cooldowns.getAllKeys()) {
 				int cooldown;
 				int totalCooldown;
+				int tail = 0;
 				if (cooldowns.contains(abilityName, Tag.TAG_INT_ARRAY)) {
 					int[] values = cooldowns.getIntArray(abilityName);
 					cooldown = values.length > 0 ? values[0] : 0;
 					totalCooldown = values.length > 1 ? values[1] : cooldown;
+					tail = values.length > 2 ? values[2] : 0;
 				}
 				else {
 					cooldown = cooldowns.getInt(abilityName);
 					totalCooldown = cooldown;
 				}
 				if (cooldown > 0) {
-					abilityCooldowns.put(abilityName, cooldown);
-					abilityCooldownTotals.put(abilityName, Math.max(totalCooldown, cooldown));
+					abilityCooldowns.put(abilityName, AbilityCooldown.restore(cooldown, totalCooldown, tail));
 				}
 			}
 		});

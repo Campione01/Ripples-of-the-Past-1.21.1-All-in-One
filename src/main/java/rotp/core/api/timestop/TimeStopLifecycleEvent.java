@@ -43,6 +43,7 @@ public abstract class TimeStopLifecycleEvent extends Event {
 			extends TimeStopLifecycleEvent implements ICancellableEvent {
 		private TimeStopState.Instance proposedInstance;
 		private final boolean swiftReentry;
+		private boolean hostileVeto;
 
 		public PreStart(
 				ServerLevel level, TimeStopState.Instance proposedInstance) {
@@ -57,6 +58,17 @@ public abstract class TimeStopLifecycleEvent extends Event {
 
 		public boolean isSwiftReentry() {
 			return swiftReentry;
+		}
+
+		/** Cancels this attempt as a hostile nullification, which settles a saved Swift re-entry. */
+		public void rejectHostile() {
+			hostileVeto = true;
+			setCanceled(true);
+		}
+
+		/** Whether the attempt is currently cancelled by an explicit hostile answer. */
+		public boolean isHostileVeto() {
+			return hostileVeto && isCanceled();
 		}
 
 		@Override

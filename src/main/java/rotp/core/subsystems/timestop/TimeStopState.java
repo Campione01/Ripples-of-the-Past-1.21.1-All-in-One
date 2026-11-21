@@ -359,7 +359,9 @@ public class TimeStopState {
                 .withResumeSoundAndVoiceLineUserIds(id, id);
         TimeStopLifecycleEvent.PreStart event = ModEventHooks.onTimeStopPreStart(level, draft, true);
         if (event.isCanceled()) {
-            finishSuspension(stop, null);
+            if (event.isHostileVeto()) {
+                finishSuspension(stop, stop.lastSegment.withRefundUnusedStartCost(false));
+            }
             return false;
         }
         if (suspensions.get(id) != stop || !stop.flow.resume(now)) {
@@ -1088,6 +1090,9 @@ public class TimeStopState {
                 if (!shouldEnd && instance.forceResumeVoiceLine()) {
                     playResumeVoiceLine(instance);
                 }
+                if (!shouldEnd && !instance.ticksManuallySet() && swiftSegment(instance) != null) {
+                    playResumeSound(instance, true);
+                }
                 Instance expired = instance;
                 iter.remove();
                 heldWithoutUser.remove(expired.id());
@@ -1600,8 +1605,16 @@ public class TimeStopState {
         return false;
     }
 
+    @Nullable
+    private SuspensibleStop swiftSegment(Instance instance) {
+        SuspensibleStop stop = suspensions.get(instance.id());
+        return stop != null && stop.flow.segmentOrdinal() > 1 ? stop : null;
+    }
+
     private boolean playResumeVoiceLine(Instance instance) {
-        if (instance.resumeVoiceLineUserId() < 0 || instance.totalTicks() < 100) {
+        SuspensibleStop swift = swiftSegment(instance);
+        int voiceEligibilityTicks = swift != null ? swift.original.totalTicks() : instance.totalTicks();
+        if (instance.resumeVoiceLineUserId() < 0 || voiceEligibilityTicks < 100) {
             return false;
         }
         if (instance.ticksLeft() == Instance.TIME_RESUME_SOUND_TICKS) {

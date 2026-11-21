@@ -5,6 +5,7 @@ import javax.annotation.Nullable;
 import rotp.core.api.temporal.TemporalSuspension.Action;
 import rotp.core.api.temporal.TemporalSuspension.Phase;
 import rotp.core.api.temporal.TemporalSuspension.Snapshot;
+import rotp.core.powersystem.Power;
 
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
@@ -15,6 +16,15 @@ public interface TemporalSuspensionInput {
 	@Nullable Snapshot temporalSuspensionSnapshot(ServerPlayer player);
 
 	boolean performTemporalSuspensionInput(ServerPlayer player, Action action);
+
+	default boolean allowsTemporalVariationFallback(Power<?> power) {
+		return false;
+	}
+
+	default Action temporalActionForInput(Power<?> power, Snapshot snapshot, boolean variation) {
+		return !variation || snapshot.variationAction() == Action.BASE && allowsTemporalVariationFallback(power)
+				? snapshot.normalAction() : snapshot.variationAction();
+	}
 
 	default SlotIcons temporalSuspensionIcons() {
 		return SlotIcons.TIME_STOP;

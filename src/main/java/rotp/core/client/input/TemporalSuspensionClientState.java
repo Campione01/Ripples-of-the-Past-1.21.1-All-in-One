@@ -113,10 +113,10 @@ public final class TemporalSuspensionClientState {
 				if (snapshot == null || snapshot.phase() == Phase.IDLE || snapshot.normalAction() == Action.BASE) {
 					continue;
 				}
-				Action action = variationHeld ? snapshot.variationAction() : snapshot.normalAction();
-				if (action == Action.BASE && hasNativeVariation(binds, modifier, entry)) {
+				if (variationHeld && snapshot.variationAction() == Action.BASE && hasNativeVariation(binds, modifier, entry)) {
 					return null;
 				}
+				Action action = temporal.temporalActionForInput(power, snapshot, variationHeld);
 				AbilityConditionCheck ability = entry.getAbility();
 				return new Slot(base, ability, temporal.temporalSuspensionIcons(), snapshot,
 						action == Action.BASE ? snapshot.normalAction() : action, action != Action.BASE);

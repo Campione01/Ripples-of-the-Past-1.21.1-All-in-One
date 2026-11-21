@@ -8,36 +8,66 @@ import rotp.core.powersystem.standpower.StandPower;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 
-public record TrStandAbilityCooldownPacket(int entityId, boolean resetAll, String abilityName, int cooldown, int totalCooldown) implements CustomPacketPayload {
+public record TrStandAbilityCooldownPacket(int entityId, boolean resetAll, String abilityName, int cooldown,
+		int totalCooldown, int serverTailTicks) implements CustomPacketPayload {
 	private static final int MAX_ABILITY_NAME_LENGTH = 256;
 	private static CustomPacketPayload.Type<TrStandAbilityCooldownPacket> type;
+	private static CustomPacketPayload.Type<TrStandAbilityCooldownPacket> serverTailType;
 
 	public TrStandAbilityCooldownPacket {
 		abilityName = NetworkPayloadValidation.requireUtfLength(
 				abilityName, MAX_ABILITY_NAME_LENGTH, "Stand ability name");
+		serverTailTicks = resetAll ? 0 : Math.max(0, Math.min(serverTailTicks, cooldown));
+	}
+
+	public TrStandAbilityCooldownPacket(int entityId, boolean resetAll, String abilityName, int cooldown, int totalCooldown) {
+		this(entityId, resetAll, abilityName, cooldown, totalCooldown, 0);
 	}
 
 	public TrStandAbilityCooldownPacket(int entityId, String abilityName, int cooldown, int totalCooldown) {
 		this(entityId, false, abilityName, cooldown, totalCooldown);
 	}
 
+	public TrStandAbilityCooldownPacket(int entityId, String abilityName, int cooldown, int totalCooldown, int serverTailTicks) {
+		this(entityId, false, abilityName, cooldown, totalCooldown, serverTailTicks);
+	}
+
 	public static TrStandAbilityCooldownPacket resetAll(int entityId) {
 		return new TrStandAbilityCooldownPacket(entityId, true, "", 0, 0);
 	}
 
+	public static boolean supportsServerTail(ServerPlayer player) {
+		return serverTailType != null && player.connection != null && player.connection.getConnection().isConnected()
+				&& player.connection.hasChannel(serverTailType);
+	}
+
 	public static class Handler implements PacketsRegister.PacketOGHandler<TrStandAbilityCooldownPacket> {
+		private final boolean carriesServerTail;
+		private final Type<TrStandAbilityCooldownPacket> payloadType;
 
 		public Handler(ResourceLocation packetId) {
-			type = new CustomPacketPayload.Type<>(packetId);
+			this(packetId, false);
+		}
+
+		public Handler(ResourceLocation packetId, boolean carriesServerTail) {
+			this.carriesServerTail = carriesServerTail;
+			this.payloadType = new CustomPacketPayload.Type<>(packetId);
+			if (carriesServerTail) {
+				serverTailType = payloadType;
+			}
+			else {
+				type = payloadType;
+			}
 		}
 
 		@Override
 		public Type<TrStandAbilityCooldownPacket> type() {
-			return type;
+			return payloadType;
 		}
 
 		@Override
@@ -48,6 +78,9 @@ public record TrStandAbilityCooldownPacket(int entityId, boolean resetAll, Strin
 				buf.writeUtf(packet.abilityName, MAX_ABILITY_NAME_LENGTH);
 				buf.writeVarInt(packet.cooldown);
 				buf.writeVarInt(packet.totalCooldown);
+				if (carriesServerTail) {
+					buf.writeVarInt(packet.serverTailTicks);
+				}
 			}
 		}
 
@@ -60,7 +93,7 @@ public record TrStandAbilityCooldownPacket(int entityId, boolean resetAll, Strin
 			}
 			return new TrStandAbilityCooldownPacket(
 					entityId, buf.readUtf(MAX_ABILITY_NAME_LENGTH),
-					buf.readVarInt(), buf.readVarInt());
+					buf.readVarInt(), buf.readVarInt(), carriesServerTail ? buf.readVarInt() : 0);
 		}
 
 		@Override
@@ -73,7 +106,8 @@ public record TrStandAbilityCooldownPacket(int entityId, boolean resetAll, Strin
 						standPower.resetAbilityCooldowns();
 					}
 					else {
-						standPower.restoreAbilityCooldown(payload.abilityName, payload.cooldown, payload.totalCooldown);
+						standPower.restoreAbilityCooldown(payload.abilityName, payload.cooldown, payload.totalCooldown,
+								payload.serverTailTicks);
 					}
 				}
 			}
@@ -82,6 +116,6 @@ public record TrStandAbilityCooldownPacket(int entityId, boolean resetAll, Strin
 
 	@Override
 	public Type<? extends CustomPacketPayload> type() {
-		return type;
+		return serverTailTicks > 0 ? serverTailType : type;
 	}
 }

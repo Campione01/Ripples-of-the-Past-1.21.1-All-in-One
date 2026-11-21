@@ -456,6 +456,14 @@ tasks.register('temporalSuspensionSmokeTest', JavaExec) {
     mainClass = 'rotp.core.api.temporal.TemporalSuspensionSmokeTest'
 }
 
+tasks.register('abilityCooldownServerTailSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks the rate-adjusted cooldown base and the ordinary server-tick surcharge.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'rotp.core.powersystem.standpower.AbilityCooldownServerTailSmokeTest'
+}
+
 tasks.register('entitySoftLandingProvidersSmokeTest', JavaExec) {
     group = 'verification'
     description = 'Runs the owner-keyed all-entity soft-landing provider smoke test.'
@@ -740,6 +748,7 @@ tasks.named('check').configure {
     dependsOn tasks.named('addonApiSmokeTest')
     dependsOn tasks.named('timeStopBehaviorPolicySmokeTest')
     dependsOn tasks.named('temporalSuspensionSmokeTest')
+    dependsOn tasks.named('abilityCooldownServerTailSmokeTest')
     dependsOn tasks.named('entitySoftLandingProvidersSmokeTest')
     dependsOn tasks.named('networkPayloadSafetySmokeTest')
     dependsOn tasks.named('addonRuntimeCompatibilityGuardsSmokeTest')

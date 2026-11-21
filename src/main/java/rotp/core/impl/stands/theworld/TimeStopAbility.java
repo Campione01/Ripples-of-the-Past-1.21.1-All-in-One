@@ -474,6 +474,19 @@ public class TimeStopAbility extends StandEntityAbility implements TrainableAbil
 	}
 
 	@Override
+	public boolean allowsTemporalVariationFallback(Power<?> context) {
+		StandPower power = PowerClass.STAND.cast(context);
+		return power != null && power.getMoveset().abilities.values().stream().noneMatch(ability ->
+				ability instanceof TimeStopBlinkAbility blink && name().equals(blink.getTimeStopAbilityName())
+						&& blink.isAbilityAvailable(power));
+	}
+
+	/** The untuned cooldown for the total active duration of a fully charged session. */
+	public float getSessionCooldownTicks(StandPower power, int usedTicks, float nativeCooldownTicks) {
+		return nativeCooldownTicks;
+	}
+
+	@Override
 	public boolean performTemporalSuspensionInput(ServerPlayer player, TemporalSuspension.Action action) {
 		boolean accepted = player.serverLevel().getData(ModDataAttachmentTypes.TIME_STOP.get())
 				.handleSuspensionInput(player, this, action);

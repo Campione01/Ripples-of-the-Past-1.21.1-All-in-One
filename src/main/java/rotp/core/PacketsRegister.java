@@ -245,6 +245,8 @@ public class PacketsRegister {
 		registerPacket(registrar, PayloadRegistrar::playToClient, new TrStaminaPacket.Handler(JojoMod.resLoc("stamina")));
 		registerPacket(registrar, PayloadRegistrar::playToClient, new TrStandLeapCooldownPacket.Handler(JojoMod.resLoc("standleapcd")));
 		registerPacket(registrar, PayloadRegistrar::playToClient, new TrStandAbilityCooldownPacket.Handler(JojoMod.resLoc("standabilitycd")));
+		registerPacket(registrar.optional(), PayloadRegistrar::playToClient,
+				new TrStandAbilityCooldownPacket.Handler(JojoMod.resLoc("standabilitycd_tail"), true));
 		registerPacket(registrar, PayloadRegistrar::playToClient, new SoulSpawnPacket.Handler(JojoMod.resLoc("soulspawn")));
 		registerPacket(registrar, PayloadRegistrar::playToClient, new TrResolvePacket.Handler(JojoMod.resLoc("resolve")));
 		registerPacket(registrar, PayloadRegistrar::playToClient, new ResolveBoostsPacket.Handler(JojoMod.resLoc("resolveboost")));
