@@ -2,6 +2,8 @@ package rotp.core.client.standskin.sprites;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.awt.image.BufferedImage;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -133,6 +135,21 @@ public final class AbilityIconSpritesCompatibilitySmokeTest {
 		checkEquals(MISSING, skinOwn("time_resume", ResourceLocation.fromNamespaceAndPath("rotp_test", "nothing"),
 				ResourceLocation.fromNamespaceAndPath("rotp_test", "nothing"), true, sprites),
 				"no skin art leaves the icon to the namespace's own art");
+
+		// the atlas lookup asks the skins this way before its usual order (the atlas itself needs a client)
+		String source;
+		try {
+			source = Files.readString(Path.of(System.getProperty("user.dir"))
+					.resolve("src/main/java/rotp/core/client/standskin/sprites/AbilityIconSprites.java"));
+		}
+		catch (IOException exception) {
+			throw new AssertionError("Could not read AbilityIconSprites.java", exception);
+		}
+		int lookup = source.indexOf("public TextureAtlasSprite getAbilityIcon(ResourceLocation abilitySpriteId");
+		int skinOwn = source.indexOf("skinOwnIcon(abilitySpriteId.getPath(), ownFallback,", lookup);
+		int exact = source.indexOf("getAbilityIconExact(abilitySpriteId, curStandSkin);", lookup);
+		check(lookup >= 0 && skinOwn > lookup && exact > skinOwn,
+				"the icon lookup must ask the skin's own art of a Cancel before the usual order");
 	}
 
 	private static String skinOwn(String name, ResourceLocation skin, ResourceLocation stand, boolean isDefault, Set<String> sprites) {
