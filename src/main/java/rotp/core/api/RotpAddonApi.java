@@ -24,6 +24,7 @@ public final class RotpAddonApi {
 			"stand_arrow_pool_overrides_v1";
 	public static final String FEATURE_TIME_STOP_LIFECYCLE_V1 =
 			"time_stop_lifecycle_v1";
+	public static final String FEATURE_TEMPORAL_SUSPENSION_V1 = "temporal_suspension_v1";
 	public static final String FEATURE_TIME_STOP_AWARENESS_PROVIDERS_V1 =
 			"time_stop_awareness_providers_v1";
 	public static final String FEATURE_ADDON_POST_EFFECT_LIFECYCLE_V1 =
@@ -492,6 +493,7 @@ public final class RotpAddonApi {
 			FEATURE_STAND_RANDOM_WEIGHTS_V1,
 			FEATURE_STAND_ARROW_POOL_OVERRIDES_V1,
 			FEATURE_TIME_STOP_LIFECYCLE_V1,
+			FEATURE_TEMPORAL_SUSPENSION_V1,
 			FEATURE_TIME_STOP_AWARENESS_PROVIDERS_V1,
 			FEATURE_ADDON_POST_EFFECT_LIFECYCLE_V1,
 			FEATURE_SCOPED_PLAYER_MODEL_VISIBILITY_V1,

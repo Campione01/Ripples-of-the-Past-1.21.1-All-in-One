@@ -104,7 +104,7 @@ public class TimeStopShaderManager {
 		float partialTick = ClientUtil.partialTick(event.getPartialTick(), true);
 		int timelineLength = ClientTimeStopHandler.getTimeStopLength();
 		updateTimeline(instance, timelineLength, ClientTimeStopHandler.getTimeStopTicks(), partialTick);
-		this.effectLength = animationConfig && !openingEffectSuppressed ? 35.0f : 0.0f;
+		this.effectLength = animationConfig && !openingEffectSuppressed && !isSwiftSteady(instance) ? 35.0f : 0.0f;
 		this.previousShader = this.selectedShader;
 		this.selectedShader = selectShaderPath(instance, animationConfig);
         logSelectedShader(instance, animationConfig);
@@ -130,6 +130,15 @@ public class TimeStopShaderManager {
                     instance.id(), selectedShader, animationConfig,
                     !visualRoute.isBlank() ? visualRoute : instance.visualRoute(), effectLength);
         }
+    }
+
+    /**
+     * R773 TS-SUSPEND: a Swift segment comes back with no ring spreading from its user; the grey world is there at once
+     * (time_stop.fsh desaturates every pixel when the effect length is zero). Asked of the instance shown, so it holds when
+     * the shown owner changes too.
+     */
+    static boolean isSwiftSteady(TimeStopState.Instance instance) {
+        return TimeStopState.getClientSegment(instance.id()).presentation() == TimeStopState.SegmentPresentation.SWIFT_STEADY;
     }
 
     private boolean shouldSuppressShaderForAwareness() {

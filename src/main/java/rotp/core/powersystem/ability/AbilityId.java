@@ -8,7 +8,9 @@ import rotp.core.powersystem.Power;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.PowerType;
 
+import io.netty.handler.codec.DecoderException;
 import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
@@ -16,6 +18,24 @@ import net.minecraft.world.level.Level;
 
 public record AbilityId(PowerClass<?> powerClass, ResourceLocation powerTypeId, String nameInMoveset) {
 	private static final int MAX_ABILITY_NAME_LENGTH = 256;
+
+	/** The exact moveset identity of an owned ability. */
+	public static final StreamCodec<FriendlyByteBuf, AbilityId> STREAM_CODEC = StreamCodec.ofMember(
+			AbilityId::write, AbilityId::read);
+
+	private void write(FriendlyByteBuf buf) {
+		PowerClass.NETWORK_CODEC.encode(buf, powerClass);
+		buf.writeResourceLocation(powerTypeId);
+		buf.writeUtf(nameInMoveset, MAX_ABILITY_NAME_LENGTH);
+	}
+
+	private static AbilityId read(FriendlyByteBuf buf) {
+		PowerClass<?> powerClass = PowerClass.NETWORK_CODEC.decode(buf);
+		if (powerClass == null) {
+			throw new DecoderException("Unknown ability power class");
+		}
+		return new AbilityId(powerClass, buf.readResourceLocation(), buf.readUtf(MAX_ABILITY_NAME_LENGTH));
+	}
 	
 	static <A extends Ability> A makeDefaultAbilityInstance(AbilityType<A> abilityType) {
 		return abilityType.createInstance(new AbilityId(null, null, abilityType.registryKey.toString()));

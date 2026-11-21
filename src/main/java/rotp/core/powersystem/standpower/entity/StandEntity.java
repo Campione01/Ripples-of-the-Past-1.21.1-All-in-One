@@ -1601,6 +1601,10 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 	}
 
 	public void retractAndUnsummon() {
+		retractAndUnsummon(false);
+	}
+
+	private void retractAndUnsummon(boolean userInput) {
 		LivingEntity user = getUser();
 		if (user != null) {
 			if (!isFollowingUserForRetractionDecision()) {
@@ -1609,6 +1613,11 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 			// 1.16 retractStand(true) started no unsummon while the Stand power held an action (userPower.getHeldAction());
 			// the other power's hold, a key held past its action's hold and a buffered press held none
 			if (AbilityInput.getHeldAction(user, PowerClass.STAND) == null) {
+				if (userInput && user instanceof ServerPlayer player) {
+					net.neoforged.neoforge.common.NeoForge.EVENT_BUS.post(
+							new rotp.core.api.temporal.TemporalSuspensionInvalidationEvent(player,
+									rotp.core.api.temporal.TemporalSuspensionInvalidationEvent.Reason.RECALL));
+				}
 				startStandUnsummon();
 			}
 		}
@@ -1627,7 +1636,7 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 			EntityActionInstance curAction = getCurStandAction();
 			// Ordinary return-to-user movement is not an unsummon action.
 			if (curAction == null || curAction.ability != ModSpecialActions.STAND_UNSUMMON.get()) {
-				this.retractAndUnsummon();
+				retractAndUnsummon(true);
 			}
 		}
 	}

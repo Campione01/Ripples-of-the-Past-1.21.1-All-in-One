@@ -7,6 +7,8 @@ import javax.annotation.Nullable;
 
 import rotp.core.api.simulation.EntitySimulations;
 import rotp.core.api.stand.StandAbilityFatigue;
+import rotp.core.api.temporal.TemporalSuspension;
+import rotp.core.api.temporal.TemporalSuspensionInput;
 import rotp.core.api.timestop.TimeStopAudioContext;
 import rotp.core.api.timestop.TimeStopAudioCue;
 import rotp.core.api.timestop.TimeStopAudioDecision;
@@ -61,6 +63,7 @@ import net.minecraft.core.Holder;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
@@ -69,7 +72,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 
-public class TimeStopAbility extends StandEntityAbility implements TrainableAbility {
+public class TimeStopAbility extends StandEntityAbility implements TrainableAbility, TemporalSuspensionInput {
 	private static final ActionAnimIdentifier TIME_STOP_ANIM = ActionAnimIdentifier.getOrCreate("time_stop", false);
 	// only says the ability has a charge at all; a press reads its length from the config
 	private static final int DEFAULT_CHARGE_PHASE_TICKS = 30;
@@ -194,6 +197,9 @@ public class TimeStopAbility extends StandEntityAbility implements TrainableAbil
 	@Override
 	public HeldInput onKeyPress(Level level, LivingEntity user, FriendlyByteBuf extraClientInput,
 			InputMethod inputMethod, float clickHoldResolveTime, BufferingState bufferingState) {
+		if (user instanceof ServerPlayer player && temporalSuspensionSnapshot(player) != null) {
+			return null;
+		}
 		if (hasOwnTimeStop(user)) {
 			bufferingState.isActionSuccess = requestManualResume(level, user);
 			if (bufferingState.isActionSuccess) {
@@ -461,6 +467,43 @@ public class TimeStopAbility extends StandEntityAbility implements TrainableAbil
 		return false;
 	}
 
+	@Override
+	public TemporalSuspension.Snapshot temporalSuspensionSnapshot(ServerPlayer player) {
+		return player.serverLevel().getData(ModDataAttachmentTypes.TIME_STOP.get())
+				.suspensionSnapshot(player, this);
+	}
+
+	@Override
+	public boolean allowsTemporalVariationFallback(Power<?> context) {
+		StandPower power = PowerClass.STAND.cast(context);
+		return power != null && power.getMoveset().abilities.values().stream().noneMatch(ability ->
+				ability instanceof TimeStopBlinkAbility blink && name().equals(blink.getTimeStopAbilityName())
+						&& blink.isAbilityAvailable(power));
+	}
+
+	/** The untuned cooldown for the total active duration of a fully charged session. */
+	public float getSessionCooldownTicks(StandPower power, int usedTicks, float nativeCooldownTicks) {
+		return nativeCooldownTicks;
+	}
+
+	@Override
+	public boolean performTemporalSuspensionInput(ServerPlayer player, TemporalSuspension.Action action) {
+		boolean accepted = player.serverLevel().getData(ModDataAttachmentTypes.TIME_STOP.get())
+				.handleSuspensionInput(player, this, action);
+		if (accepted) {
+			EntityActionInputState input = player.getData(ModDataAttachmentTypes.ENTITY_ABILITY_INPUT.get());
+			input.timeStopFirstPressTime = EntityActionInputState.NO_PRESS;
+			input.timeStopHeldBackPressTime = EntityActionInputState.NO_PRESS;
+			noteResumePress(player);
+		}
+		return accepted;
+	}
+
+	public boolean canSwiftReenter(StandPower power, LivingEntity user) {
+		return isAbilityUnlocked(power) && power.canUsePower() && checkMainModLogicConditions(power).isPositive()
+				&& (isCurrentlyInStoppedTime(user) || !hasUncancellableStandAction(power));
+	}
+
 	private boolean isTimeStopStartDenied(StandPower power) {
 		float defaultCost = TimeStopLearning.getTimeStopStaminaCost(
 				power, getLearningAbilityName(), TimeStopLearning.MIN_RELEASE_TIME_STOP_TICKS);
@@ -557,6 +600,12 @@ public class TimeStopAbility extends StandEntityAbility implements TrainableAbil
 	// chargeLength: the charge the press had; it prices the shortest stop, whose cost an early end never gives back
 	private boolean startTimeStopAfterHold(LivingEntity user, boolean standAlreadySummoned, int requestedTimeStopTicks,
 			float chargeLength, boolean doublePress) {
+		return startTimeStopAfterHold(user, standAlreadySummoned, requestedTimeStopTicks, chargeLength,
+				doublePress, false);
+	}
+
+	private boolean startTimeStopAfterHold(LivingEntity user, boolean standAlreadySummoned, int requestedTimeStopTicks,
+			float chargeLength, boolean doublePress, boolean fullyCharged) {
 		Level level = user.level();
 		if (level.isClientSide() || !(level instanceof ServerLevel serverLevel) || EntitySimulations.isSimulated(user)) {
 			return false;
@@ -567,7 +616,8 @@ public class TimeStopAbility extends StandEntityAbility implements TrainableAbil
 		}
 		TimeStopState state = serverLevel.getData(ModDataAttachmentTypes.TIME_STOP.get());
 		int instanceId = user.getId();
-		if (state.getInstance(instanceId).filter(TimeStopState.Instance::isActive).isPresent()) {
+		if (state.getInstance(instanceId).filter(TimeStopState.Instance::isActive).isPresent()
+				|| state.hasSuspendedStop(user)) {
 			return false;
 		}
 		ChunkPos centerPos = new ChunkPos(user.blockPosition());
@@ -646,7 +696,8 @@ public class TimeStopAbility extends StandEntityAbility implements TrainableAbil
 				false,
 				false,
 				true));
-		if (!state.commitPreStart(startEvent, this, chargedStartCost, unrefundableStartCost)) {
+		ServerPlayer suspensionOwner = fullyCharged && startPaid && user instanceof ServerPlayer player ? player : null;
+		if (!state.commitPreStart(startEvent, this, chargedStartCost, unrefundableStartCost, suspensionOwner)) {
 			user.removeEffect(ModStatusEffects.TIME_STOP);
 			if (!power.isStaminaInfinite()) {
 				power.setStamina(power.getStamina() + chargedStartCost);
@@ -797,7 +848,8 @@ public class TimeStopAbility extends StandEntityAbility implements TrainableAbil
 			if (ability instanceof TimeStopAbility timeStop && user != null) {
 				stopStarted = timeStop.startTimeStopAfterHold(user, standAlreadySummoned,
 						TimeStopLearning.getTimeStopTicks(PowerClass.STAND.get(user), timeStop.getLearningAbilityName()),
-						phasesLength.getFloat(ActionPhase.BUTTON_CHARGE));
+						phasesLength.getFloat(ActionPhase.BUTTON_CHARGE), false,
+						phasesLength.getFloat(ActionPhase.BUTTON_CHARGE) > 0);
 			}
 			if (!stopStarted) {
 				LivingComponentAction.getComponentForSlot(performer, actionSlot()).setAction(null, SyncType.TRACKING_AND_SELF);

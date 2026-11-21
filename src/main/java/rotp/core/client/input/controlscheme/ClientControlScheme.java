@@ -647,33 +647,43 @@ public class ClientControlScheme {
 	}
 
 	public List<AbilityControlsEntry> getBindsWithModifier(InputMethod keyInputMethod, ClientKey key, KeyModifier currentModifier) {
-		ClientControlScheme.MoveGroup controls = getCurGroup();
 		boolean hudActive = isHudActive();
 		if (keyInputMethod == InputMethod.CLICK && selectByCustomKey(key, currentModifier, hudActive)) {
 			return Collections.emptyList();
 		}
+		InputsByKeyModifier binds = getKeyBindings(key, currentModifier, hudActive);
+		return binds != null ? binds.getAll(currentModifier, keyInputMethod) : Collections.emptyList();
+	}
+
+	public record PressBindings(@Nullable InputsByKeyModifier binds, boolean selectsSlot) {
+		public List<AbilityControlsEntry> forMethod(KeyModifier modifier, InputMethod inputMethod) {
+			return binds == null || selectsSlot && inputMethod == InputMethod.CLICK
+					? Collections.emptyList() : binds.getAll(modifier, inputMethod);
+		}
+	}
+
+	public PressBindings getPressBindings(ClientKey key, KeyModifier currentModifier) {
+		boolean hudActive = isHudActive();
+		InputsByKeyModifier binds = getKeyBindings(key, currentModifier, hudActive);
+		return new PressBindings(binds, selectByCustomKey(key, currentModifier, hudActive));
+	}
+
+	@Nullable
+	private InputsByKeyModifier getKeyBindings(ClientKey key, KeyModifier currentModifier, boolean hudActive) {
+		MoveGroup controls = getCurGroup();
 		if (!hudActive && hasCustomBindFor(key, currentModifier, false)) {
 			// reached through a custom key of a closed HUD: that key's binds only, not this power's hotbars
-			InputsByKeyModifier customBinds = controls.getBinds(false).get(key);
-			return customBinds != null ? customBinds.getAll(currentModifier, keyInputMethod) : Collections.emptyList();
+			return controls.getBinds(false).get(key);
 		}
 
 		for (Hotbar hotbar : controls.hotbars) {
 			if (hotbarUseKeyMatches(hotbar, key, currentModifier)) {
 				HotbarSlot slot = hotbar.getSelected();
-				if (slot != null) {
-					return slot.getBinds().getAll(currentModifier, keyInputMethod);
-				}
-				return Collections.emptyList();
+				return slot != null ? slot.getBinds() : null;
 			}
 		}
 		
-		InputsByKeyModifier allBindsInKey = controls.getBinds(hudActive).get(key);
-		if (allBindsInKey != null) {
-			return allBindsInKey.getAll(currentModifier, keyInputMethod);
-		}
-		
-		return Collections.emptyList();
+		return controls.getBinds(hudActive).get(key);
 	}
 
 	private boolean hotbarUseKeyMatches(Hotbar hotbar, ClientKey key, KeyModifier currentModifier) {

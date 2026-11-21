@@ -7,6 +7,8 @@ public final class TimeStopClientAwareness {
     private static boolean enterTransitionPending;
     private static boolean movementBlockTransitionPending;
     private static boolean restoreTransitionPending;
+    private static boolean frozenView;
+    private static long frozenViewCaptureToken;
 
     private TimeStopClientAwareness() {}
 
@@ -22,6 +24,14 @@ public final class TimeStopClientAwareness {
         restoreTransitionPending = wasRestrictive && !restrictiveNow;
     }
 
+    public static void apply(boolean canSee, boolean canMove, boolean frozenView) {
+        apply(canSee, canMove);
+        if (frozenView && !TimeStopClientAwareness.frozenView) {
+            frozenViewCaptureToken++;
+        }
+        TimeStopClientAwareness.frozenView = frozenView;
+    }
+
     public static void reset() {
         boolean wasRestrictive = isRestrictive();
         initialized = false;
@@ -30,6 +40,7 @@ public final class TimeStopClientAwareness {
         enterTransitionPending = false;
         movementBlockTransitionPending = false;
         restoreTransitionPending = wasRestrictive;
+        frozenView = false;
     }
 
     public static boolean isInitialized() {
@@ -54,6 +65,15 @@ public final class TimeStopClientAwareness {
 
     public static boolean isVisionRestricted() {
         return isRestrictive() && !canSee();
+    }
+
+    public static boolean isFrozenView() {
+        return frozenView;
+    }
+
+    /** A new token requests one capture. Zero releases the retained frame. */
+    public static long frozenViewCaptureToken() {
+        return frozenView ? frozenViewCaptureToken : 0;
     }
 
     public static boolean consumeEnterTransition() {

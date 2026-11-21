@@ -21,6 +21,7 @@ import rotp.core.client.ClientPowerCache;
 import rotp.core.client.input.AbilityInputState;
 import rotp.core.client.input.HeldKeyTimer;
 import rotp.core.client.input.InputHandler;
+import rotp.core.client.input.TemporalSuspensionClientState;
 import rotp.core.client.input.StandVanillaClickInput;
 import rotp.core.client.input.controlscheme.ClientControlScheme;
 import rotp.core.client.input.controlscheme.ClientControlScheme.AbilityControlsEntry;
@@ -56,6 +57,7 @@ import rotp.core.powersystem.ability.controls.InputMethod;
 import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.powersystem.playerpower.PlayerPowerData;
 import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.api.temporal.TemporalSuspension;
 import rotp.core.compat.v1_21_4.missingmethods.ARGB;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.datafixers.util.Pair;
@@ -222,6 +224,9 @@ public class PowerHudControlsElement extends HudElement {
 	public static final int RUNNING_WITH_STAND_RECALLED_FILL = 0x7FFFC000;
 	/** 1.16 HotbarRenderer.renderSlotSelection with greenSelection: the frame tinted (0, 1, 0, hotbar alpha). */
 	public static final int GREEN_SELECTION = 0xFF00FF00;
+	/** R773 TS-SUSPEND: the opener filling a locked Temporary Cancel, and the hold's draining border, in gold. */
+	public static final int TEMPORAL_OPENER_FILL = 0x70FFD24A;
+	public static final int TEMPORAL_HOLD_BORDER = 0xF0FFC21A;
 	
 	public static class AbilityBindUI {
 		public AbilityConditionCheck ability;
@@ -231,6 +236,8 @@ public class PowerHudControlsElement extends HudElement {
 		public InputMethod inputMethod;
 		public Component keybindName;
 		public Component keybindAbilityName;
+		/** The suspendable session this slot stands for now, when there is one (TemporalSuspensionClientState). */
+		@Nullable public TemporalSuspensionClientState.Slot temporal;
 	}
 	
 	public static class BindUI {
@@ -315,6 +322,8 @@ public class PowerHudControlsElement extends HudElement {
 				}
 			}
 			
+			applyTemporal(bindsForInputMethod, modifier, key, bindUI.abilities, abilityIconSprites, standSkin, font,
+					hud.forContainerMenu);
 			if (bindUI.abilities.isEmpty()) {
 				bindUI.standItem = StandVanillaClickInput.itemOnRightClick(controlScheme, key);
 			}
@@ -379,6 +388,13 @@ public class PowerHudControlsElement extends HudElement {
 								slotUI.bind.abilities.put(inputMethod, bind);
 							}
 						}
+					}
+					AbilityBindUI temporalBind = applyTemporal(slot.getBinds(), hotbarDisplayModifier, key, slotUI.abilities,
+							abilityIconSprites, standSkin, font, hud.forContainerMenu);
+					if (temporalBind != null) {
+						slotUI.sprite = temporalBind;
+						slotUI.bind.abilities.clear();
+						slotUI.bind.abilities.putAll(slotUI.abilities);
 					}
 					// the row shows what can be used: a slot with nothing to draw takes no room, while selecting neither
 					if (!slotUI.abilities.isEmpty()) {
@@ -505,6 +521,66 @@ public class PowerHudControlsElement extends HudElement {
 		return key == InputHandler.LMB || key == InputHandler.RMB;
 	}
 
+
+	/**
+	 * R773 TS-SUSPEND: a slot whose ability runs a suspendable session shows what its press does now (Temporary Cancel, its
+	 * locked form while the opener plays, Swift, or the original Cancel), from the same resolver the press goes through. With
+	 * the variation key turning it into the original Cancel, the slot shows that, not the variation's own move.
+	 */
+	@Nullable
+	private static AbilityBindUI applyTemporal(@Nullable InputsByKeyModifier binds, KeyModifier modifier, ClientKey key,
+			Map<InputMethod, AbilityBindUI> abilities, AbilityIconSprites abilitySprites, @Nullable StandSkin standSkin,
+			Font font, TriState forContainerMenu) {
+		InputHandler input = InputHandler.getInstance();
+		if (binds == null || input == null) {
+			return null;
+		}
+		TemporalSuspensionClientState.Slot temporal = TemporalSuspensionClientState.resolveSlot(binds, modifier,
+				input.isVariationKeyHeld());
+		if (temporal == null) {
+			return null;
+		}
+		AbilityBindUI shown = null;
+		for (AbilityBindUI bind : abilities.values()) {
+			if (bind.ability != null && bind.ability.ability == temporal.baseAbility()) {
+				shown = bind;
+				break;
+			}
+		}
+		if (shown == null) {
+			if (!temporal.modifierAllowsPress() || temporal.ability() == null) {
+				return null;
+			}
+			InputMethod inputMethod = inputMethodOf(binds, temporal.baseAbility());
+			shown = makeAbilityBindUI(key, KeyModifier.NONE, inputMethod, temporal.ability(), abilitySprites, standSkin, font,
+					forContainerMenu);
+			if (shown == null) {
+				return null;
+			}
+			abilities.clear();
+			abilities.put(inputMethod, shown);
+		}
+		shown.temporal = temporal;
+		Ability base = temporal.baseAbility();
+		shown.sprite = abilitySprites.getAbilityIcon(temporal.spriteId(),
+				base.abilityId.powerClass() == PowerClass.STAND ? standSkin : null);
+		return shown;
+	}
+
+	// How the base ability is bound with no modifier: its own slot's input method.
+	private static InputMethod inputMethodOf(InputsByKeyModifier binds, Ability base) {
+		Map<InputMethod, List<AbilityControlsEntry>> plain = binds.movesByModifier.get(KeyModifier.NONE);
+		if (plain != null) {
+			for (Map.Entry<InputMethod, List<AbilityControlsEntry>> entry : plain.entrySet()) {
+				for (AbilityControlsEntry bound : entry.getValue()) {
+					if (bound.powerClass() == base.abilityId.powerClass() && bound.abilityName().equals(base.name())) {
+						return entry.getKey();
+					}
+				}
+			}
+		}
+		return InputMethod.HOLD;
+	}
 
 	@Nullable
 	private static AbilityBindUI makeBindUI(InputMethod inputMethod, InputsByKeyModifier binds, 
@@ -800,6 +876,7 @@ public class PowerHudControlsElement extends HudElement {
 		ability.renderAbilityIcon(power, guiGraphics, abilityUi.sprite, 
 				x + 3, y + 3, abilityColor(alpha, abilityUi.ability));
 		renderAbilityCooldownOverlay(guiGraphics, x, y, ability, power, partialTick);
+		renderTemporalProgress(guiGraphics, x, y, abilityUi, partialTick, alpha);
 		// item icons and the cooldown fill end with blending off; the next tinted icon and the selection frame need it
 		RenderSystem.enableBlend();
 		RenderSystem.defaultBlendFunc();
@@ -832,6 +909,36 @@ public class PowerHudControlsElement extends HudElement {
 		guiGraphics.fill(iconX, fillY, iconX + 16, Math.min(iconY + 16, fillY + fillHeight), COOLDOWN_OVERLAY_COLOR);
 	}
 	
+	/**
+	 * R773 TS-SUSPEND: while the opener plays, the locked Temporary Cancel fills from the bottom as it does; while a suspension
+	 * holds, a gold border drains clockwise from the top middle as the hold runs out. Timing is the server's snapshot; the
+	 * client only eases it between snapshots.
+	 */
+	private static void renderTemporalProgress(GuiGraphics guiGraphics, float x, float y, AbilityBindUI abilityUi,
+			float partialTick, int alpha) {
+		TemporalSuspensionClientState.Slot temporal = abilityUi.temporal;
+		if (temporal == null) {
+			return;
+		}
+		TemporalSuspension.Snapshot snapshot = temporal.snapshot();
+		if (snapshot.phase() == TemporalSuspension.Phase.OPENING) {
+			float share = TemporalSlotProgress.openerShare(temporal.openingProgress(partialTick), snapshot.openerTotalTicks());
+			int iconX = Mth.floor(x + 3.0F);
+			int iconY = Mth.floor(y + 3.0F);
+			int height = Math.round(16.0F * share);
+			if (height > 0) {
+				guiGraphics.fill(iconX, iconY + 16 - height, iconX + 16, iconY + 16, ARGB32.multiply(TEMPORAL_OPENER_FILL, alpha));
+			}
+		}
+		else if (snapshot.phase() == TemporalSuspension.Phase.SUSPENDED) {
+			float share = TemporalSlotProgress.holdShare(temporal.holdRemaining(partialTick), snapshot.holdWindowTotalTicks());
+			int color = ARGB32.multiply(TEMPORAL_HOLD_BORDER, alpha);
+			for (int[] part : TemporalSlotProgress.drainBorder(share, Mth.floor(x + 1.0F), Mth.floor(y + 1.0F), 20, 2)) {
+				guiGraphics.fill(part[0], part[1], part[2], part[3], color);
+			}
+		}
+	}
+
 	static final WindupIndicator windupIndicator = new WindupIndicator();
 	public static void renderWindupIndicator(GuiGraphics guiGraphics, float x, float y, float value, float maxValue, Minecraft mc, int color) {
 		if (maxValue > 0) {

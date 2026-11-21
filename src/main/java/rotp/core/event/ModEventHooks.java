@@ -24,14 +24,24 @@ public abstract class ModEventHooks {
 
 	public static TimeStopLifecycleEvent.PreStart onTimeStopPreStart(
 			ServerLevel level, TimeStopState.Instance instance) {
+		return onTimeStopPreStart(level, instance, false);
+	}
+
+	public static TimeStopLifecycleEvent.PreStart onTimeStopPreStart(
+			ServerLevel level, TimeStopState.Instance instance, boolean swiftReentry) {
 		return NeoForge.EVENT_BUS.post(
-				new TimeStopLifecycleEvent.PreStart(level, instance));
+				new TimeStopLifecycleEvent.PreStart(level, instance, swiftReentry));
 	}
 
 	public static void onTimeStopAdded(
 			ServerLevel level, TimeStopState.Instance instance) {
+		onTimeStopAdded(level, instance, false);
+	}
+
+	public static void onTimeStopAdded(
+			ServerLevel level, TimeStopState.Instance instance, boolean swiftReentry) {
 		NeoForge.EVENT_BUS.post(
-				new TimeStopLifecycleEvent.Added(level, instance));
+				new TimeStopLifecycleEvent.Added(level, instance, swiftReentry));
 	}
 
 	public static void onTimeStopRemoved(

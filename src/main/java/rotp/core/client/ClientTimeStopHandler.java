@@ -16,6 +16,7 @@ import rotp.core.subsystems.timestop.TimeStopState;
 import com.mojang.blaze3d.platform.InputConstants;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.resources.sounds.SoundInstance;
 import net.minecraft.sounds.SoundSource;
@@ -32,10 +33,12 @@ public final class ClientTimeStopHandler {
 	private static int timeStopLength;
 	private static Float lockedYRot;
 	private static Float lockedXRot;
+	private static ClientLevel awarenessLevel;
 
 	private ClientTimeStopHandler() {}
 
 	public static void clientTick(Minecraft mc) {
+		alignAwarenessLevel(mc.level);
 		if (mc.level == null || mc.player == null) {
 			reset();
 			TimeStopClientAwareness.reset();
@@ -109,7 +112,18 @@ public final class ClientTimeStopHandler {
 	}
 
 	public static void setTimeStopClientState(boolean canSee, boolean canMove) {
+		alignAwarenessLevel(Minecraft.getInstance().level);
 		TimeStopClientAwareness.apply(canSee, canMove);
+		applyTimeStopClientState(canSee, canMove);
+	}
+
+	public static void setTimeStopClientState(boolean canSee, boolean canMove, boolean frozenView) {
+		alignAwarenessLevel(Minecraft.getInstance().level);
+		TimeStopClientAwareness.apply(canSee, canMove, frozenView);
+		applyTimeStopClientState(canSee, canMove);
+	}
+
+	private static void applyTimeStopClientState(boolean canSee, boolean canMove) {
 		boolean effectiveCanMove = canSee && canMove;
 		setCanMoveInStoppedTime(effectiveCanMove);
 		Minecraft mc = Minecraft.getInstance();
@@ -124,6 +138,14 @@ public final class ClientTimeStopHandler {
 			else {
 				shaders.timeStopShaderManager.reset();
 			}
+		}
+	}
+
+	private static void alignAwarenessLevel(ClientLevel level) {
+		if (awarenessLevel != level) {
+			awarenessLevel = level;
+			reset();
+			TimeStopClientAwareness.reset();
 		}
 	}
 

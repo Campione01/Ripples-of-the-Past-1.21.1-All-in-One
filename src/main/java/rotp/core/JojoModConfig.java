@@ -9,6 +9,7 @@ import java.util.function.Supplier;
 import org.apache.commons.lang3.tuple.Pair;
 
 import rotp.core.api.stand.StandUniquenessApi;
+import rotp.core.api.temporal.TemporalSuspension;
 import rotp.core.core.JojoMod;
 import rotp.core.impl.stands.goldexperience.GoldExperienceLifeformState;
 import rotp.core.init.ModDataAttachmentTypes;
@@ -44,6 +45,11 @@ public class JojoModConfig {
 	public static final double TIME_STOP_CHARGE_SECONDS_DEFAULT = 1.5D;
 	public static final double TIME_STOP_CHARGE_SECONDS_MIN = 0.5D;
 	public static final double TIME_STOP_CHARGE_SECONDS_MAX = 5.0D;
+	private static final int DEFAULT_MAX_TIME_STOP_SUSPENSIONS = 2;
+	private static final int MAX_TIME_STOP_SUSPENSIONS = 64;
+	private static final int DEFAULT_TIME_STOP_OPENER_TICKS = 35;
+	private static final List<Double> DEFAULT_TIME_STOP_HOLD_WINDOW_SECONDS = List.of(5.0D, 3.0D);
+	private static final List<Double> DEFAULT_TIME_STOP_EXTRA_COOLDOWN_SECONDS = List.of(1.5D, 1.5D);
 
 	static {
 		Pair<Common, ModConfigSpec> specPair = new ModConfigSpec.Builder().configure(Common::new);
@@ -120,6 +126,11 @@ public class JojoModConfig {
 		public final ConfigValue<Integer> timeStopChunkRange;
 		public final ConfigValue<Double> timeStopDamageMultiplier;
 		public final ConfigValue<Double> timeStopChargeSeconds;
+		public final ConfigValue<Boolean> frozenPlayersCanSee;
+		public final ConfigValue<Integer> maxSuspensions;
+		public final ConfigValue<Integer> tempCancelOpenerTicks;
+		public final ConfigValue<List<? extends Number>> holdWindowSeconds;
+		public final ConfigValue<List<? extends Number>> extraCooldownSeconds;
 		public final ConfigValue<Double> standDamageMultiplier;
 		public final ConfigValue<Double> standResistanceMultiplier;
 		public final ConfigValue<String> standBodyThroughWalls;
@@ -348,6 +359,36 @@ public class JojoModConfig {
 					.translation("jojo.config.timeStopChargeSeconds")
 					.defineInRange("timeStopChargeSeconds", TIME_STOP_CHARGE_SECONDS_DEFAULT,
 							TIME_STOP_CHARGE_SECONDS_MIN, TIME_STOP_CHARGE_SECONDS_MAX), TIME_STOP_CHARGE_SECONDS_DEFAULT);
+			frozenPlayersCanSee = ConfigValue.fromSpec(
+					builder.comment("When enabled, frozen players keep their usual view during Time Stop.",
+							"When disabled, players without Time Stop awareness or a special exemption see a greyscale still frame.")
+					.translation("jojo.config.frozenPlayersCanSee")
+					.define("frozenPlayersCanSee", false), false);
+			builder.push("suspension");
+			maxSuspensions = ConfigValue.fromSpec(
+					builder.comment("Maximum temporary cancellations per full Time Stop. Zero disables suspension.",
+							"Each enabled suspension needs an entry in both lists below.")
+					.translation("jojo.config.timeStopMaxSuspensions")
+					.defineInRange("maxSuspensions", DEFAULT_MAX_TIME_STOP_SUSPENSIONS, 0, MAX_TIME_STOP_SUSPENSIONS),
+					DEFAULT_MAX_TIME_STOP_SUSPENSIONS);
+			tempCancelOpenerTicks = ConfigValue.fromSpec(
+					builder.comment("Ticks after the full Time Stop begins before Temporary Cancel can be used.")
+					.translation("jojo.config.timeStopTempCancelOpenerTicks")
+					.defineInRange("tempCancelOpenerTicks", DEFAULT_TIME_STOP_OPENER_TICKS, 0, Integer.MAX_VALUE),
+					DEFAULT_TIME_STOP_OPENER_TICKS);
+			holdWindowSeconds = ConfigValue.fromSpec(
+					builder.comment("Seconds to resume Time Stop after each temporary cancellation, in order.")
+					.translation("jojo.config.timeStopHoldWindowSeconds")
+					.defineListAllowEmpty("holdWindowSeconds", DEFAULT_TIME_STOP_HOLD_WINDOW_SECONDS, () -> 3.0D,
+							value -> isTimeStopDurationSeconds(value, false)),
+					DEFAULT_TIME_STOP_HOLD_WINDOW_SECONDS);
+			extraCooldownSeconds = ConfigValue.fromSpec(
+					builder.comment("Extra cooldown seconds added for each temporary cancellation, in order.")
+					.translation("jojo.config.timeStopExtraCooldownSeconds")
+					.defineListAllowEmpty("extraCooldownSeconds", DEFAULT_TIME_STOP_EXTRA_COOLDOWN_SECONDS, () -> 1.5D,
+							value -> isTimeStopDurationSeconds(value, true)),
+					DEFAULT_TIME_STOP_EXTRA_COOLDOWN_SECONDS);
+			builder.pop();
 			builder.pop();
 
 			standDamageMultiplier = ConfigValue.fromSpec(
@@ -511,6 +552,11 @@ public class JojoModConfig {
 			timeStopChunkRange = ConfigValue.synced(0);
 			timeStopDamageMultiplier = ConfigValue.synced(1.0D);
 			timeStopChargeSeconds = ConfigValue.synced(TIME_STOP_CHARGE_SECONDS_DEFAULT);
+			frozenPlayersCanSee = ConfigValue.synced(false);
+			maxSuspensions = ConfigValue.synced(DEFAULT_MAX_TIME_STOP_SUSPENSIONS);
+			tempCancelOpenerTicks = ConfigValue.synced(DEFAULT_TIME_STOP_OPENER_TICKS);
+			holdWindowSeconds = ConfigValue.synced(DEFAULT_TIME_STOP_HOLD_WINDOW_SECONDS);
+			extraCooldownSeconds = ConfigValue.synced(DEFAULT_TIME_STOP_EXTRA_COOLDOWN_SECONDS);
 			standDamageMultiplier = ConfigValue.synced(1.0D);
 			standResistanceMultiplier = ConfigValue.synced(1.0D);
 			standBodyThroughWalls = ConfigValue.synced(BODY_MODE_STANDARD);
@@ -574,6 +620,15 @@ public class JojoModConfig {
 			return Math.round((float) (timeStopChargeSecondsInRange(timeStopChargeSeconds.get()) * 20.0D));
 		}
 
+		public TemporalSuspension.Settings timeStopSuspensionSettings() {
+			List<? extends Number> holdWindows = holdWindowSeconds.get();
+			List<? extends Number> extraCooldowns = extraCooldownSeconds.get();
+			int count = Math.min(maxSuspensions.get(), Math.min(holdWindows.size(), extraCooldowns.size()));
+			return new TemporalSuspension.Settings(count, tempCancelOpenerTicks.get(),
+					holdWindows.stream().limit(count).map(seconds -> secondsToTicks(seconds, 1)).toList(),
+					extraCooldowns.stream().limit(count).map(seconds -> secondsToTicks(seconds, 0)).toList());
+		}
+
 		public boolean isStandBanned(@Nullable ResourceLocation standId) {
 			return standId != null && bannedStandIds().contains(standId.toString());
 		}
@@ -598,6 +653,11 @@ public class JojoModConfig {
 			resolveLvlPoints.set(List.copyOf(values.resolveLvlPoints));
 			timeStopChunkRange.set(values.timeStopChunkRange);
 			timeStopChargeSeconds.set(values.timeStopChargeSeconds);
+			frozenPlayersCanSee.set(values.frozenPlayersCanSee);
+			maxSuspensions.set(values.maxSuspensions);
+			tempCancelOpenerTicks.set(values.tempCancelOpenerTicks);
+			holdWindowSeconds.set(values.holdWindowSeconds);
+			extraCooldownSeconds.set(values.extraCooldownSeconds);
 			standDamageMultiplier.set(values.standDamageMultiplier);
 			standResistanceMultiplier.set(values.standResistanceMultiplier);
 			standBodyThroughWalls.set(values.standBodyThroughBlocks ? BODY_MODE_PHASING : BODY_MODE_STANDARD);
@@ -632,6 +692,11 @@ public class JojoModConfig {
 			timeStopChunkRange.clearCache();
 			timeStopDamageMultiplier.clearCache();
 			timeStopChargeSeconds.clearCache();
+			frozenPlayersCanSee.clearCache();
+			maxSuspensions.clearCache();
+			tempCancelOpenerTicks.clearCache();
+			holdWindowSeconds.clearCache();
+			extraCooldownSeconds.clearCache();
 			standDamageMultiplier.clearCache();
 			standResistanceMultiplier.clearCache();
 			standBodyThroughWalls.clearCache();
@@ -666,6 +731,11 @@ public class JojoModConfig {
 			private final List<Double> resolveLvlPoints;
 			private final int timeStopChunkRange;
 			private final double timeStopChargeSeconds;
+			private final boolean frozenPlayersCanSee;
+			private final int maxSuspensions;
+			private final int tempCancelOpenerTicks;
+			private final List<Double> holdWindowSeconds;
+			private final List<Double> extraCooldownSeconds;
 			private final double standDamageMultiplier;
 			private final double standResistanceMultiplier;
 			private final boolean standBodyThroughBlocks;
@@ -703,6 +773,13 @@ public class JojoModConfig {
 				this.resolveLvlPoints = config.resolveLvlPoints.get().stream().map(Double::valueOf).toList();
 				this.timeStopChunkRange = config.timeStopChunkRange.get();
 				this.timeStopChargeSeconds = config.timeStopChargeSeconds.get();
+				this.frozenPlayersCanSee = config.frozenPlayersCanSee.get();
+				this.maxSuspensions = config.maxSuspensions.get();
+				this.tempCancelOpenerTicks = config.tempCancelOpenerTicks.get();
+				this.holdWindowSeconds = config.holdWindowSeconds.get().stream().limit(MAX_TIME_STOP_SUSPENSIONS)
+						.map(Number::doubleValue).toList();
+				this.extraCooldownSeconds = config.extraCooldownSeconds.get().stream().limit(MAX_TIME_STOP_SUSPENSIONS)
+						.map(Number::doubleValue).toList();
 				this.standDamageMultiplier = config.standDamageMultiplier.get();
 				this.standResistanceMultiplier = config.standResistanceMultiplier.get();
 				this.standBodyThroughBlocks = config.manualStandPassesThroughBlocks();
@@ -760,6 +837,11 @@ public class JojoModConfig {
 				this.techniqueSkillRequirements = List.copyOf(requirements);
 				this.timeStopChunkRange = Math.max(0, buf.readVarInt());
 				this.timeStopChargeSeconds = timeStopChargeSecondsInRange(buf.readDouble());
+				this.frozenPlayersCanSee = buf.readBoolean();
+				this.maxSuspensions = Mth.clamp(buf.readVarInt(), 0, MAX_TIME_STOP_SUSPENSIONS);
+				this.tempCancelOpenerTicks = Math.max(0, buf.readVarInt());
+				this.holdWindowSeconds = readDoubleList(buf, List.of(), true);
+				this.extraCooldownSeconds = readDoubleList(buf, List.of(), false);
 				int resolvePointsCount = NetworkPayloadValidation.requireCollectionSize(
 						buf.readVarInt(), MAX_SYNCED_DOUBLE_VALUES,
 						"resolve level point");
@@ -815,6 +897,11 @@ public class JojoModConfig {
 				}
 				buf.writeVarInt(timeStopChunkRange);
 				buf.writeDouble(timeStopChargeSeconds);
+				buf.writeBoolean(frozenPlayersCanSee);
+				buf.writeVarInt(maxSuspensions);
+				buf.writeVarInt(tempCancelOpenerTicks);
+				writeDoubleList(buf, holdWindowSeconds);
+				writeDoubleList(buf, extraCooldownSeconds);
 				NetworkPayloadValidation.requireOutboundCollectionSize(
 						resolveLvlPoints.size(), MAX_SYNCED_DOUBLE_VALUES,
 						"resolve level point");
@@ -955,6 +1042,18 @@ public class JojoModConfig {
 			return intValue > 0;
 		}
 		return false;
+	}
+
+	private static boolean isTimeStopDurationSeconds(Object value, boolean allowZero) {
+		if (!(value instanceof Number number)) {
+			return false;
+		}
+		double seconds = number.doubleValue();
+		return Double.isFinite(seconds) && (allowZero ? seconds >= 0.0D : seconds > 0.0D);
+	}
+
+	private static int secondsToTicks(Number seconds, int minimum) {
+		return Math.clamp(Math.round(seconds.doubleValue() * 20.0D), minimum, Integer.MAX_VALUE);
 	}
 
 	// bare paths and 1.16 "jojo:" ids name this mod's Stands

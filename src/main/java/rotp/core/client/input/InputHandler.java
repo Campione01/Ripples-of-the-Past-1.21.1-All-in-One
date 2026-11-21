@@ -30,6 +30,7 @@ import rotp.core.client.input.controlscheme.ClientControlScheme;
 import rotp.core.client.input.controlscheme.ClientControlScheme.AbilityControlsEntry;
 import rotp.core.client.input.controlscheme.ClientControlScheme.Hotbar;
 import rotp.core.client.input.controlscheme.ClientControlScheme.HotbarSlot;
+import rotp.core.client.input.controlscheme.ClientControlScheme.PressBindings;
 import rotp.core.client.input.controlscheme.ClientInputBind;
 import rotp.core.client.input.controlscheme.HotbarSelectionRules;
 import rotp.core.client.input.controlscheme.VariationKey;
@@ -244,6 +245,7 @@ public class InputHandler {
 	}
 
 	private void clearDisconnectedInputState() {
+		TemporalSuspensionClientState.clear();
 		clearDisconnectCollections(
 				_heldKeys,
 				keyReleaseEventQueue,
@@ -719,6 +721,10 @@ public class InputHandler {
 	 * @return true if the vanilla input should be cancelled.
 	 */
 	public boolean input(ClientKey key, int inputType, int modifiers) {
+		return input(key, inputType, modifiers, true);
+	}
+
+	private boolean input(ClientKey key, int inputType, int modifiers, boolean freshDown) {
 		boolean cancelVanilla = false;
 		short keyId = key.keyId();
 		
@@ -757,6 +763,23 @@ public class InputHandler {
 				}
 				else {
 					keysPressedWithAbility.remove(key);
+				}
+				if (input.temporal != null) {
+					HeldKeyTimer held = getHeldKeyTimer(key);
+					if (held != null) {
+						return cancelVanilla || held.cancelVanilla;
+					}
+					if (freshDown && input.temporal.canPress() && mc.player != null) {
+						long generation = AbilityInput.nextInputGeneration(mc.player, keyId);
+						var snapshot = input.temporal.snapshot();
+						PacketDistributor.sendToServer(ClAbilityInputPacket.temporalPress(keyId, generation,
+								input.temporal.baseAbility().abilityId, input.temporal.action(), snapshot.sessionId(), snapshot.revision()));
+						lastActionKey = key;
+						onResolvedKeyAsClick(key);
+						cancelVanilla = true;
+					}
+					putHeldKeyTimer(key, new HeldKeyTimer(key, cancelVanilla, keyModifier));
+					return cancelVanilla;
 				}
 				@Nullable BaseAndActiveAbility heldAbility = input.heldAbility.curActiveAbility != null ? input.heldAbility : null;
 				@Nullable BaseAndActiveAbility clickAbility = input.clickAbility.curActiveAbility != null ? input.clickAbility : null;
@@ -900,6 +923,10 @@ public class InputHandler {
 			float clickHoldResolveTime) {
 		Player player = mc.player;
 		if (abilityResolved == null || player == null) return;
+		if (TemporalSuspensionClientState.hasSession(baseAbility.abilityId)
+				|| abilityResolved.ability != baseAbility && TemporalSuspensionClientState.hasSession(abilityResolved.ability.abilityId)) {
+			return;
+		}
 		short keyId = key.keyId();
 		long inputGeneration = AbilityInput.nextInputGeneration(player, keyId);
 
@@ -1103,16 +1130,27 @@ public class InputHandler {
 		input.reset();
 		
 		if (controlScheme != null) {
+			PressBindings bindings = controlScheme.getPressBindings(key, keyModifier);
 			List<AbilityControlsEntry> heldBound = getDirectHamonBreathHoldInput(key, keyModifier);
 			if (heldBound.isEmpty()) {
-				heldBound = controlScheme.getBindsWithModifier(InputMethod.HOLD, key, keyModifier);
+				heldBound = bindings.forMethod(keyModifier, InputMethod.HOLD);
 			}
-			List<AbilityControlsEntry> clickBound = controlScheme.getBindsWithModifier(InputMethod.CLICK, key, keyModifier);
+			List<AbilityControlsEntry> clickBound = bindings.forMethod(keyModifier, InputMethod.CLICK);
+			boolean reachesAbilities = keyReachesAbilities(key, keyModifier);
+			boolean inContainer = PowerHud.isInContainerScreen();
+			if (!bindings.selectsSlot() && reachesAbilities) {
+				var temporal = TemporalSuspensionClientState.resolveSlot(bindings.binds(), keyModifier, isVariationKeyHeld());
+				if (temporal != null && temporal.ability() != null && AbilityInputState.isInputActive(
+						AbilityInputState.withValue(temporal.ability().clientInputState), inContainer)) {
+					input.temporal = temporal;
+					input.bound = true;
+					return input;
+				}
+			}
 
 			if (!(heldBound.isEmpty() && clickBound.isEmpty())) {
 				input.bound = true;
-				boolean reachesAbilities = keyReachesAbilities(key, keyModifier);
-				Predicate<AbilityInputState> filter = inputState -> reachesAbilities && AbilityInputState.isInputActive(inputState, PowerHud.isInContainerScreen());
+				Predicate<AbilityInputState> filter = inputState -> reachesAbilities && AbilityInputState.isInputActive(inputState, inContainer);
 				ClientControlScheme.setPrioritizedAbility(input.heldAbility, heldBound, filter);
 				ClientControlScheme.setPrioritizedAbility(input.clickAbility, clickBound, filter);
 			}
@@ -1141,12 +1179,14 @@ public class InputHandler {
 		
 		public final BaseAndActiveAbility heldAbility = new BaseAndActiveAbility();
 		public final BaseAndActiveAbility clickAbility = new BaseAndActiveAbility();
+		@Nullable public TemporalSuspensionClientState.Slot temporal;
 		// the key has abilities bound, active or not (1.16: an action selected in the key's hotbar)
 		public boolean bound;
 
 		public void reset() {
 			heldAbility.reset();
 			clickAbility.reset();
+			temporal = null;
 			bound = false;
 		}
 	}
@@ -1254,7 +1294,7 @@ public class InputHandler {
 		if (slot == null || slot.selectableAbility() == null || useKey == null) {
 			return;
 		}
-		input(useKey, InputConstants.PRESS, 0);
+		input(useKey, InputConstants.PRESS, 0, false);
 		input(useKey, InputConstants.RELEASE, 0);
 	}
 	

@@ -167,6 +167,10 @@ public class TimeStopBlinkAbility extends Ability {
 		if (user == null) {
 			return ConditionCheck.NEGATIVE;
 		}
+		if (user.level() instanceof ServerLevel serverLevel
+				&& serverLevel.getData(ModDataAttachmentTypes.TIME_STOP.get()).hasSuspendedStop(user)) {
+			return ConditionCheck.NEGATIVE;
+		}
 		if (isTimeStopped(user.level(), user)) {
 			return ConditionCheck.NEGATIVE;
 		}

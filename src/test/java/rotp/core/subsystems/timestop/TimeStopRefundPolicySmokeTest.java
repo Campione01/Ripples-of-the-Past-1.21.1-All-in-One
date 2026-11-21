@@ -107,11 +107,11 @@ public final class TimeStopRefundPolicySmokeTest {
 
 		String commit = between(state,
 				"public boolean commitPreStart(TimeStopLifecycleEvent.PreStart event, @Nullable Ability startingAbility,\n"
-						+ "            float chargedStartCost, float unrefundableStartCost) {",
+						+ "            float chargedStartCost, float unrefundableStartCost, @Nullable ServerPlayer suspensionOwner) {",
 				"private void commitInstance");
 		check(commit.contains("timeStopStartCharges.put(instance.id(), new StartCharge(chargedStartCost,")
 						&& commit.contains("timeStopStartCharges.remove(instance.id());")
-						&& commit.indexOf("timeStopStartCharges.put(") < commit.indexOf("commitInstance(instance);"),
+						&& commit.indexOf("timeStopStartCharges.put(") < commit.indexOf("commitInstance(instance, event.isSwiftReentry());"),
 				"the commit must record (or clear) the start charge and its unrefundable part before the instance goes live");
 		check(state.contains("return commitPreStart(event, startingAbility, 0.0F);")
 						&& state.contains("return commitPreStart(event, startingAbility, chargedStartCost, 0.0F);")
@@ -142,7 +142,7 @@ public final class TimeStopRefundPolicySmokeTest {
 		int record = start.indexOf("float chargedStartCost = Math.max(staminaBefore - power.getStamina(), 0.0F);");
 		int shortest = start.indexOf(
 				"float unrefundableStartCost = getShortestStopStaminaCost(power, learningName, instance, chargeLength);");
-		int commitCall = start.indexOf("state.commitPreStart(startEvent, this, chargedStartCost, unrefundableStartCost)");
+		int commitCall = start.indexOf("state.commitPreStart(startEvent, this, chargedStartCost, unrefundableStartCost, suspensionOwner)");
 		check(before >= 0 && before < consume && consume < record && record < shortest && shortest < commitCall,
 				"the time stop must commit the stamina its start actually took, and its shortest stop's price");
 		String shortestCost = between(ability, "float getShortestStopStaminaCost(", "public static class TimeStopAction");

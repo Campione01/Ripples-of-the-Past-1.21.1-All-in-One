@@ -42,11 +42,33 @@ public abstract class TimeStopLifecycleEvent extends Event {
 	public static final class PreStart
 			extends TimeStopLifecycleEvent implements ICancellableEvent {
 		private TimeStopState.Instance proposedInstance;
+		private final boolean swiftReentry;
+		private boolean hostileVeto;
 
 		public PreStart(
 				ServerLevel level, TimeStopState.Instance proposedInstance) {
+			this(level, proposedInstance, false);
+		}
+
+		public PreStart(ServerLevel level, TimeStopState.Instance proposedInstance, boolean swiftReentry) {
 			super(level, validate(proposedInstance));
 			this.proposedInstance = proposedInstance;
+			this.swiftReentry = swiftReentry;
+		}
+
+		public boolean isSwiftReentry() {
+			return swiftReentry;
+		}
+
+		/** Cancels this attempt as a hostile nullification, which settles a saved Swift re-entry. */
+		public void rejectHostile() {
+			hostileVeto = true;
+			setCanceled(true);
+		}
+
+		/** Whether the attempt is currently cancelled by an explicit hostile answer. */
+		public boolean isHostileVeto() {
+			return hostileVeto && isCanceled();
 		}
 
 		@Override
@@ -97,8 +119,19 @@ public abstract class TimeStopLifecycleEvent extends Event {
 	}
 
 	public static final class Added extends TimeStopLifecycleEvent {
+		private final boolean swiftReentry;
+
 		public Added(ServerLevel level, TimeStopState.Instance instance) {
+			this(level, instance, false);
+		}
+
+		public Added(ServerLevel level, TimeStopState.Instance instance, boolean swiftReentry) {
 			super(level, instance);
+			this.swiftReentry = swiftReentry;
+		}
+
+		public boolean isSwiftReentry() {
+			return swiftReentry;
 		}
 	}
 
@@ -124,6 +157,7 @@ public abstract class TimeStopLifecycleEvent extends Event {
 		INTERRUPTED,
 		EXPLICIT,
 		RESET,
-		REPLACED
+		REPLACED,
+		SUSPENDED
 	}
 }

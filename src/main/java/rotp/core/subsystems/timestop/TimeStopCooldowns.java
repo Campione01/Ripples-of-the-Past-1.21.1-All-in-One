@@ -3,8 +3,11 @@ package rotp.core.subsystems.timestop;
 import javax.annotation.Nullable;
 
 import rotp.core.api.stand.StandAbilityFatigue;
+import rotp.core.api.temporal.TemporalSuspension;
 import rotp.core.api.timestop.TimeStopBehaviorPolicies;
 import rotp.core.api.timestop.TimeStopProgressionPolicy;
+import rotp.core.config.client.PlayerClientBroadcastedSettings;
+import rotp.core.impl.stands.theworld.TimeStopAbility;
 import rotp.core.impl.stands.theworld.TimeStopBlinkAbility;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.powersystem.ability.Ability;
@@ -45,6 +48,34 @@ public final class TimeStopCooldowns {
 		if (blinkAbilityName != null) {
 			power.setAbilityCooldown(blinkAbilityName, blinkCooldown);
 		}
+	}
+
+	static void setSuspendedTimeStopCooldown(StandPower power, TimeStopAbility ability, int usedTicks, int surchargeTicks) {
+		float nativeBase = timeStopCooldownFloat(power, usedTicks);
+		float abilityBase = power.isUserCreative() ? 0 : ability.getSessionCooldownTicks(power, usedTicks, nativeBase);
+		int base = (int) abilityBase;
+		String blink = getTimeStopBlinkAbilityName(power, ability.name());
+		boolean addSurcharge = surchargeTicks > 0 && !power.isUserCreative()
+				&& !PlayerClientBroadcastedSettings.isNoStandAbilityCooldownEnabled(power);
+		StandAbilityFatigue.withoutFatigue(() -> {
+			if (!addSurcharge) {
+				power.setAbilityCooldown(ability.name(), base);
+				if (blink != null) {
+					power.setAbilityCooldown(blink, (int) (abilityBase * TIME_STOP_BLINK_COOLDOWN_RATIO));
+				}
+			}
+			else {
+				int baseTicks = power.getAbilityCooldownShare(base);
+				int finalTicks = TemporalSuspension.settledCooldown(baseTicks, surchargeTicks, true);
+				power.restoreAbilityCooldownWithServerTail(ability.name(), baseTicks, finalTicks - baseTicks);
+				if (blink != null) {
+					int blinkBase = (int) (baseTicks * TIME_STOP_BLINK_COOLDOWN_RATIO);
+					int blinkFinal = (int) (finalTicks * TIME_STOP_BLINK_COOLDOWN_RATIO);
+					power.restoreAbilityCooldownWithServerTail(blink, blinkBase, blinkFinal - blinkBase);
+				}
+			}
+		});
+		StandAbilityFatigue.addFatigue(power, ability, (int) nativeBase);
 	}
 
 	@Nullable
