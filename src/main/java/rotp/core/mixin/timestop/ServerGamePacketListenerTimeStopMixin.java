@@ -22,13 +22,14 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import rotp.core.api.gravity.DirectionalGravityApi;
 import rotp.core.api.gravity.DirectionalGravityTransforms;
 import rotp.core.subsystems.timestop.TimeStopState;
 import rotp.core.subsystems.timestop.TimeStopTravel;
+import rotp.core.subsystems.timestop.TimeStopTravel.AirMoveCost;
+import rotp.core.subsystems.timestop.TimeStopTravel.AirMovementBudget;
 import rotp.core.subsystems.timestop.TimeStopTravel.MovePermit;
 
 @Mixin(ServerGamePacketListenerImpl.class)
@@ -47,10 +48,7 @@ public abstract class ServerGamePacketListenerTimeStopMixin {
     }
 
     @Unique private static final double MOVE_EPSILON = 1.0E-5;
-    @Unique private MovePermit jojo_ripples$budgetPermit;
-    @Unique private double jojo_ripples$horizontalBudget;
-    @Unique private double jojo_ripples$spentHorizontal;
-    @Unique private double jojo_ripples$spentVertical;
+    @Unique private final AirMovementBudget jojo_ripples$airBudget = new AirMovementBudget();
     @Unique private MovePermit jojo_ripples$suppressedFloating;
 
     // Invalid values and pending server teleports have already taken their native paths here.
@@ -69,37 +67,39 @@ public abstract class ServerGamePacketListenerTimeStopMixin {
     private void jojo_ripples$checkStoppedTimeAirMovement(ServerboundMovePlayerPacket packet, CallbackInfo ci,
             @Local(ordinal = 0) double x, @Local(ordinal = 1) double y, @Local(ordinal = 2) double z,
             @Share("stoppedTimePermit") LocalRef<MovePermit> scope,
-            @Share("stoppedTimeAirMove") LocalRef<Vec3> airMove) {
+            @Share("stoppedTimeAirMove") LocalRef<AirMoveCost> airMove) {
         MovePermit permit = TimeStopTravel.beginMove(player);
         if (permit == null || permit.segment() == 0) {
             return;
         }
-        Direction gravity = DirectionalGravityApi.getEffectiveDirection(player);
-        AABB support = DirectionalGravityTransforms.supportingBox(gravity, player.getBoundingBox(), 1.0E-6);
-        if (TimeStopTravel.usesOrdinaryAirTravel(player)
-                && player.level().findSupportingBlock(player, support).isEmpty()
-                && player.level().getEntityCollisions(player, support).isEmpty()) {
-            Vec3 move = DirectionalGravityTransforms.toLocal(gravity, new Vec3(x, y, z).subtract(player.position()));
-            if (!permit.equals(jojo_ripples$budgetPermit)) {
-                jojo_ripples$budgetPermit = permit;
-                jojo_ripples$spentHorizontal = 0;
-                jojo_ripples$spentVertical = 0;
-                // The ordinary-air integrator retains 91% of lateral motion each tick.
-                double speed = Math.max(player.getSpeed(), player.getAttributeValue(Attributes.MOVEMENT_SPEED));
-                double input = Math.max(player.isSprinting() ? 0.026 : 0.02, speed * 0.25);
-                Vec3 momentum = DirectionalGravityTransforms.toLocal(gravity, player.getDeltaMovement());
-                jojo_ripples$horizontalBudget = Math.max(input / (1.0 - 0.91F), momentum.horizontalDistance() + input);
+        if (packet.hasPosition() && TimeStopTravel.usesOrdinaryAirTravel(player)) {
+            Direction gravity = DirectionalGravityApi.getEffectiveDirection(player);
+            Vec3 worldMove = new Vec3(x, y, z).subtract(player.position());
+            Vec3 move = DirectionalGravityTransforms.toLocal(gravity, worldMove);
+            AABB box = player.getBoundingBox();
+            boolean startsSupported = jojo_ripples$isSupported(gravity, box);
+            boolean staysSupported = startsSupported && Math.abs(move.y) <= player.maxUpStep() + MOVE_EPSILON
+                    && jojo_ripples$isSupported(gravity, box.move(worldMove));
+            if (!staysSupported) {
+                boolean takingOff = startsSupported && move.y > 0 && !packet.isOnGround();
+                AirMoveCost cost = jojo_ripples$airBudget.cost(permit, gravity, move, startsSupported, takingOff);
+                if (!jojo_ripples$airBudget.allows(cost)) {
+                    teleport(player.getX(), player.getY(), player.getZ(), player.getYRot(), player.getXRot());
+                    ci.cancel();
+                    return;
+                }
+                airMove.set(cost);
             }
-            if (jojo_ripples$spentVertical + Math.abs(move.y) > TimeStopTravel.VERTICAL_SPEED + MOVE_EPSILON
-                    || jojo_ripples$spentHorizontal + move.horizontalDistance() > jojo_ripples$horizontalBudget + MOVE_EPSILON) {
-                teleport(player.getX(), player.getY(), player.getZ(), player.getYRot(), player.getXRot());
-                ci.cancel();
-                return;
-            }
-            airMove.set(move);
         }
         scope.set(permit);
         player.resetFallDistance();
+    }
+
+    @Unique
+    private boolean jojo_ripples$isSupported(Direction gravity, AABB box) {
+        AABB support = DirectionalGravityTransforms.supportingBox(gravity, box, 1.0E-6);
+        return player.level().findSupportingBlock(player, support).isPresent()
+                || !player.level().getEntityCollisions(player, support).isEmpty();
     }
 
     // This assignment is reached only after native collision acceptance.
@@ -107,11 +107,10 @@ public abstract class ServerGamePacketListenerTimeStopMixin {
             target = "Lnet/minecraft/server/network/ServerGamePacketListenerImpl;clientIsFloating:Z", opcode = Opcodes.PUTFIELD))
     private void jojo_ripples$acceptStoppedTimeAirMovement(ServerGamePacketListenerImpl listener, boolean floating,
             Operation<Void> original, @Share("stoppedTimePermit") LocalRef<MovePermit> scope,
-            @Share("stoppedTimeAirMove") LocalRef<Vec3> airMove) {
-        Vec3 move = airMove.get();
+            @Share("stoppedTimeAirMove") LocalRef<AirMoveCost> airMove) {
+        AirMoveCost move = airMove.get();
         if (move != null) {
-            jojo_ripples$spentVertical += Math.abs(move.y);
-            jojo_ripples$spentHorizontal += move.horizontalDistance();
+            jojo_ripples$airBudget.accept(move);
         }
         MovePermit permit = scope.get();
         boolean exempt = floating && permit != null && permit.appliesTo(player);

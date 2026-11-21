@@ -533,6 +533,7 @@ public class TimeStopState {
     public void resendCurrentStateToPlayer(ServerPlayer player) {
         clearClientInstancesForPlayer(player);
         resendActiveInstancesToPlayer(player);
+        restoreOwnedMovementGrant(player);
         syncMovementGrant(player, player);
         SuspensibleStop stop = suspensions.get(player.getId());
         if (stop != null && stop.owner == player) {
@@ -2120,6 +2121,18 @@ public class TimeStopState {
         }
     }
 
+    private void restoreOwnedMovementGrant(ServerPlayer player) {
+        if (player.level() != level || authorizedSegments(player) != null) {
+            return;
+        }
+        MobEffectInstance effect = player.getEffect(ModStatusEffects.TIME_STOP);
+        if (effect != null && instances.values().stream().anyMatch(
+                instance -> instance.isActive() && instance.userId() == player.getId())) {
+            // The surviving cast proves ownership here. It does not renew foreign grants.
+            movementGrants.put(player, new MovementGrant(effect, List.of()));
+        }
+    }
+
     public void syncMovementGrant(ServerPlayer viewer, LivingEntity user) {
         List<Long> allowed = authorizedSegments(user);
         if (allowed != null) {
@@ -2148,30 +2161,47 @@ public class TimeStopState {
     }
 
     public static @Nullable Instance getMovementStop(LivingEntity user) {
-        if (!user.isAlive() || user instanceof Player player && gameModeIgnoresTimeStop(player)) {
-            return null;
-        }
-        Level level = user.level();
-        if (level instanceof ServerLevel serverLevel && serverLevel.hasData(ModDataAttachmentTypes.TIME_STOP.get())) {
-            TimeStopState state = serverLevel.getData(ModDataAttachmentTypes.TIME_STOP.get());
-            List<Long> allowed = state.authorizedSegments(user);
-            return allowed == null ? null : selectGrantedStop(user, state.instances.values(), allowed, state::getMovementSegmentToken);
-        }
-        if (level == clientPhysicsLevel && level.isClientSide()) {
-            List<Long> allowed = CLIENT_MOVEMENT_GRANTS.get(user.getId());
-            return allowed == null ? null : selectGrantedStop(user, CLIENT_PHYSICS_INSTANCES.values(), allowed,
-                    instance -> getClientSegment(instance.id()).segmentToken());
-        }
-        return null;
+        ChunkPos chunk = user.chunkPosition();
+        return user.level().isClientSide() ? getClientMovementStop(user, chunk) : getServerMovementStop(user, chunk);
     }
 
-    private static @Nullable Instance selectGrantedStop(LivingEntity user, Collection<Instance> active,
-            List<Long> allowed, ToLongFunction<Instance> token) {
-        Instance own = selectMovementStop(user, active, instance -> instance.userId() == user.getId());
-        if (own != null || allowed.isEmpty() || !hasTimeStopAbility(user)) {
-            return own;
+    static @Nullable Instance getServerMovementStop(LivingEntity user, ChunkPos requiredChunk) {
+        if (!canUseMovementGrant(user) || !(user.level() instanceof ServerLevel level)
+                || !level.hasData(ModDataAttachmentTypes.TIME_STOP.get())) {
+            return null;
         }
-        return selectMovementStop(user, active, instance -> allowed.contains(token.applyAsLong(instance)));
+        TimeStopState state = level.getData(ModDataAttachmentTypes.TIME_STOP.get());
+        List<Long> allowed = state.authorizedSegments(user);
+        return allowed == null ? null : selectGrantedStop(user, requiredChunk, state.instances.values(), allowed,
+                state::getMovementSegmentToken);
+    }
+
+    static @Nullable Instance getClientMovementStop(LivingEntity user, ChunkPos requiredChunk) {
+        if (!canUseMovementGrant(user) || user.level() != clientPhysicsLevel) {
+            return null;
+        }
+        List<Long> allowed = CLIENT_MOVEMENT_GRANTS.get(user.getId());
+        return allowed == null ? null : selectGrantedStop(user, requiredChunk, CLIENT_PHYSICS_INSTANCES.values(), allowed,
+                instance -> getClientSegment(instance.id()).segmentToken());
+    }
+
+    private static boolean canUseMovementGrant(LivingEntity user) {
+        return user.isAlive() && !(user instanceof Player player && gameModeIgnoresTimeStop(player));
+    }
+
+    private static @Nullable Instance selectGrantedStop(LivingEntity user, ChunkPos requiredChunk, Collection<Instance> active,
+            List<Long> allowed, ToLongFunction<Instance> token) {
+        Predicate<Instance> ownedByUser = instance -> instance.userId() == user.getId();
+        Instance own = selectMovementStop(user, active, ownedByUser);
+        if (own != null) {
+            return own.covers(requiredChunk) ? own
+                    : selectMovementStop(user, active, instance -> ownedByUser.test(instance) && instance.covers(requiredChunk));
+        }
+        if (allowed.isEmpty() || !hasTimeStopAbility(user)) {
+            return null;
+        }
+        // Filter joint coverage before ranking remaining time. The client has snapshots, not the server's clock.
+        return selectMovementStop(user, active, instance -> instance.covers(requiredChunk) && allowed.contains(token.applyAsLong(instance)));
     }
 
     public static boolean hasTimeStopMovement(Entity entity) {

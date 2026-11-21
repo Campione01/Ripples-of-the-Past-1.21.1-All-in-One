@@ -145,6 +145,7 @@ public final class TimeStopVehicleGameTests {
 			start(helper, stop, roller, caster.getId());
 			TimeStopState.putClientInstance(helper.getLevel(), new TimeStopState.Instance(stop, 200, 200,
 					new ChunkPos(roller.blockPosition()), 2, caster.getId(), "vehicle_sync_gametest"));
+			TimeStopState.putClientMovementGrant(helper.getLevel(), caster.getId(), List.of());
 			helper.assertTrue(caster.startRiding(roller, true), "Fixture: caster could not mount the roller");
 			setModeAndSync(helper, setting, defaultMode, "LEGACY_FROZEN");
 			helper.assertTrue(state.shouldFreeze(roller), "LEGACY_FROZEN woke a ridden Road Roller");
@@ -178,6 +179,7 @@ public final class TimeStopVehicleGameTests {
 		finally {
 			state.removeInstance(stop);
 			TimeStopState.removeClientInstance(stop);
+			TimeStopState.putClientMovementGrant(helper.getLevel(), caster.getId(), null);
 			roller.discard();
 			boat.discard();
 			caster.discard();
@@ -201,7 +203,7 @@ public final class TimeStopVehicleGameTests {
 		return previous;
 	}
 
-	private static void setModeAndSync(GameTestHelper helper, ModConfigSpec.ConfigValue<Object> setting,
+	static void setModeAndSync(GameTestHelper helper, ModConfigSpec.ConfigValue<Object> setting,
 			Enum<?> defaultMode, String name) {
 		setting.set(Arrays.stream(defaultMode.getDeclaringClass().getEnumConstants())
 				.filter(mode -> mode.name().equals(name)).findFirst().orElseThrow());
