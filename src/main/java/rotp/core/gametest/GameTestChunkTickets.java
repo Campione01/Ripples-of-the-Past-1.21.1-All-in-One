@@ -25,7 +25,7 @@ import net.minecraft.world.phys.Vec3;
 /**
  * Chunks a game test fixture holds itself, for a scene that stands away from its test cell (the pattern of the
  * add-ons' PlanetWavesChunkTickets and GameTestChunkTickets). The framework, with {@link GameTestChunkMargin}, holds
- * the chunks within 16 blocks of each cell while the cell's batch runs; past them a chunk is held only by chance, an
+ * the chunks within 32 blocks of each opted-in cell while the test runs; past them a chunk is held only by chance, an
  * entity added to a chunk nobody holds is not found, and an entity ticks only in a chunk with a ticking ticket (the
  * game test server's simulation distance is 0, and a mock player holds no chunk). The fixture holds every chunk within
  * MARGIN blocks of the places its entities use at the entity-ticking level, with tickets of its own, and returns once
