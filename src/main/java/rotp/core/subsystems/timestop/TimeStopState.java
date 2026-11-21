@@ -497,9 +497,14 @@ public class TimeStopState {
         sendPlayerAwareness(player, true);
     }
 
+    /** Whether the client must retain a still frame under the current covering stop. */
+    public boolean shouldFreezePlayerView(ServerPlayer player) {
+        return isTimeStopped(player) && TimeStopFrozenView.shouldFreeze(player);
+    }
+
     private void sendPlayerAwareness(ServerPlayer player, boolean force) {
         Awareness awareness = canPlayerSeeAndMove(player);
-        boolean frozenView = TimeStopFrozenView.shouldFreeze(player, awareness.canSee(), awareness.canMove());
+        boolean frozenView = shouldFreezePlayerView(player);
         var packet = new TrTimeStopPlayerStatePacket(awareness.canSee(), awareness.canMove(), frozenView, level.dimension());
         var last = lastAwareness.put(player.getUUID(), packet);
         if (force || !packet.equals(last)) {
