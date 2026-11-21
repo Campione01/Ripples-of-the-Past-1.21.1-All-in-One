@@ -54,7 +54,7 @@ public interface TemporalSuspensionInput {
 			if (action == Action.TEMP_CANCEL && phase == Phase.OPENING) {
 				return temporaryCancelLocked;
 			}
-			return action == Action.FINAL_CANCEL ? legacySprite : idFor(action);
+			return idFor(action);
 		}
 
 		public ResourceLocation idFor(Action action) {

@@ -140,6 +140,7 @@ public final class TimeStopSuspensionGameTests {
 					&& held.holdWindowTotalTicks() == 100,
 					"The first reservation must keep the exact remaining duration and 100-tick hold: " + held);
 			assertTemporalSprites(helper, held, "swift");
+			assertCancelSprites(helper, held.variationAction(), held.phase());
 			helper.assertTrue(scene.voices() == voicesBefore && scene.sounds.size() > soundsBefore,
 					"Temporary Cancel should dispatch an ending sound without a voice line");
 			scene.assertUnsettled(staminaBefore);
@@ -194,6 +195,15 @@ public final class TimeStopSuspensionGameTests {
 		helper.assertTrue(SlotIcons.TIME_ERASE.spriteIdFor(snapshot.normalAction(), snapshot.phase()).toString()
 						.equals("rotp_kingcrimson:kingcrimson_timeerase_" + suffix),
 				"Time Erase has the wrong sprite for " + snapshot.phase());
+	}
+
+	// R773: the original Cancel shows the resume art, apart from the start art
+	private static void assertCancelSprites(GameTestHelper helper, Action action, Phase phase) {
+		helper.assertTrue(action == Action.FINAL_CANCEL
+						&& SlotIcons.TIME_STOP.spriteIdFor(action, phase).toString().equals("jojo_ripples:time_resume")
+						&& SlotIcons.TIME_ERASE.spriteIdFor(action, phase).toString()
+								.equals("rotp_kingcrimson:kingcrimson_timeerase_end"),
+				"The original Cancel does not show the resume art in " + phase);
 	}
 
 	@GameTest(template = "empty", timeoutTicks = 200, batch = GameTestBatches.TIME_STOP)
@@ -375,6 +385,7 @@ public final class TimeStopSuspensionGameTests {
 				Snapshot active = scene.requireSnapshot();
 				helper.assertTrue(active.suspensionsUsed() == 2 && active.normalAction() == Action.FINAL_CANCEL,
 						"The original Cancel did not return after two suspensions");
+				assertCancelSprites(helper, active.normalAction(), active.phase());
 				scene.temporal(Action.TEMP_CANCEL, active);
 				helper.assertTrue(scene.requireSnapshot().equals(active), "A third Temporary Cancel changed the live stop");
 				StandManualInput.setServerVariationKey(scene.user, true);

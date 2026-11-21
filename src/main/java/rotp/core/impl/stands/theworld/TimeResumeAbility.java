@@ -24,7 +24,7 @@ public class TimeResumeAbility extends Ability {
 	public TimeResumeAbility(AbilityType<?> abilityType, AbilityId abilityId) {
 		super(abilityType, abilityId);
 		isSubAbility = true;
-		spriteName = "time_stop";
+		spriteName = "time_resume";
 	}
 
 	@Override
