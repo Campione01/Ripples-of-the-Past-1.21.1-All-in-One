@@ -96,7 +96,7 @@ public final class TimeStopVehicleGameTests {
 			placeAt(rider, roller.position());
 			allowTimeStopMovement(rider);
 			helper.assertTrue(rider.startRiding(roller, true), "Fixture: a mobile first rider must sit on the roller");
-			TimeStopState.putClientInstance(new TimeStopState.Instance(stop, 200, 200,
+			TimeStopState.putClientInstance(helper.getLevel(), new TimeStopState.Instance(stop, 200, 200,
 					new ChunkPos(receiver.blockPosition()), 2, -1, "vehicle_sync_gametest"));
 			helper.assertTrue(TimeStopState.shouldFreezeClientEntity(receiver), "Fixture: the still-unknown roller must be frozen");
 			start(helper, stop, roller, -1);
@@ -143,7 +143,7 @@ public final class TimeStopVehicleGameTests {
 			placeAt(creative, roller.position());
 			allowTimeStopMovement(caster);
 			start(helper, stop, roller, caster.getId());
-			TimeStopState.putClientInstance(new TimeStopState.Instance(stop, 200, 200,
+			TimeStopState.putClientInstance(helper.getLevel(), new TimeStopState.Instance(stop, 200, 200,
 					new ChunkPos(roller.blockPosition()), 2, caster.getId(), "vehicle_sync_gametest"));
 			helper.assertTrue(caster.startRiding(roller, true), "Fixture: caster could not mount the roller");
 			setModeAndSync(helper, setting, defaultMode, "LEGACY_FROZEN");

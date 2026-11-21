@@ -121,6 +121,7 @@
 	"timestop.LevelTicksTimeStopMixin",
 	"timestop.TimeStopBlockEntityTickMixin",
 	"timestop.ServerPlayerTimeStopTickMixin",
+	"timestop.ServerGamePacketListenerTimeStopMixin",
 	"timestop.TimeStopItemEntityMixin",
 	"timestop.TimeStopNeighborUpdateMixin",
 	"timestop.SynchedEntityDataTimeStopMixin",

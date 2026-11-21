@@ -14,6 +14,7 @@ import rotp.core.subsystems.timestop.TimeStopState;
 import rotp.core.subsystems.timestop.TimeStopTravel;
 
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
 
@@ -40,6 +41,17 @@ public abstract class TimeStopFloatTravelMixin {
 		float speed = original.call(living, friction);
 		return TimeStopTravel.gravityOff(living) && TimeStopTravel.canHover(living)
 				? Math.max(speed, living.getSpeed() * 0.25F) : speed;
+	}
+
+	@WrapOperation(method = "handleRelativeFrictionAndCalculateMovement", at = @At(value = "INVOKE",
+			target = "Lnet/minecraft/world/entity/LivingEntity;move(Lnet/minecraft/world/entity/MoverType;Lnet/minecraft/world/phys/Vec3;)V"), require = 1)
+	private void jojo_ripples$probeStoppedTimeGroundSupport(LivingEntity living, MoverType type, Vec3 movement,
+			Operation<Void> original) {
+		if (movement.y == 0.0 && living.onGround() && TimeStopTravel.gravityOff(living)) {
+			// Native move needs a downward request to detect support, including stepping onto a slab.
+			movement = new Vec3(movement.x, -1.0E-6, movement.z);
+		}
+		original.call(living, type, movement);
 	}
 
 	@ModifyVariable(method = "travel(Lnet/minecraft/world/phys/Vec3;)V", at = @At("STORE"), ordinal = 0)

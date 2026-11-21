@@ -49,12 +49,17 @@ public final class ClientTimeStopHandler {
 
 		boolean active = isTimeStoppedAtClientPlayer(mc);
 		boolean canMove = TimeStopClientAwareness.canMove();
+		if (canMove) {
+			applyTimeStopFloatClientPrediction(mc);
+		}
+		else {
+			TimeStopState.clearTimeStopFloat(mc.player);
+		}
 		if (!active) {
 			if (timeStopped) {
 				timeStopTicks = 0;
 				timeStopLength = 0;
 			}
-			TimeStopState.clearTimeStopFloat(mc.player);
 			timeStopped = false;
 			lastCanMove = canMove;
 			partialTickStoppedAt = 0.0F;
@@ -74,12 +79,6 @@ public final class ClientTimeStopHandler {
 		TimeStopState.tickClientInstances();
 		timeStopTicks++;
 		updateTimeStopTicksLeft();
-		if (canMove) {
-			applyTimeStopFloatClientPrediction(mc);
-		}
-		else {
-			TimeStopState.clearTimeStopFloat(mc.player);
-		}
 	}
 
 	public static void reset() {
@@ -143,6 +142,7 @@ public final class ClientTimeStopHandler {
 	}
 
 	private static void alignAwarenessLevel(ClientLevel level) {
+		TimeStopState.bindClientPhysicsLevel(level);
 		if (awarenessLevel != level) {
 			awarenessLevel = level;
 			reset();
@@ -221,7 +221,7 @@ public final class ClientTimeStopHandler {
 		if (entity instanceof SpaceRipperStingyEyesEntity eyeBeam && eyeBeam.getOwnerBoundTo() != null) {
 			return isEntityVisuallyFrozen(eyeBeam.getOwnerBoundTo());
 		}
-		if (!isTimeStopped(entity)) {
+		if (!TimeStopState.isClientPhysicsCovered(entity.level(), entity.chunkPosition())) {
 			return false;
 		}
 		Minecraft mc = Minecraft.getInstance();
@@ -260,7 +260,7 @@ public final class ClientTimeStopHandler {
 	}
 
 	public static void refreshMovementInTimeStop(Entity entity, ChunkPos chunkPos, boolean canMove) {
-		if (entity == null || !isTimeStoppedAtChunk(chunkPos)) {
+		if (entity == null || !TimeStopState.isClientPhysicsCovered(entity.level(), chunkPos)) {
 			return;
 		}
 		Minecraft mc = Minecraft.getInstance();

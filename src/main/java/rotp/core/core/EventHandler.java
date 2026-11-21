@@ -979,6 +979,9 @@ public class EventHandler {
 	@SubscribeEvent
 	public static void onStartTracking(PlayerEvent.StartTracking event) {
 		ServerPlayer player = (ServerPlayer) event.getEntity();
+		if (event.getTarget() instanceof LivingEntity living && player.level().hasData(ModDataAttachmentTypes.TIME_STOP.get())) {
+			player.level().getData(ModDataAttachmentTypes.TIME_STOP.get()).syncMovementGrant(player, living);
+		}
 		DataEventListeners trackedData = entityEventListeners(event.getTarget());
 		if (trackedData != null) {
 			trackedData.onTracking(player);

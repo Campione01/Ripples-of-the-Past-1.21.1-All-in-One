@@ -39,7 +39,7 @@ public final class TimeStopClientMoverRuleGameTests {
             helper.assertTrue(!TimeStopState.shouldFreezeClientEntity(survival)
                             && !TimeStopState.shouldFreezeClientEntity(creative),
                     "TS-CLIENT-MOVER premise: nobody is stopped before the client knows a time stop");
-            TimeStopState.putClientInstance(new TimeStopState.Instance(stop, 200, 200, chunk, 1, -1,
+            TimeStopState.putClientInstance(helper.getLevel(), new TimeStopState.Instance(stop, 200, 200, chunk, 1, -1,
                     "client_mover_rule_gametest"));
             helper.assertTrue(TimeStopState.getClientDisplayInstance(chunk).isPresent(),
                     "TS-CLIENT-MOVER premise: the client knows a time stop in the test chunk");

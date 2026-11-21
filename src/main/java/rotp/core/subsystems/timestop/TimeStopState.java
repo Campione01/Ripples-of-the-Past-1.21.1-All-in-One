@@ -13,9 +13,11 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Predicate;
+import java.util.function.ToLongFunction;
 
 import javax.annotation.Nullable;
 
@@ -53,6 +55,7 @@ import rotp.core.modcompat.ModInteractionUtil;
 import rotp.core.network.s2c.TrDirectEntityDataPacket;
 import rotp.core.network.s2c.TrTemporalSuspensionPacket;
 import rotp.core.network.s2c.TrTimeStopInstancePacket;
+import rotp.core.network.s2c.TrTimeStopMovementGrantPacket;
 import rotp.core.network.s2c.TrTimeStopPlayerStatePacket;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.Ability;
@@ -96,6 +99,7 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
 import net.neoforged.neoforge.event.entity.living.LivingKnockBackEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.event.server.ServerStoppingEvent;
@@ -107,6 +111,9 @@ public class TimeStopState {
     // Read from PlaySoundEvent too, which can come off the client thread.
     private static final Map<Integer, TimeStopState.Instance> CLIENT_INSTANCES = new ConcurrentHashMap<>();
     private static final Map<Integer, ClientSegment> CLIENT_SEGMENTS = new ConcurrentHashMap<>();
+    private static final Map<Integer, Instance> CLIENT_PHYSICS_INSTANCES = new ConcurrentHashMap<>();
+    private static final Map<Integer, List<Long>> CLIENT_MOVEMENT_GRANTS = new ConcurrentHashMap<>();
+    @Nullable private static Level clientPhysicsLevel;
     private static final AtomicLong SEGMENT_TOKENS = new AtomicLong();
     public static final double TIME_STOP_SPRINT_FLOAT_START_THRESHOLD = 0.0D;
     public static final double TIME_STOP_SPRINT_FLOAT_LIFT_VELOCITY = 0.2D;
@@ -130,6 +137,7 @@ public class TimeStopState {
     // opening settle, already frozen), so it cannot give the start that rule G1 compares with a rewind's point.
     private final Map<Integer, Long> timeStopStartTimes = new HashMap<>();
     private final Map<Integer, Long> movementSegments = new HashMap<>();
+    private final Map<LivingEntity, MovementGrant> movementGrants = new WeakHashMap<>();
     private final Map<Integer, FrozenEntityState> frozenEntities = new HashMap<>();
     private final Map<Integer, List<Runnable>> onTimeResume = new HashMap<>();
     private final Set<UUID> playersVisionFrozen = new HashSet<>();
@@ -460,10 +468,16 @@ public class TimeStopState {
         // a running stop put again (extended or cut by an add-on) keeps its first start
         if (replaced == null || !replaced.isActive() || !timeStopStartTimes.containsKey(instance.id())) {
             timeStopStartTimes.put(instance.id(), level.getGameTime());
-            movementSegments.put(instance.id(), SEGMENT_TOKENS.incrementAndGet());
+            SuspensibleStop suspended = suspensions.get(instance.id());
+            movementSegments.put(instance.id(), suspended != null ? suspended.segmentToken : SEGMENT_TOKENS.incrementAndGet());
         }
         if (replaced != null) {
             reconcileFrozenEntities();
+        }
+        LivingEntity owner = getLivingEntityById(instance.userId());
+        if (owner != null && owner.level() == level && authorizedSegments(owner) == null
+                && owner.hasEffect(ModStatusEffects.TIME_STOP)) {
+            captureMovementGrant(owner);
         }
         reconcileEntitiesForInstance(instance);
         if (replaced != null) {
@@ -519,6 +533,7 @@ public class TimeStopState {
     public void resendCurrentStateToPlayer(ServerPlayer player) {
         clearClientInstancesForPlayer(player);
         resendActiveInstancesToPlayer(player);
+        syncMovementGrant(player, player);
         SuspensibleStop stop = suspensions.get(player.getId());
         if (stop != null && stop.owner == player) {
             publishSuspension(stop);
@@ -617,7 +632,7 @@ public class TimeStopState {
     }
 
     private static boolean isTimeStoppedClientEntity(Entity entity) {
-        return getClientDisplayInstance(new ChunkPos(entity.blockPosition())).isPresent();
+        return isClientPhysicsCovered(entity.level(), entity.chunkPosition());
     }
 
     private static boolean canEntityMoveInStoppedTimeClient(Entity entity) {
@@ -652,7 +667,8 @@ public class TimeStopState {
                 && ModInteractionUtil.isEntityEnderman(entity)) {
             return true;
         }
-        return entity instanceof LivingEntity living && living.hasEffect(ModStatusEffects.TIME_STOP);
+        return entity instanceof LivingEntity living
+                && (living.hasEffect(ModStatusEffects.TIME_STOP) || hasTimeStopMovement(living));
     }
 
     public boolean shouldInterruptEarly(Entity entity) {
@@ -1008,6 +1024,7 @@ public class TimeStopState {
         List<Instance> removedInstances = new ArrayList<>(instances.values());
         instances.clear();
         movementSegments.clear();
+        movementGrants.clear();
         heldWithoutUser.clear();
         for (Instance removed : removedInstances) {
             LivingEntity user = getLivingEntityById(removed.userId());
@@ -1076,7 +1093,8 @@ public class TimeStopState {
         var iter = instances.entrySet().iterator();
         while (iter.hasNext()) {
             var entry = iter.next();
-            Instance instance = entry.getValue().tickDown();
+            Instance previous = entry.getValue();
+            Instance instance = previous.tickDown();
             boolean manualResume = instance.ticksManuallySet()
                     && instance.ticksLeft() <= 0;
             boolean shouldEnd = !manualResume
@@ -1089,6 +1107,9 @@ public class TimeStopState {
                 playResumeSound(instance);
                 applySprintFloat(instance);
                 entry.setValue(instance);
+                if (previous.isStartupSettling() && !instance.isStartupSettling()) {
+                    syncInstanceToAll(instance);
+                }
             }
             else {
                 if (!shouldEnd && instance.forceResumeVoiceLine()) {
@@ -1798,7 +1819,7 @@ public class TimeStopState {
                 false,
                 openingVisual && presentation == SegmentPresentation.FULL_OPENING,
                 presentation,
-                stop != null ? stop.segmentToken : 0);
+                getMovementSegmentToken(instance));
     }
 
     private void syncRemovedInstanceToPlayer(ServerPlayer player, int id) {
@@ -1958,6 +1979,48 @@ public class TimeStopState {
         putClientInstance(instance, ClientSegment.LEGACY);
     }
 
+    public static void bindClientPhysicsLevel(@Nullable Level level) {
+        if (clientPhysicsLevel != level) {
+            clearClientInstances();
+            CLIENT_MOVEMENT_GRANTS.clear();
+            clientPhysicsLevel = level;
+        }
+    }
+
+    public static void putClientInstance(Level level, Instance instance) {
+        putClientInstance(level, instance, ClientSegment.LEGACY);
+    }
+
+    public static void putClientInstance(Level level, Instance instance, ClientSegment segment) {
+        bindClientPhysicsLevel(level);
+        if (instance.isActive()) {
+            CLIENT_PHYSICS_INSTANCES.put(instance.id(), instance);
+        }
+        else {
+            CLIENT_PHYSICS_INSTANCES.remove(instance.id());
+        }
+        putClientInstance(instance, segment);
+    }
+
+    public static boolean isClientPhysicsCovered(Level level, ChunkPos chunk) {
+        return clientPhysicsLevel == level
+                && CLIENT_PHYSICS_INSTANCES.values().stream().anyMatch(instance -> instance.covers(chunk));
+    }
+
+    public static Optional<Instance> getClientPhysicsInstance(Level level, int id) {
+        return clientPhysicsLevel == level ? Optional.ofNullable(CLIENT_PHYSICS_INSTANCES.get(id)) : Optional.empty();
+    }
+
+    public static void putClientMovementGrant(Level level, int id, @Nullable List<Long> foreignSegments) {
+        bindClientPhysicsLevel(level);
+        if (foreignSegments != null) {
+            CLIENT_MOVEMENT_GRANTS.put(id, List.copyOf(foreignSegments));
+        }
+        else {
+            CLIENT_MOVEMENT_GRANTS.remove(id);
+        }
+    }
+
     public static void putClientInstance(Instance instance, ClientSegment segment) {
         Instance previous = CLIENT_INSTANCES.get(instance.id());
         if (previous != null && previous.isActive() && instance.isActive() && instance.ticksPassed() <= 0
@@ -1986,6 +2049,7 @@ public class TimeStopState {
 
     public static void removeClientInstance(int id) {
         CLIENT_INSTANCES.remove(id);
+        CLIENT_PHYSICS_INSTANCES.remove(id);
         CLIENT_SEGMENTS.remove(id);
     }
 
@@ -1998,7 +2062,6 @@ public class TimeStopState {
                 entry.setValue(ticked);
             }
             else {
-                CLIENT_SEGMENTS.remove(entry.getKey());
                 iter.remove();
             }
         }
@@ -2006,6 +2069,7 @@ public class TimeStopState {
 
     public static void clearClientInstances() {
         CLIENT_INSTANCES.clear();
+        CLIENT_PHYSICS_INSTANCES.clear();
         CLIENT_SEGMENTS.clear();
     }
 
@@ -2032,17 +2096,82 @@ public class TimeStopState {
                 && !entity.isRemoved();
     }
 
-    /** Server and prediction use the live instance descriptors and the synchronized movement effect. */
+    public static void captureMovementGrant(LivingEntity user) {
+        if (user.level() instanceof ServerLevel level && !EntitySimulations.isSimulated(user)) {
+            MobEffectInstance effect = user.getEffect(ModStatusEffects.TIME_STOP);
+            if (effect == null) {
+                return;
+            }
+            TimeStopState state = level.getData(ModDataAttachmentTypes.TIME_STOP.get());
+            List<Long> covered = state.instances.values().stream()
+                    .filter(Instance::isActive).filter(stop -> stop.covers(user.chunkPosition()))
+                    .map(state::getMovementSegmentToken).toList();
+            state.movementGrants.put(user, new MovementGrant(effect, covered));
+            PacketDistributor.sendToPlayersTrackingEntityAndSelf(user, state.movementGrantPacket(user, covered));
+        }
+    }
+
+    public static void revokeMovementGrant(LivingEntity user) {
+        if (user.level() instanceof ServerLevel level && level.hasData(ModDataAttachmentTypes.TIME_STOP.get())) {
+            TimeStopState state = level.getData(ModDataAttachmentTypes.TIME_STOP.get());
+            if (state.movementGrants.remove(user) != null) {
+                PacketDistributor.sendToPlayersTrackingEntityAndSelf(user, state.movementGrantPacket(user, null));
+            }
+        }
+    }
+
+    public void syncMovementGrant(ServerPlayer viewer, LivingEntity user) {
+        List<Long> allowed = authorizedSegments(user);
+        if (allowed != null) {
+            PacketDistributor.sendToPlayer(viewer, movementGrantPacket(user, allowed));
+        }
+    }
+
+    private TrTimeStopMovementGrantPacket movementGrantPacket(LivingEntity user, @Nullable List<Long> segments) {
+        return new TrTimeStopMovementGrantPacket(user.getId(), level.dimension().location(), segments);
+    }
+
+    private @Nullable List<Long> authorizedSegments(LivingEntity user) {
+        MovementGrant grant = movementGrants.get(user);
+        return grant != null && grant.effect() == user.getEffect(ModStatusEffects.TIME_STOP) ? grant.segmentTokens() : null;
+    }
+
+    @SubscribeEvent
+    public static void onMovementGrantEntityLeave(EntityLeaveLevelEvent event) {
+        if (event.getLevel() instanceof ServerLevel level && event.getEntity() instanceof LivingEntity user
+                && level.hasData(ModDataAttachmentTypes.TIME_STOP.get())) {
+            level.getData(ModDataAttachmentTypes.TIME_STOP.get()).movementGrants.remove(user);
+        }
+        else if (event.getLevel() == clientPhysicsLevel) {
+            CLIENT_MOVEMENT_GRANTS.remove(event.getEntity().getId());
+        }
+    }
+
     public static @Nullable Instance getMovementStop(LivingEntity user) {
-        if (!user.isAlive() || !user.hasEffect(ModStatusEffects.TIME_STOP)
-                || user instanceof Player player && gameModeIgnoresTimeStop(player)) {
+        if (!user.isAlive() || user instanceof Player player && gameModeIgnoresTimeStop(player)) {
             return null;
         }
-        Instance own = getOwnMovementStop(user);
-        if (own != null || !hasTimeStopAbility(user)) {
+        Level level = user.level();
+        if (level instanceof ServerLevel serverLevel && serverLevel.hasData(ModDataAttachmentTypes.TIME_STOP.get())) {
+            TimeStopState state = serverLevel.getData(ModDataAttachmentTypes.TIME_STOP.get());
+            List<Long> allowed = state.authorizedSegments(user);
+            return allowed == null ? null : selectGrantedStop(user, state.instances.values(), allowed, state::getMovementSegmentToken);
+        }
+        if (level == clientPhysicsLevel && level.isClientSide()) {
+            List<Long> allowed = CLIENT_MOVEMENT_GRANTS.get(user.getId());
+            return allowed == null ? null : selectGrantedStop(user, CLIENT_PHYSICS_INSTANCES.values(), allowed,
+                    instance -> getClientSegment(instance.id()).segmentToken());
+        }
+        return null;
+    }
+
+    private static @Nullable Instance selectGrantedStop(LivingEntity user, Collection<Instance> active,
+            List<Long> allowed, ToLongFunction<Instance> token) {
+        Instance own = selectMovementStop(user, active, instance -> instance.userId() == user.getId());
+        if (own != null || allowed.isEmpty() || !hasTimeStopAbility(user)) {
             return own;
         }
-        return selectMovementStop(user, false);
+        return selectMovementStop(user, active, instance -> allowed.contains(token.applyAsLong(instance)));
     }
 
     public static boolean hasTimeStopMovement(Entity entity) {
@@ -2050,13 +2179,9 @@ public class TimeStopState {
     }
 
     public static @Nullable Instance getOwnMovementStop(LivingEntity user) {
-        return selectMovementStop(user, true);
-    }
-
-    private static @Nullable Instance selectMovementStop(LivingEntity user, boolean ownOnly) {
         Collection<Instance> active;
-        if (user.level().isClientSide()) {
-            active = CLIENT_INSTANCES.values();
+        if (user.level() == clientPhysicsLevel && user.level().isClientSide()) {
+            active = CLIENT_PHYSICS_INSTANCES.values();
         }
         else if (user.level() instanceof ServerLevel level && level.hasData(ModDataAttachmentTypes.TIME_STOP.get())) {
             active = level.getData(ModDataAttachmentTypes.TIME_STOP.get()).instances.values();
@@ -2064,11 +2189,16 @@ public class TimeStopState {
         else {
             return null;
         }
+        return selectMovementStop(user, active, instance -> instance.userId() == user.getId());
+    }
+
+    private static @Nullable Instance selectMovementStop(LivingEntity user, Collection<Instance> active, Predicate<Instance> allowed) {
         ChunkPos chunk = user.chunkPosition();
-        return active.stream().filter(Instance::isActive).filter(instance -> instance.covers(chunk))
-                .filter(instance -> !ownOnly || instance.userId() == user.getId())
+        return active.stream().filter(Instance::isActive).filter(instance -> instance.covers(chunk)).filter(allowed)
                 .max(Comparator.comparingInt(Instance::ticksLeft).thenComparingInt(Instance::id)).orElse(null);
     }
+
+    private record MovementGrant(MobEffectInstance effect, List<Long> segmentTokens) {}
 
     public long getMovementSegmentToken(Instance instance) {
         return movementSegments.getOrDefault(instance.id(), 0L);

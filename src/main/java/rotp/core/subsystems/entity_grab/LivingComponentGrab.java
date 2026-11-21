@@ -53,7 +53,7 @@ public class LivingComponentGrab implements TickingEntityData {
 	private LivingEntity grabbingEntity;
 	private LivingEntity grabbedTarget;
 	private long grabRevision;
-	@Nullable private FrozenCarry frozenCarry;
+	@Nullable private StoppedCarry stoppedCarry;
 	@Nullable private PendingThrow pendingThrow;
 
 	public float xRotWhenGrabbed;
@@ -148,7 +148,7 @@ public class LivingComponentGrab implements TickingEntityData {
 		if (this.grabbingEntity != grabbing) {
 			if (updateReleasePosition && this.grabbingEntity != null && thisEntity.isAlive()
 					&& this.grabbingEntity.level() == thisEntity.level() && timeStop != null
-					&& timeStop.shouldFreeze(thisEntity) && isFrozenCarryValid(timeStop)) {
+					&& timeStop.shouldFreeze(thisEntity) && isStoppedCarryValid(timeStop)) {
 				positionInGrip(timeStop, true);
 			}
 			forgetStoppedGrab();
@@ -178,7 +178,7 @@ public class LivingComponentGrab implements TickingEntityData {
 
 		this.grabbingEntity = grabbing;
 		if (grabbing != null) {
-			beginFrozenCarry(timeStop);
+			beginStoppedCarry(timeStop);
 		}
 	}
 
@@ -211,11 +211,11 @@ public class LivingComponentGrab implements TickingEntityData {
 			return;
 		}
 		TimeStopState timeStop = getTimeStopState();
-		if (!isFrozenCarryValid(timeStop)) {
+		if (!isStoppedCarryValid(timeStop)) {
 			cancelStoppedGrab();
 			return;
 		}
-		beginFrozenCarry(timeStop);
+		beginStoppedCarry(timeStop);
 		boolean frozen = timeStop != null ? timeStop.shouldFreeze(thisEntity)
 				: thisEntity.level().isClientSide() && TimeStopState.shouldFreezeClientEntity(thisEntity);
 		positionInGrip(timeStop, frozen);
@@ -245,8 +245,9 @@ public class LivingComponentGrab implements TickingEntityData {
 		}
 
 		Vec3 grabbedPos = grabbingEntity.position().add(grabOffset);
-		if (frozen) {
-			// Use the swept shape without ticking or giving the held entity a movement impulse.
+		if (frozen || stoppedCarry != null || thisEntity.level().isClientSide()
+				&& TimeStopState.hasTimeStopMovement(GrabContext.carrierOf(grabbingEntity))) {
+			// Sweep stopped-time grips even when their target can move in stopped time.
 			Vec3 from = thisEntity.position();
 			Vec3 motion = grabbedPos.subtract(from);
 			AABB box = thisEntity.getBoundingBox();
@@ -276,26 +277,26 @@ public class LivingComponentGrab implements TickingEntityData {
 		}
 	}
 
-	private void beginFrozenCarry(@Nullable TimeStopState timeStop) {
-		if (frozenCarry != null || timeStop == null || !timeStop.shouldFreeze(thisEntity)) {
+	private void beginStoppedCarry(@Nullable TimeStopState timeStop) {
+		if (stoppedCarry != null || timeStop == null) {
 			return;
 		}
 		GrabContext context = new GrabContext((ServerLevel) thisEntity.level(), grabbingEntity);
 		TimeStopState.Instance segment = TimeStopState.getMovementStop(context.carrier());
 		if (segment != null && context.isValid(thisEntity)) {
-			frozenCarry = new FrozenCarry(context, timeStop.getMovementSegmentToken(segment));
+			stoppedCarry = new StoppedCarry(context, timeStop.getMovementSegmentToken(segment));
 			STOPPED_GRAB_TARGETS.add(this);
 		}
 	}
 
-	private boolean isFrozenCarryValid(@Nullable TimeStopState timeStop) {
-		if (frozenCarry == null) {
+	private boolean isStoppedCarryValid(@Nullable TimeStopState timeStop) {
+		if (stoppedCarry == null) {
 			return true;
 		}
-		GrabContext context = frozenCarry.context();
+		GrabContext context = stoppedCarry.context();
 		TimeStopState.Instance segment = TimeStopState.getMovementStop(context.carrier());
-		return timeStop != null && segment != null && timeStop.getMovementSegmentToken(segment) == frozenCarry.segment()
-				&& context.isValid(thisEntity) && timeStop.shouldFreeze(thisEntity);
+		return timeStop != null && segment != null && timeStop.getMovementSegmentToken(segment) == stoppedCarry.segment()
+				&& context.isValid(thisEntity);
 	}
 
 	/** Releases at the last reachable grip position and waits for a frozen target's own resume. */
@@ -307,7 +308,7 @@ public class LivingComponentGrab implements TickingEntityData {
 		}
 		LivingComponentGrab targetData = target.getData(ModDataAttachmentTypes.LIVING_GRAB.get());
 		TimeStopState timeStop = targetData.getTimeStopState();
-		if (!targetData.isFrozenCarryValid(timeStop)) {
+		if (!targetData.isStoppedCarryValid(timeStop)) {
 			targetData.cancelStoppedGrab();
 			return;
 		}
@@ -337,7 +338,7 @@ public class LivingComponentGrab implements TickingEntityData {
 	}
 
 	private void cancelStoppedGrab() {
-		boolean releaseGrip = frozenCarry != null;
+		boolean releaseGrip = stoppedCarry != null;
 		forgetStoppedGrab();
 		if (releaseGrip && grabbingEntity != null) {
 			LivingComponentGrab carrierData = grabbingEntity.getData(ModDataAttachmentTypes.LIVING_GRAB.get());
@@ -351,8 +352,8 @@ public class LivingComponentGrab implements TickingEntityData {
 	}
 
 	private void forgetStoppedGrab() {
-		if (frozenCarry != null || pendingThrow != null) {
-			frozenCarry = null;
+		if (stoppedCarry != null || pendingThrow != null) {
+			stoppedCarry = null;
 			pendingThrow = null;
 			STOPPED_GRAB_TARGETS.remove(this);
 		}
@@ -360,10 +361,10 @@ public class LivingComponentGrab implements TickingEntityData {
 
 	@Nullable
 	private GrabContext stoppedGrabContext() {
-		return frozenCarry != null ? frozenCarry.context() : pendingThrow != null ? pendingThrow.context() : null;
+		return stoppedCarry != null ? stoppedCarry.context() : pendingThrow != null ? pendingThrow.context() : null;
 	}
 
-	private record FrozenCarry(GrabContext context, long segment) {}
+	private record StoppedCarry(GrabContext context, long segment) {}
 
 	private record PendingThrow(GrabContext context, Vec3 releasePosition) {}
 
@@ -425,9 +426,9 @@ public class LivingComponentGrab implements TickingEntityData {
 
 	private static void clearGripsWithChangedSegment(ServerLevel level, @Nullable Entity carrier) {
 		for (LivingComponentGrab target : STOPPED_GRAB_TARGETS) {
-			FrozenCarry carry = target.frozenCarry;
+			StoppedCarry carry = target.stoppedCarry;
 			if (carry != null && carry.context().level() == level && (carrier == null || carry.context().carrier() == carrier)
-					&& !target.isFrozenCarryValid(target.getTimeStopState())) {
+					&& !target.isStoppedCarryValid(target.getTimeStopState())) {
 				target.cancelStoppedGrab();
 			}
 		}

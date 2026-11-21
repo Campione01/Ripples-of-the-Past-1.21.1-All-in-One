@@ -4,6 +4,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.api.time.event.RewindAppliedEvent;
@@ -29,10 +30,13 @@ import rotp.core.impl.stands._entitybase.StandEntityGrabThrowAbility;
 import com.mojang.authlib.GameProfile;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.commands.arguments.EntityAnchorArgument;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.world.damagesource.DamageTypes;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
@@ -44,8 +48,11 @@ import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.bus.api.EventPriority;
+import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.common.util.FakePlayerFactory;
+import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
@@ -141,6 +148,53 @@ public final class FrozenGrabThrowGameTests {
 			f.assertImpact();
 			helper.assertTrue(f.standGrab.getGrabbedEntity() == null && !f.targetGrab.isGrabbed(),
 					"Normal-time throw did not release both sides of the grab");
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 80, batch = GameTestBatches.TIME_STOP)
+	public static void deferredGrabThrowDealsOneNativeWallImpactOnThaw(GameTestHelper helper) {
+		try (Fixture f = new Fixture(helper, "native_collision")) {
+			f.stand.setYRot(-90);
+			f.stand.setYHeadRot(-90);
+			f.stand.setYBodyRot(-90);
+			f.stand.setXRot(0);
+			int stop = f.stopForCarry();
+			f.grab();
+			Vec3 throwVec = f.throwTarget();
+			Vec3 release = f.target.position();
+			float health = f.target.getHealth();
+			List<Float> wallHits = new ArrayList<>();
+			Consumer<LivingDamageEvent.Post> recordWallHit = event -> {
+				if (event.getEntity() == f.target && event.getSource().is(DamageTypes.FLY_INTO_WALL)) {
+					wallHits.add(f.target.getHealth());
+				}
+			};
+			NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, LivingDamageEvent.Post.class, recordWallHit);
+			try {
+				BlockPos wall = BlockPos.containing(release).east(2);
+				withWall(helper, wall, Blocks.BEDROCK.defaultBlockState(), () -> {
+					f.frozenTick();
+					f.assertPosition(release, "The target moved toward a wall while its throw was deferred");
+					helper.assertTrue(f.target.getHealth() == health && wallHits.isEmpty(),
+							"A deferred throw damaged the target before its thaw");
+					f.resume(stop);
+					f.assertMotion(throwVec, "Native wall collision did not start with the thawed throw vector");
+					f.target.move(MoverType.SELF, f.target.getDeltaMovement());
+					float afterImpact = f.target.getHealth();
+					helper.assertTrue(f.target.getX() > release.x && f.target.getBoundingBox().maxX <= wall.getX() + 1.0E-6
+							&& afterImpact < health && wallHits.size() == 1 && !f.impact.isActive(),
+							"The resumed throw did not cause exactly one native wall impact: health " + health + " -> "
+									+ afterImpact + ", wall hits " + wallHits.size());
+					f.state.reconcileFrozenEntity(f.target);
+					f.target.move(MoverType.SELF, throwVec);
+					helper.assertTrue(f.target.getHealth() == afterImpact && wallHits.size() == 1,
+							"A later native move repeated the thawed throw impact");
+				});
+			}
+			finally {
+				NeoForge.EVENT_BUS.unregister(recordWallHit);
+			}
 		}
 		helper.succeed();
 	}
@@ -275,6 +329,54 @@ public final class FrozenGrabThrowGameTests {
 	}
 
 	@GameTest(template = "empty", timeoutTicks = 80, batch = GameTestBatches.TIME_STOP)
+	public static void stoppedGripCannotCarryAnotherCasterThroughAWall(GameTestHelper helper) {
+		try (Fixture f = new Fixture(helper, GameTestPlayers.makeServerMockPlayer(helper, GameType.SURVIVAL))) {
+			Player mobile = GameTestPlayers.makeServerMockPlayer(helper, GameType.SURVIVAL);
+			try {
+				f.startMobileGrab(mobile);
+				LivingComponentGrab mobileGrab = mobile.getData(ModDataAttachmentTypes.LIVING_GRAB.get());
+				Vec3 held = mobile.position();
+				BlockPos wall = BlockPos.containing(held).east(2);
+				withWall(helper, wall, Blocks.STONE.defaultBlockState(), () -> {
+					f.stand.setPos(f.stand.position().add(4, 0, 0));
+					mobileGrab.setGrabbedPos();
+					helper.assertTrue(mobile.getX() > held.x && mobile.getBoundingBox().maxX <= wall.getX() + 1.0E-6,
+							"The stopped-time grip carried a moving caster through the wall");
+				});
+			}
+			finally {
+				f.standGrab.setGrabTarget(null);
+				mobile.discard();
+			}
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 80, batch = GameTestBatches.TIME_STOP)
+	public static void stoppedGripReleasesAnotherCasterWhenItsCarrierSegmentEnds(GameTestHelper helper) {
+		try (Fixture f = new Fixture(helper, GameTestPlayers.makeServerMockPlayer(helper, GameType.SURVIVAL))) {
+			Player mobile = GameTestPlayers.makeServerMockPlayer(helper, GameType.SURVIVAL);
+			try {
+				int carrierStop = f.startMobileGrab(mobile);
+				TimeStopState.Instance targetStop = TimeStopState.getMovementStop(mobile);
+				Vec3 held = mobile.position();
+				f.resume(carrierStop);
+				helper.assertTrue(TimeStopState.getMovementStop(mobile) == targetStop && !f.state.shouldFreeze(mobile),
+						"Ending the carrier's segment also ended the other caster's independent movement");
+				helper.assertTrue(f.standGrab.getGrabbedEntity() == null && LivingComponentGrab.getEntityGrabbing(mobile) == null,
+						"The moving caster remained grabbed after the carrier's segment ended");
+				helper.assertTrue(mobile.position().distanceToSqr(held) < 1.0E-10 && mobile.getDeltaMovement().lengthSqr() < 1.0E-10,
+						"Ending the carrier's segment displaced or launched the moving caster");
+			}
+			finally {
+				f.standGrab.setGrabTarget(null);
+				mobile.discard();
+			}
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 80, batch = GameTestBatches.TIME_STOP)
 	public static void carrierDeathClearsFrozenGripAndPendingThrow(GameTestHelper helper) {
 		for (boolean throwing : new boolean[] {false, true}) {
 			try (Fixture f = new Fixture(helper, "carry_death_" + throwing)) {
@@ -396,6 +498,21 @@ public final class FrozenGrabThrowGameTests {
 		helper.succeed();
 	}
 
+	private static void withWall(GameTestHelper helper, BlockPos wall, BlockState material, Runnable action) {
+		BlockPos upper = wall.above();
+		BlockState previousLower = helper.getLevel().getBlockState(wall);
+		BlockState previousUpper = helper.getLevel().getBlockState(upper);
+		try {
+			helper.getLevel().setBlockAndUpdate(wall, material);
+			helper.getLevel().setBlockAndUpdate(upper, material);
+			action.run();
+		}
+		finally {
+			helper.getLevel().setBlockAndUpdate(upper, previousUpper);
+			helper.getLevel().setBlockAndUpdate(wall, previousLower);
+		}
+	}
+
 	private static final class Fixture implements AutoCloseable {
 		private final GameTestHelper helper;
 		private final Player user;
@@ -479,6 +596,34 @@ public final class FrozenGrabThrowGameTests {
 			standGrab.setGrabTarget(target);
 			targetGrab.setGrabbedPos();
 			helper.assertTrue(targetGrab.isGrabbed(), "Could not grab target");
+		}
+
+		private int startMobileGrab(Player mobile) {
+			user.getAbilities().instabuild = false;
+			mobile.setPos(stand.position().add(0, 0, 1.5));
+			helper.assertTrue(helper.getLevel().addFreshEntity(mobile), "Could not track the second Survival caster");
+			mobile.addEffect(new MobEffectInstance(ModStatusEffects.TIME_STOP, 200));
+			int carrierStop = stopForCarry();
+			int targetStop = stop(mobile.getId());
+			TimeStopState.Instance carrierMovement = TimeStopState.getMovementStop(user);
+			TimeStopState.Instance targetMovement = TimeStopState.getMovementStop(mobile);
+			helper.assertTrue(!user.isCreative() && !mobile.isCreative() && !state.shouldFreeze(mobile)
+					&& carrierMovement != null && carrierMovement.id() == carrierStop
+					&& targetMovement != null && targetMovement.id() == targetStop,
+					"The overlapping stops did not give each Survival caster their own movement permission");
+			target.discard();
+			stand.lookAt(EntityAnchorArgument.Anchor.EYES, mobile.getBoundingBox().getCenter());
+			stand.setYHeadRot(stand.getYRot());
+			stand.setYBodyRot(stand.getYRot());
+			Ability ability = power.getAbility("grab");
+			helper.assertTrue(ability instanceof EntityActionType, "Missing the production grab action");
+			EntityActionInstance grab = ((EntityActionType) ability).initActionOnAbilityUse(helper.getLevel(), user, stand, null);
+			component.setAction(grab, user, SyncType.NO_SYNC);
+			grab.actionPerformStart();
+			helper.assertTrue(standGrab.getGrabbedEntity() == mobile && LivingComponentGrab.getEntityGrabbing(mobile) == stand,
+					"The native grab did not take the second Survival caster");
+			mobile.getData(ModDataAttachmentTypes.LIVING_GRAB.get()).setGrabbedPos();
+			return carrierStop;
 		}
 
 		private Vec3 throwTarget() {

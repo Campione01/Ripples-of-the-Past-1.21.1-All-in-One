@@ -15,6 +15,7 @@ import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.Level;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 import net.neoforged.bus.api.Event;
 import net.neoforged.neoforge.common.NeoForge;
@@ -72,8 +73,10 @@ public record TrTimeStopInstancePacket(int id, int ticksLeft, int totalTicks, in
 
 		@Override
 		public void handle(TrTimeStopInstancePacket payload, IPayloadContext context) {
+			Level level = context.player().level();
+			TimeStopState.bindClientPhysicsLevel(level);
 			if (payload.remove) {
-				if (payload.id < 0) {
+				if (payload.id == -1) {
 					TimeStopState.clearClientInstances();
 				}
 				else {
@@ -81,7 +84,7 @@ public record TrTimeStopInstancePacket(int id, int ticksLeft, int totalTicks, in
 						if (TimeStopState.getClientSegment(payload.id).segmentToken() != payload.segmentToken) {
 							return;
 						}
-						TimeStopState.getClientInstance(payload.id).ifPresent(instance ->
+						TimeStopState.getClientPhysicsInstance(level, payload.id).ifPresent(instance ->
 								NeoForge.EVENT_BUS.post(new SuspensionEnd(instance, payload.segmentToken)));
 					}
 					TimeStopState.removeClientInstance(payload.id);
@@ -106,7 +109,7 @@ public record TrTimeStopInstancePacket(int id, int ticksLeft, int totalTicks, in
 					payload.staminaCostTick,
 					payload.ticksPassed,
 					payload.refundUnusedStartCost);
-			TimeStopState.putClientInstance(instance, new TimeStopState.ClientSegment(payload.presentation, payload.segmentToken));
+			TimeStopState.putClientInstance(level, instance, new TimeStopState.ClientSegment(payload.presentation, payload.segmentToken));
 			ClientTimeStopHandler.updateTimeStopTicksLeft();
 			if (payload.openingVisual) {
 				ModShaders shaders = ModShaders.getInstance();

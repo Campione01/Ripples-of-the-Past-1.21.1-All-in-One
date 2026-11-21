@@ -30,7 +30,11 @@ public final class TimeStopTravel {
 
     // Elytra steering, swimming and ladder contact still use their own controls, with gravity removed.
     public static boolean canHover(LivingEntity actor) {
-        return !actor.onGround() && !actor.isFallFlying() && !actor.onClimbable()
+        return !actor.onGround() && usesOrdinaryAirTravel(actor);
+    }
+
+    public static boolean usesOrdinaryAirTravel(LivingEntity actor) {
+        return !actor.isFallFlying() && !actor.onClimbable()
                 && !actor.isInWater() && !actor.isInLava()
                 && !actor.isInFluidType(actor.level().getFluidState(actor.blockPosition()));
     }

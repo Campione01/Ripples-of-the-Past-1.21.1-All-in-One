@@ -19,6 +19,7 @@ import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
@@ -46,10 +47,11 @@ public final class TimeStopMovementGameTests {
             step(caster, false, false, Vec3.ZERO);
             helper.assertTrue(Math.abs(caster.getY() - height) < 1.0E-5, "Caster fell while hovering");
 
+            caster.getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(0.16);
             double beforeZ = caster.getZ();
             step(caster, true, false, new Vec3(0, 0, 1));
-            helper.assertTrue(caster.getY() > height && caster.getZ() > beforeZ,
-                    "Jump did not rise with horizontal air control");
+            helper.assertTrue(caster.getY() > height && Math.abs(caster.getZ() - beforeZ - 0.04) < 1.0E-5,
+                    "Jump or the stopped-time lateral acceleration did not match the travel rule");
 
             double raised = caster.getY();
             step(caster, false, true, Vec3.ZERO);
@@ -133,12 +135,13 @@ public final class TimeStopMovementGameTests {
             TimeStopTravel.MovePermit olderTick = new TimeStopTravel.MovePermit(caster, level, permit.tick() - 1, permit.segment());
             helper.assertTrue(!olderTick.appliesTo(caster), "The previous tick's floating permit still works");
 
+            Vec3 observerPosition = observer.position();
             caster.connection.handleMovePlayer(new ServerboundMovePlayerPacket.Pos(
                     caster.getX(), caster.getY() + 0.25, caster.getZ(), false));
             observer.connection.handleMovePlayer(new ServerboundMovePlayerPacket.Pos(
                     observer.getX(), observer.getY() + 0.25, observer.getZ(), false));
-            helper.assertTrue(!isFloating(caster) && isFloating(observer),
-                    "Native packet floating check did not distinguish caster from observer");
+            helper.assertTrue(!isFloating(caster) && observer.position().equals(observerPosition),
+                    "The caster must bypass the floating check and the frozen observer must stay put");
 
             TimeStopState.Instance first = state.getInstance(caster.getId()).orElseThrow();
             state.removeInstance(first.id());
