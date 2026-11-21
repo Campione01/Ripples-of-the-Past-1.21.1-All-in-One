@@ -32,6 +32,7 @@ import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.effect.UserStandEffects;
 import rotp.core.powersystem.standpower.entity.StandUserGuard;
 import rotp.core.subsystems.timestop.TimeStopState;
+import rotp.core.subsystems.timestop.TimeStopTravel;
 import rotp.core.util.functions.JojoModUtil;
 import rotp.core.impl.powers.hamon.HamonData;
 import rotp.core.impl.powers.hamon.HamonUtil;
@@ -162,6 +163,11 @@ public class EventHandler {
 
 	@SubscribeEvent(priority = EventPriority.HIGHEST)
 	public static void onLivingFall(LivingFallEvent event) {
+		if (TimeStopTravel.gravityOff(event.getEntity())) {
+			event.getEntity().resetFallDistance();
+			event.setCanceled(true);
+			return;
+		}
 		if (event.getDistance() <= 3.0F) {
 			return;
 		}
@@ -635,8 +641,8 @@ public class EventHandler {
 	}
 
 	@SubscribeEvent(priority = EventPriority.HIGHEST)
-	public static void cancelItemPickupInStun(ItemEntityPickupEvent.Pre event) {
-		if (ModStatusEffects.isStunned(event.getPlayer())) {
+	public static void cancelItemPickupInStunOrTimeStop(ItemEntityPickupEvent.Pre event) {
+		if (ModStatusEffects.isStunned(event.getPlayer()) || TimeStopState.shouldFreezeOnServer(event.getPlayer())) {
 			event.setCanPickup(TriState.FALSE);
 		}
 	}
@@ -973,6 +979,9 @@ public class EventHandler {
 	@SubscribeEvent
 	public static void onStartTracking(PlayerEvent.StartTracking event) {
 		ServerPlayer player = (ServerPlayer) event.getEntity();
+		if (event.getTarget() instanceof LivingEntity living && player.level().hasData(ModDataAttachmentTypes.TIME_STOP.get())) {
+			player.level().getData(ModDataAttachmentTypes.TIME_STOP.get()).syncMovementGrant(player, living);
+		}
 		DataEventListeners trackedData = entityEventListeners(event.getTarget());
 		if (trackedData != null) {
 			trackedData.onTracking(player);

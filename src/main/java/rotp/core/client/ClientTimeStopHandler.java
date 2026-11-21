@@ -12,6 +12,7 @@ import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.soul.SoulEntity;
 import rotp.core.subsystems.timestop.TimeStopClientAwareness;
 import rotp.core.subsystems.timestop.TimeStopState;
+import rotp.core.subsystems.timestop.TimeStopVehicles;
 
 import com.mojang.blaze3d.platform.InputConstants;
 
@@ -48,12 +49,17 @@ public final class ClientTimeStopHandler {
 
 		boolean active = isTimeStoppedAtClientPlayer(mc);
 		boolean canMove = TimeStopClientAwareness.canMove();
+		if (canMove) {
+			applyTimeStopFloatClientPrediction(mc);
+		}
+		else {
+			TimeStopState.clearTimeStopFloat(mc.player);
+		}
 		if (!active) {
 			if (timeStopped) {
 				timeStopTicks = 0;
 				timeStopLength = 0;
 			}
-			TimeStopState.clearTimeStopFloat(mc.player);
 			timeStopped = false;
 			lastCanMove = canMove;
 			partialTickStoppedAt = 0.0F;
@@ -73,12 +79,6 @@ public final class ClientTimeStopHandler {
 		TimeStopState.tickClientInstances();
 		timeStopTicks++;
 		updateTimeStopTicksLeft();
-		if (canMove) {
-			applyTimeStopFloatClientPrediction(mc);
-		}
-		else {
-			TimeStopState.clearTimeStopFloat(mc.player);
-		}
 	}
 
 	public static void reset() {
@@ -142,6 +142,7 @@ public final class ClientTimeStopHandler {
 	}
 
 	private static void alignAwarenessLevel(ClientLevel level) {
+		TimeStopState.bindClientPhysicsLevel(level);
 		if (awarenessLevel != level) {
 			awarenessLevel = level;
 			reset();
@@ -220,7 +221,7 @@ public final class ClientTimeStopHandler {
 		if (entity instanceof SpaceRipperStingyEyesEntity eyeBeam && eyeBeam.getOwnerBoundTo() != null) {
 			return isEntityVisuallyFrozen(eyeBeam.getOwnerBoundTo());
 		}
-		if (!isTimeStopped(entity)) {
+		if (!TimeStopState.isClientPhysicsCovered(entity.level(), entity.chunkPosition())) {
 			return false;
 		}
 		Minecraft mc = Minecraft.getInstance();
@@ -234,6 +235,9 @@ public final class ClientTimeStopHandler {
 		if (entity instanceof SoulEntity soul) {
 			LivingEntity origin = soul.getOriginEntity();
 			return origin == null || isEntityVisuallyFrozen(origin);
+		}
+		if (TimeStopVehicles.canMoveOnClient(entity)) {
+			return false;
 		}
 		if (entity instanceof KnifeEntity knife) {
 			return !knife.canMoveInStoppedTime();
@@ -256,7 +260,7 @@ public final class ClientTimeStopHandler {
 	}
 
 	public static void refreshMovementInTimeStop(Entity entity, ChunkPos chunkPos, boolean canMove) {
-		if (entity == null || !isTimeStoppedAtChunk(chunkPos)) {
+		if (entity == null || !TimeStopState.isClientPhysicsCovered(entity.level(), chunkPos)) {
 			return;
 		}
 		Minecraft mc = Minecraft.getInstance();
@@ -311,9 +315,8 @@ public final class ClientTimeStopHandler {
 			return;
 		}
 		boolean inputHeld = isTimeStopFloatInput(mc, player);
-		TimeStopState.Instance instance = TimeStopState.getClientDisplayInstance(new ChunkPos(player.blockPosition()))
-				.orElse(null);
-		if (instance == null || instance.userId() != player.getId() || instance.isStartupSettling()) {
+		TimeStopState.Instance instance = TimeStopState.getOwnMovementStop(player);
+		if (!TimeStopState.usesLegacySprintFloat(player.level()) || instance == null || instance.isStartupSettling()) {
 			TimeStopState.clearTimeStopFloat(player);
 			return;
 		}

@@ -70,6 +70,7 @@ import rotp.core.network.s2c.TrPlayerCoffinSleepPacket;
 import rotp.core.network.s2c.TrPlayerModSettingsPacket;
 import rotp.core.network.s2c.TrPowerDataPacket;
 import rotp.core.network.s2c.TrTimeStopInstancePacket;
+import rotp.core.network.s2c.TrTimeStopMovementGrantPacket;
 import rotp.core.network.s2c.TrTemporalSuspensionPacket;
 import rotp.core.network.s2c.TrTimeStopPlayerStatePacket;
 import rotp.core.network.s2c.TrPowerStandInstancePacket;
@@ -158,7 +159,7 @@ public class PacketsRegister {
 	// 19: clientbound phantommoment (a recorded moment shown as a phantom)
 	// 20: phantommoment carries its id and its source; clientbound phantomwithdraw takes moments back
 	// 21: temporal slots have owner snapshots and checked presses; time stop player state carries frozen view
-	public static final String NETWORK_PROTOCOL_VERSION = "21";
+	public static final String NETWORK_PROTOCOL_VERSION = "23";
 
 	public static void register(RegisterPayloadHandlersEvent event) {
 		PayloadRegistrar registrar = event.registrar(NETWORK_PROTOCOL_VERSION);
@@ -261,6 +262,7 @@ public class PacketsRegister {
 		registerPacket(registrar, PayloadRegistrar::playToClient, new ServerIdPacket.Handler(JojoMod.resLoc("serverid")));
 		registerPacket(registrar, PayloadRegistrar::playToClient, new StandAssignmentDataPacket.Handler(JojoMod.resLoc("standassign")));
 		registerPacket(registrar, PayloadRegistrar::playToClient, new TrTimeStopInstancePacket.Handler(JojoMod.resLoc("trtimestopinstance")));
+		registerPacket(registrar, PayloadRegistrar::playToClient, new TrTimeStopMovementGrantPacket.Handler(JojoMod.resLoc("trtimestopmovementgrant")));
 		registerPacket(registrar, PayloadRegistrar::playToClient, new TrTemporalSuspensionPacket.Handler());
 		registerPacket(registrar, PayloadRegistrar::playToClient, new TrTimeStopPlayerStatePacket.Handler(JojoMod.resLoc("trtimestopplayerstate")));
 		registerPacket(registrar, PayloadRegistrar::playToClient, new TrRefreshMovementInTimeStopPacket.Handler(JojoMod.resLoc("trrefreshmovementintimestop")));

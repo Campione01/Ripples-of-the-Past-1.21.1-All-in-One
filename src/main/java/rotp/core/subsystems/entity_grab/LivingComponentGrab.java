@@ -1,11 +1,16 @@
 package rotp.core.subsystems.entity_grab;
 
 import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
 
 import javax.annotation.Nullable;
 
 import org.jetbrains.annotations.ApiStatus;
 
+import rotp.core.api.time.event.RewindAppliedEvent;
+import rotp.core.api.timestop.TimeStopLifecycleEvent;
 import rotp.core.client.entityrender.ModelUtil;
 import rotp.core.core.JojoMod;
 import rotp.core.entityattachment.TickingEntityData;
@@ -22,9 +27,16 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.event.entity.EntityEvent;
+import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
+import net.neoforged.neoforge.event.entity.EntityMountEvent;
+import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
+import net.neoforged.neoforge.event.level.LevelEvent;
 import net.neoforged.neoforge.event.tick.LevelTickEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
 
@@ -34,11 +46,15 @@ public class LivingComponentGrab implements TickingEntityData {
 			JojoMod.resLoc("grabbed_no_attack"), -1, AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL);
 	static final AttributeModifier GRABBED_NO_GRAVITY = new AttributeModifier(
 			JojoMod.resLoc("grabbed_no_gravity"), -1, AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL);
+	// Only targets with an active stopped-time hold or a throw waiting to resume.
+	private static final Set<LivingComponentGrab> STOPPED_GRAB_TARGETS = ConcurrentHashMap.newKeySet();
 
 	private final LivingEntity thisEntity;
 	private LivingEntity grabbingEntity;
 	private LivingEntity grabbedTarget;
 	private long grabRevision;
+	@Nullable private StoppedCarry stoppedCarry;
+	@Nullable private PendingThrow pendingThrow;
 
 	public float xRotWhenGrabbed;
 	public float yRotDiffWhenGrabbed;
@@ -92,39 +108,50 @@ public class LivingComponentGrab implements TickingEntityData {
 	}
 
 	public void setGrabTarget(@Nullable LivingEntity target) {
-		if (grabbedTarget != null && grabbedTarget != target) {
-			LivingComponentGrab oldTargetData = grabbedTarget.getData(ModDataAttachmentTypes.LIVING_GRAB.get());
-			if (oldTargetData != null) {
-				oldTargetData.setGrabbedBy(null);
+		setGrabTarget(target, true);
+	}
+
+	private void setGrabTarget(@Nullable LivingEntity target, boolean updateReleasePosition) {
+		if (grabbedTarget == target) {
+			return;
+		}
+		LivingEntity previousTarget = grabbedTarget;
+		grabbedTarget = null;
+		if (previousTarget != null) {
+			LivingComponentGrab oldTargetData = previousTarget.getData(ModDataAttachmentTypes.LIVING_GRAB.get());
+			if (oldTargetData != null && oldTargetData.grabbingEntity == thisEntity) {
+				oldTargetData.setGrabbedBy(null, updateReleasePosition);
 			}
 		}
-
-		if (target != null) {
+		if (target != null && target != thisEntity && target.isAlive() && target.level() == thisEntity.level()) {
 			LivingComponentGrab targetData = target.getData(ModDataAttachmentTypes.LIVING_GRAB.get());
-			if (targetData != null && !targetData.isGrabbed()) {
+			if (targetData != null && targetData.grabbingEntity == null) {
+				grabbedTarget = target;
 				targetData.setGrabbedBy(thisEntity);
 			}
-			else {
-				target = null;
-			}
 		}
 
-		grabbedTarget = target;
 		if (!thisEntity.level().isClientSide()) {
 			PacketDistributor.sendToPlayersTrackingEntityAndSelf(thisEntity,
-					new TrSetGrabbedEntityPacket(thisEntity.getId(), target != null ? target.getId() : -1));
+					new TrSetGrabbedEntityPacket(thisEntity.getId(), grabbedTarget != null ? grabbedTarget.getId() : -1));
 		}
 	}
 
 	@ApiStatus.Internal
 	public void setGrabbedBy(@Nullable LivingEntity grabbing) {
+		setGrabbedBy(grabbing, true);
+	}
+
+	private void setGrabbedBy(@Nullable LivingEntity grabbing, boolean updateReleasePosition) {
 		boolean clientSide = thisEntity.level().isClientSide();
+		TimeStopState timeStop = getTimeStopState();
 		if (this.grabbingEntity != grabbing) {
-			TimeStopState timeStop = getTimeStopState();
-			if (this.grabbingEntity != null && thisEntity.isAlive()
-					&& timeStop != null && timeStop.shouldFreeze(thisEntity)) {
-				setGrabbedPos();
+			if (updateReleasePosition && this.grabbingEntity != null && thisEntity.isAlive()
+					&& this.grabbingEntity.level() == thisEntity.level() && timeStop != null
+					&& timeStop.shouldFreeze(thisEntity) && isStoppedCarryValid(timeStop)) {
+				positionInGrip(timeStop, true);
 			}
+			forgetStoppedGrab();
 			grabRevision++;
 		}
 		if (!clientSide) {
@@ -150,6 +177,9 @@ public class LivingComponentGrab implements TickingEntityData {
 		}
 
 		this.grabbingEntity = grabbing;
+		if (grabbing != null) {
+			beginStoppedCarry(timeStop);
+		}
 	}
 
 	public long getGrabRevision() {
@@ -177,9 +207,21 @@ public class LivingComponentGrab implements TickingEntityData {
 
 	@ApiStatus.Internal
 	public void setGrabbedPos() {
-		if (grabbingEntity == null) {
+		if (grabbingEntity == null || grabbingEntity.level() != thisEntity.level()) {
 			return;
 		}
+		TimeStopState timeStop = getTimeStopState();
+		if (!isStoppedCarryValid(timeStop)) {
+			cancelStoppedGrab();
+			return;
+		}
+		beginStoppedCarry(timeStop);
+		boolean frozen = timeStop != null ? timeStop.shouldFreeze(thisEntity)
+				: thisEntity.level().isClientSide() && TimeStopState.shouldFreezeClientEntity(thisEntity);
+		positionInGrip(timeStop, frozen);
+	}
+
+	private void positionInGrip(@Nullable TimeStopState timeStop, boolean frozen) {
 
 		HumanoidArm grabbingArm = HumanoidArm.LEFT;
 		double neckY = -thisEntity.getBbHeight() * 0.8 - 0.125;
@@ -203,18 +245,145 @@ public class LivingComponentGrab implements TickingEntityData {
 		}
 
 		Vec3 grabbedPos = grabbingEntity.position().add(grabOffset);
-		thisEntity.setPos(grabbedPos.x, grabbedPos.y, grabbedPos.z);
-		thisEntity.setDeltaMovement(Vec3.ZERO);
+		if (frozen || stoppedCarry != null || thisEntity.level().isClientSide()
+				&& TimeStopState.hasTimeStopMovement(GrabContext.carrierOf(grabbingEntity))) {
+			// Sweep stopped-time grips even when their target can move in stopped time.
+			Vec3 from = thisEntity.position();
+			Vec3 motion = grabbedPos.subtract(from);
+			AABB box = thisEntity.getBoundingBox();
+			Level level = thisEntity.level();
+			Vec3 allowed = Entity.collideBoundingBox(thisEntity, motion, box, level,
+					level.getEntityCollisions(thisEntity, box.expandTowards(motion)));
+			grabbedPos = from.add(allowed);
+		}
+		thisEntity.setPos(grabbedPos);
+		if (!frozen) {
+			thisEntity.setDeltaMovement(Vec3.ZERO);
+		}
 		for (Entity passenger : thisEntity.getPassengers()) {
 			thisEntity.positionRider(passenger);
 		}
 
 		if (!thisEntity.level().isClientSide()) {
 			applyRotationDiff();
-			TimeStopState timeStop = getTimeStopState();
 			if (timeStop != null) {
-				timeStop.updateGrabbedEntityPosition(thisEntity);
+				if (frozen && !timeStop.shouldFreeze(thisEntity)) {
+					timeStop.repinOrRelease(thisEntity);
+				}
+				else {
+					timeStop.updateGrabbedEntityPosition(thisEntity);
+				}
 			}
+		}
+	}
+
+	private void beginStoppedCarry(@Nullable TimeStopState timeStop) {
+		if (stoppedCarry != null || timeStop == null) {
+			return;
+		}
+		GrabContext context = new GrabContext((ServerLevel) thisEntity.level(), grabbingEntity);
+		TimeStopState.Instance segment = TimeStopState.getMovementStop(context.carrier());
+		if (segment != null && context.isValid(thisEntity)) {
+			stoppedCarry = new StoppedCarry(context, timeStop.getMovementSegmentToken(segment));
+			STOPPED_GRAB_TARGETS.add(this);
+		}
+	}
+
+	private boolean isStoppedCarryValid(@Nullable TimeStopState timeStop) {
+		if (stoppedCarry == null) {
+			return true;
+		}
+		GrabContext context = stoppedCarry.context();
+		TimeStopState.Instance segment = TimeStopState.getMovementStop(context.carrier());
+		return timeStop != null && segment != null && timeStop.getMovementSegmentToken(segment) == stoppedCarry.segment()
+				&& context.isValid(thisEntity);
+	}
+
+	/** Releases at the last reachable grip position and waits for a frozen target's own resume. */
+	@ApiStatus.Internal
+	public void throwGrabbedTarget(Consumer<LivingEntity> applyThrow) {
+		LivingEntity target = grabbedTarget;
+		if (target == null) {
+			return;
+		}
+		LivingComponentGrab targetData = target.getData(ModDataAttachmentTypes.LIVING_GRAB.get());
+		TimeStopState timeStop = targetData.getTimeStopState();
+		if (!targetData.isStoppedCarryValid(timeStop)) {
+			targetData.cancelStoppedGrab();
+			return;
+		}
+		setGrabTarget(null);
+		if (timeStop != null && timeStop.shouldFreeze(target)) {
+			targetData.queueFrozenThrow(timeStop, new GrabContext((ServerLevel) target.level(), thisEntity), applyThrow);
+		}
+		else {
+			applyThrow.accept(target);
+		}
+	}
+
+	private void queueFrozenThrow(TimeStopState timeStop, GrabContext context, Consumer<LivingEntity> applyThrow) {
+		PendingThrow queued = new PendingThrow(context, thisEntity.position());
+		pendingThrow = queued;
+		STOPPED_GRAB_TARGETS.add(this);
+		timeStop.queueOnTimeResume(thisEntity, () -> {
+			if (pendingThrow != queued) {
+				return;
+			}
+			forgetStoppedGrab();
+			if (context.isValid(thisEntity) && !isGrabbed()
+					&& thisEntity.position().distanceToSqr(queued.releasePosition()) < 1.0E-10) {
+				applyThrow.accept(thisEntity);
+			}
+		});
+	}
+
+	private void cancelStoppedGrab() {
+		boolean releaseGrip = stoppedCarry != null;
+		forgetStoppedGrab();
+		if (releaseGrip && grabbingEntity != null) {
+			LivingComponentGrab carrierData = grabbingEntity.getData(ModDataAttachmentTypes.LIVING_GRAB.get());
+			if (carrierData != null && carrierData.grabbedTarget == thisEntity) {
+				carrierData.setGrabTarget(null, false);
+			}
+			else {
+				setGrabbedBy(null, false);
+			}
+		}
+	}
+
+	private void forgetStoppedGrab() {
+		if (stoppedCarry != null || pendingThrow != null) {
+			stoppedCarry = null;
+			pendingThrow = null;
+			STOPPED_GRAB_TARGETS.remove(this);
+		}
+	}
+
+	@Nullable
+	private GrabContext stoppedGrabContext() {
+		return stoppedCarry != null ? stoppedCarry.context() : pendingThrow != null ? pendingThrow.context() : null;
+	}
+
+	private record StoppedCarry(GrabContext context, long segment) {}
+
+	private record PendingThrow(GrabContext context, Vec3 releasePosition) {}
+
+	private record GrabContext(ServerLevel level, LivingEntity grabber, LivingEntity carrier, @Nullable Entity vehicle) {
+		private GrabContext(ServerLevel level, LivingEntity grabber) {
+			this(level, grabber, carrierOf(grabber));
+		}
+
+		private GrabContext(ServerLevel level, LivingEntity grabber, LivingEntity carrier) {
+			this(level, grabber, carrier, carrier.getVehicle());
+		}
+
+		private static LivingEntity carrierOf(LivingEntity grabber) {
+			return grabber instanceof StandEntity stand && stand.getUser() != null ? stand.getUser() : grabber;
+		}
+
+		private boolean isValid(LivingEntity target) {
+			return grabber.isAlive() && carrier.isAlive() && target.isAlive() && grabber.level() == level
+					&& carrier.level() == level && target.level() == level && carrier.getVehicle() == vehicle;
 		}
 	}
 
@@ -235,6 +404,86 @@ public class LivingComponentGrab implements TickingEntityData {
 			thisEntity.setYRot(yRot);
 			thisEntity.setYHeadRot(yRot + this.yHeadRotDiffWhenGrabbed);
 			thisEntity.setYBodyRot(yRot + this.yBodyRotDiffWhenGrabbed);
+		}
+	}
+
+	@SubscribeEvent
+	public static void onStopAdded(TimeStopLifecycleEvent.Added event) {
+		clearGripsWithChangedSegment(event.getLevel(), null);
+	}
+
+	@SubscribeEvent
+	public static void onStopRemoved(TimeStopLifecycleEvent.Removed event) {
+		clearGripsWithChangedSegment(event.getLevel(), null);
+	}
+
+	@SubscribeEvent
+	public static void onCarrierEnteredSection(EntityEvent.EnteringSection event) {
+		if (event.getEntity().level() instanceof ServerLevel level) {
+			clearGripsWithChangedSegment(level, event.getEntity());
+		}
+	}
+
+	private static void clearGripsWithChangedSegment(ServerLevel level, @Nullable Entity carrier) {
+		for (LivingComponentGrab target : STOPPED_GRAB_TARGETS) {
+			StoppedCarry carry = target.stoppedCarry;
+			if (carry != null && carry.context().level() == level && (carrier == null || carry.context().carrier() == carrier)
+					&& !target.isStoppedCarryValid(target.getTimeStopState())) {
+				target.cancelStoppedGrab();
+			}
+		}
+	}
+
+	@SubscribeEvent(priority = EventPriority.HIGHEST)
+	public static void onRewindApplied(RewindAppliedEvent event) {
+		AABB region = event.getRegion();
+		for (LivingComponentGrab target : STOPPED_GRAB_TARGETS) {
+			GrabContext context = target.stoppedGrabContext();
+			if (context != null && context.level() == event.getLevel()
+					&& (region.intersects(target.thisEntity.getBoundingBox()) || region.intersects(context.grabber().getBoundingBox())
+							|| region.intersects(context.carrier().getBoundingBox()))) {
+				target.cancelStoppedGrab();
+			}
+		}
+	}
+
+	@SubscribeEvent(priority = EventPriority.LOWEST)
+	public static void onGrabParticipantDeath(LivingDeathEvent event) {
+		clearGrabsInvolving(event.getEntity(), event.getEntity().level());
+	}
+
+	@SubscribeEvent(priority = EventPriority.LOWEST)
+	public static void onGrabParticipantDismount(EntityMountEvent event) {
+		if (event.isDismounting()) {
+			clearGrabsInvolving(event.getEntityMounting(), event.getLevel());
+		}
+	}
+
+	@SubscribeEvent
+	public static void onGrabParticipantLeftLevel(EntityLeaveLevelEvent event) {
+		clearGrabsInvolving(event.getEntity(), event.getLevel());
+	}
+
+	private static void clearGrabsInvolving(Entity entity, Level level) {
+		if (level.isClientSide()) {
+			return;
+		}
+		for (LivingComponentGrab target : STOPPED_GRAB_TARGETS) {
+			GrabContext context = target.stoppedGrabContext();
+			if (context != null && context.level() == level
+					&& (target.thisEntity == entity || context.grabber() == entity || context.carrier() == entity)) {
+				target.cancelStoppedGrab();
+			}
+		}
+	}
+
+	@SubscribeEvent
+	public static void onLevelUnload(LevelEvent.Unload event) {
+		for (LivingComponentGrab target : STOPPED_GRAB_TARGETS) {
+			GrabContext context = target.stoppedGrabContext();
+			if (context != null && context.level() == event.getLevel()) {
+				target.forgetStoppedGrab();
+			}
 		}
 	}
 

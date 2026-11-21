@@ -25,12 +25,10 @@ import rotp.core.powersystem.standpower.entity.StandOffsetFromUser;
 import rotp.core.powersystem.standpower.entity.StandStatFormulas;
 import rotp.core.subsystems.entity_grab.LivingComponentGrab;
 import rotp.core.subsystems.target.AimingEntity;
-import rotp.core.subsystems.timestop.TimeStopState;
 
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
-import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
@@ -141,28 +139,11 @@ public class StandEntityGrabThrowAbility extends StandEntityAbility {
 			Level level = level();
 			if (!level.isClientSide()) {
 				LivingComponentGrab standGrab = performer.getData(ModDataAttachmentTypes.LIVING_GRAB.get());
-				LivingEntity grabbedEntity = standGrab != null ? standGrab.getGrabbedEntity() : null;
-				if (grabbedEntity != null) {
-					standGrab.setGrabTarget(null);
+				if (standGrab != null && standGrab.getGrabbedEntity() != null) {
 					Vec3 throwVec = performer.getLookAngle().scale(2);
 					StandEntity stand = (StandEntity) performer;
 					float explRadius = StandStatFormulas.getHeavyPunchBlastRadius(stand.getAttackDamage());
-					TimeStopState timeStop = level instanceof ServerLevel serverLevel
-							&& serverLevel.hasData(ModDataAttachmentTypes.TIME_STOP.get())
-							? serverLevel.getData(ModDataAttachmentTypes.TIME_STOP.get()) : null;
-					if (timeStop != null && timeStop.shouldFreeze(grabbedEntity)) {
-						LivingComponentGrab targetGrab = grabbedEntity.getData(ModDataAttachmentTypes.LIVING_GRAB.get());
-						long releaseRevision = targetGrab.getGrabRevision();
-						timeStop.queueOnTimeResume(grabbedEntity, () -> {
-							if (grabbedEntity.isAlive() && !grabbedEntity.isRemoved() && grabbedEntity.level() == level
-									&& targetGrab.getGrabRevision() == releaseRevision && !targetGrab.isGrabbed()) {
-								applyThrow(grabbedEntity, stand, throwVec, explRadius);
-							}
-						});
-					}
-					else {
-						applyThrow(grabbedEntity, stand, throwVec, explRadius);
-					}
+					standGrab.throwGrabbedTarget(target -> applyThrow(target, stand, throwVec, explRadius));
 				}
 				StandPower standPower = StandPower.get(getPowerUser());
 				if (standPower != null) {

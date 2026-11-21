@@ -6,9 +6,11 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import rotp.core.customobjects.StatusEffectModified;
 import rotp.core.init.ModStatusEffects;
+import rotp.core.subsystems.timestop.TimeStopState;
 
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.Entity;
@@ -25,6 +27,13 @@ public abstract class MobEffectLivingEntityMixin extends Entity {
 
 	// ffs, why did they have to remove the LivingEntity parameter from MobEffect#addAttributeModifiers
 	// at least they also added Entity parameter to give context about which entity is giving the effect FeelsOkayMan
+	@Inject(method = "addEffect(Lnet/minecraft/world/effect/MobEffectInstance;Lnet/minecraft/world/entity/Entity;)Z", at = @At("RETURN"))
+	private void jojo_ripples$onAcceptedTimeStopEffect(MobEffectInstance effect, @Nullable Entity source, CallbackInfoReturnable<Boolean> cir) {
+		if (cir.getReturnValueZ() && effect.is(ModStatusEffects.TIME_STOP)) {
+			TimeStopState.captureMovementGrant((LivingEntity) (Entity) this);
+		}
+	}
+
 	@Inject(method = "onEffectAdded", at = @At("TAIL"))
 	public void jojo_ripples$onAddedStatusEffect(MobEffectInstance effect, @Nullable Entity source, CallbackInfo ci) {
 		if (!this.level().isClientSide()) {
@@ -55,6 +64,9 @@ public abstract class MobEffectLivingEntityMixin extends Entity {
 				statusEffect.onRemoved(asLiving, effect);
 			}
 			ModStatusEffects.trackRemoveEffect(effect.getEffect(), asLiving);
+			if (effect.is(ModStatusEffects.TIME_STOP)) {
+				TimeStopState.revokeMovementGrant(asLiving);
+			}
 		}
 	}
 }

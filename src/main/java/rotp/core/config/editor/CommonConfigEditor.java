@@ -25,6 +25,7 @@ public final class CommonConfigEditor {
 	private static final Set<String> SYNCED = Set.of(
 			"keepStandOnDeath", "keepVampirismOnDeath", "keepHamonOnDeath", "dropStandDisc",
 			"skipStandProgression", "resolveLvlPoints", "timeStopRangeChunks", "timeStopChargeSeconds", "standPowerMultiplier",
+			"ownerMovementMode", "ownerVehicleMode", "frozenEntityContact",
 			"frozenPlayersCanSee", "maxSuspensions", "tempCancelOpenerTicks", "holdWindowSeconds", "extraCooldownSeconds",
 			"standResistanceMultiplier", "standBodyThroughWalls", "hamonPointsMultiplier",
 			"breathingTrainingMultiplier", "breathingTrainingDeterioration", "breathingHamonStatGap",

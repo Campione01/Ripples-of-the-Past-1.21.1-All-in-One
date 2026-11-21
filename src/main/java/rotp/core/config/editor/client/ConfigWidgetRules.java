@@ -103,6 +103,7 @@ public final class ConfigWidgetRules {
 					"offlinePlayersHold", "offlineHoldExpiryDays", "reservationsCountAsHeld", "mobRuleScope",
 					"fixedStandMobsWhenBlocked", "revealHolderToPlayers", "operatorOverride", "refundArrowLevelsOnRefusal"),
 			section("time_stop", "timeStopRangeChunks", "timeStopChargeSeconds", "timeStopDamageMultiplier",
+					"ownerMovementMode", "ownerVehicleMode", "frozenEntityContact",
 					"frozenPlayersCanSee", "endermenBeyondTimeSpace", "maxSuspensions", "tempCancelOpenerTicks",
 					"holdWindowSeconds", "extraCooldownSeconds"),
 			section("hamon", "hamonPointsMultiplier", "hamonDamageMultiplier", "breathingTrainingMultiplier",

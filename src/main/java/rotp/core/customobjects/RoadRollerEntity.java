@@ -7,6 +7,7 @@ import javax.annotation.Nullable;
 import rotp.core.init.ModDamageTypes;
 import rotp.core.init.ModEntityTypes;
 import rotp.core.init.ModSoundEvents;
+import rotp.core.subsystems.timestop.TimeStopVehicles;
 import rotp.core.util.functions.DamageUtil;
 
 import net.minecraft.nbt.CompoundTag;
@@ -27,6 +28,8 @@ import net.minecraft.world.phys.Vec3;
 
 public class RoadRollerEntity extends Entity {
 	private static final EntityDataAccessor<Float> HEALTH = SynchedEntityData.defineId(RoadRollerEntity.class, EntityDataSerializers.FLOAT);
+	private static final EntityDataAccessor<Boolean> MOVING_WITH_RIDER_IN_STOPPED_TIME =
+			SynchedEntityData.defineId(RoadRollerEntity.class, EntityDataSerializers.BOOLEAN);
 	private static final float MAX_HEALTH = 50;
 	private static final Vec3 UPWARDS_VECTOR = new Vec3(0.0D, 1.0D, 0.0D);
 
@@ -61,6 +64,26 @@ public class RoadRollerEntity extends Entity {
 	}
 
 	@Override
+	protected void addPassenger(Entity passenger) {
+		super.addPassenger(passenger);
+		TimeStopVehicles.onRoadRollerPassengersChanged(this);
+	}
+
+	@Override
+	protected void removePassenger(Entity passenger) {
+		super.removePassenger(passenger);
+		TimeStopVehicles.onRoadRollerPassengersChanged(this);
+	}
+
+	public boolean isMovingWithRiderInStoppedTime() {
+		return entityData.get(MOVING_WITH_RIDER_IN_STOPPED_TIME);
+	}
+
+	public void setMovingWithRiderInStoppedTime(boolean moving) {
+		entityData.set(MOVING_WITH_RIDER_IN_STOPPED_TIME, moving);
+	}
+
+	@Override
 	public Vec3 getPassengerRidingPosition(Entity passenger) {
 		return position().add(0.0D, getBbHeight() * 0.95D + Math.abs(getXRot()) / 90.0D, 0.0D);
 	}
@@ -78,6 +101,9 @@ public class RoadRollerEntity extends Entity {
 	public void tick() {
 		boolean wasOnGround = onGround();
 		super.tick();
+		if (TimeStopVehicles.shouldPreserveRoadRollerAge(this)) {
+			tickCount--;
+		}
 
 		Vec3 movement = getDeltaMovement();
 		if (!isNoGravity() && !punchedFromBelow) {
@@ -228,6 +254,7 @@ public class RoadRollerEntity extends Entity {
 	@Override
 	protected void defineSynchedData(SynchedEntityData.Builder builder) {
 		builder.define(HEALTH, MAX_HEALTH);
+		builder.define(MOVING_WITH_RIDER_IN_STOPPED_TIME, false);
 	}
 
 	@Override

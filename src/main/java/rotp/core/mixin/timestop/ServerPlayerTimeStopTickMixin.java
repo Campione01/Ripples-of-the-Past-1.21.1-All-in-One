@@ -6,6 +6,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import rotp.core.subsystems.timestop.TimeStopState;
+import rotp.core.subsystems.timestop.TimeStopTravel;
 
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.neoforge.common.util.FakePlayer;
@@ -21,6 +22,9 @@ public abstract class ServerPlayerTimeStopTickMixin {
         ServerPlayer player = (ServerPlayer) (Object) this;
         if (!(player instanceof FakePlayer) && TimeStopState.shouldFreezeOnServer(player)) {
             ci.cancel();
+        }
+        else if (TimeStopTravel.gravityOff(player)) {
+            player.resetFallDistance();
         }
     }
 }

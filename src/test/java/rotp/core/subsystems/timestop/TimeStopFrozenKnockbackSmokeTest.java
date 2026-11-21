@@ -39,15 +39,13 @@ public final class TimeStopFrozenKnockbackSmokeTest {
 				"privatevoidapplyInterruptedFreezeState(Entityentity)",
 				"publicvoidreconcileFrozenEntity(Entityentity)",
 				"privatevoidreconcileFrozenEntities()",
-				"publicbooleaninterruptTickEarly(Entityentity)" }) {
+				"publicbooleaninterruptTickEarly(Entityentity)",
+				"publicvoidupdateGrabbedEntityPosition(LivingEntityentity)" }) {
 			check(!body(state, method, STATE).contains("setDeltaMovement("),
 					method + " must leave a stopped entity's motion alone");
 		}
 		check(state.contains("privaterecordFrozenEntityState(Vec3position,floatfallDistance,@NullableBooleanwasNoAi){}"),
 				"TimeStopState must not keep a stopped entity's motion aside to restore on resume");
-		check(body(state, "publicvoidupdateGrabbedEntityPosition(LivingEntityentity)", STATE)
-				.contains("entity.setDeltaMovement(Vec3.ZERO);"),
-				"a held entity must drop its old momentum");
 	}
 
 	private static void checkStoppedKnockbackRoute() {
