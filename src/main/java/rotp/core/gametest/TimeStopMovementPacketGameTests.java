@@ -28,7 +28,10 @@ import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.MoverType;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.vehicle.Boat;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.ModConfigSpec;
 import net.neoforged.neoforge.common.util.FakePlayer;
@@ -84,8 +87,10 @@ public final class TimeStopMovementPacketGameTests {
             start(helper, state, caster.player);
             try {
                 Vec3 initial = caster.player.position();
-                Vec3 legal = initial.add(0.04, 0.25, 0);
+                Vec3 legal = initial.add(0.04, 0.50, 0);
                 caster.moveTo(initial.add(0, 0.125, 0));
+                caster.moveTo(initial.add(0.04, 0.25, 0));
+                caster.moveTo(initial.add(0.04, 0.375, 0));
                 caster.moveTo(legal);
                 helper.assertTrue(caster.player.position().equals(legal),
                         "Legal ascent and horizontal steering did not reach the native handler");
@@ -99,6 +104,171 @@ public final class TimeStopMovementPacketGameTests {
             finally {
                 state.removeInstance(caster.player.getId());
             }
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", batch = GameTestBatches.TIME_STOP)
+    public static void ordinaryAirPredictionBatchesAcceptTwoStepsAndRejectMore(GameTestHelper helper) {
+        TimeStopState state = state(helper);
+        for (double verticalStep : new double[] { 0.25, -0.25 }) {
+            try (PacketPlayer caster = new PacketPlayer(helper, 1)) {
+                start(helper, state, caster.player);
+                try {
+                    Vec3 initial = caster.player.position();
+                    Vec3 first = initial.add(0.04, verticalStep, 0);
+                    Vec3 second = first.add(0.04, verticalStep, 0);
+                    caster.moveTo(first);
+                    caster.moveTo(second);
+                    helper.assertTrue(caster.player.position().equals(second) && !caster.sentPositionCorrection(),
+                            "Two legal prediction steps in one server tick must converge without correction");
+
+                    caster.moveTo(second);
+                    caster.moveTo(second.add(0, verticalStep, 0));
+                    helper.assertTrue(caster.player.position().equals(second) && caster.sentPositionCorrection(),
+                            "Another movement packet must not add to the two-step server allowance");
+                }
+                finally {
+                    state.removeInstance(caster.player.getId());
+                }
+            }
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", batch = GameTestBatches.TIME_STOP)
+    public static void stoppedTimeEndsBetweenBatchedAirPackets(GameTestHelper helper) {
+        TimeStopState state = state(helper);
+        helper.assertFalse(helper.getLevel().getServer().isFlightAllowed(), "Fixture: the server must forbid flight");
+        try (PacketPlayer caster = new PacketPlayer(helper, 1)) {
+            start(helper, state, caster.player);
+            try {
+                Vec3 first = caster.player.position().add(0, 0.25, 0);
+                caster.moveTo(first);
+                helper.assertTrue(caster.player.position().equals(first), "Fixture: the stopped-time packet was refused");
+
+                state.removeInstance(caster.player.getId());
+                Vec3 ordinary = first.add(0, 0.75, 0);
+                caster.moveTo(ordinary);
+                helper.assertTrue(caster.player.position().equals(ordinary) && !caster.sentPositionCorrection(),
+                        "The stopped-time allowance constrained a packet processed after the stop ended");
+                caster.player.connection.tick();
+                helper.assertTrue(caster.floatingTicks() == 1,
+                        "A later packet in the batch inherited the ended segment's floating exception");
+            }
+            finally {
+                state.removeInstance(caster.player.getId());
+            }
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", batch = GameTestBatches.TIME_STOP)
+    public static void groundedPacketsCannotSkipTheAirBudget(GameTestHelper helper) {
+        BlockPos floor = transitionFloor(helper);
+        TimeStopState state = state(helper);
+        helper.setBlock(floor, Blocks.STONE);
+        try {
+            for (Vec3 overLimit : List.of(new Vec3(0, 1, 0), new Vec3(0.25, -1, 0), new Vec3(0.5, 0, 0))) {
+                try (PacketPlayer caster = new PacketPlayer(helper, 1)) {
+                    Vec3 origin = caster.landOn(helper, floor, 0.65);
+                    start(helper, state, caster.player);
+                    try {
+                        caster.moveTo(origin.add(overLimit), overLimit.y == 0);
+                        helper.assertTrue(caster.player.position().equals(origin) && caster.sentPositionCorrection(),
+                                "Ground support at the origin admitted an over-limit takeoff or ledge drop");
+                    }
+                    finally {
+                        state.removeInstance(caster.player.getId());
+                    }
+                }
+            }
+        }
+        finally {
+            helper.setBlock(floor, Blocks.AIR);
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", batch = GameTestBatches.TIME_STOP)
+    public static void groundedStepAndNativeJumpPreserveTheRemainingAirBudget(GameTestHelper helper) {
+        BlockPos floor = transitionFloor(helper);
+        BlockPos slab = floor.east().above();
+        TimeStopState state = state(helper);
+        helper.setBlock(floor, Blocks.STONE);
+        helper.setBlock(slab.below(), Blocks.STONE);
+        helper.setBlock(slab, Blocks.STONE_SLAB);
+        try (PacketPlayer caster = new PacketPlayer(helper, 1)) {
+            Vec3 origin = caster.landOn(helper, floor, 0);
+            start(helper, state, caster.player);
+            try {
+                Vec3 ground = origin.add(0.2, 0, 0);
+                caster.moveTo(ground, true);
+                helper.assertTrue(caster.player.position().equals(ground) && caster.player.onGround(),
+                        "The grounded movement packet was not accepted with native support");
+
+                Vec3 step = ground.add(0.4, 0.5, 0);
+                caster.moveTo(step, true);
+                helper.assertTrue(caster.player.position().equals(step) && caster.player.onGround()
+                                && caster.player.isSupportedBy(helper.absolutePos(slab)),
+                        "The native move handler did not accept the supported slab step");
+
+                double nativeJump = (float) caster.player.getAttributeValue(Attributes.JUMP_STRENGTH);
+                Vec3 takeoff = step.add(0, nativeJump, 0);
+                caster.moveTo(takeoff);
+                helper.assertTrue(caster.player.position().equals(takeoff) && !caster.player.onGround(),
+                        "The stopped-time admission check rejected a native jump from support");
+
+                Vec3 hover = takeoff.add(0, 0.25, 0);
+                caster.moveTo(hover);
+                helper.assertTrue(caster.player.position().equals(hover) && !caster.sentPositionCorrection(),
+                        "The native ground-to-air transition did not retain the second prediction step");
+
+                caster.moveTo(hover.add(0, 0.25, 0));
+                helper.assertTrue(caster.player.position().equals(hover) && caster.sentPositionCorrection(),
+                        "The native takeoff did not spend the stopped-time air allowance");
+            }
+            finally {
+                state.removeInstance(caster.player.getId());
+            }
+        }
+        finally {
+            helper.setBlock(slab, Blocks.AIR);
+            helper.setBlock(slab.below(), Blocks.AIR);
+            helper.setBlock(floor, Blocks.AIR);
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", batch = GameTestBatches.TIME_STOP)
+    public static void nativeLedgeDeparturePreservesHoverAndAirBudget(GameTestHelper helper) {
+        BlockPos floor = transitionFloor(helper);
+        TimeStopState state = state(helper);
+        helper.setBlock(floor, Blocks.STONE);
+        try (PacketPlayer caster = new PacketPlayer(helper, 1)) {
+            Vec3 origin = caster.landOn(helper, floor, 0.65);
+            start(helper, state, caster.player);
+            try {
+                Vec3 ledge = origin.add(0.25, -1.0E-6, 0);
+                caster.moveTo(ledge);
+                helper.assertTrue(caster.player.position().equals(ledge) && !caster.player.onGround(),
+                        "A normal movement packet could not leave the ledge at its original height");
+
+                Vec3 hover = ledge.add(0, -0.25, 0);
+                caster.moveTo(hover);
+                helper.assertTrue(caster.player.position().equals(hover) && !caster.sentPositionCorrection(),
+                        "The first hover control packet after walking off a ledge was refused");
+
+                caster.moveTo(hover.add(0, -0.5, 0));
+                helper.assertTrue(caster.player.position().equals(hover) && caster.sentPositionCorrection(),
+                        "An over-budget drop was accepted after leaving the ledge");
+            }
+            finally {
+                state.removeInstance(caster.player.getId());
+            }
+        }
+        finally {
+            helper.setBlock(floor, Blocks.AIR);
         }
         helper.succeed();
     }
@@ -195,6 +365,12 @@ public final class TimeStopMovementPacketGameTests {
         return helper.getLevel().getData(ModDataAttachmentTypes.TIME_STOP.get());
     }
 
+    private static BlockPos transitionFloor(GameTestHelper helper) {
+        BlockPos floor = new BlockPos(1, 5, 1);
+        // A one-chunk stop must contain both the platform and its east edge.
+        return (helper.absolutePos(floor).getX() & 15) == 15 ? floor.west() : floor;
+    }
+
     private static void start(GameTestHelper helper, TimeStopState state, ServerPlayer user) {
         user.addEffect(new MobEffectInstance(ModStatusEffects.TIME_STOP, 100, 0, false, false));
         helper.assertTrue(state.tryPutInstance(new TimeStopState.Instance(user.getId(), 100, 100,
@@ -226,7 +402,24 @@ public final class TimeStopMovementPacketGameTests {
         }
 
         void moveTo(Vec3 target) {
-            player.connection.handleMovePlayer(new ServerboundMovePlayerPacket.Pos(target.x, target.y, target.z, false));
+            moveTo(target, false);
+        }
+
+        void moveTo(Vec3 target, boolean onGround) {
+            player.connection.handleMovePlayer(new ServerboundMovePlayerPacket.Pos(target.x, target.y, target.z, onGround));
+        }
+
+        Vec3 landOn(GameTestHelper helper, BlockPos floor, double xOffset) {
+            player.setPos(Vec3.atBottomCenterOf(helper.absolutePos(floor)).add(xOffset, 1.25, 0));
+            player.move(MoverType.SELF, new Vec3(0, -0.5, 0));
+            player.connection.resetPosition();
+            helper.assertTrue(player.onGround() && player.isSupportedBy(helper.absolutePos(floor)),
+                    "Fixture: native collision did not establish floor support");
+            return player.position();
+        }
+
+        boolean sentPositionCorrection() {
+            return outbound.stream().anyMatch(ClientboundPlayerPositionPacket.class::isInstance);
         }
 
         void acknowledgeTeleport() {

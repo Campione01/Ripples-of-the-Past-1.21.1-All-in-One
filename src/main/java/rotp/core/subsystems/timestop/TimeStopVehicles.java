@@ -29,7 +29,7 @@ public final class TimeStopVehicles {
 			Entity rider = vehicle.getFirstPassenger();
 			return mode != Mode.LEGACY_FROZEN && rider != null && rider.isAlive() && !state.shouldFreeze(rider);
 		}
-		return mode == Mode.CONTROLLED_MOUNTS && hasTimeStopDriver(vehicle);
+		return mode == Mode.CONTROLLED_MOUNTS && hasTimeStopDriver(vehicle, false);
 	}
 
 	public static boolean canMoveOnClient(Entity vehicle) {
@@ -38,17 +38,17 @@ public final class TimeStopVehicles {
 		}
 		return vehicle.isVehicle()
 				&& JojoModConfig.getCommonConfigInstance(true).ownerVehicleMode.get() == Mode.CONTROLLED_MOUNTS
-				&& hasTimeStopDriver(vehicle);
+				&& hasTimeStopDriver(vehicle, true);
 	}
 
-	private static boolean hasTimeStopDriver(Entity vehicle) {
+	private static boolean hasTimeStopDriver(Entity vehicle, boolean client) {
 		// A stationary seat or a second passenger is no authority to move a vehicle.
 		if (vehicle.isPassenger() || vehicle.getPassengers().size() != 1
 				|| !(vehicle.getControllingPassenger() instanceof Player driver) || driver.getVehicle() != vehicle) {
 			return false;
 		}
-		TimeStopState.Instance stop = TimeStopState.getMovementStop(driver);
-		return stop != null && stop.covers(vehicle.chunkPosition());
+		ChunkPos chunk = vehicle.chunkPosition();
+		return (client ? TimeStopState.getClientMovementStop(driver, chunk) : TimeStopState.getServerMovementStop(driver, chunk)) != null;
 	}
 
 	/** Publish before the entity tick and clear an old anchor before the vehicle is allowed to move. */

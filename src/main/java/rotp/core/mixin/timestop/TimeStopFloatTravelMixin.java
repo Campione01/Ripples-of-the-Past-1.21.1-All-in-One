@@ -19,8 +19,14 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
 
 @Mixin(LivingEntity.class)
-public abstract class TimeStopFloatTravelMixin {
+public abstract class TimeStopFloatTravelMixin implements TimeStopTravel.JumpPowerAccess {
 	@Shadow protected boolean jumping;
+	@Shadow protected abstract float getJumpPower();
+
+	@Override
+	public float jojo_ripples$groundJumpPower() {
+		return getJumpPower();
+	}
 
 	@Inject(method = "travel", at = @At("HEAD"))
 	private void jojo_ripples$applyStoppedTimeAirControls(Vec3 input, CallbackInfo ci) {
