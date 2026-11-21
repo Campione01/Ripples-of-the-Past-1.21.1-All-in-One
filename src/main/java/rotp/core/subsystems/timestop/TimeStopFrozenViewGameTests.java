@@ -6,49 +6,85 @@ import java.util.UUID;
 
 import com.mojang.authlib.GameProfile;
 import io.netty.buffer.Unpooled;
+import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.neoforged.neoforge.common.ModConfigSpec;
 import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.core.JojoModConfig;
+import rotp.core.api.power.PowerSkillUnlocks;
 import rotp.core.api.temporal.TemporalSuspension;
+import rotp.core.api.timestop.TimeStopViewProviders;
 import rotp.core.core.JojoMod;
+import rotp.core.gametest.GameTestTimeStops;
+import rotp.core.init.ModDataAttachmentTypes;
+import rotp.core.init.ModStatusEffects;
+import rotp.core.init.power.ModStands;
 import rotp.core.network.s2c.TrTimeStopPlayerStatePacket;
+import rotp.core.powersystem.MovesetBuilder;
+import rotp.core.powersystem.PowerClass;
+import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.powersystem.standpower.type.NoSummonStandType;
 
 @GameTestHolder(JojoMod.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class TimeStopFrozenViewGameTests {
+    private static final String TIME_STOP_VIEW_BATCH = "jojo_ripples_time_stop_view";
+    private static final ResourceLocation CONDITIONAL_FIXTURE = JojoMod.resLoc("d04_conditional_view_fixture");
+    private static final String HIGHEST_FORM = "d04_highest_form";
+    private static final PowerSkillUnlocks.Owner TEST_UNLOCKS =
+            PowerSkillUnlocks.register(JojoMod.resLoc("d04_time_stop_view_gametest"));
+
+    static {
+        TimeStopViewProviders.register(CONDITIONAL_FIXTURE, player -> player.getTags().contains(HIGHEST_FORM));
+    }
+
     private TimeStopFrozenViewGameTests() {}
 
-    @GameTest(template = "empty")
+    @GameTest(template = "empty", batch = TIME_STOP_VIEW_BATCH)
     public static void freezesOnlyAnUnawareViewerWhenTheServerEnablesTheStillFrame(GameTestHelper helper) {
         ModConfigSpec.ConfigValue<Boolean> allowView = config("Time Stop", "frozenPlayersCanSee");
         boolean previous = allowView.get();
-        FakePlayer viewer = new FakePlayer(helper.getLevel(), new GameProfile(UUID.randomUUID(), "FrozenViewPlayer"));
+        FakePlayer viewer = viewer(helper);
+        TimeStopState state = helper.getLevel().getData(ModDataAttachmentTypes.TIME_STOP.get());
         try {
             helper.assertFalse(allowView.getDefault(), "The default must freeze the view of an unaware player");
             allowView.set(false);
-            helper.assertTrue(TimeStopFrozenView.shouldFreeze(viewer, false, false),
-                    "An ordinary frozen player must receive the still-frame instruction");
-            helper.assertFalse(TimeStopFrozenView.shouldFreeze(viewer, true, false),
-                    "An existing sight-only player must keep their view");
-            helper.assertFalse(TimeStopFrozenView.shouldFreeze(viewer, true, true),
-                    "An existing movement exemption must keep its view");
-            for (String standId : List.of("geraddon:ger_stand", "rotp_mih:made_in_heaven",
-                    "rotp_cm:cmoon", "cmoon_rm:cmoon", "jumping_jack_flash:jumping_jack_flash")) {
-                helper.assertTrue(TimeStopFrozenView.isViewOnlyStand(ResourceLocation.parse(standId)),
-                        "Missing view-only exemption for " + standId);
+            helper.assertFalse(state.shouldFreezePlayerView(viewer), "The still requires an active covering stop");
+            var stopped = GameTestTimeStops.hold(helper, new ChunkPos(viewer.blockPosition()), 1, 40);
+            StandPower power = PowerClass.STAND.attachGet(viewer);
+            power.setStand(ModStands.MAGICIANS_RED.get());
+            power.setResolveLevel(power.getMaxResolveLevel());
+            helper.assertTrue(state.shouldFreezePlayerView(viewer), "An ordinary Stand at max Resolve still needs the frame");
+            for (String standId : List.of("rotp_mih:made_in_heaven", "rotp_cm:cmoon", "cmoon_rm:cmoon")) {
+                grantFixtureStand(power, ResourceLocation.parse(standId));
+                power.setResolveLevel(0);
+                helper.assertFalse(state.shouldFreezePlayerView(viewer), "The always-visible Stand lost sight: " + standId);
+                helper.assertFalse(state.canPlayerSeeAndMove(viewer).canMove(), "A sight grant changed movement: " + standId);
             }
-            helper.assertFalse(TimeStopFrozenView.isViewOnlyStand(ResourceLocation.parse("rotp_echoes:echoes_act3")),
-                    "Echoes ACT3 must not get a gravity Stand exemption");
+            power.setStand(ModStands.THE_WORLD.get());
+            power.setResolveLevel(0);
+            helper.assertFalse(power.getAbility("time_stop").isAbilityUnlocked(power),
+                    "Fixture needs The World's Time Stop to start locked");
+            helper.assertTrue(state.shouldFreezePlayerView(viewer), "Owning a Time Stop Stand does not unlock its view");
+            power.setResolveLevel(2);
+            TEST_UNLOCKS.forceUnlock(power, "time_stop");
+            helper.assertTrue(power.getResolveLevel() < power.getMaxResolveLevel()
+                            && power.getAbility("time_stop").isAbilityUnlocked(power),
+                    "Fixture needs an unlocked Time Stop below max Resolve");
+            helper.assertFalse(state.shouldFreezePlayerView(viewer), "Unlocked Time Stop must see before max Resolve");
+            power.setStand(ModStands.MAGICIANS_RED.get());
             allowView.set(true);
-            helper.assertFalse(TimeStopFrozenView.shouldFreeze(viewer, false, false),
+            helper.assertFalse(state.shouldFreezePlayerView(viewer),
                     "The server's view toggle must suppress the still-frame instruction");
+            stopped.release();
         }
         finally {
             allowView.set(previous);
@@ -57,19 +93,86 @@ public final class TimeStopFrozenViewGameTests {
         helper.succeed();
     }
 
+    @GameTest(template = "empty", batch = TIME_STOP_VIEW_BATCH)
+    public static void highestFormAndMaxResolveControlCaptureWithoutChangingMovement(GameTestHelper helper) {
+        ModConfigSpec.ConfigValue<Boolean> allowView = config("Time Stop", "frozenPlayersCanSee");
+        boolean previous = allowView.get();
+        FakePlayer viewer = viewer(helper);
+        TimeStopState state = helper.getLevel().getData(ModDataAttachmentTypes.TIME_STOP.get());
+        try {
+            allowView.set(false);
+            var stopped = GameTestTimeStops.hold(helper, new ChunkPos(viewer.blockPosition()), 1, 40);
+            StandPower power = PowerClass.STAND.attachGet(viewer);
+            grantFixtureStand(power, CONDITIONAL_FIXTURE);
+            // A mover must still get the frame when their independent sight gate is closed.
+            viewer.addEffect(new MobEffectInstance(ModStatusEffects.TIME_STOP, 40));
+            TimeStopClientAwareness.reset();
+            power.setResolveLevel(power.getMaxResolveLevel());
+            helper.assertTrue(stopped.isActive() && state.isTimeStopped(viewer),
+                    "Fixture viewer must remain covered when it can move");
+            long lowerForm = captureToken(helper, state, viewer);
+            helper.assertTrue(lowerForm > 0, "Maximum Resolve alone must not bypass the highest-form gate"
+                    + " (provider=" + TimeStopViewProviders.canSee(viewer)
+                    + ", frozenView=" + state.shouldFreezePlayerView(viewer) + ")");
+            viewer.addTag(HIGHEST_FORM);
+            power.setResolveLevel(power.getMaxResolveLevel() - 1);
+            helper.assertTrue(captureToken(helper, state, viewer) == lowerForm,
+                    "Highest form below max Resolve must keep the same capture");
+            power.setResolveLevel(power.getMaxResolveLevel());
+            helper.assertTrue(captureToken(helper, state, viewer) == 0,
+                    "Highest form at max Resolve must release the capture");
+            viewer.removeTag(HIGHEST_FORM);
+            helper.assertTrue(captureToken(helper, state, viewer) > lowerForm,
+                    "Losing the form must request a fresh capture");
+            stopped.release();
+            helper.assertTrue(captureToken(helper, state, viewer) == 0, "Ending the stop must release the capture");
+        }
+        finally {
+            allowView.set(previous);
+            viewer.discard();
+            TimeStopClientAwareness.reset();
+        }
+        helper.succeed();
+    }
+
+    private static FakePlayer viewer(GameTestHelper helper) {
+        FakePlayer player = new FakePlayer(helper.getLevel(), new GameProfile(UUID.randomUUID(), "FrozenViewPlayer"));
+        BlockPos pos = helper.absolutePos(new BlockPos(0, 2, 0));
+        player.moveTo(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5, 0, 0);
+        return player;
+    }
+
+    private static void grantFixtureStand(StandPower power, ResourceLocation id) {
+        power.setStand(new NoSummonStandType(null, new MovesetBuilder(), id));
+    }
+
+    private static long captureToken(GameTestHelper helper, TimeStopState state, FakePlayer viewer) {
+        var movement = state.canPlayerSeeAndMove(viewer);
+        var packet = new TrTimeStopPlayerStatePacket(movement.canSee(), movement.canMove(),
+                state.shouldFreezePlayerView(viewer), viewer.level().dimension());
+        TimeStopClientAwareness.apply(packet.canSee(), packet.canMove(), packet.frozenView());
+        helper.assertTrue(movement.canMove() && TimeStopClientAwareness.canMove(),
+                "The revised sight gate must leave existing movement permissions intact");
+        return TimeStopClientAwareness.frozenViewCaptureToken();
+    }
+
     @GameTest(template = "empty")
     public static void viewerPacketAndCaptureEdgesPreserveLegacyAwareness(GameTestHelper helper) {
         TrTimeStopPlayerStatePacket frozen = new TrTimeStopPlayerStatePacket(false, false, true, Level.NETHER);
         TrTimeStopPlayerStatePacket stillUnableToSee = new TrTimeStopPlayerStatePacket(false, false, false, Level.NETHER);
+        TrTimeStopPlayerStatePacket movingWithStill = new TrTimeStopPlayerStatePacket(true, true, true, Level.NETHER);
         RegistryFriendlyByteBuf wire = new RegistryFriendlyByteBuf(Unpooled.buffer(), helper.getLevel().registryAccess());
         try {
             TrTimeStopPlayerStatePacket.Handler.STREAM_CODEC.encode(wire, frozen);
             TrTimeStopPlayerStatePacket.Handler.STREAM_CODEC.encode(wire, stillUnableToSee);
+            TrTimeStopPlayerStatePacket.Handler.STREAM_CODEC.encode(wire, movingWithStill);
             helper.assertTrue(frozen.equals(TrTimeStopPlayerStatePacket.Handler.STREAM_CODEC.decode(wire)),
                     "The packet lost its target level, awareness or still-frame flag");
-            helper.assertTrue(stillUnableToSee.equals(TrTimeStopPlayerStatePacket.Handler.STREAM_CODEC.decode(wire))
-                            && !wire.isReadable(),
-                    "Clearing the view must preserve legacy awareness and fully decode the packet");
+            helper.assertTrue(stillUnableToSee.equals(TrTimeStopPlayerStatePacket.Handler.STREAM_CODEC.decode(wire)),
+                    "Clearing the view must preserve legacy awareness");
+            var moved = TrTimeStopPlayerStatePacket.Handler.STREAM_CODEC.decode(wire);
+            helper.assertTrue(moved.equals(movingWithStill) && moved.canMove() && moved.frozenView() && !wire.isReadable(),
+                    "The wire must carry the independent still and movement flags together");
 
             TimeStopClientAwareness.reset();
             TimeStopClientAwareness.apply(frozen.canSee(), frozen.canMove(), frozen.frozenView());

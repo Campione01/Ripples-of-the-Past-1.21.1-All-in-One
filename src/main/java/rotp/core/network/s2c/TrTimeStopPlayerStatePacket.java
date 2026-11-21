@@ -21,7 +21,6 @@ public record TrTimeStopPlayerStatePacket(boolean canSee, boolean canMove, boole
 
     public TrTimeStopPlayerStatePacket {
         canMove = canSee && canMove;
-        frozenView = frozenView && !canSee;
     }
 
     public static class Handler implements PacketsRegister.PacketCodecHandler<TrTimeStopPlayerStatePacket> {
