@@ -660,6 +660,69 @@ public final class FateAttackInstanceGameTests {
 		});
 	}
 
+	// EP3-12: the fallback is a real blow: a shield like Made in Heaven's cinematic one (UniverseGameEvents, incoming
+	// damage HIGH: cancelled unless it bypasses invulnerability) stops it, and then the carry is void.
+	@GameTest(template = "empty", timeoutTicks = 70, batch = BATCH + "shielded_fallback")
+	public static void aShieldThatStopsEveryBlowStopsTheFallback(GameTestHelper helper) {
+		FateAttackEvadedGameTests.Scene scene = new FateAttackEvadedGameTests.Scene(helper);
+		Zombie zombie = scene.mob(EntityType.ZOMBIE, 3.5, 2.5);
+		LedgerSession fate = scene.apply(FateAttackEvadedGameTests.injury(scene.victim, 8.0F).carriedBy(zombie.getUUID(), 30));
+		listen(scene, LivingIncomingDamageEvent.class, EventPriority.HIGH, event -> {
+			if (event.getEntity() == scene.victim
+					&& !event.getSource().is(net.minecraft.tags.DamageTypeTags.BYPASSES_INVULNERABILITY)) {
+				event.setCanceled(true);
+			}
+		});
+		scene.base.when(() -> fate.offset() >= ARMED + 31, 60, "the tick after the window's last", () -> {
+			helper.assertTrue(scene.victim.getHealth() == 20.0F && fate.summary().voided() == 1 && fate.summary().applied() == 0,
+					"the shielded fallback dealt nothing and the carry is void: " + scene.victim.getHealth() + " " + fate.summary());
+			scene.finish();
+		});
+	}
+
+	// EP3-12: a plain rewind (Bites the Dust's) is no barrier: a fate bound to its timeline goes on across it and its node
+	// happens at its moment.
+	@GameTest(template = "empty", timeoutTicks = 100, batch = BATCH + "rewind_keeps")
+	public static void aPlainRewindKeepsAFateBoundToItsTimeline(GameTestHelper helper) {
+		FateAttackEvadedGameTests.Scene scene = new FateAttackEvadedGameTests.Scene(helper);
+		Pig pig = scene.mob(EntityType.PIG, 1.5, 3.5);
+		UUID pigId = pig.getUUID();
+		var server = scene.level.getServer();
+		rotp.core.api.history.ChainSession chain = rotp.core.api.history.WorldHistory.openChain(server,
+				rotp.core.api.history.ChainRequest.of(JojoMod.resLoc("gametest_fate_rewind_keeps"), 6, 2)
+						.withRange(rotp.core.api.history.WholeWorldRequest.Range.ALL_LOADED)).session();
+		scene.base.track(chain);
+		LedgerSession bound = FateLedger.apply(server, FateLedger.settled(server, JojoMod.resLoc("gametest_rewind_bound"),
+				List.of(SettledNode.injury(pigId, 20, 3.0F, 10.0F, FateAttackEvadedGameTests.cause(), false))),
+				ApplyRequest.plain().voidingAtBarrier()).orElseThrow();
+		scene.base.afterTest(() -> bound.end(JojoMod.resLoc("gametest_over")));
+		String[] failure = new String[1];
+		helper.runAfterDelay(9, () -> {
+			helper.assertTrue(chain.landingAge() >= 6, "Fixture: the chain can rewind: " + chain.landingAge());
+			WorldHistory.runAtSafePoint(server, () -> {
+				rotp.core.api.history.RewindTransaction rewind = chain.prepareRewind(rotp.core.api.history.RewindRequest.EVERYTHING);
+				if (!rewind.run()) {
+					failure[0] = "the chain's rewind did not run: " + rewind.refusal();
+					return;
+				}
+				rotp.core.api.history.WholeWorldSession landing = chain.takeLanding();
+				if (landing != null) {
+					scene.base.track(landing);
+				}
+			});
+		});
+		helper.runAfterDelay(10, () -> {
+			helper.assertTrue(failure[0] == null, String.valueOf(failure[0]));
+			helper.assertTrue(bound.running(), "the rewind ended the fate bound to its timeline: " + bound.endCause());
+			scene.base.when(() -> bound.offset() >= 21, 40, "the node's moment", () -> {
+				LivingEntity hit = (LivingEntity) scene.level.getEntity(pigId);
+				helper.assertTrue(hit != null && hit.getHealth() == 3.0F && bound.summary().applied() == 1,
+						"its node happened at its moment: " + (hit == null ? "gone" : hit.getHealth()) + " " + bound.summary());
+				scene.finish();
+			});
+		});
+	}
+
 	// ---- fixtures
 
 	private static Pig totem(Pig pig, float health) {
