@@ -458,8 +458,8 @@ public class EntityStandType extends StandType {
 				settleStandBeforeForcedUnsummon(standEntity);
 				standPower.setSummonedStand(null);
 				standEntity.remove(Entity.RemovalReason.DISCARDED);
+				PacketDistributor.sendToPlayersTrackingEntityAndSelf(user, new TrSetStandEntityPacket(user.getId(), 0));
 			}
-			PacketDistributor.sendToPlayersTrackingEntityAndSelf(user, new TrSetStandEntityPacket(user.getId(), 0));
 		}
 		else if (user.is(ClientProxy.getClientPlayer())) {
 			StandEntity standEntity = standPower.getSummonedStandEntity();
