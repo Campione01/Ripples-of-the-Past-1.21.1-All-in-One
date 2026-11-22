@@ -42,6 +42,7 @@ public final class StandSurfaceDiagnosticSmokeTest {
 		verifyAfterimageColorPath();
 		verifySurfaceBuffersStayWithTheReplay();
 		verifyPostChainsKeepMainDepth();
+		verifyDrainReadsTheUpscaledWorldDepth();
 		StandSurfaceOverlaySmokeTest.runChecks();
 		System.out.println("Stand surface policy, blend math and source-scope checks passed; live draw validation remains required");
 	}
@@ -297,11 +298,11 @@ public final class StandSurfaceDiagnosticSmokeTest {
 		require(drain, "StandSurfaceDraw.compareBackToFront(");
 		require(drain, "int sourceFramebuffer = surfaceTargetState.drawFramebuffer();");
 		require(drain, "sourceFramebuffer == buffer.frameBufferId");
-		require(drain, "copyDepthFrom(surfaceBuffer, sourceFramebuffer,");
-		check(!drain.contains("copyDepthFrom(surfaceBuffer, buffer.frameBufferId"),
+		require(drain, "copySceneDepthFrom(surfaceBuffer, sourceFramebuffer,");
+		check(!drain.contains("DepthFrom(surfaceBuffer, buffer.frameBufferId"),
 				"another Stand's accumulated depth became the next body's scene seed");
-		check(drain.indexOf("surfaceBuffer.clear(") < drain.indexOf("copyDepthFrom(surfaceBuffer,")
-				&& drain.indexOf("copyDepthFrom(surfaceBuffer,") < drain.indexOf("draw.draw();")
+		check(drain.indexOf("surfaceBuffer.clear(") < drain.indexOf("copySceneDepthFrom(surfaceBuffer,")
+				&& drain.indexOf("copySceneDepthFrom(surfaceBuffer,") < drain.indexOf("draw.draw();")
 				&& drain.indexOf("draw.draw();") < drain.indexOf("resolveBodySurface();"),
 				"scratch clear, scene seed, body draw and resolve are out of order");
 		require(drain, "surfaceTargetState.restoreAfterLogicalMainTarget(");
@@ -465,6 +466,56 @@ public final class StandSurfaceDiagnosticSmokeTest {
 		// Run after the drain, the time stop chain has nothing queued behind it to hide.
 		String timeStop = read(root.resolve("src/main/java/rotp/core/client/shader/TimeStopPostShader.java"));
 		require(timeStop, "stage == CustomLevelRenderStages.BEFORE_SPECTATOR_SHADER");
+	}
+
+	// Under Super Resolution with an Iris pack the world is rendered into the lower-left corner of the main depth while the
+	// drain runs at display size: the drain must stretch that corner over its viewport (R773 pass 4d EP-3 under t83: King
+	// Crimson drawn over a nearer zombie). The in-pass copy (bindForWrite) already runs at the render extent and stays 1:1.
+	private static void verifyDrainReadsTheUpscaledWorldDepth() {
+		int[] none = sceneDepthExtent(1280, 720, null);
+		check(none[0] == 1280 && none[1] == 720, "without an upscaler the drain must copy its whole viewport");
+		int[] third = sceneDepthExtent(1280, 720, new int[] {426, 240});
+		check(third[0] == 426 && third[1] == 240, "the drain must read the upscaler's filled corner, not its viewport");
+		int[] inPass = sceneDepthExtent(426, 240, new int[] {426, 240});
+		check(inPass[0] == 426 && inPass[1] == 240, "a viewport already at the render extent must stay 1:1");
+		int[] larger = sceneDepthExtent(1280, 720, new int[] {2560, 1440});
+		check(larger[0] == 1280 && larger[1] == 720, "a filled extent never exceeds the drain viewport");
+
+		Path root = Path.of(System.getProperty("user.dir"));
+		String framebuffer = read(root.resolve("src/main/java/rotp/core/client/shader/StandTranslucencyFramebuffer.java"));
+		int bindStart = framebuffer.indexOf("public void bindForWrite() {");
+		int restoreStart = framebuffer.indexOf("public void restoreRenderTarget() {");
+		int drainStart = framebuffer.indexOf("private void drainBodySurfaces()");
+		int resolveStart = framebuffer.indexOf("private void resolveBodySurface()");
+		int compositeStart = framebuffer.indexOf("private void compositeToCurrentTarget() {");
+		int depthAwareStart = framebuffer.indexOf("private void drawDepthAwareComposite(");
+		check(bindStart >= 0 && restoreStart > bindStart && drainStart >= 0 && resolveStart > drainStart
+				&& compositeStart >= 0 && depthAwareStart > compositeStart, "Stand queue scopes are missing");
+		String bind = framebuffer.substring(bindStart, restoreStart);
+		String drain = framebuffer.substring(drainStart, resolveStart);
+		String composite = framebuffer.substring(compositeStart, depthAwareStart);
+		check(drain.split("copySceneDepthFrom\\(", -1).length == 3 && !drain.contains("copyDepthFrom("),
+				"both drain depth seeds must read the world through the upscaler's extent");
+		require(composite, "copySceneDepthFrom(sceneDepthBuffer, targetState.drawFramebuffer(),");
+		check(!composite.contains("copyDepthFrom("), "the composite's scene depth must read the world through the upscaler's extent");
+		check(bind.contains("copyDepthFrom(buffer, targetState.drawFramebuffer(),") && !bind.contains("copySceneDepthFrom("),
+				"the in-pass target runs at the render extent and must keep its 1:1 copy");
+		require(framebuffer, "CosmosRenderExtent.scaledOrNull(width, height)");
+		require(framebuffer, "sourceX, sourceY, sourceX + sourceWidth, sourceY + sourceHeight,");
+		require(framebuffer, "GL11.GL_DEPTH_BUFFER_BIT, GL11.GL_NEAREST);");
+	}
+
+	private static int[] sceneDepthExtent(int width, int height, int[] filledExtent) {
+		try {
+			Class<?> framebuffer = Class.forName("rotp.core.client.shader.StandTranslucencyFramebuffer",
+					false, StandSurfaceDiagnosticSmokeTest.class.getClassLoader());
+			Method method = framebuffer.getDeclaredMethod("sceneDepthExtent", int.class, int.class, int[].class);
+			method.setAccessible(true);
+			return (int[]) method.invoke(null, width, height, filledExtent);
+		}
+		catch (ReflectiveOperationException error) {
+			throw new AssertionError("the drain's scene depth extent cannot be computed", error);
+		}
 	}
 
 	private static String read(Path path) {

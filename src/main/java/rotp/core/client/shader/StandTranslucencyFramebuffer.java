@@ -6,11 +6,14 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import javax.annotation.Nullable;
+
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL30;
 
 import rotp.core.api.client.render.ClientRenderCompatibility;
 import rotp.core.api.client.render.EntityMaskPostEffect;
+import rotp.core.client.cosmos.CosmosRenderExtent;
 import rotp.core.client.shader.core.RenderTargetState;
 import rotp.core.client.shader.core.RotpShader;
 import rotp.core.core.JojoMod;
@@ -186,7 +189,7 @@ public final class StandTranslucencyFramebuffer extends RotpShader {
 				}
 				if (!preparedThisFrame) {
 					buffer.clear(Minecraft.ON_OSX);
-					copyDepthFrom(buffer, sourceFramebuffer, surfaceTargetState.viewportX(),
+					copySceneDepthFrom(buffer, sourceFramebuffer, surfaceTargetState.viewportX(),
 							surfaceTargetState.viewportY(), width, height);
 					preparedThisFrame = true;
 				}
@@ -199,7 +202,7 @@ public final class StandTranslucencyFramebuffer extends RotpShader {
 					RenderSystem.enableCull();
 					surfaceBuffer.clear(Minecraft.ON_OSX);
 					// Use the completed world depth, never another body's accumulated depth.
-					copyDepthFrom(surfaceBuffer, sourceFramebuffer, surfaceTargetState.viewportX(),
+					copySceneDepthFrom(surfaceBuffer, sourceFramebuffer, surfaceTargetState.viewportX(),
 							surfaceTargetState.viewportY(), width, height);
 					surfaceBuffer.bindWrite(true);
 					// Keep the body's depth for its overlays; a different render invocation gets a fresh scratch.
@@ -309,13 +312,38 @@ public final class StandTranslucencyFramebuffer extends RotpShader {
 
 	private void copyDepthFrom(RenderTarget target, int sourceFramebuffer,
 			int sourceX, int sourceY, int width, int height) {
+		copyDepthFrom(target, sourceFramebuffer, sourceX, sourceY, width, height, width, height);
+	}
+
+	/**
+	 * The world's depth for the drain, which runs after the level render on the display-size main target. An upscaler
+	 * (Super Resolution under an Iris pack) renders the world into the lower-left corner of that target's depth, the rest
+	 * left at the clear depth: a 1:1 copy let every queued Stand surface pass in front of what stands before it.
+	 */
+	private void copySceneDepthFrom(RenderTarget target, int sourceFramebuffer,
+			int sourceX, int sourceY, int width, int height) {
+		int[] source = sceneDepthExtent(width, height, CosmosRenderExtent.scaledOrNull(width, height));
+		copyDepthFrom(target, sourceFramebuffer, sourceX, sourceY, source[0], source[1], width, height);
+	}
+
+	/** The width and height of the drain viewport that hold the world, given the upscaler's filled extent if any. */
+	static int[] sceneDepthExtent(int width, int height, @Nullable int[] filledExtent) {
+		if (filledExtent == null) {
+			return new int[] {width, height};
+		}
+		return new int[] {Math.clamp(filledExtent[0], 1, width), Math.clamp(filledExtent[1], 1, height)};
+	}
+
+	private void copyDepthFrom(RenderTarget target, int sourceFramebuffer,
+			int sourceX, int sourceY, int sourceWidth, int sourceHeight, int width, int height) {
 		int previousDrawFramebuffer = GL11.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
 		int previousReadFramebuffer = GL11.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING);
 		try {
 			GlStateManager._glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, sourceFramebuffer);
 			GlStateManager._glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, target.frameBufferId);
+			// Depth only scales with NEAREST; a smaller source is stretched over the viewport.
 			GL30.glBlitFramebuffer(
-					sourceX, sourceY, sourceX + width, sourceY + height,
+					sourceX, sourceY, sourceX + sourceWidth, sourceY + sourceHeight,
 					0, 0, width, height,
 					GL11.GL_DEPTH_BUFFER_BIT, GL11.GL_NEAREST);
 		}
@@ -366,7 +394,7 @@ public final class StandTranslucencyFramebuffer extends RotpShader {
 			int width = Math.max(1, targetState.viewportWidth());
 			int height = Math.max(1, targetState.viewportHeight());
 			ensureSize(sceneDepthBuffer, width, height);
-			copyDepthFrom(sceneDepthBuffer, targetState.drawFramebuffer(),
+			copySceneDepthFrom(sceneDepthBuffer, targetState.drawFramebuffer(),
 					targetState.viewportX(), targetState.viewportY(), width, height);
 			targetState.restore();
 			targetState.capture();
