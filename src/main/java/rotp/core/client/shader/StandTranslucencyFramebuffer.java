@@ -35,11 +35,18 @@ import net.neoforged.neoforge.client.event.RegisterShadersEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 
 public final class StandTranslucencyFramebuffer extends RotpShader {
+	/** Share of a Stand left visible behind translucent terrain under an Iris pack, where the pack's water cannot be redrawn over it. */
+	static final float IRIS_TRANSLUCENT_COVER = 0.5F;
+	/** Coverage from which a Stand writes its depth into the main target, as vanilla's translucent entities discard below 0.1. */
+	static final float MAIN_DEPTH_WRITE_ALPHA = 0.1F;
+
 	private final RenderTarget buffer;
 	private final RenderTarget sceneDepthBuffer;
 	private final RenderTargetState targetState = new RenderTargetState();
 	private final RenderTargetState surfaceTargetState = new RenderTargetState();
 	private RenderTarget surfaceBuffer;
+	private RenderTarget translucentDepthBuffer;
+	private RenderTarget opaqueDepthSnapshot;
 	private ShaderInstance compositeShader;
 	private ShaderInstance surfaceResolveShader;
 	private final List<StandSurfaceDraw> pendingSurfaces = new ArrayList<>();
@@ -47,6 +54,7 @@ public final class StandTranslucencyFramebuffer extends RotpShader {
 	private boolean usedThisFrame;
 	private boolean restoreIrisWorldTarget;
 	private boolean acceptingSurfaceDraws;
+	private boolean opaqueDepthCaptured;
 
 	public StandTranslucencyFramebuffer(Minecraft minecraft) {
 		buffer = createMainTargetBuffer(minecraft);
@@ -80,6 +88,15 @@ public final class StandTranslucencyFramebuffer extends RotpShader {
 			surfaceBuffer.destroyBuffers();
 			surfaceBuffer = null;
 		}
+		if (translucentDepthBuffer != null) {
+			translucentDepthBuffer.destroyBuffers();
+			translucentDepthBuffer = null;
+		}
+		if (opaqueDepthSnapshot != null) {
+			opaqueDepthSnapshot.destroyBuffers();
+			opaqueDepthSnapshot = null;
+		}
+		opaqueDepthCaptured = false;
 	}
 
 	public void beginFrame() {
@@ -88,6 +105,43 @@ public final class StandTranslucencyFramebuffer extends RotpShader {
 		preparedThisFrame = false;
 		usedThisFrame = false;
 		restoreIrisWorldTarget = false;
+		opaqueDepthCaptured = false;
+	}
+
+	/**
+	 * Called just before the level's translucent terrain. Without a shader pack the queued Stands join the world here, as
+	 * vanilla's entities do: water, stained glass and ice are then drawn over them and blended, while opaque blocks and nearer
+	 * entities already in the depth hide them. Fabulous keeps translucent entities in its item-entity layer and sorts that layer
+	 * against translucent terrain, so the Stands go there. An Iris pack owns its world targets: the Stands stay composited after
+	 * its final image, and only the depth from before translucent terrain is kept to tell what lies behind it.
+	 */
+	public void beforeTranslucentTerrain() {
+		if (!usedThisFrame || compositeShader == null || EntityMaskPostEffect.isCapturePass()) {
+			return;
+		}
+		Minecraft minecraft = Minecraft.getInstance();
+		if (ClientRenderCompatibility.snapshot().irisShaderPackInUse()) {
+			captureOpaqueDepth(minecraft.getMainRenderTarget());
+			return;
+		}
+		RenderTarget fabulousEntityLayer = minecraft.levelRenderer.getItemEntityTarget();
+		compositeAndReset(fabulousEntityLayer != null ? fabulousEntityLayer : minecraft.getMainRenderTarget());
+	}
+
+	private void captureOpaqueDepth(RenderTarget main) {
+		if (!main.useDepth || main.width <= 0 || main.height <= 0) {
+			return;
+		}
+		if (opaqueDepthSnapshot == null) {
+			opaqueDepthSnapshot = createMainTargetBuffer(Minecraft.getInstance());
+		}
+		ensureSize(opaqueDepthSnapshot, main.width, main.height);
+		// A depth blit needs the same format on both sides: with a stencil the main target's depth is combined with it.
+		if (main.isStencilEnabled() && !opaqueDepthSnapshot.isStencilEnabled()) {
+			opaqueDepthSnapshot.enableStencil();
+		}
+		copyDepthFrom(opaqueDepthSnapshot, main.frameBufferId, 0, 0, main.width, main.height);
+		opaqueDepthCaptured = true;
 	}
 
 	public void bindForWrite() {
@@ -148,7 +202,11 @@ public final class StandTranslucencyFramebuffer extends RotpShader {
 		}
 	}
 
-	private void drainBodySurfaces() {
+	/**
+	 * @param earlyWorld the main target when the Stands join the world before translucent terrain, where the bound target is
+	 *        not the world's (Fabulous has just bound the default framebuffer); null for the late drain
+	 */
+	private void drainBodySurfaces(@Nullable RenderTarget earlyWorld) {
 		if (pendingSurfaces.isEmpty()) {
 			return;
 		}
@@ -170,13 +228,15 @@ public final class StandTranslucencyFramebuffer extends RotpShader {
 			RenderSystem.backupGlState(glState);
 			surfaceTargetState.capture();
 			try {
-				int sourceFramebuffer = surfaceTargetState.drawFramebuffer();
-				if (sourceFramebuffer == buffer.frameBufferId
-						|| (surfaceBuffer != null && sourceFramebuffer == surfaceBuffer.frameBufferId)) {
+				int drawFramebuffer = surfaceTargetState.drawFramebuffer();
+				if (drawFramebuffer == buffer.frameBufferId
+						|| (surfaceBuffer != null && drawFramebuffer == surfaceBuffer.frameBufferId)) {
 					throw new IllegalStateException("Stand surface capture requires a world draw target");
 				}
-				int width = Math.max(1, surfaceTargetState.viewportWidth());
-				int height = Math.max(1, surfaceTargetState.viewportHeight());
+				DepthSource world = worldDepth(earlyWorld, surfaceTargetState);
+				int sourceFramebuffer = world.framebuffer();
+				int width = world.width();
+				int height = world.height();
 				RenderSystem.disableScissor();
 				RenderSystem.colorMask(true, true, true, true);
 				RenderSystem.depthMask(true);
@@ -189,8 +249,7 @@ public final class StandTranslucencyFramebuffer extends RotpShader {
 				}
 				if (!preparedThisFrame) {
 					buffer.clear(Minecraft.ON_OSX);
-					copySceneDepthFrom(buffer, sourceFramebuffer, surfaceTargetState.viewportX(),
-							surfaceTargetState.viewportY(), width, height);
+					copySceneDepthFrom(buffer, sourceFramebuffer, world.x(), world.y(), width, height);
 					preparedThisFrame = true;
 				}
 				for (List<StandSurfaceDraw> group : groups) {
@@ -202,8 +261,7 @@ public final class StandTranslucencyFramebuffer extends RotpShader {
 					RenderSystem.enableCull();
 					surfaceBuffer.clear(Minecraft.ON_OSX);
 					// Use the completed world depth, never another body's accumulated depth.
-					copySceneDepthFrom(surfaceBuffer, sourceFramebuffer, surfaceTargetState.viewportX(),
-							surfaceTargetState.viewportY(), width, height);
+					copySceneDepthFrom(surfaceBuffer, sourceFramebuffer, world.x(), world.y(), width, height);
 					surfaceBuffer.bindWrite(true);
 					// Keep the body's depth for its overlays; a different render invocation gets a fresh scratch.
 					for (StandSurfaceDraw draw : group) {
@@ -362,7 +420,7 @@ public final class StandTranslucencyFramebuffer extends RotpShader {
 
 	public void compositeIfPending() {
 		if (usedThisFrame) {
-			compositeAndReset();
+			compositeAndReset(null);
 		}
 	}
 
@@ -375,10 +433,12 @@ public final class StandTranslucencyFramebuffer extends RotpShader {
 		}
 	}
 
-	private void compositeAndReset() {
+	/** @param earlyTarget where the Stands join the world before translucent terrain; null for the late composite */
+	private void compositeAndReset(@Nullable RenderTarget earlyTarget) {
 		try {
-			drainBodySurfaces();
-			compositeToCurrentTarget();
+			RenderTarget earlyWorld = earlyTarget != null ? Minecraft.getInstance().getMainRenderTarget() : null;
+			drainBodySurfaces(earlyWorld);
+			compositeToTarget(earlyWorld, earlyTarget);
 		}
 		finally {
 			preparedThisFrame = false;
@@ -386,18 +446,42 @@ public final class StandTranslucencyFramebuffer extends RotpShader {
 		}
 	}
 
-	private void compositeToCurrentTarget() {
+	/** Where the drain reads the world's depth, and over which viewport. */
+	private record DepthSource(int framebuffer, int x, int y, int width, int height) {}
+
+	private DepthSource worldDepth(@Nullable RenderTarget earlyWorld, RenderTargetState current) {
+		if (earlyWorld != null) {
+			return new DepthSource(earlyWorld.frameBufferId, 0, 0, Math.max(1, earlyWorld.width), Math.max(1, earlyWorld.height));
+		}
+		// Under an Iris pack the live depth holds translucent terrain: a Stand behind water is tested against the depth from before it.
+		int framebuffer = opaqueDepthCaptured ? opaqueDepthSnapshot.frameBufferId : current.drawFramebuffer();
+		return new DepthSource(framebuffer, current.viewportX(), current.viewportY(),
+				Math.max(1, current.viewportWidth()), Math.max(1, current.viewportHeight()));
+	}
+
+	private void compositeToTarget(@Nullable RenderTarget earlyWorld, @Nullable RenderTarget earlyTarget) {
 		targetState.capture();
 		GlStateBackup glState = new GlStateBackup();
 		RenderSystem.backupGlState(glState);
 		try {
-			int width = Math.max(1, targetState.viewportWidth());
-			int height = Math.max(1, targetState.viewportHeight());
+			DepthSource world = worldDepth(earlyWorld, targetState);
+			int width = world.width();
+			int height = world.height();
 			ensureSize(sceneDepthBuffer, width, height);
-			copySceneDepthFrom(sceneDepthBuffer, targetState.drawFramebuffer(),
-					targetState.viewportX(), targetState.viewportY(), width, height);
+			copySceneDepthFrom(sceneDepthBuffer, world.framebuffer(), world.x(), world.y(), width, height);
+			boolean behindTranslucent = earlyWorld == null && opaqueDepthCaptured;
+			if (behindTranslucent) {
+				if (translucentDepthBuffer == null) {
+					translucentDepthBuffer = createMainTargetBuffer(Minecraft.getInstance());
+				}
+				ensureSize(translucentDepthBuffer, width, height);
+				copySceneDepthFrom(translucentDepthBuffer, targetState.drawFramebuffer(), world.x(), world.y(), width, height);
+			}
 			targetState.restore();
 			targetState.capture();
+			if (earlyTarget != null) {
+				earlyTarget.bindWrite(true);
+			}
 
 			RenderSystem.enableBlend();
 			RenderSystem.blendFuncSeparate(
@@ -405,7 +489,13 @@ public final class StandTranslucencyFramebuffer extends RotpShader {
 					com.mojang.blaze3d.platform.GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA,
 					com.mojang.blaze3d.platform.GlStateManager.SourceFactor.ONE,
 					com.mojang.blaze3d.platform.GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA);
-			drawDepthAwareComposite(width, height);
+			if (earlyTarget == null) {
+				drawDepthAwareComposite(CompositePass.late(behindTranslucent ? translucentDepthBuffer : sceneDepthBuffer,
+						behindTranslucent ? IRIS_TRANSLUCENT_COVER : 1.0F));
+			}
+			else {
+				drawDepthAwareComposite(CompositePass.early(earlyTarget != earlyWorld));
+			}
 		}
 		finally {
 			targetState.restore();
@@ -413,18 +503,50 @@ public final class StandTranslucencyFramebuffer extends RotpShader {
 		}
 	}
 
-	private void drawDepthAwareComposite(int width, int height) {
+	/**
+	 * One composite of the Stand layer. Late: over the finished image, no depth written. Early: into the world before translucent
+	 * terrain, writing the Stand's depth so that terrain behind it is not drawn over it; Fabulous's item-entity layer keeps the
+	 * depth of every covered texel, which its transparency pass sorts against translucent terrain, and all four channels, which
+	 * that pass reads as premultiplied coverage.
+	 */
+	record CompositePass(boolean early, boolean entityLayer, @Nullable RenderTarget translucentDepth, float translucentCover) {
+		static CompositePass late(RenderTarget translucentDepth, float translucentCover) {
+			return new CompositePass(false, false, translucentDepth, translucentCover);
+		}
+
+		static CompositePass early(boolean entityLayer) {
+			return new CompositePass(true, entityLayer, null, 1.0F);
+		}
+
+		float depthWriteAlpha() {
+			return entityLayer ? 0.0F : MAIN_DEPTH_WRITE_ALPHA;
+		}
+	}
+
+	private void drawDepthAwareComposite(CompositePass pass) {
 		if (compositeShader == null) {
 			return;
 		}
 
-		RenderSystem.colorMask(true, true, true, false);
-		RenderSystem.disableDepthTest();
-		RenderSystem.depthMask(false);
+		RenderSystem.colorMask(true, true, true, pass.entityLayer());
+		if (pass.early()) {
+			// The shader has already tested the world's depth; the item-entity layer also keeps its own nearer translucent entities.
+			RenderSystem.enableDepthTest();
+			RenderSystem.depthFunc(pass.entityLayer() ? GL11.GL_LEQUAL : GL11.GL_ALWAYS);
+			RenderSystem.depthMask(true);
+		}
+		else {
+			RenderSystem.disableDepthTest();
+			RenderSystem.depthMask(false);
+		}
 		try {
 			compositeShader.setSampler("StandColorSampler", buffer.getColorTextureId());
 			compositeShader.setSampler("StandDepthSampler", buffer.getDepthTextureId());
 			compositeShader.setSampler("SceneDepthSampler", sceneDepthBuffer.getDepthTextureId());
+			compositeShader.setSampler("TranslucentDepthSampler", (pass.translucentDepth() != null
+					? pass.translucentDepth() : sceneDepthBuffer).getDepthTextureId());
+			compositeShader.safeGetUniform("TranslucentCover").set(pass.translucentCover());
+			compositeShader.safeGetUniform("DepthWriteAlpha").set(pass.depthWriteAlpha());
 			compositeShader.apply();
 
 			BufferBuilder builder = RenderSystem.renderThreadTesselator().begin(

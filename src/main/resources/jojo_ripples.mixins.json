@@ -245,6 +245,7 @@
     "client.standskin.SoundInstanceMixin",
     "client.standshader.AddRenderStageLevelRendererMixin",
     "client.standshader.StandTranslucencyGameRendererMixin",
+    "client.standshader.StandTranslucencyLevelRendererMixin",
     "client.aim.GameRendererMixin",
     "client.aim.HitboxRenderingMixin",
     "client.standshader.MinecraftMixin",

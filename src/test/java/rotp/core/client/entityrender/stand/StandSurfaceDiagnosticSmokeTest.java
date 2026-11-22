@@ -43,6 +43,7 @@ public final class StandSurfaceDiagnosticSmokeTest {
 		verifySurfaceBuffersStayWithTheReplay();
 		verifyPostChainsKeepMainDepth();
 		verifyDrainReadsTheUpscaledWorldDepth();
+		verifyStandsJoinTheWorldBeforeTranslucentTerrain();
 		StandSurfaceOverlaySmokeTest.runChecks();
 		System.out.println("Stand surface policy, blend math and source-scope checks passed; live draw validation remains required");
 	}
@@ -281,7 +282,7 @@ public final class StandSurfaceDiagnosticSmokeTest {
 		String framebuffer = read(root.resolve(
 				"src/main/java/rotp/core/client/shader/StandTranslucencyFramebuffer.java"));
 		int captureStart = framebuffer.indexOf("public void drawBodySurface(");
-		int drainStart = framebuffer.indexOf("private void drainBodySurfaces()");
+		int drainStart = framebuffer.indexOf("private void drainBodySurfaces(");
 		int resolveStart = framebuffer.indexOf("private void resolveBodySurface()");
 		int quadStart = framebuffer.indexOf("private void drawSurfaceQuad()");
 		check(captureStart >= 0 && drainStart > captureStart && resolveStart > drainStart && quadStart > resolveStart,
@@ -296,8 +297,10 @@ public final class StandSurfaceDiagnosticSmokeTest {
 		check(!capture.contains("resolveBodySurface();") && !capture.contains("copyDepthFrom("),
 				"arrival-time draws must not resolve before ordering and final scene depth");
 		require(drain, "StandSurfaceDraw.compareBackToFront(");
-		require(drain, "int sourceFramebuffer = surfaceTargetState.drawFramebuffer();");
-		require(drain, "sourceFramebuffer == buffer.frameBufferId");
+		require(drain, "int drawFramebuffer = surfaceTargetState.drawFramebuffer();");
+		require(drain, "drawFramebuffer == buffer.frameBufferId");
+		require(drain, "DepthSource world = worldDepth(earlyWorld, surfaceTargetState);");
+		require(drain, "int sourceFramebuffer = world.framebuffer();");
 		require(drain, "copySceneDepthFrom(surfaceBuffer, sourceFramebuffer,");
 		check(!drain.contains("DepthFrom(surfaceBuffer, buffer.frameBufferId"),
 				"another Stand's accumulated depth became the next body's scene seed");
@@ -485,10 +488,10 @@ public final class StandSurfaceDiagnosticSmokeTest {
 		String framebuffer = read(root.resolve("src/main/java/rotp/core/client/shader/StandTranslucencyFramebuffer.java"));
 		int bindStart = framebuffer.indexOf("public void bindForWrite() {");
 		int restoreStart = framebuffer.indexOf("public void restoreRenderTarget() {");
-		int drainStart = framebuffer.indexOf("private void drainBodySurfaces()");
+		int drainStart = framebuffer.indexOf("private void drainBodySurfaces(");
 		int resolveStart = framebuffer.indexOf("private void resolveBodySurface()");
-		int compositeStart = framebuffer.indexOf("private void compositeToCurrentTarget() {");
-		int depthAwareStart = framebuffer.indexOf("private void drawDepthAwareComposite(");
+		int compositeStart = framebuffer.indexOf("private void compositeToTarget(");
+		int depthAwareStart = framebuffer.indexOf("record CompositePass(");
 		check(bindStart >= 0 && restoreStart > bindStart && drainStart >= 0 && resolveStart > drainStart
 				&& compositeStart >= 0 && depthAwareStart > compositeStart, "Stand queue scopes are missing");
 		String bind = framebuffer.substring(bindStart, restoreStart);
@@ -496,7 +499,8 @@ public final class StandSurfaceDiagnosticSmokeTest {
 		String composite = framebuffer.substring(compositeStart, depthAwareStart);
 		check(drain.split("copySceneDepthFrom\\(", -1).length == 3 && !drain.contains("copyDepthFrom("),
 				"both drain depth seeds must read the world through the upscaler's extent");
-		require(composite, "copySceneDepthFrom(sceneDepthBuffer, targetState.drawFramebuffer(),");
+		require(composite, "copySceneDepthFrom(sceneDepthBuffer, world.framebuffer(),");
+		require(composite, "copySceneDepthFrom(translucentDepthBuffer, targetState.drawFramebuffer(),");
 		check(!composite.contains("copyDepthFrom("), "the composite's scene depth must read the world through the upscaler's extent");
 		check(bind.contains("copyDepthFrom(buffer, targetState.drawFramebuffer(),") && !bind.contains("copySceneDepthFrom("),
 				"the in-pass target runs at the render extent and must keep its 1:1 copy");
@@ -515,6 +519,74 @@ public final class StandSurfaceDiagnosticSmokeTest {
 		}
 		catch (ReflectiveOperationException error) {
 			throw new AssertionError("the drain's scene depth extent cannot be computed", error);
+		}
+	}
+
+	// 1.16 drew Stands as ordinary entities, so water, stained glass and ice in front of one were drawn over it. Composited after
+	// the level, a Stand behind translucent terrain vanished (R773 stand-depth item 2). Without a pack the queue now joins the
+	// world right before translucent terrain; under an Iris pack the late composite tests the depth from before it.
+	private static void verifyStandsJoinTheWorldBeforeTranslucentTerrain() {
+		Path root = Path.of(System.getProperty("user.dir"));
+		String hook = read(root.resolve(
+				"src/main/java/rotp/core/mixin/client/standshader/StandTranslucencyLevelRendererMixin.java"));
+		require(hook, "@WrapOperation(method = \"renderLevel\"");
+		require(hook, "target = \"Lnet/minecraft/client/renderer/LevelRenderer;renderSectionLayer(Lnet/minecraft/client/renderer/RenderType;DDDLorg/joml/Matrix4f;Lorg/joml/Matrix4f;)V\"");
+		require(hook, "if (renderType == RenderType.translucent()) {");
+		check(hook.indexOf("beforeTranslucentTerrain();") >= 0
+				&& hook.indexOf("beforeTranslucentTerrain();") < hook.indexOf("original.call("),
+				"the Stands must join the world before the translucent terrain is drawn");
+		require(read(root.resolve("src/main/resources/jojo_ripples.mixins.json")),
+				"\"client.standshader.StandTranslucencyLevelRendererMixin\"");
+
+		String framebuffer = read(root.resolve("src/main/java/rotp/core/client/shader/StandTranslucencyFramebuffer.java"));
+		int beforeStart = framebuffer.indexOf("public void beforeTranslucentTerrain() {");
+		int captureStart = framebuffer.indexOf("private void captureOpaqueDepth(");
+		check(beforeStart >= 0 && captureStart > beforeStart, "the translucent-terrain hook is missing");
+		String before = framebuffer.substring(beforeStart, captureStart);
+		int irisBranch = before.indexOf("irisShaderPackInUse()");
+		check(irisBranch >= 0 && before.indexOf("captureOpaqueDepth(", irisBranch) < before.indexOf("return;", irisBranch)
+				&& before.indexOf("return;", irisBranch) < before.indexOf("compositeAndReset("),
+				"under an Iris pack only the opaque depth is kept: raw colour cannot enter the pack's world targets");
+		require(before, "minecraft.levelRenderer.getItemEntityTarget()");
+		require(before, "compositeAndReset(fabulousEntityLayer != null ? fabulousEntityLayer : minecraft.getMainRenderTarget());");
+		require(framebuffer, "int framebuffer = opaqueDepthCaptured ? opaqueDepthSnapshot.frameBufferId : current.drawFramebuffer();");
+		require(framebuffer, "RenderSystem.depthFunc(pass.entityLayer() ? GL11.GL_LEQUAL : GL11.GL_ALWAYS);");
+		require(framebuffer, "RenderSystem.colorMask(true, true, true, pass.entityLayer());");
+		int frameStart = framebuffer.indexOf("public void beginFrame() {");
+		check(frameStart >= 0 && frameStart < beforeStart
+				&& framebuffer.substring(frameStart, beforeStart).contains("opaqueDepthCaptured = false;"),
+				"a snapshot must not outlive its frame");
+
+		check(compositePass("early", true, "depthWriteAlpha") == 0.0F,
+				"in Fabulous's item-entity layer every covered texel must carry its depth for the transparency sort");
+		check(compositePass("early", false, "depthWriteAlpha") == 0.1F,
+				"in the main target a Stand writes depth from vanilla's translucent-entity cutoff");
+		check(compositePass("early", false, "translucentCover") == 1.0F, "the early composite must not fade the Stand");
+
+		String shader = read(root.resolve("src/main/resources/assets/jojo_ripples/shaders/core/stand_translucency_composite.fsh"));
+		require(shader, "if (standColor.a <= 0.0 || standDepth > sceneDepth + 0.000001) {");
+		require(shader, "if (standDepth > texture(TranslucentDepthSampler, texCoord).r + 0.000001) {");
+		require(shader, "standColor *= TranslucentCover;");
+		require(shader, "gl_FragDepth = standColor.a >= DepthWriteAlpha ? standDepth : sceneDepth;");
+		String program = read(root.resolve("src/main/resources/assets/jojo_ripples/shaders/core/stand_translucency_composite.json"));
+		require(program, "{ \"name\": \"TranslucentDepthSampler\" }");
+		require(program, "{ \"name\": \"TranslucentCover\", \"type\": \"float\", \"count\": 1, \"values\": [ 1.0 ] }");
+		require(program, "{ \"name\": \"DepthWriteAlpha\", \"type\": \"float\", \"count\": 1, \"values\": [ 0.1 ] }");
+	}
+
+	private static float compositePass(String factory, boolean entityLayer, String accessor) {
+		try {
+			Class<?> pass = Class.forName("rotp.core.client.shader.StandTranslucencyFramebuffer$CompositePass",
+					false, StandSurfaceDiagnosticSmokeTest.class.getClassLoader());
+			Method create = pass.getDeclaredMethod(factory, boolean.class);
+			create.setAccessible(true);
+			Object instance = create.invoke(null, entityLayer);
+			Method read = pass.getDeclaredMethod(accessor);
+			read.setAccessible(true);
+			return (float) read.invoke(instance);
+		}
+		catch (ReflectiveOperationException error) {
+			throw new AssertionError("the Stand composite pass cannot be read", error);
 		}
 	}
 
