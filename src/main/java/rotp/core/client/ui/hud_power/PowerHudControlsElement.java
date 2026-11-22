@@ -921,7 +921,7 @@ public class PowerHudControlsElement extends HudElement {
 			return;
 		}
 		TemporalSuspension.Snapshot snapshot = temporal.snapshot();
-		if (snapshot.phase() == TemporalSuspension.Phase.OPENING) {
+		if (snapshot.isOpeningLocked(temporal.action())) {
 			float share = TemporalSlotProgress.openerShare(temporal.openingProgress(partialTick), snapshot.openerTotalTicks());
 			int iconX = Mth.floor(x + 3.0F);
 			int iconY = Mth.floor(y + 3.0F);

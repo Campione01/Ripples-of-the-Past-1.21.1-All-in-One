@@ -393,6 +393,12 @@ public class Ability {
 	public boolean isAbilityAvailable(Power<?> context) {
 		return isAbilityUnlocked(context);
 	}
+
+	/** Keeps a hotbar slot selectable when this Variation is available and its base is absent or unavailable. */
+	@ApiStatus.OverrideOnly
+	public boolean canSelectHotbarSlotAsVariation() {
+		return false;
+	}
 	
 	public boolean isAbilityUnlocked(Power<?> context) {
 		return getUnlockConditionCheck(context).isPositive();

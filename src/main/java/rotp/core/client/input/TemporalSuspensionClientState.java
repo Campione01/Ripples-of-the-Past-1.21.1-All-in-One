@@ -141,7 +141,7 @@ public final class TemporalSuspensionClientState {
 		}
 
 		public boolean canPress() {
-			return modifierAllowsPress && snapshot.phase() != Phase.OPENING
+			return modifierAllowsPress && !snapshot.isOpeningLocked(action)
 					&& (snapshot.phase() != Phase.SUSPENDED || holdRemaining(0) > 0);
 		}
 

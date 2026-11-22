@@ -25,13 +25,15 @@ public final class TemporalSuspensionSmokeTest {
 		expect(opening.phase() == Phase.OPENING && opening.openerTotalTicks() == 7
 				&& opening.openerTicksRemaining() == 1 && opening.serverGameTick() == 46,
 				"D01 opening runs for the configured server ticks");
-		expect(opening.normalAction() == Action.TEMP_CANCEL && !session.canSuspend(46)
-				&& !session.suspend(46, 6, 80), "D01 locked Temporary Cancel cannot end a stop");
+		expect(opening.normalAction() == Action.FINAL_CANCEL && !opening.isOpeningLocked(opening.normalAction())
+				&& opening.variationAction() == Action.TEMP_CANCEL && opening.isOpeningLocked(opening.variationAction())
+				&& !session.canSuspend(46) && !session.suspend(46, 6, 80),
+				"The opener locks Variation's Temporary Cancel while the original Cancel stays available");
 		expect(opening.revision() == session.snapshot(46, 80).revision(), "Rejected input leaves the revision alone");
 		Snapshot active = session.snapshot(47, 79);
-		expect(active.phase() == Phase.ACTIVE && active.normalAction() == Action.TEMP_CANCEL
-				&& active.variationAction() != Action.FINAL_CANCEL && session.canSuspend(47),
-				"D01/D02 the opener unlocks Temp Cancel, and active Variation keeps its native meaning");
+		expect(active.phase() == Phase.ACTIVE && active.normalAction() == Action.FINAL_CANCEL
+				&& active.variationAction() == Action.TEMP_CANCEL && session.canSuspend(47),
+				"The opener unlocks Temporary Cancel on Variation");
 		expect(session.suspend(47, 7, 79), "D03 first fresh Temporary Cancel is admitted");
 		Snapshot held = session.snapshot(47, 0);
 		expect(held.normalAction() == Action.SWIFT && held.variationAction() == Action.FINAL_CANCEL,
@@ -61,7 +63,8 @@ public final class TemporalSuspensionSmokeTest {
 		expect(swift.phase() == Phase.ACTIVE && swift.activeDurationTicksRemaining() == 75
 				&& swift.segmentOrdinal() == first.segmentOrdinal() + 1 && swift.revision() > first.revision()
 				&& swift.sessionId() == first.sessionId() && swift.openerTicksRemaining() == 0
-				&& swift.normalAction() == Action.TEMP_CANCEL && swift.suspensionsUsed() == 1,
+				&& swift.normalAction() == Action.FINAL_CANCEL && swift.variationAction() == Action.TEMP_CANCEL
+				&& swift.suspensionsUsed() == 1,
 				"Swift keeps the session and budget, advances the segment, and skips the opener");
 		expect(session.suspend(117, 22, 53), "The second suspension is accepted");
 		Snapshot second = session.snapshot(117, 0);
@@ -70,7 +73,8 @@ public final class TemporalSuspensionSmokeTest {
 				"The second custom window and surcharge apply without resetting prior segment use");
 		expect(session.resume(128), "The final valid tick of the second hold still allows Swift");
 		Snapshot exhausted = session.snapshot(128, 53);
-		expect(exhausted.normalAction() == Action.FINAL_CANCEL && !session.canSuspend(128)
+		expect(exhausted.normalAction() == Action.FINAL_CANCEL && exhausted.variationAction() == Action.FINAL_CANCEL
+				&& !session.canSuspend(128)
 				&& !session.suspend(128, 0, 53), "After the limit the only action is original Cancel");
 		expect(session.beginEnding() && session.phase(128) == Phase.ENDING && !session.canResume(128),
 				"Original Cancel can enter its ending tail exactly once");
