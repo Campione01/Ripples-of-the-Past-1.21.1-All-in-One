@@ -418,7 +418,7 @@ tasks.register('clientCursorIsolationSmokeTest', JavaExec) {
 
 tasks.register('standSurfaceDiagnosticSmokeTest', JavaExec) {
     group = 'verification'
-    description = 'Checks the default-off surface-capture diagnostic and blend counterexample.'
+    description = 'Checks the surface-capture policy, blend math, and that Stand surface geometry stays with its replay.'
     dependsOn tasks.named('testClasses')
     classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
     mainClass = 'rotp.core.client.entityrender.stand.StandSurfaceDiagnosticSmokeTest'
@@ -790,6 +790,7 @@ tasks.named('check').configure {
     dependsOn tasks.named('misshapenControlsSmokeTest') // lane MISHEAL (R772.1)
     dependsOn tasks.named('guiDepthHeadroomSmokeTest')
     dependsOn tasks.named('guiDepthRuleSmokeTest')
+    dependsOn tasks.named('standSurfaceDiagnosticSmokeTest')
 }
 
 // IDEA no longer automatically downloads sources/javadoc jars for dependencies, so we need to explicitly enable the behavior.

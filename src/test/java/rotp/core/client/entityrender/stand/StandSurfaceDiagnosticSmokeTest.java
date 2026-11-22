@@ -1,6 +1,8 @@
 package rotp.core.client.entityrender.stand;
 
 import java.io.IOException;
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -10,7 +12,9 @@ import java.util.List;
 import rotp.core.client.rendertype.ModRenderTypes;
 import rotp.core.client.rendertype.BarrageVertexConsumer;
 import rotp.core.client.rendertype.StandSurfaceOverlaySmokeTest;
+import rotp.core.client.rendertype.SurfaceVertexConsumer;
 import rotp.core.client.shader.StandSurfaceDraw;
+import rotp.core.client.util.functions.RGBUtil;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.blaze3d.vertex.MeshData;
@@ -35,6 +39,8 @@ public final class StandSurfaceDiagnosticSmokeTest {
 		verifyIndependentSurfaceMerge();
 		verifySubmissionIndependentOrder();
 		verifyScratchScopeContract();
+		verifyAfterimageColorPath();
+		verifySurfaceBuffersStayWithTheReplay();
 		StandSurfaceOverlaySmokeTest.runChecks();
 		System.out.println("Stand surface policy, blend math and source-scope checks passed; live draw validation remains required");
 	}
@@ -346,6 +352,90 @@ public final class StandSurfaceDiagnosticSmokeTest {
 		require(shader, "if (surfaceColor.a <= 0.0)");
 		require(shader, "fragColor = surfaceColor;");
 		require(shader, "gl_FragDepth = texture(SurfaceDepthSampler, texCoord).r;");
+	}
+
+	// An own Stand at 20 percent transparency: the swing's 0.75 must scale alpha only.
+	private static void verifyAfterimageColorPath() {
+		int bodyColor = 0xCCAABBDD;
+		int swingColor = RGBUtil.scaleAlpha(bodyColor, 0.75F);
+		check((swingColor & 0x00FFFFFF) == (bodyColor & 0x00FFFFFF), "an afterimage lost its RGB: " + Integer.toHexString(swingColor));
+		check(swingColor >>> 24 == 153, "an afterimage's alpha was not scaled: " + Integer.toHexString(swingColor));
+	}
+
+	// Accelerated Rendering draws a builder it recognises with the type's state shards alone: black, and never replayed.
+	private static void verifySurfaceBuffersStayWithTheReplay() {
+		for (Method method : VertexConsumer.class.getMethods()) {
+			if (Modifier.isStatic(method.getModifiers())) {
+				continue;
+			}
+			try {
+				check(SurfaceVertexConsumer.class.getMethod(method.getName(), method.getParameterTypes()).getDeclaringClass()
+						== SurfaceVertexConsumer.class, "the surface consumer inherits " + method);
+			}
+			catch (NoSuchMethodException error) {
+				throw new AssertionError(error);
+			}
+		}
+
+		List<String> swingCalls = new ArrayList<>();
+		VertexConsumer swingSink = recordingConsumer(swingCalls);
+		VertexConsumer body = countingConsumer(new int[] {0});
+		Object swing = new Object();
+		VertexConsumer split = new BarrageVertexConsumer(body, key -> new SurfaceVertexConsumer(swingSink));
+		VertexConsumer swingBuffer = BarrageVertexConsumer.forBarrage(split, swing);
+		check(swingBuffer instanceof SurfaceVertexConsumer, "a swing's model was handed its source's own builder");
+		int swingColor = RGBUtil.scaleAlpha(0xCCAABBDD, 0.75F);
+		swingBuffer.addVertex(1, 2, 3, swingColor, 0.25F, 0.5F, 7, 0xF000F0, 0, 1, 0);
+		check(swingCalls.equals(List.of("addVertex:1.0,2.0,3.0," + swingColor + ",0.25,0.5,7,15728880,0.0,1.0,0.0")),
+				"a swing's vertex did not reach its surface buffer unchanged: " + swingCalls);
+		check(swingBuffer.addVertex(0, 0, 0) == swingBuffer && swingBuffer.setColor(1, 2, 3, 4) == swingBuffer,
+				"the surface consumer leaked its builder through chaining");
+
+		Path root = Path.of(System.getProperty("user.dir"));
+		String renderTypes = read(root.resolve("src/main/java/rotp/core/client/rendertype/ModRenderTypes.java"));
+		int splitStart = renderTypes.indexOf("public static MultiBufferSource separateSurfaceBarrage(");
+		int splitEnd = renderTypes.indexOf("static final class SurfaceBodyState");
+		check(splitStart >= 0 && splitEnd > splitStart, "the Stand render's buffer funnel is missing");
+		String funnel = renderTypes.substring(splitStart, splitEnd);
+		require(funnel, "swing -> new SurfaceVertexConsumer(delegate.getBuffer(");
+		require(funnel, "return new SurfaceVertexConsumer(body);");
+		check(funnel.split("return body;", -1).length == 2
+				&& funnel.indexOf("if (!(renderType instanceof StandSurfaceRenderType surface)) {")
+						< funnel.indexOf("return body;"),
+				"a Stand surface's own builder can still reach its model");
+
+		int setupStart = renderTypes.indexOf("public void setupRenderState() {");
+		int clearStart = renderTypes.indexOf("public void clearRenderState() {");
+		int drawStart = renderTypes.indexOf("public void draw(MeshData meshData) {");
+		check(setupStart >= 0 && clearStart > setupStart && drawStart > clearStart,
+				"a surface drawn without draw(MeshData) has no state of its own");
+		String setup = renderTypes.substring(setupStart, clearStart);
+		String clear = renderTypes.substring(clearStart, drawStart);
+		require(setup, "ClientRenderCompatibility.isIrisShadowPass() ? shadowMaterial : fallbackMaterial");
+		require(setup, "material.setupRenderState();");
+		require(clear, "material.clearRenderState();");
+		try {
+			Class<?> surfaceType = Class.forName("rotp.core.client.rendertype.ModRenderTypes$StandSurfaceRenderType",
+					false, StandSurfaceDiagnosticSmokeTest.class.getClassLoader());
+			surfaceType.getDeclaredMethod("setupRenderState");
+			surfaceType.getDeclaredMethod("clearRenderState");
+		}
+		catch (ReflectiveOperationException error) {
+			throw new AssertionError("the surface type does not set up its own fallback state", error);
+		}
+	}
+
+	private static VertexConsumer recordingConsumer(List<String> calls) {
+		return (VertexConsumer) java.lang.reflect.Proxy.newProxyInstance(
+				VertexConsumer.class.getClassLoader(), new Class<?>[] {VertexConsumer.class},
+				(proxy, method, args) -> {
+					StringBuilder call = new StringBuilder(method.getName()).append(':');
+					for (int i = 0; args != null && i < args.length; i++) {
+						call.append(i > 0 ? "," : "").append(args[i]);
+					}
+					calls.add(call.toString());
+					return method.getReturnType() == void.class ? null : proxy;
+				});
 	}
 
 	private static String read(Path path) {

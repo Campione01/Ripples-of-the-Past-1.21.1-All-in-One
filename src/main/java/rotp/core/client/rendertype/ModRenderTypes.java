@@ -201,19 +201,22 @@ public final class ModRenderTypes extends RenderType {
 					renderType = surface.resolveSurfaceBody(bodyState.hasNearestBody(surface.groupKey == bodyGroup));
 				}
 				var body = delegate.getBuffer(renderType);
-				if (renderType instanceof StandSurfaceRenderType surface && surface.groupKey == bodyGroup) {
+				if (!(renderType instanceof StandSurfaceRenderType surface)) {
+					return body;
+				}
+				if (surface.groupKey == bodyGroup) {
 					bodyState.observe(surface.bodyPass, surface.nearestSurface);
 					if (bodyState.hasNearestBody(true)) {
 						// Each translucent fist keeps its nearest surface, while distinct fists still blend together.
-						return new BarrageVertexConsumer(body, swing -> delegate.getBuffer(
+						return new BarrageVertexConsumer(body, swing -> new SurfaceVertexConsumer(delegate.getBuffer(
 								new StandSurfaceRenderType(surface.surfaceMaterial, surface.ordinaryMaterial,
 										surface.fallbackMaterial, surface.shadowMaterial, surface.viewDepth,
 										surface.ownerId, false, barrageGroups.computeIfAbsent(swing, key -> new Object()),
 										surface.emissionOrder, surface.bodyPass, surface.nearestSurface,
-										false, surface.replayShader, false)));
+										false, surface.replayShader, false))));
 					}
 				}
-				return body;
+				return new SurfaceVertexConsumer(body);
 			}
 		};
 	}
@@ -340,6 +343,7 @@ public final class ModRenderTypes extends RenderType {
 		private final boolean requiresSurfaceBody;
 		private final Supplier<ShaderInstance> replayShader;
 		private final boolean requiresQueuedBody;
+		private RenderType stateSetUp;
 
 		private StandSurfaceRenderType(RenderType surfaceMaterial, RenderType ordinaryMaterial,
 				RenderType fallbackMaterial, RenderType shadowMaterial, double viewDepth, int ownerId,
@@ -407,6 +411,24 @@ public final class ModRenderTypes extends RenderType {
 		@Override
 		public boolean isOutline() {
 			return fallbackMaterial.isOutline();
+		}
+
+		// Reached only by a renderer that draws this type without draw(MeshData), as Accelerated Rendering does: it gets the
+		// native fallback; with no state of its own, the state the previous draw left drew the geometry black.
+		@Override
+		public void setupRenderState() {
+			RenderType material = ClientRenderCompatibility.isIrisShadowPass() ? shadowMaterial : fallbackMaterial;
+			material.setupRenderState();
+			stateSetUp = material;
+		}
+
+		@Override
+		public void clearRenderState() {
+			RenderType material = stateSetUp;
+			stateSetUp = null;
+			if (material != null) {
+				material.clearRenderState();
+			}
 		}
 
 		@Override
