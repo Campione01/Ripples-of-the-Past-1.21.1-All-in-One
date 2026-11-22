@@ -95,9 +95,11 @@ public final class TimeStopSuspensionGameTests {
 		Scene scene = new Scene(helper, 41);
 		Snapshot opening = scene.fullCharge();
 		int opener = opening.openerTicksRemaining();
-		helper.assertTrue(opening.phase() == Phase.OPENING && opening.normalAction() == Action.TEMP_CANCEL && opener > 1,
-				"A full charge must publish the locked Temporary Cancel opener: " + opening);
-		assertTemporalSprites(helper, opening, "temporary_cancel_locked");
+		helper.assertTrue(opening.phase() == Phase.OPENING && opening.normalAction() == Action.FINAL_CANCEL
+				&& opening.variationAction() == Action.TEMP_CANCEL && opener > 1,
+				"A full charge must publish Cancel normally and locked Temporary Cancel on Variation: " + opening);
+		assertCancelSprites(helper, opening.normalAction(), opening.phase());
+		assertTemporalSprites(helper, opening, opening.variationAction(), "temporary_cancel_locked");
 		helper.assertTrue(opening.openerTotalTicks() == opener && opening.openerElapsedTicks() == 0,
 				"The published opener must start at zero elapsed ticks: " + opening);
 		scene.assertOwnerSnapshot(opening);
@@ -108,23 +110,24 @@ public final class TimeStopSuspensionGameTests {
 		helper.assertTrue(scene.soundCount(ModSoundEvents.JOTARO_STAR_PLATINUM_THE_WORLD.value().getLocation().toString()) == 1
 				&& scene.soundCount(ModSoundEvents.STAR_PLATINUM_TIME_STOP.value().getLocation().toString()) == 1,
 				"Full Time Stop lost its start voice or start sound");
-		scene.temporal(Action.TEMP_CANCEL, opening);
+		scene.suspend(opening);
 		helper.assertTrue(scene.requireInstance().id() == initial.id(), "A press bypassed the opener lock");
 		helper.runAfterDelay(opener - 1, () -> scene.guarded(() -> {
 			Snapshot lastOpeningTick = scene.requireSnapshot();
 			helper.assertTrue(lastOpeningTick.phase() == Phase.OPENING && lastOpeningTick.openerTicksRemaining() == 1,
 					"The last opener tick is unlocked too early: " + lastOpeningTick);
-			assertTemporalSprites(helper, lastOpeningTick, "temporary_cancel_locked");
+			assertTemporalSprites(helper, lastOpeningTick, lastOpeningTick.variationAction(), "temporary_cancel_locked");
 			helper.assertTrue(lastOpeningTick.openerElapsedTicks() == opener - 1,
 					"The last locked tick is one tick short of a full gate: " + lastOpeningTick);
-			scene.temporal(Action.TEMP_CANCEL, lastOpeningTick);
+			scene.suspend(lastOpeningTick);
 			helper.assertTrue(scene.requireInstance().id() == initial.id(), "Temporary Cancel accepted one tick too early");
 		}));
 		helper.runAfterDelay(opener + 7, () -> scene.guarded(() -> {
 			Snapshot active = scene.requireSnapshot();
-			helper.assertTrue(active.phase() == Phase.ACTIVE && active.normalAction() == Action.TEMP_CANCEL
-					&& active.variationAction() != Action.FINAL_CANCEL, "The unlocked slot has the wrong actions: " + active);
-			assertTemporalSprites(helper, active, "temporary_cancel");
+			helper.assertTrue(active.phase() == Phase.ACTIVE && active.normalAction() == Action.FINAL_CANCEL
+					&& active.variationAction() == Action.TEMP_CANCEL, "The unlocked slot has the wrong actions: " + active);
+			assertCancelSprites(helper, active.normalAction(), active.phase());
+			assertTemporalSprites(helper, active, active.variationAction(), "temporary_cancel");
 			helper.assertTrue(active.openerElapsedTicks() == opener, "The unlocked gate must show its full duration");
 			TimeStopState.Instance before = scene.requireInstance();
 			var movementBefore = scene.movementPermitIn(before.centerPos());
@@ -132,7 +135,7 @@ public final class TimeStopSuspensionGameTests {
 			float staminaBefore = scene.power.getStamina();
 			long voicesBefore = scene.voices();
 			int soundsBefore = scene.sounds.size();
-			long suspendGeneration = scene.temporal(Action.TEMP_CANCEL, active);
+			long suspendGeneration = scene.suspend(active);
 			Snapshot held = scene.requireSnapshot();
 			helper.assertTrue(scene.movementPermitIn(before.centerPos()) == null,
 					"Temporary Cancel left gravity off within the old footprint");
@@ -146,7 +149,7 @@ public final class TimeStopSuspensionGameTests {
 					&& held.storedDurationTicks() == before.ticksLeft() && held.holdTicksRemaining() == 100
 					&& held.holdWindowTotalTicks() == 100,
 					"The first reservation must keep the exact remaining duration and 100-tick hold: " + held);
-			assertTemporalSprites(helper, held, "swift");
+			assertTemporalSprites(helper, held, held.normalAction(), "swift");
 			assertCancelSprites(helper, held.variationAction(), held.phase());
 			helper.assertTrue(scene.voices() == voicesBefore && scene.sounds.size() > soundsBefore,
 					"Temporary Cancel should dispatch an ending sound without a voice line");
@@ -186,9 +189,10 @@ public final class TimeStopSuspensionGameTests {
 						"Swift must restart the exact saved native state at once");
 				helper.assertTrue(resumed.sessionId() == held.sessionId() && resumed.revision() > held.revision()
 						&& resumed.segmentOrdinal() == held.segmentOrdinal() + 1 && resumed.phase() == Phase.ACTIVE
-						&& resumed.openerTicksRemaining() == 0 && resumed.normalAction() == Action.TEMP_CANCEL,
+						&& resumed.openerTicksRemaining() == 0 && resumed.normalAction() == Action.FINAL_CANCEL
+						&& resumed.variationAction() == Action.TEMP_CANCEL,
 						"Swift changes the segment and revision within the existing session: " + resumed);
-				assertTemporalSprites(helper, resumed, "temporary_cancel");
+				assertTemporalSprites(helper, resumed, resumed.variationAction(), "temporary_cancel");
 				TrTimeStopInstancePacket swiftPacket = scene.nativeAdd(swift.id());
 				helper.assertTrue(!swiftPacket.openingVisual() && swiftPacket.presentation() == SegmentPresentation.SWIFT_STEADY
 						&& swiftPacket.segmentToken() != initialPacket.segmentToken() && scene.sounds.size() == soundsBeforeSwift
@@ -200,11 +204,60 @@ public final class TimeStopSuspensionGameTests {
 		}));
 	}
 
-	private static void assertTemporalSprites(GameTestHelper helper, Snapshot snapshot, String suffix) {
-		helper.assertTrue(SlotIcons.TIME_STOP.spriteIdFor(snapshot.normalAction(), snapshot.phase()).toString()
+	@GameTest(template = "empty", timeoutTicks = 100, batch = GameTestBatches.TIME_STOP)
+	public static void defaultActivePressSettlesWithoutSuspensionSurcharge(GameTestHelper helper) {
+		Scene scene = new Scene(helper, 41);
+		Snapshot opening = scene.fullCharge();
+		scene.after(opening.openerTicksRemaining() + 3, () -> assertDefaultCancelSettles(scene));
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 65, batch = GameTestBatches.TIME_STOP)
+	public static void defaultCancelKeepsItsTailDuringTheOpener(GameTestHelper helper) {
+		Scene scene = new Scene(helper, 41);
+		scene.fullCharge();
+		assertDefaultCancelSettles(scene);
+	}
+
+	private static void assertDefaultCancelSettles(Scene scene) {
+		int alreadyUsed = Math.max(0, scene.requireInstance().ticksPassed());
+		scene.pressVisibleSlot(false);
+		Snapshot ending = scene.requireSnapshot();
+		int tail = TimeStopState.Instance.TIME_RESUME_FIRST_CLICK_TICKS;
+		scene.helper.assertTrue(ending.phase() == Phase.ENDING && ending.suspensionsUsed() == 0
+				&& scene.requireInstance().ticksLeft() == tail,
+				"Default Cancel must begin the original tail without reserving any time");
+		scene.after(tail, () -> {
+			scene.assertSettled(ending, alreadyUsed + tail, 0);
+			scene.helper.succeed();
+		});
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 100, batch = GameTestBatches.TIME_STOP)
+	public static void reboundVariationSuspendsButUnrelatedSneakUsesCancel(GameTestHelper helper) {
+		Scene scene = new Scene(helper, 41);
+		Snapshot opening = scene.fullCharge();
+		scene.after(opening.openerTicksRemaining() + 3, () -> {
+			scene.pressVisibleSlot(true);
+			helper.assertTrue(scene.requireSnapshot().phase() == Phase.SUSPENDED,
+					"The rebound Variation key must suspend an active stop");
+			scene.pressVisibleSlot(false);
+			helper.assertTrue(scene.requireSnapshot().phase() == Phase.ACTIVE,
+					"A plain press must Swift while the hold is live");
+
+			scene.user.setShiftKeyDown(true);
+			scene.pressVisibleSlot(false);
+			helper.assertTrue(scene.requireSnapshot().phase() == Phase.ENDING
+					&& scene.requireSnapshot().suspensionsUsed() == 1,
+					"Sneak and unrelated Shift must use Cancel without another suspension");
+			helper.succeed();
+		});
+	}
+
+	private static void assertTemporalSprites(GameTestHelper helper, Snapshot snapshot, Action action, String suffix) {
+		helper.assertTrue(SlotIcons.TIME_STOP.spriteIdFor(action, snapshot.phase()).toString()
 						.equals("jojo_ripples:time_stop_" + suffix),
 				"Time Stop has the wrong sprite for " + snapshot.phase());
-		helper.assertTrue(SlotIcons.TIME_ERASE.spriteIdFor(snapshot.normalAction(), snapshot.phase()).toString()
+		helper.assertTrue(SlotIcons.TIME_ERASE.spriteIdFor(action, snapshot.phase()).toString()
 						.equals("rotp_kingcrimson:kingcrimson_timeerase_" + suffix),
 				"Time Erase has the wrong sprite for " + snapshot.phase());
 	}
@@ -224,13 +277,13 @@ public final class TimeStopSuspensionGameTests {
 		int opening = scene.fullCharge().openerTicksRemaining();
 		helper.runAfterDelay(opening + 19, () -> scene.guarded(() -> {
 			TimeStopState.Instance first = scene.requireInstance();
-			scene.temporal(Action.TEMP_CANCEL, scene.requireSnapshot());
+			scene.suspend(scene.requireSnapshot());
 			Snapshot firstHold = scene.requireSnapshot();
 			helper.assertTrue(first.ticksPassed() > 0 && firstHold.holdTicksRemaining() == 100, "Fixture did not enter hold one");
 			scene.swift(firstHold);
 			scene.after(50 - first.ticksPassed(), () -> {
 				TimeStopState.Instance second = scene.requireInstance();
-				scene.temporal(Action.TEMP_CANCEL, scene.requireSnapshot());
+				scene.suspend(scene.requireSnapshot());
 				Snapshot secondHold = scene.requireSnapshot();
 				helper.assertTrue(secondHold.suspensionsUsed() == 2 && secondHold.holdTicksRemaining() == 60
 						&& secondHold.storedDurationTicks() == second.ticksLeft(),
@@ -267,8 +320,8 @@ public final class TimeStopSuspensionGameTests {
 		expires.after(opening + 12, () -> {
 			int expiredUsed = expires.requireInstance().ticksPassed();
 			int recalledUsed = recalled.requireInstance().ticksPassed();
-			expires.temporal(Action.TEMP_CANCEL, expires.requireSnapshot());
-			recalled.temporal(Action.TEMP_CANCEL, recalled.requireSnapshot());
+			expires.suspend(expires.requireSnapshot());
+			recalled.suspend(recalled.requireSnapshot());
 			Snapshot expiredHold = expires.requireSnapshot();
 			Snapshot recalledHold = recalled.requireSnapshot();
 			float recalledStamina = recalled.power.getStamina();
@@ -305,7 +358,7 @@ public final class TimeStopSuspensionGameTests {
 		Scene scene = new Scene(helper, 43);
 		int opening = scene.fullCharge().openerTicksRemaining();
 		scene.after(opening + 12, () -> {
-			scene.temporal(Action.TEMP_CANCEL, scene.requireSnapshot());
+			scene.suspend(scene.requireSnapshot());
 			Snapshot held = scene.requireSnapshot();
 			float staminaBefore = scene.power.getStamina();
 			int snapshotsBefore = scene.ownerSnapshots().size();
@@ -343,8 +396,8 @@ public final class TimeStopSuspensionGameTests {
 		vetoed.after(opening + 12, () -> {
 			int vetoedUsed = vetoed.requireInstance().ticksPassed();
 			int nullifiedUsed = nullified.requireInstance().ticksPassed();
-			vetoed.temporal(Action.TEMP_CANCEL, vetoed.requireSnapshot());
-			nullified.temporal(Action.TEMP_CANCEL, nullified.requireSnapshot());
+			vetoed.suspend(vetoed.requireSnapshot());
+			nullified.suspend(nullified.requireSnapshot());
 			Snapshot vetoedHold = vetoed.requireSnapshot();
 			Snapshot nullifiedHold = nullified.requireSnapshot();
 			float vetoedStamina = vetoed.power.getStamina();
@@ -385,20 +438,21 @@ public final class TimeStopSuspensionGameTests {
 		scene.after(opening + 5, () -> {
 			int firstUsed = scene.requireInstance().ticksPassed();
 			StandManualInput.setServerVariationKey(scene.user, true);
-			scene.temporal(Action.TEMP_CANCEL, scene.requireSnapshot());
+			scene.suspend(scene.requireSnapshot());
 			helper.assertTrue(scene.requireSnapshot().phase() == Phase.SUSPENDED,
-					"Active Star Platinum Variation must fall back to Temporary Cancel when Blink is unavailable");
+					"Active Star Platinum Variation must suspend");
 			StandManualInput.setServerVariationKey(scene.user, false);
 			scene.swift(scene.requireSnapshot());
 			scene.after(8, () -> {
 				int secondUsed = scene.requireInstance().ticksPassed();
-				scene.temporal(Action.TEMP_CANCEL, scene.requireSnapshot());
+				scene.suspend(scene.requireSnapshot());
 				scene.swift(scene.requireSnapshot());
 				Snapshot active = scene.requireSnapshot();
-				helper.assertTrue(active.suspensionsUsed() == 2 && active.normalAction() == Action.FINAL_CANCEL,
-						"The original Cancel did not return after two suspensions");
+				helper.assertTrue(active.suspensionsUsed() == 2 && active.normalAction() == Action.FINAL_CANCEL
+						&& active.variationAction() == Action.FINAL_CANCEL,
+						"Both inputs must be the original Cancel after two suspensions");
 				assertCancelSprites(helper, active.normalAction(), active.phase());
-				scene.temporal(Action.TEMP_CANCEL, active);
+				scene.suspend(active);
 				helper.assertTrue(scene.requireSnapshot().equals(active), "A third Temporary Cancel changed the live stop");
 				StandManualInput.setServerVariationKey(scene.user, true);
 				scene.temporal(Action.FINAL_CANCEL, active);
@@ -415,20 +469,20 @@ public final class TimeStopSuspensionGameTests {
 	}
 
 	@GameTest(template = "empty", timeoutTicks = 90, batch = GameTestBatches.TIME_STOP)
-	public static void theWorldVariationFallsBackFromUnavailableBlink(GameTestHelper helper) {
+	public static void theWorldKeepsBlinkOutsideAndLocksVariationDuringTheOpener(GameTestHelper helper) {
 		Scene scene = new Scene(helper, 41, "the_world", TRAINED);
 		TEST_UNLOCKS.forceUnlock(scene.power, TimeStopCooldowns.TIME_STOP_BLINK);
 		Ability blink = scene.power.getAbility(TimeStopCooldowns.TIME_STOP_BLINK);
 		helper.assertTrue(blink != null && blink.isAbilityAvailable(scene.power), "Fixture must have the normal Blink variation");
 		Snapshot opening = scene.fullCharge();
 		StandManualInput.setServerVariationKey(scene.user, true);
-		scene.temporal(Action.TEMP_CANCEL, opening);
+		scene.suspend(opening);
 		helper.assertTrue(scene.requireSnapshot().phase() == Phase.OPENING, "Variation must respect the opener lock");
 		scene.after(opening.openerTicksRemaining() + 1, () -> {
 			helper.assertTrue(!blink.isAbilityAvailable(scene.power), "Blink must be unavailable in the owner's Time Stop");
-			scene.temporal(Action.TEMP_CANCEL, scene.requireSnapshot());
+			scene.suspend(scene.requireSnapshot());
 			helper.assertTrue(scene.requireSnapshot().phase() == Phase.SUSPENDED,
-					"Active The World Variation must fall back to Temporary Cancel");
+					"Active The World Variation must suspend");
 			helper.succeed();
 		});
 	}
@@ -449,7 +503,7 @@ public final class TimeStopSuspensionGameTests {
 		TimeStopState.Instance initial = scene.requireInstance();
 		scene.after(Math.max(-initial.ticksPassed(), 0) + initial.ticksLeft() - savedTicks, () -> {
 			int usedBefore = scene.requireInstance().ticksPassed();
-			scene.temporal(Action.TEMP_CANCEL, scene.requireSnapshot());
+			scene.suspend(scene.requireSnapshot());
 			Snapshot held = scene.requireSnapshot();
 			helper.assertTrue(held.storedDurationTicks() == savedTicks, "Fixture reserved the wrong Swift duration: " + held);
 			String resume = ModSoundEvents.STAR_PLATINUM_TIME_RESUME.value().getLocation().toString();
@@ -484,11 +538,11 @@ public final class TimeStopSuspensionGameTests {
 		first.assertViewerAwareness(victim, false);
 		first.after(opening + 8, () -> {
 			int otherId = second.requireInstance().id();
-			first.temporal(Action.TEMP_CANCEL, first.requireSnapshot());
+			first.suspend(first.requireSnapshot());
 			helper.assertTrue(first.instance() == null && second.requireInstance().id() == otherId
 					&& first.state.isTimeStopped(shared), "Suspending one stopper removed the surviving cover");
 			first.assertViewerAwareness(victim, false);
-			second.temporal(Action.TEMP_CANCEL, second.requireSnapshot());
+			second.suspend(second.requireSnapshot());
 			helper.assertTrue(second.instance() == null && !first.state.isTimeStopped(shared),
 					"Final overlap exit left a native frozen area");
 			first.assertViewerAwareness(victim, true);
@@ -508,8 +562,8 @@ public final class TimeStopSuspensionGameTests {
 		dying.after(opening + 7, () -> {
 			int used = dying.requireInstance().ticksPassed();
 			int noCooldownUsed = noCooldown.requireInstance().ticksPassed();
-			dying.temporal(Action.TEMP_CANCEL, dying.requireSnapshot());
-			noCooldown.temporal(Action.TEMP_CANCEL, noCooldown.requireSnapshot());
+			dying.suspend(dying.requireSnapshot());
+			noCooldown.suspend(noCooldown.requireSnapshot());
 			Snapshot held = dying.requireSnapshot();
 			Snapshot disabled = noCooldown.requireSnapshot();
 			StandManualInput.setServerVariationKey(noCooldown.user, true);
@@ -696,6 +750,24 @@ public final class TimeStopSuspensionGameTests {
 
 		private void nativePress(Ability active, InputEventType input) {
 			send(ClAbilityInputPacket.keyPress(KEY, ++generation, user, ability, active, input, 0));
+		}
+
+		private long suspend(Snapshot shown) {
+			boolean previous = Boolean.TRUE.equals(StandManualInput.getServerVariationKey(user));
+			StandManualInput.setServerVariationKey(user, true);
+			try {
+				return temporal(Action.TEMP_CANCEL, shown);
+			}
+			finally {
+				StandManualInput.setServerVariationKey(user, previous);
+			}
+		}
+
+		private void pressVisibleSlot(boolean variationHeld) {
+			new StandManualInput.VariationKeyPacket.Handler().handle(
+					new StandManualInput.VariationKeyPacket(variationHeld), context);
+			Snapshot shown = requireSnapshot();
+			temporal(ability.temporalActionForInput(power, shown, variationHeld), shown);
 		}
 
 		private long temporal(Action action, Snapshot shown) {

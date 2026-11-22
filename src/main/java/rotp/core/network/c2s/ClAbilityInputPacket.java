@@ -316,7 +316,7 @@ public class ClAbilityInputPacket implements CustomPacketPayload {
 		}
 
 		private static boolean matchesTemporalPress(@Nullable Snapshot current, TemporalPress press, Action expected) {
-			return current != null && current.phase() != Phase.IDLE && current.phase() != Phase.OPENING
+			return current != null && current.phase() != Phase.IDLE && !current.isOpeningLocked(press.action())
 					&& (current.phase() != Phase.SUSPENDED || current.holdTicksRemaining() > 0)
 					&& matchesTemporalSession(current, press)
 					&& press.action() != Action.BASE

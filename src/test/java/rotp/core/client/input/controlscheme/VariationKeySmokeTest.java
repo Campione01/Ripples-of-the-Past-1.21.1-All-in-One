@@ -7,6 +7,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Predicate;
 
+import rotp.core.api.temporal.TemporalSuspension;
+import rotp.core.api.temporal.TemporalSuspension.Action;
+import rotp.core.api.temporal.TemporalSuspensionInput.SlotIcons;
+import rotp.core.client.input.TemporalSuspensionClientState.Slot;
 import rotp.core.client.input.VanillaKeybinds;
 import rotp.core.client.input.controlscheme.ClientControlScheme.AbilityControlsEntry;
 import rotp.core.client.input.controlscheme.ClientControlScheme.Hotbar;
@@ -51,6 +55,7 @@ public final class VariationKeySmokeTest {
 		VariationKey.useMapping(setting);
 		try {
 			verifyWhatAKeyCountsAs();
+			verifyTemporalSlotsFollowTheRebind(setting);
 			verifySingleKey(setting);
 			verifyDeclaredModifiers(setting);
 			verifyDeclaredPairsOnOneButton(setting);
@@ -69,6 +74,33 @@ public final class VariationKeySmokeTest {
 
 	private static InputConstants.Key key(int code) {
 		return InputConstants.Type.KEYSYM.getOrCreate(code);
+	}
+
+	private static void verifyTemporalSlotsFollowTheRebind(KeyMapping setting) {
+		setting.setKey(key(KEY_V));
+		try {
+			var flow = new TemporalSuspension(new TemporalSuspension.Settings(2, 8, List.of(100, 60), List.of(30, 30)), 0);
+			var opening = flow.snapshot(2, 90);
+			boolean vHeld = VariationKey.heldAs(key(KEY_V)) == VariationKey.modifier();
+			boolean shiftHeld = VariationKey.heldAs(key(L_SHIFT)) == VariationKey.modifier();
+			Action vAction = vHeld ? opening.variationAction() : opening.normalAction();
+			Action shiftAction = shiftHeld ? opening.variationAction() : opening.normalAction();
+			Slot variation = new Slot(null, null, SlotIcons.TIME_STOP, opening, vAction, true);
+			Slot plain = new Slot(null, null, SlotIcons.TIME_STOP, opening, shiftAction, true);
+			check(variation.spriteId().equals(SlotIcons.TIME_STOP.temporaryCancelLocked()) && !variation.canPress(),
+					"Rebound V shows locked Temporary Cancel during the opener");
+			check(plain.spriteId().equals(SlotIcons.TIME_STOP.finalCancel()) && plain.canPress(),
+					"Unrelated Shift uses the enabled original Cancel even during the opener");
+			check(variation.actionTranslationKey().equals("jojo_ripples.ability.time_stop_temporary_cancel")
+					&& plain.actionTranslationKey().equals("jojo_ripples.ability.time_resume"),
+					"The action label follows the Variation key just as the icon does");
+			var active = flow.snapshot(8, 84);
+			check(active.variationAction() == Action.TEMP_CANCEL && active.normalAction() == Action.FINAL_CANCEL,
+					"Opening the gate must keep Temporary Cancel on Variation");
+		}
+		finally {
+			setting.setKey(key(L_CTRL));
+		}
 	}
 
 	private static void verifyWhatAKeyCountsAs() {

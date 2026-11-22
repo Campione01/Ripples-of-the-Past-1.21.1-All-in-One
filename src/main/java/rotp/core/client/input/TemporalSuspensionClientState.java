@@ -140,8 +140,13 @@ public final class TemporalSuspensionClientState {
 			return icons.spriteIdFor(action, snapshot.phase());
 		}
 
+		public String actionTranslationKey() {
+			ResourceLocation id = icons.idFor(action);
+			return id.getNamespace() + ".ability." + id.getPath();
+		}
+
 		public boolean canPress() {
-			return modifierAllowsPress && snapshot.phase() != Phase.OPENING
+			return modifierAllowsPress && !snapshot.isOpeningLocked(action)
 					&& (snapshot.phase() != Phase.SUSPENDED || holdRemaining(0) > 0);
 		}
 

@@ -380,7 +380,7 @@ public class ClientControlScheme {
 					}
 				}
 			}
-			return null;
+			return independentVariation(forContainerMenu);
 		}
 
 		/** What the player can select the slot for: drawn, and not just the look of a locked slot. */
@@ -393,6 +393,24 @@ public class ClientControlScheme {
 					AbilityConditionCheck ability = abilityEntry.getAbility();
 					if (ability != null && AbilityInputState.showAbilityInHUD(ability, forContainerMenu)) {
 						return ability;
+					}
+				}
+			}
+			return independentVariation(forContainerMenu);
+		}
+
+		@Nullable
+		private AbilityConditionCheck independentVariation(TriState forContainerMenu) {
+			var variations = binds.movesByModifier.get(VariationKey.modifier());
+			if (variations == null) {
+				return null;
+			}
+			for (var entries : variations.values()) {
+				for (AbilityControlsEntry entry : entries) {
+					AbilityConditionCheck checked = entry.isAvailable() ? entry.getAbility() : null;
+					if (checked != null && checked.ability.canSelectHotbarSlotAsVariation()
+							&& AbilityInputState.showAbilityInHUD(checked, forContainerMenu)) {
+						return checked;
 					}
 				}
 			}

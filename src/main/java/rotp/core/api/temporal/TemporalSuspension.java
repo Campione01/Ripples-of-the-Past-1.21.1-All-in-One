@@ -32,6 +32,10 @@ public final class TemporalSuspension {
         public int openerElapsedTicks() {
             return openerTotalTicks - openerTicksRemaining;
         }
+
+        public boolean isOpeningLocked(Action action) {
+            return phase == Phase.OPENING && action == Action.TEMP_CANCEL;
+        }
     }
 
     private final long sessionId = SESSION_IDS.incrementAndGet();
@@ -141,9 +145,13 @@ public final class TemporalSuspension {
         Phase phase = phase(now);
         Action normal = switch (phase) {
             case IDLE -> Action.BASE;
-            case OPENING, ACTIVE -> suspensionsUsed < settings.maxSuspensions() ? Action.TEMP_CANCEL : Action.FINAL_CANCEL;
             case SUSPENDED -> Action.SWIFT;
-            case ENDING -> Action.FINAL_CANCEL;
+            case OPENING, ACTIVE, ENDING -> Action.FINAL_CANCEL;
+        };
+        Action variation = switch (phase) {
+            case IDLE -> Action.BASE;
+            case OPENING, ACTIVE -> suspensionsUsed < settings.maxSuspensions() ? Action.TEMP_CANCEL : Action.FINAL_CANCEL;
+            case SUSPENDED, ENDING -> Action.FINAL_CANCEL;
         };
         int holdTotal = suspended ? settings.holdWindowTicks().get(suspensionsUsed - 1) : 0;
         int holdLeft = suspended ? (int) Math.max(0L, holdDeadline - now) : 0;
@@ -151,8 +159,7 @@ public final class TemporalSuspension {
         int visibleRevision = revision + (settings.openerTicks() > 0 && now >= openingDeadline ? 1 : 0);
         return new Snapshot(sessionId, visibleRevision, segmentOrdinal, phase, now, holdTotal, holdLeft, storedDurationTicks,
                 phase == Phase.SUSPENDED || phase == Phase.IDLE ? 0 : Math.max(activeRemaining, 0),
-                suspensionsUsed, settings.maxSuspensions(), normal,
-                suspended ? Action.FINAL_CANCEL : Action.BASE, settings.openerTicks(), openerLeft);
+                suspensionsUsed, settings.maxSuspensions(), normal, variation, settings.openerTicks(), openerLeft);
     }
 
     /** Applies the suspension surcharge after all native ability cooldown scaling. */

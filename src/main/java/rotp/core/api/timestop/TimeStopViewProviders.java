@@ -9,14 +9,22 @@ import net.minecraft.server.level.ServerPlayer;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandPower;
 
-/** Add-ons describe their highest form. The core applies the current Stand's Resolve cap. */
+/** Add-ons describe their highest form and any resistance that grants sight. */
 public final class TimeStopViewProviders {
-    private static final Map<ResourceLocation, Predicate<ServerPlayer>> HIGHEST_FORMS = new ConcurrentHashMap<>();
+    private static final Map<ResourceLocation, ViewProvider> PROVIDERS = new ConcurrentHashMap<>();
+
+    private record ViewProvider(Predicate<ServerPlayer> highestForm, Predicate<ServerPlayer> resistanceActive) {}
 
     private TimeStopViewProviders() {}
 
     public static void register(ResourceLocation standType, Predicate<ServerPlayer> highestForm) {
-        if (HIGHEST_FORMS.putIfAbsent(standType, highestForm) != null) {
+        register(standType, highestForm, player -> false);
+    }
+
+    /** The resistance predicate must check whether the player is currently resisting a foreign stop. */
+    public static void register(ResourceLocation standType, Predicate<ServerPlayer> highestForm,
+            Predicate<ServerPlayer> resistanceActive) {
+        if (PROVIDERS.putIfAbsent(standType, new ViewProvider(highestForm, resistanceActive)) != null) {
             throw new IllegalStateException("Duplicate time-stop view provider for " + standType);
         }
     }
@@ -27,8 +35,8 @@ public final class TimeStopViewProviders {
         if (power == null || !power.hasPower()) {
             return false;
         }
-        Predicate<ServerPlayer> highestForm = HIGHEST_FORMS.get(power.getPowerType().getId());
-        return highestForm != null && power.getResolveLevel() >= power.getMaxResolveLevel()
-                && highestForm.test(player);
+        ViewProvider provider = PROVIDERS.get(power.getPowerType().getId());
+        return provider != null && ((power.getResolveLevel() >= power.getMaxResolveLevel()
+                && provider.highestForm().test(player)) || provider.resistanceActive().test(player));
     }
 }
