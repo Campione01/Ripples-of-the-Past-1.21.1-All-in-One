@@ -416,13 +416,6 @@ public class ClientControlScheme {
 			}
 			return null;
 		}
-
-		public static int numberKey(int slotIndex) {
-			if (slotIndex >= 0 && slotIndex < 9) {
-				return slotIndex + 1;
-			}
-			return -1;
-		}
 	}
 	
 	public static class InputsByKeyModifier {

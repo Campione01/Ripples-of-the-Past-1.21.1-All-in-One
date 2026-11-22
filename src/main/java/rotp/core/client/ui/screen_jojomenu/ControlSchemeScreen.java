@@ -5,6 +5,7 @@ import java.util.List;
 
 import javax.annotation.Nullable;
 
+import rotp.core.client.input.InputHandler;
 import rotp.core.client.input.controlscheme.AllControlSchemes;
 import rotp.core.client.input.controlscheme.ClientControlScheme;
 import rotp.core.client.input.controlscheme.ClientControlScheme.Bind;
@@ -12,6 +13,7 @@ import rotp.core.client.input.controlscheme.ClientControlScheme.Hotbar;
 import rotp.core.client.input.controlscheme.ClientControlScheme.HotbarSlot;
 import rotp.core.client.input.controlscheme.ClientControlScheme.MoveGroup;
 import rotp.core.client.input.controlscheme.ClientKey;
+import rotp.core.client.input.controlscheme.HotbarSelectionRules;
 import rotp.core.client.standskin.StandSkin;
 import rotp.core.client.standskin.StandSkinsLoader;
 import rotp.core.client.standskin.sprites.AbilityIconSprites;
@@ -31,6 +33,7 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
 
 import net.minecraft.ChatFormatting;
+import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
@@ -616,6 +619,11 @@ public class ControlSchemeScreen extends Screen implements IJojoMenuScreen {
 			if (minecraft.options.keyHotbarSlots[i].isActiveAndMatches(key)) {
 				return i;
 			}
+		}
+		// its conflict context is inactive in this screen, so it is matched by its key alone
+		KeyMapping tenthKey = InputHandler.getInstance().vanillaKeybinds.hotbarSlot10;
+		if (!tenthKey.isUnbound() && tenthKey.getKey().equals(key)) {
+			return HotbarSelectionRules.NUMBER_KEYS - 1;
 		}
 		return -1;
 	}

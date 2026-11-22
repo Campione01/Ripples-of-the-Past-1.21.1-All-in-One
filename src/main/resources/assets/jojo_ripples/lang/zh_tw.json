@@ -74,6 +74,8 @@
   "jojo_ripples.key.attack_hotbar.desc": "舊設定相容鍵名；替身普通攻擊現在直接使用左鍵/右鍵。",
   "jojo_ripples.key.ability_hotbar": "特殊技能輪盤",
   "jojo_ripples.key.ability_hotbar.desc": "按住後用 1-9、滑鼠滾輪或能力輪盤選擇特殊技能；放開確認。",
+  "jojo_ripples.key.hotbar_slot_10": "選擇第 10 個技能欄位",
+  "jojo_ripples.key.hotbar_slot_10.desc": "按住特殊技能輪盤鍵時，選擇第十個可選的技能，就像 1-9 選擇前九個。其他時候沒有作用。",
   "jojo_ripples.key.special_hotbar": "特殊技能輪盤（舊設定）",
   "jojo_ripples.key.special_hotbar.desc": "舊設定相容鍵名；請使用「特殊技能輪盤」鍵。",
   "jojo_ripples.key.stand_mode": "快捷欄模式: 『替身』",

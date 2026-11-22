@@ -105,6 +105,23 @@ public class VanillaKeybinds {
 		return PowerKeyConflictContexts.whileActive(PowerKeyConflictContexts.stand(), activity::isActive);
 	}
 
+	/**
+	 * The bar's tenth number key acts only while a bar is selecting, so the rest of the time its key stays with whatever
+	 * else is bound to it; it conflicts only with keys that are active everywhere, such as the vanilla hotbar keys.
+	 */
+	private static final IKeyConflictContext WHILE_SELECTING_A_HOTBAR = new IKeyConflictContext() {
+		@Override
+		public boolean isActive() {
+			InputHandler inputHandler = InputHandler.getInstance();
+			return inputHandler != null && inputHandler.isSelectingAnyHotbar();
+		}
+
+		@Override
+		public boolean conflicts(IKeyConflictContext other) {
+			return other == this;
+		}
+	};
+
 	@ApiStatus.Internal
 	public static boolean shouldActivateGrabChargedHeavyConflictContext(
 			boolean inGameContextActive,
@@ -132,6 +149,7 @@ public class VanillaKeybinds {
 	public KeyMapping variationKey;
 	public KeyMapping useAbility;
 	public KeyMapping switchSpecial;
+	public KeyMapping hotbarSlot10;
 	public KeyMapping disableHUDControls;
 	public KeyMapping jojoStuffMenu;
 	public KeyMapping hamonMeditation;
@@ -182,6 +200,9 @@ public class VanillaKeybinds {
 		VariationKeyName.use(() -> binds.variationKey.getKey().getDisplayName());
 		event.register(binds.switchSpecial = new Jokerge(
 				JojoMod.MOD_ID + ".key.ability_hotbar", KeyConflictContext.IN_GAME, InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_C, MAIN_CATEGORY)
+				.inInitOrder().withDescTooltip());
+		event.register(binds.hotbarSlot10 = new Jokerge(
+				JojoMod.MOD_ID + ".key.hotbar_slot_10", WHILE_SELECTING_A_HOTBAR, InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_0, MAIN_CATEGORY)
 				.inInitOrder().withDescTooltip());
 		event.register(binds.disableHUDControls = new Jokerge(
 				JojoMod.MOD_ID + ".key.disable_hotbars", KeyConflictContext.IN_GAME, InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_LEFT_ALT, MAIN_CATEGORY)

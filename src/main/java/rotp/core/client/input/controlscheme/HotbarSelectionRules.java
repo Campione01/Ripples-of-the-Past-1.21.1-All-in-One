@@ -1,5 +1,7 @@
 package rotp.core.client.input.controlscheme;
 
+import javax.annotation.Nullable;
+
 /**
  * What the skill bar lets the player select: only a slot with something to use. Kept free of client classes so a smoke
  * test can check it. The number keys count those slots, so the digit drawn under an icon is the key that picks it.
@@ -41,6 +43,32 @@ public final class HotbarSelectionRules {
 			}
 		}
 		return -1;
+	}
+
+	/** The nine vanilla hotbar keys and the bar's own tenth key; selectable slots past these are reached by the wheel. */
+	public static final int NUMBER_KEYS = 10;
+
+	/**
+	 * The number key an input is (0 is the first key): a vanilla hotbar key by its index, else the tenth key, else -1.
+	 * @param vanillaHotbarKey index of the vanilla hotbar key the input matches, -1 for none
+	 */
+	public static int numberKeyOfInput(int vanillaHotbarKey, boolean tenthKey) {
+		if (vanillaHotbarKey >= 0 && vanillaHotbarKey < NUMBER_KEYS - 1) {
+			return vanillaHotbarKey;
+		}
+		return tenthKey ? NUMBER_KEYS - 1 : -1;
+	}
+
+	/** What is drawn under a slot for its number key: the digit, the tenth key's own binding, or null for nothing. */
+	@Nullable
+	public static String numberKeyLabel(int numberKey, @Nullable String tenthKeyName) {
+		if (numberKey >= 0 && numberKey < NUMBER_KEYS - 1) {
+			return String.valueOf(numberKey + 1);
+		}
+		if (numberKey == NUMBER_KEYS - 1 && tenthKeyName != null && !tenthKeyName.isEmpty()) {
+			return tenthKeyName;
+		}
+		return null;
 	}
 
 	/** The number key that picks a slot (0 is the first key), or -1 for a slot that cannot be selected. */

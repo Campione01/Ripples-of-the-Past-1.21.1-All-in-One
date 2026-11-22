@@ -678,7 +678,7 @@ public class InputHandler {
 		if (
 				new ClientInputBind(vanillaKeybinds.useAbility).keyMatches(key, keyModifier)
 				|| new ClientInputBind(vanillaKeybinds.switchSpecial).keyMatches(key, keyModifier)
-				|| !hotbarsSelection.isEmpty() && isVanillaHotbarSlotKey(key)) {
+				|| !hotbarsSelection.isEmpty() && hotbarNumberKey(key) >= 0) {
 			return true;
 		}
 		StandPower standPower = ClientPowerCache.getPower(PowerClass.STAND);
@@ -1336,18 +1336,11 @@ public class InputHandler {
 	}
 	
 	public boolean hotbarPickSlot(ClientKey digitKey) {
-		if (!isVanillaHotbarSlotKey(digitKey)) {
+		int numberKey = hotbarNumberKey(digitKey);
+		if (numberKey < 0) {
 			return false;
 		}
-		Key vanillaKey = digitKey.getVanillaKey();
-		int newIndex = -1;
-		for (int i = 0; i < mc.options.keyHotbarSlots.length; i++) {
-			if (vanillaKey.equals(mc.options.keyHotbarSlots[i].getKey())) {
-				newIndex = i;
-				break;
-			}
-		}
-		if (newIndex < 0) return false;
+		int newIndex = numberKey;
 
 		boolean pickedAHotbarSlot = false;
 		ClientControlScheme controlScheme = getActiveControlSchemeForHotbarOperation();
@@ -1371,16 +1364,45 @@ public class InputHandler {
 		return pickedAHotbarSlot;
 	}
 
-	private boolean isVanillaHotbarSlotKey(ClientKey key) {
+	/** The number key a key is (0 is the first): the nine vanilla hotbar keys, then the bar's tenth key; else -1. */
+	private int hotbarNumberKey(ClientKey key) {
 		Key vanillaKey = key.getVanillaKey();
-		for (int i = 0; i < mc.options.keyHotbarSlots.length; i++) {
+		int vanillaSlot = -1;
+		for (int i = 0; vanillaKey != null && i < mc.options.keyHotbarSlots.length; i++) {
 			if (vanillaKey.equals(mc.options.keyHotbarSlots[i].getKey())) {
-				return true;
+				vanillaSlot = i;
+				break;
+			}
+		}
+		boolean tenthKey = vanillaKeybinds != null
+				&& new ClientInputBind(vanillaKeybinds.hotbarSlot10).keyMatches(key, getCurModifier());
+		return HotbarSelectionRules.numberKeyOfInput(vanillaSlot, tenthKey);
+	}
+
+	/** What is drawn under a slot for its number key (0 is the first key), or null. */
+	@Nullable
+	public String hotbarNumberKeyLabel(int numberKey) {
+		KeyMapping tenthKey = vanillaKeybinds != null ? vanillaKeybinds.hotbarSlot10 : null;
+		return HotbarSelectionRules.numberKeyLabel(numberKey,
+				tenthKey != null && !tenthKey.isUnbound() ? tenthKey.getTranslatedKeyMessage().getString() : null);
+	}
+
+	/** Whether some bar of the HUD in use takes the number keys now. */
+	public boolean isSelectingAnyHotbar() {
+		if (inputsDisabled || mc.player == null) {
+			return false;
+		}
+		ClientControlScheme controlScheme = getActiveControlSchemeForHotbarOperation();
+		if (controlScheme != null) {
+			for (Hotbar hotbar : controlScheme.getCurGroup().hotbars) {
+				if (isSelectingAbility(hotbar)) {
+					return true;
+				}
 			}
 		}
 		return false;
 	}
-	
+
 	public boolean isSelectingAbility(Hotbar hotbar) {
 		if (inputsDisabled) {
 			return false;
