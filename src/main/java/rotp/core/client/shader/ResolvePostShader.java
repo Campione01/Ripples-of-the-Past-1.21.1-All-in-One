@@ -76,7 +76,7 @@ public class ResolvePostShader extends RotpShader {
 			RenderSystem.disableBlend();
 			RenderSystem.disableDepthTest();
 			RenderSystem.resetTextureMatrix();
-			postChain.process(mc.getTimer().getGameTimeDeltaTicks());
+			MainTargetDepthKeeper.process(postChain, mc.getMainRenderTarget(), mc.getTimer().getGameTimeDeltaTicks());
 			mc.getMainRenderTarget().bindWrite(true);
 			RenderSystem.defaultBlendFunc();
 		}
