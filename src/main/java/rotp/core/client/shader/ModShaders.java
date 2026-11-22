@@ -99,6 +99,7 @@ public class ModShaders implements ResourceManagerReloadListener, AutoCloseable 
 			shader.close();
 		}
 		_allShaders.clear();
+		MainTargetDepthKeeper.close();
 	}
 
 	@Override

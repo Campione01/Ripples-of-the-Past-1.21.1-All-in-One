@@ -41,6 +41,7 @@ public final class StandSurfaceDiagnosticSmokeTest {
 		verifyScratchScopeContract();
 		verifyAfterimageColorPath();
 		verifySurfaceBuffersStayWithTheReplay();
+		verifyPostChainsKeepMainDepth();
 		StandSurfaceOverlaySmokeTest.runChecks();
 		System.out.println("Stand surface policy, blend math and source-scope checks passed; live draw validation remains required");
 	}
@@ -436,6 +437,34 @@ public final class StandSurfaceDiagnosticSmokeTest {
 					calls.add(call.toString());
 					return method.getReturnType() == void.class ? null : proxy;
 				});
+	}
+
+	// A post chain that writes the main target clears its depth (vanilla PostPass.process), and the Stand queue drains after
+	// AFTER_LEVEL, before the hand. A chain run before that drain must give the world's depth back, or every queued Stand
+	// surface is drawn over whatever stands in front of it (R773 pass 4c: the Epitaph face over an armor stand).
+	private static void verifyPostChainsKeepMainDepth() {
+		Path root = Path.of(System.getProperty("user.dir"));
+		String drainHook = read(root.resolve(
+				"src/main/java/rotp/core/mixin/client/standshader/StandTranslucencyGameRendererMixin.java"));
+		require(drainHook, "target = \"Lcom/mojang/blaze3d/systems/RenderSystem;clear(IZ)V\"");
+		String keeper = read(root.resolve("src/main/java/rotp/core/client/shader/MainTargetDepthKeeper.java"));
+		int save = keeper.indexOf("boolean kept = save(main);");
+		int process = keeper.indexOf("chain.process(partialTick);");
+		int back = keeper.indexOf("blitDepth(saved.frameBufferId, main.frameBufferId,");
+		check(save >= 0 && process > save && back > process,
+				"the main target's depth is not saved before a post chain and given back after it");
+		require(keeper, "blitDepth(main.frameBufferId, saved.frameBufferId,");
+		require(keeper, "GL11.GL_DEPTH_BUFFER_BIT");
+		require(keeper, "saved.enableStencil();");
+		for (String file : List.of("src/main/java/rotp/core/api/client/render/AddonPostEffect.java",
+				"src/main/java/rotp/core/client/shader/ResolvePostShader.java")) {
+			String source = read(root.resolve(file));
+			check(!source.contains("postChain.process("), file + " runs a main-target post chain without keeping its depth");
+			require(source, "MainTargetDepthKeeper.process(postChain, ");
+		}
+		// Run after the drain, the time stop chain has nothing queued behind it to hide.
+		String timeStop = read(root.resolve("src/main/java/rotp/core/client/shader/TimeStopPostShader.java"));
+		require(timeStop, "stage == CustomLevelRenderStages.BEFORE_SPECTATOR_SHADER");
 	}
 
 	private static String read(Path path) {

@@ -13,6 +13,7 @@ import javax.annotation.Nullable;
 
 import org.jetbrains.annotations.ApiStatus;
 
+import rotp.core.client.shader.MainTargetDepthKeeper;
 import rotp.core.client.shader.ModShaders;
 import rotp.core.client.shader.core.RenderTargetState;
 import rotp.core.core.JojoMod;
@@ -292,7 +293,7 @@ public final class AddonPostEffect implements AutoCloseable {
 					ClientRenderCompatibility.snapshot());
 			RenderSystem.disableBlend();
 			RenderSystem.disableDepthTest();
-			postChain.process(partialTick);
+			MainTargetDepthKeeper.process(postChain, currentTarget, partialTick);
 		}
 		catch (RuntimeException exception) {
 			if (!runtimeFailureLogged) {
