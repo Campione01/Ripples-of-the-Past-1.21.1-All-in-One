@@ -74,6 +74,8 @@ final class LedgerSessionImpl implements LedgerSession {
 	private int applied;
 	private int voided;
 	private int shown;
+	/** Nodes armed and still awaiting their attack: evasions and carried results. */
+	private int guarded;
 	private boolean ended;
 	@Nullable private ResourceLocation endCause;
 
@@ -134,12 +136,13 @@ final class LedgerSessionImpl implements LedgerSession {
 
 	@Override
 	public LedgerSummary summary() {
-		return new LedgerSummary(nodes.size(), applied, voided, waiting.size(), nodes.size() - next, shown);
+		return new LedgerSummary(nodes.size(), applied, voided, waiting.size() + guarded, nodes.size() - next, shown);
 	}
 
 	@Override
 	public void exempt(UUID subject, ResourceLocation cause) {
 		if (!ended && exempt.add(subject)) {
+			runtime.dropGuards(this, subject);
 			withdrawMomentsOf(subject);
 			LOGGER.debug("Fate ledger: {} is out of the fate of {} ({})", subject, ledger.source(), cause);
 		}
@@ -153,6 +156,7 @@ final class LedgerSessionImpl implements LedgerSession {
 		voided += nodes.size() - next + waiting.size();
 		next = nodes.size();
 		waiting.clear();
+		runtime.dropGuards(this, null);
 		// nothing of this fate comes any more: what its viewers were sent goes from their clients at once
 		Set<UUID> viewers = new HashSet<>();
 		for (Ahead moment : ahead) {
@@ -180,6 +184,7 @@ final class LedgerSessionImpl implements LedgerSession {
 	// none of his nodes comes any more, and the moments of them that were sent are taken back
 	private void died(UUID subject) {
 		if (dead.add(subject)) {
+			runtime.dropGuards(this, subject);
 			withdrawMomentsOf(subject);
 		}
 	}
@@ -237,7 +242,7 @@ final class LedgerSessionImpl implements LedgerSession {
 				}
 			}
 		}
-		if (next >= nodes.size() && waiting.isEmpty()) {
+		if (next >= nodes.size() && waiting.isEmpty() && guarded == 0) {
 			ended = true;
 			ahead.clear();
 			LOGGER.debug("Fate ledger: the fate of {} has come due: {}", ledger.source(), summary());
@@ -289,6 +294,12 @@ final class LedgerSessionImpl implements LedgerSession {
 			voided++;
 			return false;
 		}
+		if (EvasionGuards.takes(node) || CarriedResults.takes(node)) {
+			// a lasting node: it is armed now and settled by the attack it waits for
+			guarded++;
+			runtime.arm(this, living, node);
+			return false;
+		}
 		if (bringAbout(node, living)) {
 			applied++;
 		}
@@ -299,6 +310,40 @@ final class LedgerSessionImpl implements LedgerSession {
 			died(subject);
 		}
 		return false;
+	}
+
+	/** An armed node was settled: brought about, evaded, or void. */
+	void guardDone(boolean done) {
+		guarded--;
+		if (done) {
+			applied++;
+		}
+		else {
+			voided++;
+		}
+	}
+
+	/**
+	 * A carried node is dealt: after its attacker's blow, or at its window's end in the name of the attacker, who is
+	 * there (then he is pushed from its side, as by its blow).
+	 */
+	boolean bringAboutCarried(FateNode node, LivingEntity subject, @Nullable Entity attacker) {
+		if (ended || exempt.contains(subject.getUUID()) || dead.contains(subject.getUUID())) {
+			return false;
+		}
+		if (subject instanceof ServerPlayer player && (player.isCreative() || player.isSpectator())
+				&& (node.kind().equals(FateKinds.DEATH) || node.kind().equals(FateKinds.INJURY))) {
+			return false;
+		}
+		boolean dealt = bringAbout(node, subject);
+		if (dealt && attacker != null && subject.isAlive() && !node.kind().equals(FateKinds.EFFECT_GAINED)) {
+			subject.knockback(0.4, attacker.getX() - subject.getX(), attacker.getZ() - subject.getZ());
+			subject.hurtMarked = true;
+		}
+		if (subject.isDeadOrDying()) {
+			died(subject.getUUID());
+		}
+		return dealt;
 	}
 
 	private boolean bringAbout(FateNode node, @Nullable LivingEntity subject) {

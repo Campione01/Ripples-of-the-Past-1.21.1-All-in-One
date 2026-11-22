@@ -248,6 +248,10 @@ final class FateApplier {
 		}
 	}
 
+	static float scaledHealth(LivingEntity subject, CompoundTag payload) {
+		return scaled(subject, payload);
+	}
+
 	// the recorded health as a share of his maximum then, on his maximum now
 	private static float scaled(LivingEntity subject, CompoundTag payload) {
 		float recorded = payload.getFloat("HealthAfter");

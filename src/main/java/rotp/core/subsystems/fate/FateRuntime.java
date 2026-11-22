@@ -55,6 +55,8 @@ public final class FateRuntime {
 	public static volatile boolean running;
 	/** Set while a node is brought about: what that does is not a new change, it is the node again. */
 	public static boolean applying;
+	/** Whether a lasting node waits for an attack: the hooks of attacks read it first. */
+	public static volatile boolean guarding;
 
 	static final Map<ResourceLocation, NodeHandler> KINDS = new ConcurrentHashMap<>();
 	static final Map<ResourceLocation, SceneHandler> SCENES = new ConcurrentHashMap<>();
@@ -70,6 +72,8 @@ public final class FateRuntime {
 	final List<LedgerSessionImpl> sessions = new ArrayList<>();
 	final ClipRing ring = new ClipRing();
 	final Map<UUID, PlayerLook> looks = new HashMap<>();
+	final EvasionGuards evasions = new EvasionGuards();
+	final CarriedResults carried = new CarriedResults(this);
 	private int ticks;
 
 	private FateRuntime(MinecraftServer server) {
@@ -95,6 +99,7 @@ public final class FateRuntime {
 		recording = false;
 		running = false;
 		applying = false;
+		guarding = false;
 		ClipRing.active = false;
 	}
 
@@ -206,6 +211,35 @@ public final class FateRuntime {
 			due |= session.running();
 		}
 		running = due;
+		guarding = evasions.any() || carried.any();
+	}
+
+	/** A lasting node of a session came due: it waits for its attack from now. */
+	void arm(LedgerSessionImpl session, LivingEntity subject, FateNode node) {
+		if (EvasionGuards.takes(node)) {
+			evasions.arm(session, subject, node, gameTime());
+		}
+		else {
+			carried.arm(session, subject, node, gameTime());
+		}
+		guarding = true;
+	}
+
+	/** A session ended, or its subject is out of it or dead: what of his still waited goes, void. */
+	void dropGuards(LedgerSessionImpl session, @Nullable UUID subject) {
+		if (guarding) {
+			evasions.drop(session, subject);
+			carried.drop(session, subject);
+			guarding = evasions.any() || carried.any();
+		}
+	}
+
+	long now() {
+		return gameTime();
+	}
+
+	public boolean carriesBlow(LivingEntity subject, net.minecraft.world.damagesource.DamageSource source) {
+		return carried.awaits(subject, source, gameTime());
 	}
 
 	long gameTime() {
@@ -366,6 +400,11 @@ public final class FateRuntime {
 			for (LedgerSessionImpl session : List.copyOf(sessions)) {
 				session.tick(now);
 			}
+			if (guarding) {
+				evasions.tick(now);
+				carried.tick(now);
+				guarding = evasions.any() || carried.any();
+			}
 			if (sessions.removeIf(session -> !session.running())) {
 				refreshFlags();
 			}
@@ -401,6 +440,8 @@ public final class FateRuntime {
 			open.close();
 		}
 		sessions.clear();
+		evasions.clear();
+		carried.clear();
 		refreshFlags();
 	}
 }
