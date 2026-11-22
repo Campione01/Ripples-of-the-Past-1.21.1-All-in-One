@@ -4,7 +4,11 @@
   "samplers": [
     { "name": "StandColorSampler" },
     { "name": "StandDepthSampler" },
-    { "name": "SceneDepthSampler" }
+    { "name": "SceneDepthSampler" },
+    { "name": "TranslucentDepthSampler" }
   ],
-  "uniforms": []
+  "uniforms": [
+    { "name": "TranslucentCover", "type": "float", "count": 1, "values": [ 1.0 ] },
+    { "name": "DepthWriteAlpha", "type": "float", "count": 1, "values": [ 0.1 ] }
+  ]
 }

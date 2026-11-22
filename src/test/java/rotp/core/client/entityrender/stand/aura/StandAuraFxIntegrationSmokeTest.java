@@ -299,7 +299,7 @@ public final class StandAuraFxIntegrationSmokeTest {
                 "ModShaders.loadPrivateTargetCoreShader(event, "
                         + "JojoMod.resLoc(\"stand_translucency_composite\")");
         require(standTranslucencyFramebuffer,
-                "copyDepthFrom(sceneDepthBuffer, targetState.drawFramebuffer()");
+                "copySceneDepthFrom(sceneDepthBuffer, world.framebuffer()");
         require(standTranslucencyFramebuffer,
                 "targetState.viewportX()");
         require(standTranslucencyFramebuffer,
