@@ -559,7 +559,8 @@ public final class WholeWorldRewind implements RewindTransaction {
 			LevelImage image = session.levels.get(level.dimension());
 			if (image != null) {
 				safely("ending the time abilities begun after the mark",
-						() -> RewindAppliedEvent.post(rewinder, level, image.gameTime, WHOLE_LEVEL, session.source()));
+						() -> RewindAppliedEvent.post(rewinder, level, image.gameTime, WHOLE_LEVEL, session.source(),
+								request.untouched()));
 			}
 		}
 		for (Entity created : entities.created) {
