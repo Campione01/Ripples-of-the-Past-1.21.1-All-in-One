@@ -29,8 +29,10 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityDimensions;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.decoration.ArmorStand;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.structure.templatesystem.BlockIgnoreProcessor;
@@ -39,6 +41,7 @@ import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemp
 import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraft.world.level.storage.DimensionDataStorage;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 
 public class MrPresidentRoomStateOwner extends SavedData {
 	private static final String FILE_NAME = JojoMod.MOD_ID + "-mr_president_room_state";
@@ -463,7 +466,7 @@ public class MrPresidentRoomStateOwner extends SavedData {
 	}
 
 	private boolean returnPlayerFromRecord(ServerPlayer player, RoomRecord record) {
-		ReturnTarget target = findReturnTarget(player.server, record);
+		ReturnTarget target = besideOwner(player.server, record, player, findReturnTarget(player.server, record));
 		if (target == null) {
 			return false;
 		}
@@ -552,12 +555,59 @@ public class MrPresidentRoomStateOwner extends SavedData {
 		if (entity instanceof ServerPlayer player) {
 			return returnPlayerFromRecord(player, record);
 		}
-		ReturnTarget target = findReturnTarget(server, record);
+		ReturnTarget target = besideOwner(server, record, entity, findReturnTarget(server, record));
 		if (target == null || !teleportEntityToTarget(entity, target)) {
 			return false;
 		}
 		markEntityReturned(record, entity.getUUID());
 		return true;
+	}
+
+	/**
+	 * Out of a player's room next to him, not inside him: the nearest free spot he could stand on, his own only when there is
+	 * none. A turtle's guests come out on its shell, as the 1.16 rooms did.
+	 */
+	private static ReturnTarget besideOwner(MinecraftServer server, RoomRecord record, Entity entity, ReturnTarget target) {
+		if (target == null || entity.getUUID().equals(record.turtleUuid())
+				|| !(findLiveTurtle(server, record.turtleUuid()) instanceof Player owner) || owner.level() != target.level()) {
+			return target;
+		}
+		Vec3 spot = freeStandingSpotNear(target.level(), entity, new Vec3(target.x(), target.y(), target.z()), owner);
+		return new ReturnTarget(target.level(), target.levelId(), spot.x, spot.y, spot.z);
+	}
+
+	private static final int FREE_SPOT_RADIUS = 3;
+
+	/** The nearest block cell around the center where the entity fits, stands on something and meets nobody. */
+	public static Vec3 freeStandingSpotNear(ServerLevel level, Entity entity, Vec3 center, @javax.annotation.Nullable Entity avoid) {
+		BlockPos origin = BlockPos.containing(center);
+		EntityDimensions size = entity.getDimensions(entity.getPose());
+		List<BlockPos> cells = new ArrayList<>();
+		for (int dy : new int[] { 0, 1, -1 }) {
+			for (int dx = -FREE_SPOT_RADIUS; dx <= FREE_SPOT_RADIUS; dx++) {
+				for (int dz = -FREE_SPOT_RADIUS; dz <= FREE_SPOT_RADIUS; dz++) {
+					if (dx != 0 || dz != 0) {
+						cells.add(origin.offset(dx, dy, dz));
+					}
+				}
+			}
+		}
+		cells.sort(java.util.Comparator.comparingDouble((BlockPos cell) -> {
+			double dx = cell.getX() + 0.5 - center.x;
+			double dz = cell.getZ() + 0.5 - center.z;
+			return dx * dx + dz * dz;
+		}).thenComparingInt(cell -> Math.abs(cell.getY() - origin.getY())));
+		for (BlockPos cell : cells) {
+			Vec3 feet = new Vec3(cell.getX() + 0.5, cell.getY(), cell.getZ() + 0.5);
+			AABB box = size.makeBoundingBox(feet);
+			BlockPos below = cell.below();
+			if (level.noCollision(entity, box) && !level.getBlockState(below).getCollisionShape(level, below).isEmpty()
+					&& (avoid == null || !avoid.getBoundingBox().intersects(box))
+					&& level.getEntities(entity, box, other -> other instanceof LivingEntity && other.isAlive() && !other.isSpectator()).isEmpty()) {
+				return feet;
+			}
+		}
+		return center;
 	}
 
 	private void markEntityReturned(RoomRecord record, UUID entityUuid) {

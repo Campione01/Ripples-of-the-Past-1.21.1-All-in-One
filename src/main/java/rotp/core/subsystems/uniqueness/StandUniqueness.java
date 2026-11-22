@@ -26,6 +26,7 @@ import rotp.core.api.stand.StandUniquenessApi.MobStandSource;
 import rotp.core.core.JojoMod;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.ModEntityTypes;
+import rotp.core.init.power.ModStands;
 import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.StandUtil;
@@ -226,6 +227,12 @@ public final class StandUniqueness {
 				: canMobGain(entity.getServer(), chosen.getId(), MobStandSource.ARROW)) ? chosen : null;
 	}
 
+	/** The owner's ruling (R773 pass 4d): a Coco Jumbo never gets another Stand, a random roll included, on the server. */
+	public static boolean refusesCocoJumboStand(@Nullable LivingEntity user, ResourceLocation standId) {
+		return user != null && !user.level().isClientSide() && user.getType() == ModEntityTypes.COCO_JUMBO_TURTLE.get()
+				&& !ModStands.MR_PRESIDENT.getId().equals(standId);
+	}
+
 	/** The core's mobs whose Stand is fixed: the Coco Jumbo turtle (Mr. President) and the kid (Boy II Man). */
 	public static boolean isFixedStandMob(Entity entity) {
 		return entity.getType() == ModEntityTypes.COCO_JUMBO_TURTLE.get() || entity.getType() == ModEntityTypes.RPS_KID.get();
@@ -233,6 +240,10 @@ public final class StandUniqueness {
 
 	/** The last check inside StandPower: a direct grant no path above refused. Logged, not shown. */
 	public static boolean refusesDirectGain(@Nullable LivingEntity user, ResourceLocation standId) {
+		if (refusesCocoJumboStand(user, standId)) {
+			JojoMod.getLogger().info("Kept {} from a Coco Jumbo: its only Stand is Mr. President", standId);
+			return true;
+		}
 		if (!(user instanceof ServerPlayer player) || player.level().isClientSide()) {
 			return false;
 		}

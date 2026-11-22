@@ -456,7 +456,8 @@ public class StandVirusActualEffect extends EntityCustomEffect implements Synced
 				match = new Match(mobGiverOwner, giver);
 			}
 		}
-		else if (!(target instanceof Player)) {
+		// the Arrow chose Mr. President for a Coco Jumbo at the pierce: its awakening is the core's, not a mob giver's roll
+		else if (!(target instanceof Player) && !isCocoArrowVirus(target)) {
 			match = StandVirusMobGivers.find(target).orElse(null);
 			if (match != null) {
 				mobGiverOwner = match.owner();
