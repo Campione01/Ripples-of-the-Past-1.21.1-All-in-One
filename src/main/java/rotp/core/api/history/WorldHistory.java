@@ -113,7 +113,13 @@ public final class WorldHistory {
 	public static int barrier(MinecraftServer server, ResourceLocation cause) {
 		Objects.requireNonNull(cause, "cause");
 		HistoryRuntime runtime = runtime(server);
-		return runtime != null ? runtime.barrier(cause) : 0;
+		int closed = runtime != null ? runtime.barrier(cause) : 0;
+		// a fate that does not reach across a timeline's end (ApplyRequest.voidAtBarrier) ends with it
+		rotp.core.subsystems.fate.FateRuntime fate = rotp.core.subsystems.fate.FateRuntime.of(server);
+		if (fate != null) {
+			fate.barrier(cause);
+		}
+		return closed;
 	}
 
 	/** Whether a whole-world rewind is being applied or taken back right now. */

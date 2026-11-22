@@ -72,7 +72,7 @@ public final class FateRuntime {
 	final List<LedgerSessionImpl> sessions = new ArrayList<>();
 	final ClipRing ring = new ClipRing();
 	final Map<UUID, PlayerLook> looks = new HashMap<>();
-	final EvasionGuards evasions = new EvasionGuards();
+	final EvasionGuards evasions = new EvasionGuards(this);
 	final CarriedResults carried = new CarriedResults(this);
 	private int ticks;
 
@@ -239,7 +239,49 @@ public final class FateRuntime {
 	}
 
 	public boolean carriesBlow(LivingEntity subject, net.minecraft.world.damagesource.DamageSource source) {
-		return carried.awaits(subject, source, gameTime());
+		return subject.level() instanceof ServerLevel level && level.getServer() == server
+				&& carried.awaits(subject, source, gameTime());
+	}
+
+	/** The runtime of the subject's server, on its thread, while a lasting node waits; null on a client. */
+	@Nullable
+	public static FateRuntime guardedFor(@Nullable Entity subject) {
+		return guarding && subject != null && subject.level() instanceof ServerLevel level ? of(level.getServer()) : null;
+	}
+
+	/** From the hit's start, before any listener: whether a fate's dodge makes it no hit at all. */
+	public static boolean evadesIncoming(LivingEntity victim, net.neoforged.neoforge.common.damagesource.DamageContainer container) {
+		FateRuntime runtime = guardedFor(victim);
+		return runtime != null && !applying && !runtime.carried.delivering()
+				&& !rotp.core.api.fate.FateLedger.isFate(container.getSource())
+				&& runtime.evasions.evadesHit(victim, container.getSource(), container, runtime.gameTime());
+	}
+
+	/** Whether the blow being taken now carries this subject's fated death (no totem undoes it). */
+	public static boolean carriesDeath(LivingEntity victim) {
+		FateRuntime runtime = guardedFor(victim);
+		return runtime != null && runtime.carried.carriesDeath(victim);
+	}
+
+	public void resultHeld(LivingEntity victim) {
+		carried.held(victim);
+	}
+
+	/** Whether a time stop holds this subject now: his windows wait for him. */
+	boolean heldByTimeStop(UUID subject) {
+		return find(subject) instanceof LivingEntity living && rotp.core.subsystems.timestop.TimeStopState.shouldFreezeOnServer(living);
+	}
+
+	/**
+	 * A barrier in the world history (Made in Heaven's cut, completion or second reset): a fate that does not reach
+	 * across a timeline's end is over, and what of it waited is void.
+	 */
+	public void barrier(ResourceLocation cause) {
+		for (LedgerSessionImpl session : List.copyOf(sessions)) {
+			if (session.running() && session.voidsAtBarrier()) {
+				session.end(cause);
+			}
+		}
 	}
 
 	long gameTime() {
@@ -357,6 +399,14 @@ public final class FateRuntime {
 	/** The player or the creature, wherever it is in memory. */
 	@Nullable
 	Entity find(UUID uuid) {
+		return findIn(server, uuid);
+	}
+
+	@Nullable
+	static Entity findIn(@Nullable MinecraftServer server, UUID uuid) {
+		if (server == null) {
+			return null;
+		}
 		ServerPlayer player = server.getPlayerList().getPlayer(uuid);
 		if (player != null) {
 			return player;
@@ -400,14 +450,16 @@ public final class FateRuntime {
 			for (LedgerSessionImpl session : List.copyOf(sessions)) {
 				session.tick(now);
 			}
-			if (guarding) {
-				evasions.tick(now);
-				carried.tick(now);
-				guarding = evasions.any() || carried.any();
-			}
-			if (sessions.removeIf(session -> !session.running())) {
-				refreshFlags();
-			}
+		}
+		// a shot a dodge took stays harmless to its subject after the ledger has come due: the guards outlive it
+		if (guarding) {
+			long now = gameTime();
+			evasions.tick(now);
+			carried.tick(now);
+			guarding = evasions.any() || carried.any();
+		}
+		if (!sessions.isEmpty() && sessions.removeIf(session -> !session.running())) {
+			refreshFlags();
 		}
 	}
 
@@ -442,6 +494,7 @@ public final class FateRuntime {
 		sessions.clear();
 		evasions.clear();
 		carried.clear();
+		AttackInstances.clear();
 		refreshFlags();
 	}
 }

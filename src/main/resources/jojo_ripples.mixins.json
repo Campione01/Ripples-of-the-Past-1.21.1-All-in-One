@@ -160,6 +160,12 @@
 	"fate.ServerPlayerFatedDeathMixin",
 	"fate.TamableAnimalFatedDeathMixin",
 	"fate.AttachmentHolderFateAccessor",
+	"fate.ProjectileOwnerFateAccessor",
+	"fate.EvokerFangsOwnerFateAccessor",
+	"fate.AreaEffectCloudOwnerFateAccessor",
+	"fate.ExplosionFateMixin",
+	"fate.ThrownPotionFateMixin",
+	"fate.LivingEntityTotemFateMixin",
 
 	"RegistryDataLoaderLoaderMixin"
   ],
