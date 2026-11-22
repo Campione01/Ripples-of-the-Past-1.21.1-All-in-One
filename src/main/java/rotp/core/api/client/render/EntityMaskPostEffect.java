@@ -38,6 +38,7 @@ import net.minecraft.client.Camera;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.GameRenderer;
+import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderStateShard;
@@ -261,6 +262,43 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 				!= RenderLevelStageEvent.Stage.AFTER_LEVEL) {
 			return;
 		}
+		runFrame(event, null);
+	}
+
+	/**
+	 * Called by the core just before the level's translucent terrain, with no shader pack: the effects join the world there,
+	 * as the Stand queue does, so water, stained glass and ice drawn after them blend over them. Fabulous takes them in its
+	 * item-entity layer, which its transparency pass sorts against translucent terrain; by AFTER_LEVEL that pass has also
+	 * cleared the main depth, which let an aura show through nearer entities. An Iris pack owns its world targets and gets no
+	 * mask effects (their compositors fall back to in-world shells).
+	 */
+	@ApiStatus.Internal
+	public static void beforeTranslucentTerrain(LevelRenderer levelRenderer, Matrix4f projectionMatrix) {
+		if (isCapturePass() || ClientRenderCompatibility.snapshot().irisShaderPackInUse()) {
+			return;
+		}
+		Minecraft minecraft = Minecraft.getInstance();
+		RenderTarget itemEntityLayer = levelRenderer.getItemEntityTarget();
+		// Inside renderLevel the model-view stack already holds the camera's view: the event's own model-view is identity.
+		RenderLevelStageEvent event = new RenderLevelStageEvent(RenderLevelStageEvent.Stage.AFTER_LEVEL, levelRenderer, null,
+				new Matrix4f(), projectionMatrix, levelRenderer.getTicks(), minecraft.getTimer(),
+				minecraft.gameRenderer.getMainCamera(), levelRenderer.getFrustum());
+		runFrame(event, new WorldTarget(
+				itemEntityLayer != null ? itemEntityLayer : minecraft.getMainRenderTarget(), itemEntityLayer != null));
+	}
+
+	/** Where an effect joins the world before translucent terrain; null composites over the finished frame. */
+	record WorldTarget(RenderTarget target, boolean entityLayer) {
+		/** Coverage from which an aura texel keeps its entity's depth: vanilla's translucent-entity cutoff in the main target. */
+		float depthWriteAlpha() {
+			return entityLayer ? 0.0F : 0.1F;
+		}
+	}
+
+	@Nullable
+	private static WorldTarget compositeIntoWorld;
+
+	private static void runFrame(RenderLevelStageEvent event, @Nullable WorldTarget worldTarget) {
 		List<FrameEffect> frameEffects = new ArrayList<>();
 		for (EntityMaskPostEffect effect : snapshot) {
 			List<QueuedRequest> requests = effect.drainQueue();
@@ -280,6 +318,7 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 		}
 
 		RenderStateScope state = RenderStateScope.capture();
+		compositeIntoWorld = worldTarget;
 		try {
 			ensureMaskTarget(
 					mainTarget.viewWidth,
@@ -300,6 +339,7 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 		}
 		finally {
 			state.restore();
+			compositeIntoWorld = null;
 		}
 	}
 
@@ -335,6 +375,8 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 		}
 		currentAuraTarget.setClearColor(0.0F, 0.0F, 0.0F, 0.0F);
 		currentAuraTarget.bindWrite(true);
+		// A depth clear needs depth writes, which an earlier composite may have left off.
+		RenderSystem.depthMask(true);
 		currentAuraTarget.clear(Minecraft.ON_OSX);
 
 		Matrix4f maskModelView = captureModelView(
@@ -393,7 +435,13 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 		frameEffect.effect().runtimeFailure.settleBatch(
 				attemptedGroup, groupFailed);
 		if (renderedAny) {
-			blitAuraToMain(currentAuraTarget, mainTarget);
+			WorldTarget worldTarget = compositeIntoWorld;
+			if (worldTarget != null) {
+				blitAuraIntoWorld(currentAuraTarget, worldTarget);
+			}
+			else {
+				blitAuraToMain(currentAuraTarget, mainTarget);
+			}
 		}
 	}
 
@@ -604,12 +652,23 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 		RenderTarget mask = context.maskTarget();
 		RenderTarget aura = context.auraTarget();
 		RenderTarget scene = context.sceneTarget();
+		WorldTarget worldTarget = compositeIntoWorld;
 		RenderSystem.enableBlend();
 		RenderSystem.defaultBlendFunc();
-		RenderSystem.disableDepthTest();
-		RenderSystem.depthMask(false);
+		if (worldTarget != null) {
+			// Joining the world: each texel keeps its entity's depth in the aura target, nearest group first.
+			RenderSystem.enableDepthTest();
+			RenderSystem.depthFunc(GL11.GL_LEQUAL);
+			RenderSystem.depthMask(true);
+		}
+		else {
+			RenderSystem.disableDepthTest();
+			RenderSystem.depthMask(false);
+		}
 		RenderSystem.disableCull();
 		RenderSystem.colorMask(true, true, true, true);
+		shader.safeGetUniform("uDepthWriteAlpha").set(
+				worldTarget != null ? worldTarget.depthWriteAlpha() : 2.0F);
 
 		shader.setSampler(
 				"uMaskTex", mask.getColorTextureId());
@@ -662,6 +721,55 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 				0.0F,
 				1.0F,
 				1.0F);
+	}
+
+	/**
+	 * The aura into the world before translucent terrain: its colour, then its entities' depth where it covers, so that water
+	 * behind it is not drawn over it and water in front of it is.
+	 */
+	private static void blitAuraIntoWorld(
+			RenderTarget aura,
+			WorldTarget worldTarget) {
+		RenderTarget target = worldTarget.target();
+		RenderSystem.enableBlend();
+		if (worldTarget.entityLayer()) {
+			// Fabulous's transparency pass reads this layer as premultiplied colour over coverage.
+			RenderSystem.blendFuncSeparate(
+					GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA,
+					GlStateManager.SourceFactor.ONE, GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA);
+		}
+		else {
+			RenderSystem.defaultBlendFunc();
+		}
+		RenderSystem.disableDepthTest();
+		RenderSystem.depthMask(false);
+		RenderSystem.disableCull();
+		RenderSystem.colorMask(true, true, true, true);
+		// The draw refills Sampler0 from shader texture slot 0, which the mask pass left on its white texture.
+		RenderSystem.setShaderTexture(0, aura.getColorTextureId());
+		ShaderInstance blit = ModShaders.privateTargetBlit();
+		if (blit == null) {
+			blit = GameRenderer.getPositionTexShader();
+		}
+		blit.setSampler("Sampler0", aura.getColorTextureId());
+		drawClipQuad(blit, () -> target.bindWrite(true), 0.0F, 0.0F, 1.0F, 1.0F);
+
+		ShaderInstance depth = ModShaders.privateTargetDepthResolve();
+		if (depth == null) {
+			return;
+		}
+		RenderSystem.disableBlend();
+		RenderSystem.colorMask(false, false, false, false);
+		RenderSystem.enableDepthTest();
+		RenderSystem.depthFunc(GL11.GL_LEQUAL);
+		RenderSystem.depthMask(true);
+		depth.setSampler("DepthSampler", aura.getDepthTextureId());
+		try {
+			drawClipQuad(depth, () -> target.bindWrite(true), 0.0F, 0.0F, 1.0F, 1.0F);
+		}
+		finally {
+			RenderSystem.colorMask(true, true, true, true);
+		}
 	}
 
 	private static void drawClipQuad(
@@ -895,8 +1003,9 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 		if (auraTarget != null) {
 			auraTarget.destroyBuffers();
 		}
+		// The depth holds each aura texel's entity depth when the aura joins the world before translucent terrain.
 		auraTarget = new TextureTarget(
-				width, height, false, Minecraft.ON_OSX);
+				width, height, true, Minecraft.ON_OSX);
 		auraTargetWidth = width;
 		auraTargetHeight = height;
 	}

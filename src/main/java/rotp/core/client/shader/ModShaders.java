@@ -57,6 +57,7 @@ public class ModShaders implements ResourceManagerReloadListener, AutoCloseable 
 	public ShaderInstance coreStandTranslucent;
 	private ShaderInstance privateTargetBlit;
 	private ShaderInstance privateTargetEntityMask;
+	private ShaderInstance privateTargetDepthResolve;
 
 	private void init() {
 		Minecraft mc = Minecraft.getInstance();
@@ -124,7 +125,14 @@ public class ModShaders implements ResourceManagerReloadListener, AutoCloseable 
 				DefaultVertexFormat.POSITION_TEX, shader -> instance.privateTargetBlit = shader);
 		loadPrivateTargetCoreShader(event, ResourceLocation.withDefaultNamespace("rendertype_entity_solid"),
 				DefaultVertexFormat.NEW_ENTITY, shader -> instance.privateTargetEntityMask = shader);
+		loadPrivateTargetCoreShader(event, JojoMod.resLoc("private_target_depth_resolve"),
+				DefaultVertexFormat.POSITION_TEX, shader -> instance.privateTargetDepthResolve = shader);
 		StandAuraShaders.loadCoreShader(event);
+	}
+
+	/** Writes a private target's depth where it holds one (below 1.0); colour writes are the caller's to mask. */
+	public static ShaderInstance privateTargetDepthResolve() {
+		return instance != null ? instance.privateTargetDepthResolve : null;
 	}
 
 	public static ShaderInstance privateTargetBlit() {
