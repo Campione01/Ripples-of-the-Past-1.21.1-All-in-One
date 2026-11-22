@@ -52,6 +52,25 @@ public final class FateKinds {
 	 * the anvil's wear included, does not come.
 	 */
 	public static final ResourceLocation BLOCK_USE = kind("block_use");
+	/**
+	 * Qualitative, lasting. Payload: "Attacker" (UUID), "Window" (ticks an attack is awaited from the node's tick),
+	 * "Flight" (optional: ticks a matched shot stays harmless to the subject). The first attack on the subject from the
+	 * attacker, its Stand or anything it owns, made in the window, of any form, does nothing to him once: a shot passes
+	 * through him, a blow lands on nothing, a blast does not touch him. Void when no attack is made in the window.
+	 */
+	public static final ResourceLocation ATTACK_EVADED = kind("attack_evaded");
+
+	/**
+	 * Payload key that makes a {@link #DEATH}, {@link #INJURY} or {@link #EFFECT_GAINED} node carried by its attacker
+	 * (UUID). Such a node is armed at its tick and waits {@link #WINDOW} ticks: the first real damage on the subject from
+	 * the attacker, its Stand or anything it owns deals the recorded result (an injury's blow is set to leave him at the
+	 * recorded health; a death or an effect follows the blow in the same tick). If none lands, the result is dealt at the
+	 * window's end while the attacker is alive, in the subject's level and within its follow range of him (64 blocks for
+	 * one without one); otherwise the node is void.
+	 */
+	public static final String CARRIED_BY = "CarriedBy";
+	/** Payload key: the ticks a lasting or carried node waits for its attack, from its tick. */
+	public static final String WINDOW = "Window";
 
 	private static ResourceLocation kind(String path) {
 		return ResourceLocation.fromNamespaceAndPath("jojo_ripples", "fate/" + path);

@@ -42,6 +42,35 @@ public record SettledNode(@Nullable UUID subject, ResourceLocation kind, int off
 		return new SettledNode(Objects.requireNonNull(subject, "subject"), FateKinds.INJURY, offset, payload, cause, takeClip);
 	}
 
+	/**
+	 * The first attack on the subject from the attacker in the window, of any form, is evaded once ({@link
+	 * FateKinds#ATTACK_EVADED}).
+	 *
+	 * @param flight ticks a matched shot stays harmless to him; 0 for an attack that is no shot
+	 */
+	public static SettledNode evaded(UUID subject, int offset, UUID attacker, int window, int flight, @Nullable FateCause cause) {
+		CompoundTag payload = new CompoundTag();
+		payload.putUUID("Attacker", Objects.requireNonNull(attacker, "attacker"));
+		payload.putInt(FateKinds.WINDOW, window);
+		if (flight > 0) {
+			payload.putInt("Flight", flight);
+		}
+		return new SettledNode(Objects.requireNonNull(subject, "subject"), FateKinds.ATTACK_EVADED, offset, payload, cause, false);
+	}
+
+	/**
+	 * This death, injury or effect, carried by the attacker's own attack in the window ({@link FateKinds#CARRIED_BY}).
+	 */
+	public SettledNode carriedBy(UUID attacker, int window) {
+		if (!kind.equals(FateKinds.DEATH) && !kind.equals(FateKinds.INJURY) && !kind.equals(FateKinds.EFFECT_GAINED)) {
+			throw new IllegalArgumentException("only a death, an injury or an effect is carried: " + kind);
+		}
+		CompoundTag carried = payload.copy();
+		carried.putUUID(FateKinds.CARRIED_BY, Objects.requireNonNull(attacker, "attacker"));
+		carried.putInt(FateKinds.WINDOW, window);
+		return new SettledNode(subject, kind, offset, carried, cause, takeClip);
+	}
+
 	/** A node with no subject, of a kind that has a {@link SceneHandler}. */
 	public static SettledNode scene(ResourceLocation kind, int offset, CompoundTag payload, @Nullable FateCause cause) {
 		return new SettledNode(null, kind, offset, payload, cause, false);

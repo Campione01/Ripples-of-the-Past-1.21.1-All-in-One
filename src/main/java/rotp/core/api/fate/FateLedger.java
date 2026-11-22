@@ -19,6 +19,7 @@ import net.minecraft.tags.TagKey;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.damagesource.DamageType;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.LivingEntity;
 
 /**
  * The core's fate ledger: the fate that a rewind leaves behind. From a landing on, a recording keeps what befell
@@ -161,6 +162,16 @@ public final class FateLedger {
 	}
 
 	/** Whether damage is fate's own: nothing may answer it with a trigger, a counter or a rewind. */
+	/**
+	 * Whether this blow on the subject is one a running ledger's carried result waits for ({@link FateKinds#CARRIED_BY}):
+	 * the blow that will deal what was fated. An ability that answers hits by itself (a reflex) must leave such a blow
+	 * alone; only what the player does himself may escape his fate.
+	 */
+	public static boolean carriesBlow(LivingEntity subject, DamageSource source) {
+		FateRuntime runtime = FateRuntime.current();
+		return FateRuntime.guarding && runtime != null && runtime.carriesBlow(subject, source);
+	}
+
 	public static boolean isFate(DamageSource source) {
 		return source.is(FATE_DAMAGE);
 	}
