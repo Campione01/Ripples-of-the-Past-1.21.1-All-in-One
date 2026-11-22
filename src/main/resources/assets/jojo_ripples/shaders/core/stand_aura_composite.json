@@ -38,6 +38,7 @@
     { "name": "uInnerHighlightFlow", "type": "float", "count": 1, "values": [ 0.2 ] },
     { "name": "uOuterHighlightBase", "type": "float", "count": 1, "values": [ 0.7 ] },
     { "name": "uOuterHighlightFlow", "type": "float", "count": 1, "values": [ 0.25 ] },
-    { "name": "uEdgeHighlightStrength", "type": "float", "count": 1, "values": [ 0.55 ] }
+    { "name": "uEdgeHighlightStrength", "type": "float", "count": 1, "values": [ 0.55 ] },
+    { "name": "uDepthWriteAlpha", "type": "float", "count": 1, "values": [ 2.0 ] }
   ]
 }

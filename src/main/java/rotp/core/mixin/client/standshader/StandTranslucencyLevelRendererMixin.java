@@ -7,6 +7,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 
+import rotp.core.api.client.render.EntityMaskPostEffect;
 import rotp.core.client.shader.ModShaders;
 
 import net.minecraft.client.renderer.LevelRenderer;
@@ -26,6 +27,8 @@ public abstract class StandTranslucencyLevelRendererMixin {
 			if (shaders != null && shaders.standTranslucencyFramebuffer != null) {
 				shaders.standTranslucencyFramebuffer.beforeTranslucentTerrain();
 			}
+			// After the Stands: an aura is tested against the depth they now hold.
+			EntityMaskPostEffect.beforeTranslucentTerrain(levelRenderer, projectionMatrix);
 		}
 		original.call(levelRenderer, renderType, x, y, z, frustumMatrix, projectionMatrix);
 	}

@@ -38,6 +38,7 @@ uniform float uInnerHighlightFlow;
 uniform float uOuterHighlightBase;
 uniform float uOuterHighlightFlow;
 uniform float uEdgeHighlightStrength;
+uniform float uDepthWriteAlpha;
 
 in vec2 vUv;
 out vec4 fragColor;
@@ -441,4 +442,8 @@ void main() {
         discard;
     }
     fragColor = vec4(color, alpha);
+    // Kept only when the aura joins the world before translucent terrain (the depth test is off otherwise).
+    gl_FragDepth = alpha >= uDepthWriteAlpha && nearestEntityDepth < VALID_DEPTH_MAX
+        ? nearestEntityDepth
+        : 1.0;
 }

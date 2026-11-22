@@ -27,6 +27,7 @@ public final class EntityMaskPostEffectSmokeTest {
 		verifyCaptureProjectionParity();
 		verifyEntityInterpolation();
 		verifyDepthWriteResetBetweenGroups();
+		verifyAuraJoinsTheWorldBeforeTranslucentTerrain();
 		verifySourceBoundary();
 		verifyStateNeutralPrivateCaptureBoundary();
 	}
@@ -196,8 +197,85 @@ public final class EntityMaskPostEffectSmokeTest {
 				"each mask group must enable depth writes before clearing and drawing, even after a composite");
 		int composite = source.indexOf("staticvoiddrawComposite(");
 		int compositeEnd = source.indexOf("privatestaticvoidblitAuraToMain(", composite);
-		check(source.substring(composite, compositeEnd).contains("RenderSystem.depthMask(false);"),
-				"screen-space aura composition must remain depth-write disabled");
+		String drawComposite = source.substring(composite, compositeEnd);
+		int worldBranch = drawComposite.indexOf("if(worldTarget!=null){");
+		int screenBranch = drawComposite.indexOf("else{", worldBranch);
+		check(worldBranch >= 0 && screenBranch > worldBranch
+				&& drawComposite.substring(worldBranch, screenBranch).contains("RenderSystem.depthMask(true);")
+				&& drawComposite.substring(screenBranch).startsWith(
+						"else{RenderSystem.disableDepthTest();RenderSystem.depthMask(false);}"),
+				"screen-space aura composition must remain depth-write disabled; only the in-world composite keeps depth");
+	}
+
+	// R773 stand-depth item 3: with Resolve on, Fabulous's transparency pass had cleared the main depth by AFTER_LEVEL, so the
+	// aura showed through nearer entities; and an aura behind water vanished in every vanilla mode. Without a shader pack the
+	// mask effects now join the world right before translucent terrain, after the Stand queue, and keep their entities' depth.
+	static void verifyAuraJoinsTheWorldBeforeTranslucentTerrain() {
+		Path root = Path.of(System.getProperty("user.dir"));
+		String hook = compact(read(root.resolve(
+				"src/main/java/rotp/core/mixin/client/standshader/StandTranslucencyLevelRendererMixin.java")));
+		int stands = hook.indexOf("standTranslucencyFramebuffer.beforeTranslucentTerrain();");
+		int auras = hook.indexOf("EntityMaskPostEffect.beforeTranslucentTerrain(levelRenderer,projectionMatrix);");
+		int terrain = hook.indexOf("original.call(");
+		check(stands >= 0 && auras > stands && terrain > auras,
+				"auras must join the world after the Stands and before translucent terrain");
+
+		String source = compact(read(root.resolve(
+				"src/main/java/rotp/core/api/client/render/EntityMaskPostEffect.java")));
+		int early = source.indexOf("publicstaticvoidbeforeTranslucentTerrain(LevelRenderer");
+		int earlyEnd = source.indexOf("recordWorldTarget(", early);
+		check(early >= 0 && earlyEnd > early, "the in-world aura entry is missing");
+		String entry = source.substring(early, earlyEnd);
+		check(entry.startsWith("publicstaticvoidbeforeTranslucentTerrain(LevelRendererlevelRenderer,Matrix4fprojectionMatrix){"
+						+ "if(isCapturePass()||ClientRenderCompatibility.snapshot().irisShaderPackInUse()){return;}"),
+				"an Iris pack's world targets must never receive raw aura colour");
+		check(entry.contains("levelRenderer.getItemEntityTarget()")
+						&& entry.contains("newMatrix4f(),projectionMatrix,")
+						&& entry.contains("runFrame(event,newWorldTarget(itemEntityLayer!=null?itemEntityLayer:"
+								+ "minecraft.getMainRenderTarget(),itemEntityLayer!=null));"),
+				"the in-world aura must go to Fabulous's item-entity layer or the main target, under the level's own view");
+		check(source.contains("returnentityLayer?0.0F:0.1F;"),
+				"aura depth: every covered texel in the item-entity layer, vanilla's translucent cutoff in the main target");
+		int run = source.indexOf("privatestaticvoidrunFrame(");
+		check(run >= 0 && source.indexOf("compositeIntoWorld=worldTarget;", run) > run
+						&& source.indexOf("finally{state.restore();compositeIntoWorld=null;}", run) > run,
+				"the in-world mode must not outlive its frame");
+		check(source.contains("if(worldTarget!=null){blitAuraIntoWorld(currentAuraTarget,worldTarget);}"
+						+ "else{blitAuraToMain(currentAuraTarget,mainTarget);}"),
+				"an in-world aura must keep its depth when it reaches the world");
+		int blit = source.indexOf("privatestaticvoidblitAuraIntoWorld(");
+		int blitEnd = source.indexOf("privatestaticvoiddrawClipQuad(", blit);
+		check(blit >= 0 && blitEnd > blit, "the in-world aura blit is missing");
+		String intoWorld = source.substring(blit, blitEnd);
+		int slot = intoWorld.indexOf("RenderSystem.setShaderTexture(0,aura.getColorTextureId());");
+		int colour = intoWorld.indexOf("blit.setSampler(\"Sampler0\",aura.getColorTextureId());");
+		// setDefaultUniforms refills Sampler0 from slot 0: without the slot the blit drew the mask's white texture over the world.
+		check(slot >= 0 && slot < colour, "the in-world aura blit must put the aura in shader texture slot 0");
+		int depth = intoWorld.indexOf("depth.setSampler(\"DepthSampler\",aura.getDepthTextureId());");
+		check(colour >= 0 && depth > colour
+						&& intoWorld.contains("RenderSystem.colorMask(false,false,false,false);")
+						&& intoWorld.contains("RenderSystem.depthFunc(GL11.GL_LEQUAL);")
+						&& intoWorld.contains("GlStateManager.SourceFactor.ONE,GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA);"),
+				"the in-world aura blit must lay its colour, premultiplied in the item-entity layer, then its depth");
+		check(source.contains("auraTarget=newTextureTarget(width,height,true,Minecraft.ON_OSX);")
+						&& source.contains("RenderSystem.depthMask(true);currentAuraTarget.clear(Minecraft.ON_OSX);"),
+				"the aura target must hold and clear a depth");
+
+		String aura = read(root.resolve("src/main/resources/assets/jojo_ripples/shaders/core/stand_aura_composite.fsh"));
+		check(aura.contains("gl_FragDepth = alpha >= uDepthWriteAlpha && nearestEntityDepth < VALID_DEPTH_MAX")
+						&& aura.contains("? nearestEntityDepth\n        : 1.0;")
+						&& aura.contains("sceneDepth\n                < nearestEntityDepth - DEPTH_BIAS"),
+				"the aura must keep its entity's depth and still yield to nearer scene depth");
+		check(read(root.resolve("src/main/resources/assets/jojo_ripples/shaders/core/stand_aura_composite.json"))
+						.contains("{ \"name\": \"uDepthWriteAlpha\", \"type\": \"float\", \"count\": 1, \"values\": [ 2.0 ] }"),
+				"the aura depth threshold uniform is missing");
+		String resolve = read(root.resolve(
+				"src/main/resources/assets/jojo_ripples/shaders/core/private_target_depth_resolve.fsh"));
+		check(resolve.contains("if (depth >= 1.0) {\n        discard;") && resolve.contains("gl_FragDepth = depth;"),
+				"the depth resolve must write only a private target's own depth");
+		check(read(root.resolve("src/main/java/rotp/core/client/shader/ModShaders.java"))
+						.contains("JojoMod.resLoc(\"private_target_depth_resolve\")"),
+				"the depth resolve shader is not loaded");
 	}
 
 	private static void verifyFailureEpisodeLatch() {
