@@ -91,6 +91,9 @@ public final class VariationKeySmokeTest {
 					"Rebound V shows locked Temporary Cancel during the opener");
 			check(plain.spriteId().equals(SlotIcons.TIME_STOP.finalCancel()) && plain.canPress(),
 					"Unrelated Shift uses the enabled original Cancel even during the opener");
+			check(variation.actionTranslationKey().equals("jojo_ripples.ability.time_stop_temporary_cancel")
+					&& plain.actionTranslationKey().equals("jojo_ripples.ability.time_resume"),
+					"The action label follows the Variation key just as the icon does");
 			var active = flow.snapshot(8, 84);
 			check(active.variationAction() == Action.TEMP_CANCEL && active.normalAction() == Action.FINAL_CANCEL,
 					"Opening the gate must keep Temporary Cancel on Variation");

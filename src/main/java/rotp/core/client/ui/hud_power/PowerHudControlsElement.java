@@ -186,13 +186,14 @@ public class PowerHudControlsElement extends HudElement {
 					for (var byInputMethod : slot.abilities.entrySet()) {
 						InputMethod inputMethod = byInputMethod.getKey();
 						AbilityBindUI bindUI = byInputMethod.getValue();
-						Component keyName = switch (inputMethod) {
+						Component keyName = bindUI.temporal != null ? bindUI.keybindName : switch (inputMethod) {
 							case CLICK -> slot.fullKeybind;
 							case HOLD -> Component.translatable("ripples_hud.hold_key", slot.fullKeybind);
 						};
 						Ability ability = bindUI.ability.ability;
 						Power<?> power = ClientPowerCache.getPower(ability.abilityId.powerClass());
-						Component abilityName = ability.getName(power);
+						Component abilityName = bindUI.temporal != null
+								? Component.translatable(bindUI.temporal.actionTranslationKey()) : ability.getName(power);
 						Component line = Component.translatable("ripples_hud.key_ability", keyName, abilityName)
 								.withStyle(ChatFormatting.BLACK);
 						tooltip.add(line);
@@ -561,6 +562,11 @@ public class PowerHudControlsElement extends HudElement {
 			abilities.put(inputMethod, shown);
 		}
 		shown.temporal = temporal;
+		KeyModifier shownModifier = temporal.action() == temporal.snapshot().normalAction()
+				? KeyModifier.NONE : VariationKey.modifier();
+		shown.keybindName = getKeyName(key, shownModifier);
+		shown.keybindAbilityName = Component.translatable("ripples_hud.key_ability", shown.keybindName,
+				Component.translatable(temporal.actionTranslationKey()));
 		Ability base = temporal.baseAbility();
 		shown.sprite = abilitySprites.getAbilityIcon(temporal.spriteId(),
 				base.abilityId.powerClass() == PowerClass.STAND ? standSkin : null);
