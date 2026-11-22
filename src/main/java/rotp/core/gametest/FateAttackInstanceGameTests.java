@@ -198,12 +198,15 @@ public final class FateAttackInstanceGameTests {
 		scene.apply(SettledNode.evaded(other.getUUID(), ARMED, dodger.getUUID(), 20, 0, FateAttackEvadedGameTests.cause()));
 		helper.runAfterDelay(15, () -> {
 			// Bites the Dust's blast: an explosion part, then a piercing part, as one attack
+			// its piercing part passes the hurt cooldown the first part starts
 			try (FateLedger.AttackScope blast = FateLedger.attackInstance()) {
 				scene.victim.hurt(scene.level.damageSources().explosion(zombie, zombie), 6.0F);
+				scene.victim.invulnerableTime = 0;
 				scene.victim.hurt(scene.level.damageSources().indirectMagic(zombie, zombie), 4.0F);
 			}
 			try (FateLedger.AttackScope blast = FateLedger.attackInstance()) {
 				other.hurt(scene.level.damageSources().explosion(dodger, dodger), 6.0F);
+				other.invulnerableTime = 0;
 				other.hurt(scene.level.damageSources().indirectMagic(dodger, dodger), 4.0F);
 			}
 		});
@@ -405,8 +408,9 @@ public final class FateAttackInstanceGameTests {
 		scene.unprotect(control);
 		scene.apply(SettledNode.evaded(scene.victim.getUUID(), ARMED, shooter.getUUID(), 30, 40, FateAttackEvadedGameTests.cause()));
 		scene.apply(SettledNode.evaded(control.getUUID(), ARMED, shooter.getUUID(), 30, 40, FateAttackEvadedGameTests.cause()));
-		helper.runAfterDelay(14, () -> {
-			// in flight before he is gone: the shooter dies and his body leaves the level
+		helper.runAfterDelay(5, () -> {
+			// loosed before the dodges are armed, so that only the arrow's owner UUID ties it to him when it arrives; then
+			// the shooter's body leaves the level
 			scene.shootAtSpeed(shooter, scene.victim, 1.0F);
 			scene.shootAtSpeed(stranger, control, 1.0F);
 			shooter.discard();
@@ -491,6 +495,15 @@ public final class FateAttackInstanceGameTests {
 		LedgerSession forbidden = scene.apply(FateAttackEvadedGameTests.injury(scene.victim, 8.0F).carriedBy(attacker.getUUID(), 30));
 		LedgerSession peace = scene.apply(SettledNode.injury(teammate.getUUID(), ARMED, 8.0F, 20.0F,
 				FateAttackEvadedGameTests.cause(), false).carriedBy(attacker.getUUID(), 30));
+		// an effect is given by no blow the server could refuse: only fate's own check keeps it from him
+		ServerPlayer afflicted = scene.base.player(3.5, 2.0, 4.5);
+		scene.unprotect(afflicted);
+		CompoundTag weakness = new CompoundTag();
+		weakness.putString("Effect", "minecraft:weakness");
+		weakness.putInt("Amplifier", 0);
+		weakness.putInt("Duration", 100);
+		LedgerSession spared = scene.apply(new SettledNode(afflicted.getUUID(), FateKinds.EFFECT_GAINED, ARMED, weakness,
+				FateAttackEvadedGameTests.cause(), false).carriedBy(attacker.getUUID(), 30));
 		helper.runAfterDelay(12, () -> {
 			server.setPvpAllowed(false);
 			team.setAllowFriendlyFire(false);
@@ -503,6 +516,8 @@ public final class FateAttackInstanceGameTests {
 					"PvP off: no blow, and no fallback: " + scene.victim.getHealth() + " " + forbidden.summary());
 			helper.assertTrue(teammate.getHealth() == 20.0F && peace.summary().voided() == 1,
 					"a teammate without friendly fire: no fallback: " + teammate.getHealth() + " " + peace.summary());
+			helper.assertTrue(!afflicted.hasEffect(MobEffects.WEAKNESS) && spared.summary().voided() == 1,
+					"PvP off: no fated effect of his either: " + spared.summary());
 			scene.finish();
 		});
 	}
