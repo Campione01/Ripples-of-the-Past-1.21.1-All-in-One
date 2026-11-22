@@ -17,6 +17,7 @@ import rotp.core.client.input.controlscheme.ClientControlScheme.Hotbar;
 import rotp.core.client.input.controlscheme.ClientControlScheme.HotbarSlot;
 import rotp.core.client.input.controlscheme.ClientControlScheme.InputsByKeyModifier;
 import rotp.core.client.input.controlscheme.ClientControlScheme.MoveGroup;
+import rotp.core.client.ui.text.StandSkillText;
 import rotp.core.powersystem.MovesetBuilder;
 import rotp.core.powersystem.ability.controls.InputKey;
 import rotp.core.powersystem.ability.controls.InputMethod;
@@ -25,6 +26,8 @@ import com.mojang.blaze3d.platform.InputConstants;
 
 import net.minecraft.client.KeyMapping;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.contents.PlainTextContents;
+import net.minecraft.network.chat.contents.TranslatableContents;
 import net.neoforged.neoforge.client.settings.KeyConflictContext;
 import net.neoforged.neoforge.client.settings.KeyModifier;
 
@@ -64,6 +67,7 @@ public final class VariationKeySmokeTest {
 			verifyLockedVariationUnderEveryKey(setting);
 			verifyKeysThatDoNotMove(setting);
 			verifyThrowSharesItsButton();
+			verifyHintNamesTheModifierOnce();
 		}
 		finally {
 			VariationKey.useMapping(null);
@@ -341,6 +345,57 @@ public final class VariationKeySmokeTest {
 		check(!ClientControlScheme.Bind.isAttackOrUseButton(MovesetBuilder.DEFAULT_GRAB_RELEASE_INPUT), "the release does not");
 	}
 
+	/**
+	 * Pass 4d C4: Star Platinum's Charged Heavy Punch read "Hold SHIFT + SHIFT + Right Button". NeoForge's
+	 * KeyMapping#getTranslatedKeyMessage already puts the mapping's modifier in front of its key.
+	 */
+	private static void verifyHintNamesTheModifierOnce() {
+		InputConstants.Key key = RMB;
+		for (KeyModifier modifier : new KeyModifier[] { KeyModifier.SHIFT, KeyModifier.ALT }) {
+			KeyMapping mapping = new NamedMapping("test.hint." + modifier.name().toLowerCase(), modifier, key);
+			Component label = StandSkillText.keyLabel(mapping);
+			String modifierKey = ((TranslatableContents) modifier.getCombinedName(key, Component::empty).getContents()).getKey();
+			check(translationKeyCount(label, modifierKey) == 1,
+					modifier + " + a key must be named with its modifier once: " + label);
+			check(literalCount(label, NamedMapping.KEY_NAME) == 1, modifier + " + a key must name the key once: " + label);
+		}
+		KeyMapping plain = new NamedMapping("test.hint.none", KeyModifier.NONE, key);
+		check(StandSkillText.keyLabel(plain).equals(plain.getTranslatedKeyMessage()), "a key with no modifier is named as it is");
+	}
+
+	private static int literalCount(Component component, String text) {
+		int count = component.getContents() instanceof PlainTextContents plain && plain.text().equals(text) ? 1 : 0;
+		if (component.getContents() instanceof TranslatableContents translatable) {
+			for (Object arg : translatable.getArgs()) {
+				if (arg instanceof Component nested) {
+					count += literalCount(nested, text);
+				}
+			}
+		}
+		for (Component sibling : component.getSiblings()) {
+			count += literalCount(sibling, text);
+		}
+		return count;
+	}
+
+	private static int translationKeyCount(Component component, String key) {
+		int count = 0;
+		if (component.getContents() instanceof TranslatableContents translatable) {
+			if (translatable.getKey().equals(key)) {
+				count++;
+			}
+			for (Object arg : translatable.getArgs()) {
+				if (arg instanceof Component nested) {
+					count += translationKeyCount(nested, key);
+				}
+			}
+		}
+		for (Component sibling : component.getSiblings()) {
+			count += translationKeyCount(sibling, key);
+		}
+		return count;
+	}
+
 	private static void verifyDefaultWithoutTheMapping() {
 		check(VariationKey.modifier() == KeyModifier.CONTROL, "the default is Ctrl");
 	}
@@ -485,6 +540,20 @@ public final class VariationKeySmokeTest {
 	private static void check(boolean condition, String message) {
 		if (!condition) {
 			throw new AssertionError(message);
+		}
+	}
+
+	/** NeoForge's own getTranslatedKeyMessage (KeyMapping:195), with a name for its key that needs neither GLFW nor a language file. */
+	private static final class NamedMapping extends KeyMapping {
+		static final String KEY_NAME = "Right Button";
+
+		NamedMapping(String name, KeyModifier modifier, InputConstants.Key key) {
+			super(name, KeyConflictContext.IN_GAME, modifier, key, "test.controls");
+		}
+
+		@Override
+		public Component getTranslatedKeyMessage() {
+			return getKeyModifier().getCombinedName(getKey(), () -> Component.literal(KEY_NAME));
 		}
 	}
 

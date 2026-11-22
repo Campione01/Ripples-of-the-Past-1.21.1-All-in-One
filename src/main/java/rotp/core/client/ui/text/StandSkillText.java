@@ -18,7 +18,6 @@ import rotp.core.core.JojoMod;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.locale.Language;
 import net.minecraft.network.chat.Component;
-import net.neoforged.neoforge.client.settings.KeyModifier;
 
 public final class StandSkillText {
 	private StandSkillText() {}
@@ -103,7 +102,7 @@ public final class StandSkillText {
 		if (keyMapping == null) {
 			return Component.translatable(MovesetBuilder.GRAB_CHARGED_HEAVY_KEY_MAPPING_NAME);
 		}
-		return keyName(keyMapping);
+		return keyLabel(keyMapping);
 	}
 
 	// the key that disables the HUD controls, which gives the user's own hand back
@@ -111,14 +110,12 @@ public final class StandSkillText {
 		InputHandler inputHandler = InputHandler.getInstance();
 		KeyMapping keyMapping = inputHandler != null && inputHandler.vanillaKeybinds != null
 				? inputHandler.vanillaKeybinds.disableHUDControls : null;
-		return keyMapping != null ? keyName(keyMapping) : Component.translatable(JojoMod.MOD_ID + ".key.disable_hotbars");
+		return keyMapping != null ? keyLabel(keyMapping) : Component.translatable(JojoMod.MOD_ID + ".key.disable_hotbars");
 	}
 
-	private static Component keyName(KeyMapping keyMapping) {
-		KeyModifier modifier = keyMapping.getKeyModifier();
-		return modifier != null && modifier != KeyModifier.NONE
-				? modifier.getCombinedName(keyMapping.getKey(), keyMapping::getTranslatedKeyMessage)
-				: keyMapping.getTranslatedKeyMessage();
+	/** The key of a mapping as a hint names it: NeoForge's name of a mapping already puts its modifier in front. */
+	public static Component keyLabel(KeyMapping keyMapping) {
+		return keyMapping.getTranslatedKeyMessage();
 	}
 	
 	public static String baseKey(UnlockableSkill skill, String suffix) {
