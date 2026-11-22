@@ -71,6 +71,8 @@
   "jojo_ripples.key.attack_hotbar.desc": "Legacy key name retained for old configs; Stand attacks now use left click/right click directly.",
   "jojo_ripples.key.ability_hotbar": "Special ability wheel",
   "jojo_ripples.key.ability_hotbar.desc": "Hold to choose the selected special ability with 1-9, mouse wheel, or the ability wheel; release to confirm.",
+  "jojo_ripples.key.hotbar_slot_10": "Select ability slot 10",
+  "jojo_ripples.key.hotbar_slot_10.desc": "While the special ability wheel key is held, picks the tenth selectable ability, as 1-9 pick the first nine. Does nothing otherwise.",
   "jojo_ripples.key.special_hotbar": "Special ability wheel (legacy)",
   "jojo_ripples.key.special_hotbar.desc": "Legacy key name retained for old configs; use the Special ability wheel key.",
   "jojo_ripples.key.stand_mode": "(WIP) HUD mode: Stand (No summon)",

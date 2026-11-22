@@ -276,10 +276,9 @@ public class AbilitySelectionWheel extends Screen implements ScreenLetsUseWASD {
 			
 
 			if (showAbility) {
-				int numberKey = HotbarSlot.numberKey(HotbarSelectionRules.numberKeyOfSlot(slot.index, selectable));
-				if (numberKey != -1) {
+				String digit = InputHandler.getInstance().hotbarNumberKeyLabel(HotbarSelectionRules.numberKeyOfSlot(slot.index, selectable));
+				if (digit != null) {
 					int[] digitPos = posAtSector(i, n, 90);
-					String digit = String.valueOf(numberKey);
 					int digitWidth = minecraft.font.width(digit);
 					tooltipObstacles.add(new ScreenRectangle(
 							digitPos[0] - digitWidth / 2, digitPos[1] - minecraft.font.lineHeight / 2,

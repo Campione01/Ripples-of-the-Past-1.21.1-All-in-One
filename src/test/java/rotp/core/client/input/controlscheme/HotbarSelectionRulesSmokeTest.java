@@ -3,12 +3,14 @@ package rotp.core.client.input.controlscheme;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.function.Predicate;
 
 import rotp.core.client.input.controlscheme.ClientControlScheme.AbilityControlsEntry;
 import rotp.core.client.input.controlscheme.ClientControlScheme.InputsByKeyModifier;
+import rotp.core.client.ui.screen_jojomenu.ControlSchemeEditorInput;
 import rotp.core.powersystem.ability.controls.ControlSchemeSettings;
 import rotp.core.powersystem.ability.controls.InputMethod;
 
@@ -30,6 +32,8 @@ public final class HotbarSelectionRulesSmokeTest {
 	public static void run() {
 		verifySelectionKeepsToUsableSlots();
 		verifyNumberKeysCountUsableSlots();
+		verifyTenthNumberKey();
+		verifyWheelStepsOneSelectableSlot();
 		verifyLockedVariationOnASeparateKey();
 		verifySavedLayoutOfAnOldSlot();
 		verifySourceWiring();
@@ -72,6 +76,66 @@ public final class HotbarSelectionRulesSmokeTest {
 		checkEquals(-1, HotbarSelectionRules.numberKeyOfSlot(7, gaps), "a slot outside the bar has no key");
 	}
 
+	/**
+	 * Pass 4c row 61: Gold Experience Requiem's bar has 10 slots, the tenth is Disabler, and 0 left the selection where it
+	 * was. The nine hotbar keys and the bar's own tenth key count the selectable slots alike.
+	 */
+	private static void verifyTenthNumberKey() {
+		checkEquals(10, HotbarSelectionRules.NUMBER_KEYS, "the hotbar keys and the tenth key make ten number keys");
+		checkEquals(3, HotbarSelectionRules.numberKeyOfInput(3, false), "a hotbar key is its own number key");
+		checkEquals(3, HotbarSelectionRules.numberKeyOfInput(3, true), "a hotbar key stays itself when the tenth key shares it");
+		checkEquals(9, HotbarSelectionRules.numberKeyOfInput(-1, true), "the tenth key is the tenth number key");
+		checkEquals(-1, HotbarSelectionRules.numberKeyOfInput(-1, false), "any other key picks nothing");
+		checkEquals(-1, HotbarSelectionRules.numberKeyOfInput(9, false), "there are only nine hotbar keys");
+
+		boolean[] ten = new boolean[10];
+		Arrays.fill(ten, true);
+		int tenth = HotbarSelectionRules.numberKeyOfInput(-1, true);
+		checkEquals(9, HotbarSelectionRules.slotOfNumberKey(tenth, ten), "the tenth key picks slot 10 of a full bar of ten");
+		checkEquals(8, HotbarSelectionRules.slotOfNumberKey(HotbarSelectionRules.numberKeyOfInput(8, false), ten),
+				"9 still picks slot 9");
+
+		boolean[] elevenOneLocked = new boolean[11];
+		Arrays.fill(elevenOneLocked, true);
+		elevenOneLocked[2] = false;
+		checkEquals(10, HotbarSelectionRules.slotOfNumberKey(tenth, elevenOneLocked),
+				"with slot 3 locked the tenth key picks the tenth selectable slot, slot 11");
+		checkEquals(9, HotbarSelectionRules.numberKeyOfSlot(10, elevenOneLocked), "and slot 11 shows the tenth key");
+
+		boolean[] eleven = new boolean[11];
+		Arrays.fill(eleven, true);
+		checkEquals(9, HotbarSelectionRules.slotOfNumberKey(tenth, eleven), "the tenth key picks slot 10 of eleven");
+		checkEquals(10, HotbarSelectionRules.numberKeyOfSlot(10, eleven), "slot 11 is the eleventh selectable slot");
+		check(HotbarSelectionRules.numberKeyLabel(10, "0") == null, "an eleventh selectable slot has no key: the wheel reaches it");
+
+		check("1".equals(HotbarSelectionRules.numberKeyLabel(0, "0")), "the first key is drawn as 1");
+		check("9".equals(HotbarSelectionRules.numberKeyLabel(8, "0")), "the ninth key is drawn as 9");
+		check("0".equals(HotbarSelectionRules.numberKeyLabel(9, "0")), "the tenth key is drawn as its binding");
+		check("Numpad 0".equals(HotbarSelectionRules.numberKeyLabel(9, "Numpad 0")), "a rebound tenth key is drawn as the new binding");
+		check(HotbarSelectionRules.numberKeyLabel(9, null) == null && HotbarSelectionRules.numberKeyLabel(9, "") == null,
+				"an unbound tenth key draws nothing");
+		check(HotbarSelectionRules.numberKeyLabel(-1, "0") == null, "a slot that cannot be selected draws nothing");
+	}
+
+	/** Each wheel event moves the selection one selectable slot in its direction, as on the vanilla hotbar. */
+	private static void verifyWheelStepsOneSelectableSlot() {
+		boolean[] ten = new boolean[10];
+		Arrays.fill(ten, true);
+		checkEquals(1, ControlSchemeEditorInput.cycleSlot(0, ten, false), "wheel down from slot 1 goes to slot 2");
+		checkEquals(2, ControlSchemeEditorInput.cycleSlot(1, ten, false), "and the second wheel down to slot 3, not slot 7");
+		checkEquals(5, ControlSchemeEditorInput.cycleSlot(6, ten, true), "wheel up from slot 7 goes to slot 6");
+		checkEquals(0, ControlSchemeEditorInput.cycleSlot(9, ten, false), "wheel down from slot 10 wraps to slot 1");
+		checkEquals(9, ControlSchemeEditorInput.cycleSlot(0, ten, true), "wheel up from slot 1 wraps to slot 10");
+
+		boolean[] eleven = new boolean[11];
+		Arrays.fill(eleven, true);
+		eleven[1] = false;
+		eleven[2] = false;
+		checkEquals(3, ControlSchemeEditorInput.cycleSlot(0, eleven, false), "a step skips the slots that cannot be selected");
+		checkEquals(10, ControlSchemeEditorInput.cycleSlot(9, eleven, false), "the wheel reaches slot 11");
+		checkEquals(0, ControlSchemeEditorInput.cycleSlot(10, eleven, false), "and wraps from it");
+	}
+
 	/** Shift + LMB on Hierophant Green: locked, the key stays on the base; the grab key does not ask this rule. */
 	private static void verifyLockedVariationOnASeparateKey() {
 		InputsByKeyModifier marked = new InputsByKeyModifier();
@@ -106,7 +170,7 @@ public final class HotbarSelectionRulesSmokeTest {
 		check(show.contains("PowerHud.isInContainerScreen() ? TriState.TRUE : TriState.FALSE")
 						&& show.contains("showAbilityInHUD(ability, forContainerMenu)"),
 				"a slot only for container menus must not count as shown outside one");
-		String selectable = between(scheme, "public AbilityConditionCheck selectableAbility()", "public static int numberKey(");
+		String selectable = between(scheme, "public AbilityConditionCheck selectableAbility()", "private AbilityConditionCheck independentVariation(");
 		check(selectable.contains("abilityEntry.isAvailable()"), "a locked slot drawn by the setting must not be selectable");
 
 		String input = squash(read(root.resolve("input/InputHandler.java")));
@@ -125,6 +189,38 @@ public final class HotbarSelectionRulesSmokeTest {
 				"the wheel must divide itself among those slots");
 		check(squash(wheel).contains(squash("abilities.slots.get(clickedIndex).selectableAbility() != null")),
 				"a click on a locked sector must not select it");
+
+		verifyTenthKeyWiring(root, hud, input, squash(wheel));
+	}
+
+	private static void verifyTenthKeyWiring(Path root, String hud, String input, String wheel) {
+		String keybinds = squash(read(root.resolve("input/VanillaKeybinds.java")));
+		check(keybinds.contains(squash("JojoMod.MOD_ID + \".key.hotbar_slot_10\", WHILE_SELECTING_A_HOTBAR, InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_0, MAIN_CATEGORY)")),
+				"the tenth key must be a key mapping of the core's category, 0 by default, active only while a bar is selecting");
+		check(input.contains(squash("HotbarSelectionRules.numberKeyOfInput(vanillaSlot, tenthKey)"))
+						&& input.contains(squash("new ClientInputBind(vanillaKeybinds.hotbarSlot10).keyMatches(key, getCurModifier())")),
+				"a press of the tenth key must count as the tenth number key");
+		check(input.contains(squash("int numberKey = hotbarNumberKey(digitKey);"))
+						&& input.contains(squash("!hotbarsSelection.isEmpty() && hotbarNumberKey(key) >= 0")),
+				"picking a slot and the unsummoned Stand's bar must both know the tenth key");
+		check(!input.contains("isVanillaHotbarSlotKey"), "no number key may be read from the vanilla keys alone");
+		check(hud.contains(squash("String numberKeyLabel = modInput.hotbarNumberKeyLabel(slot.numberKey);"))
+						&& !hud.contains(squash("HotbarSlot.numberKey(")),
+				"the row must draw the tenth key's binding under the tenth selectable slot");
+		check(wheel.contains(squash("InputHandler.getInstance().hotbarNumberKeyLabel(HotbarSelectionRules.numberKeyOfSlot(slot.index, selectable))"))
+						&& !wheel.contains(squash("HotbarSlot.numberKey(")),
+				"the wheel must draw the tenth key's binding as well");
+		String editor = between(read(root.resolve("ui/screen_jojomenu/ControlSchemeScreen.java")),
+				"protected int hotbarNumKey(int keyCode, int scanCode)", "public boolean mouseClicked(");
+		check(editor.contains("hotbarSlot10") && editor.contains("HotbarSelectionRules.NUMBER_KEYS - 1"),
+				"the controls editor must move a slot to place 10 with the tenth key");
+
+		Path lang = Path.of(System.getProperty("user.dir")).resolve("src/main/resources/assets/jojo_ripples/lang");
+		for (String locale : List.of("en_us", "zh_cn", "zh_tw")) {
+			String text = read(lang.resolve(locale + ".json"));
+			check(text.contains("\"jojo_ripples.key.hotbar_slot_10\":") && text.contains("\"jojo_ripples.key.hotbar_slot_10.desc\":"),
+					locale + " must name the tenth key");
+		}
 	}
 
 	private static void bind(InputsByKeyModifier binds, KeyModifier modifier, InputMethod inputMethod, AbilityControlsEntry entry) {

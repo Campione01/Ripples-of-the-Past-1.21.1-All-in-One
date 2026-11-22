@@ -803,9 +803,9 @@ public class PowerHudControlsElement extends HudElement {
 				if (hotbar.isSelectingAbility) {
 					x += 18;
 					for (HotbarSlotUI slot : hotbar.slots) {
-						int numberKey = HotbarSlot.numberKey(slot.numberKey);
-						if (numberKey != -1) {
-							guiGraphics.drawString(font, String.valueOf(numberKey), x, y, textColor);
+						String numberKeyLabel = modInput.hotbarNumberKeyLabel(slot.numberKey);
+						if (numberKeyLabel != null) {
+							guiGraphics.drawString(font, numberKeyLabel, x, y, textColor);
 						}
 						x += SLOT_WIDTH;
 					}
