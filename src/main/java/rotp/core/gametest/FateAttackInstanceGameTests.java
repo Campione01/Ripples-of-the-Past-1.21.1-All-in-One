@@ -223,10 +223,12 @@ public final class FateAttackInstanceGameTests {
 		LedgerSession fate = scene.apply(SettledNode.death(pig.getUUID(), ARMED, FateAttackEvadedGameTests.cause(), false)
 				.carriedBy(zombie.getUUID(), 30));
 		float[] seen = {-1.0F};
+		boolean[] fated = {false};
 		// Bites the Dust's hold (LOWEST): a killing blow is held at 1 health, and fate is told
 		listen(scene, LivingDamageEvent.Pre.class, EventPriority.LOWEST, event -> {
 			if (event.getEntity() == pig) {
 				seen[0] = event.getNewDamage();
+				fated[0] = FateLedger.carriesDeath(pig);
 				if (event.getNewDamage() >= pig.getHealth()) {
 					event.setNewDamage(0.0F);
 					pig.setHealth(1.0F);
@@ -236,7 +238,9 @@ public final class FateAttackInstanceGameTests {
 		});
 		helper.runAfterDelay(15, () -> zombie.doHurtTarget(pig));
 		helper.runAfterDelay(17, () -> {
-			helper.assertTrue(seen[0] > pig.getMaxHealth(), "the hold saw the fated death's amount, not the blow's: " + seen[0]);
+			helper.assertTrue(seen[0] > pig.getMaxHealth() && fated[0],
+					"the hold saw the fated death's amount, not the blow's, and was told it is fated: " + seen[0]);
+			helper.assertTrue(!FateLedger.carriesDeath(pig), "outside the blow nothing is carried");
 			helper.assertTrue(pig.isAlive() && pig.getHealth() == 1.0F && fate.summary().applied() == 1 && !fate.running(),
 					"the held death is the carried result, once: " + fate.summary());
 			scene.finish();

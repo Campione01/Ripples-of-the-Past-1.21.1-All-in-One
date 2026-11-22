@@ -202,6 +202,14 @@ public final class FateLedger {
 		}
 	}
 
+	/**
+	 * Whether the blow being taken (inside LivingDamageEvent.Pre) carries a fated death: no totem saves him from it, so a
+	 * listener that asks whether one would must answer no (Bites the Dust's hold).
+	 */
+	public static boolean carriesDeath(LivingEntity victim) {
+		return FateRuntime.carriesDeath(victim);
+	}
+
 	/** Whether damage is fate's own: nothing may answer it with a trigger, a counter or a rewind. */
 	public static boolean isFate(DamageSource source) {
 		return source.is(FATE_DAMAGE);
