@@ -161,17 +161,56 @@ public final class FateLedger {
 		return Ledger.of(source, settled, length, false);
 	}
 
-	/** Whether damage is fate's own: nothing may answer it with a trigger, a counter or a rewind. */
 	/**
 	 * Whether this blow on the subject is one a running ledger's carried result waits for ({@link FateKinds#CARRIED_BY}):
-	 * the blow that will deal what was fated. An ability that answers hits by itself (a reflex) must leave such a blow
-	 * alone; only what the player does himself may escape his fate.
+	 * its outcome is fate's. An ability that answers hits by itself (a reflex, a rescue at the brink) must leave such a
+	 * blow alone; only what the player does himself may escape his fate. A pure question, on the server only.
 	 */
 	public static boolean carriesBlow(LivingEntity subject, DamageSource source) {
-		FateRuntime runtime = FateRuntime.current();
-		return FateRuntime.guarding && runtime != null && runtime.carriesBlow(subject, source);
+		FateRuntime runtime = FateRuntime.guardedFor(subject);
+		return runtime != null && runtime.carriesBlow(subject, source);
 	}
 
+	/**
+	 * Declares one attack: every hurt dealt on this thread until the scope closes is one attack instance to a fate that
+	 * awaits one (a dodge evades all of it; a carried result is finalised on its first part, and its later parts take
+	 * nothing more). For an attack an add-on deals in several hurts, such as Bites the Dust's blast.
+	 */
+	public static AttackScope attackInstance() {
+		AttackScope scope = new AttackScope();
+		rotp.core.subsystems.fate.AttackInstances.enter(scope);
+		return scope;
+	}
+
+	public static final class AttackScope implements AutoCloseable {
+		private AttackScope() {}
+
+		@Override
+		public void close() {
+			rotp.core.subsystems.fate.AttackInstances.exit(this);
+		}
+	}
+
+	/**
+	 * A listener after fate's (LivingDamageEvent.Pre, LOWEST) held the death of the blow being taken instead of letting it
+	 * kill (Bites the Dust): a carried result proposed for that blow happened, as that held death.
+	 */
+	public static void resultHeld(LivingEntity victim) {
+		FateRuntime runtime = FateRuntime.guardedFor(victim);
+		if (runtime != null) {
+			runtime.resultHeld(victim);
+		}
+	}
+
+	/**
+	 * Whether the blow being taken (inside LivingDamageEvent.Pre) carries a fated death: no totem saves him from it, so a
+	 * listener that asks whether one would must answer no (Bites the Dust's hold).
+	 */
+	public static boolean carriesDeath(LivingEntity victim) {
+		return FateRuntime.carriesDeath(victim);
+	}
+
+	/** Whether damage is fate's own: nothing may answer it with a trigger, a counter or a rewind. */
 	public static boolean isFate(DamageSource source) {
 		return source.is(FATE_DAMAGE);
 	}

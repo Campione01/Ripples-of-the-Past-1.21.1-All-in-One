@@ -313,15 +313,15 @@ public final class FateAttackEvadedGameTests {
 
 	// ---- fixtures
 
-	private static FateCause cause() {
+	static FateCause cause() {
 		return FateCause.ofAbility(JojoMod.resLoc("gametest_epitaph"));
 	}
 
-	private static SettledNode injury(ServerPlayer victim, float healthAfter) {
+	static SettledNode injury(ServerPlayer victim, float healthAfter) {
 		return SettledNode.injury(victim.getUUID(), ARMED, healthAfter, 20.0F, cause(), false);
 	}
 
-	private static final class Scene {
+	static final class Scene {
 		final GameTestHelper helper;
 		final WorldHistoryScene base;
 		final ServerLevel level;
@@ -340,22 +340,26 @@ public final class FateAttackEvadedGameTests {
 				base.afterTest(() -> level.getServer().setDifficulty(difficulty, true));
 			}
 			victim = base.player(1.5, 2.0, 2.5);
-			victim.setGameMode(GameType.SURVIVAL);
-			try {
-				// a real player loses this join protection in its connection tick, which the scene's player does not run
-				java.lang.reflect.Field protection = ServerPlayer.class.getDeclaredField("spawnInvulnerableTime");
-				protection.setAccessible(true);
-				protection.setInt(victim, 0);
-			}
-			catch (ReflectiveOperationException error) {
-				throw new AssertionError("Could not reach ServerPlayer.spawnInvulnerableTime", error);
-			}
+			unprotect(victim);
 			victim.setHealth(20.0F);
 			victim.setDeltaMovement(Vec3.ZERO);
 			base.afterTest(() -> {
 				cleanups.forEach(Runnable::run);
 				made.forEach(Entity::discard);
 			});
+		}
+
+		// a survival player who has lost the join protection a real player loses in its connection tick
+		void unprotect(ServerPlayer player) {
+			player.setGameMode(GameType.SURVIVAL);
+			try {
+				java.lang.reflect.Field protection = ServerPlayer.class.getDeclaredField("spawnInvulnerableTime");
+				protection.setAccessible(true);
+				protection.setInt(player, 0);
+			}
+			catch (ReflectiveOperationException error) {
+				throw new AssertionError("Could not reach ServerPlayer.spawnInvulnerableTime", error);
+			}
 		}
 
 		Vec3 spot(double x, double z) {
@@ -404,6 +408,56 @@ public final class FateAttackEvadedGameTests {
 			level.addFreshEntity(arrow);
 			made.add(arrow);
 			return arrow;
+		}
+
+		// an arrow of the shooter's from that place straight at the target's middle
+		Arrow shootFrom(LivingEntity shooter, Entity target, Vec3 from) {
+			Arrow arrow = new Arrow(level, shooter, new ItemStack(Items.ARROW), null);
+			Vec3 to = target.position().add(0.0, target.getBbHeight() * 0.5, 0.0);
+			arrow.setPos(from.x, from.y + 1.0, from.z);
+			arrow.setNoGravity(true);
+			Vec3 along = to.subtract(arrow.position());
+			arrow.shoot(along.x, along.y, along.z, 1.6F, 0.0F);
+			level.addFreshEntity(arrow);
+			made.add(arrow);
+			return arrow;
+		}
+
+		Arrow shootAtSpeed(LivingEntity shooter, Entity target, float speed) {
+			Arrow arrow = new Arrow(level, shooter, new ItemStack(Items.ARROW), null);
+			Vec3 from = shooter.getEyePosition();
+			Vec3 to = target.position().add(0.0, target.getBbHeight() * 0.5, 0.0);
+			arrow.setPos(from.x, from.y, from.z);
+			arrow.setNoGravity(true);
+			Vec3 along = to.subtract(from);
+			arrow.shoot(along.x, along.y, along.z, speed, 0.0F);
+			level.addFreshEntity(arrow);
+			made.add(arrow);
+			return arrow;
+		}
+
+		net.minecraft.world.entity.item.PrimedTnt tnt(LivingEntity owner, Vec3 at, int fuse) {
+			net.minecraft.world.entity.item.PrimedTnt tnt = new net.minecraft.world.entity.item.PrimedTnt(level, at.x, at.y, at.z, owner);
+			tnt.setFuse(fuse);
+			tnt.setDeltaMovement(Vec3.ZERO);
+			level.addFreshEntity(tnt);
+			made.add(tnt);
+			return tnt;
+		}
+
+		// a splash potion of poison the thrower throws at that place
+		net.minecraft.world.entity.projectile.ThrownPotion throwPotion(LivingEntity thrower, Vec3 at) {
+			net.minecraft.world.entity.projectile.ThrownPotion potion = new net.minecraft.world.entity.projectile.ThrownPotion(level, thrower);
+			potion.setItem(net.minecraft.world.item.alchemy.PotionContents.createItemStack(Items.SPLASH_POTION,
+					net.minecraft.world.item.alchemy.Potions.STRONG_POISON));
+			Vec3 from = thrower.getEyePosition();
+			potion.setPos(from.x, from.y, from.z);
+			potion.setNoGravity(true);
+			Vec3 along = at.subtract(from);
+			potion.shoot(along.x, along.y, along.z, 0.8F, 0.0F);
+			level.addFreshEntity(potion);
+			made.add(potion);
+			return potion;
 		}
 
 		boolean stuckIn() {

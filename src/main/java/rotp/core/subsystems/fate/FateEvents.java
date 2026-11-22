@@ -13,9 +13,9 @@ import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
+import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
 import net.neoforged.neoforge.event.entity.ProjectileImpactEvent;
 import net.neoforged.neoforge.event.entity.item.ItemTossEvent;
-import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import net.neoforged.neoforge.event.level.ExplosionKnockbackEvent;
 import net.neoforged.neoforge.event.entity.living.LivingConversionEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
@@ -78,74 +78,81 @@ public final class FateEvents {
 		}
 	}
 
-	// ---- lasting nodes: an attack awaited by an evasion or a carried result. First, so that nothing answers a blow that
-	// fate takes away (a reflex erase, a counter).
+	// ---- lasting nodes: an attack awaited by a dodge or a carried result. A dodge is decided at the hit's start, before
+	// any listener hears of it (LivingEntityMixin); the rest at the priorities named here, so that the order with the
+	// listeners of other mods is fixed by priority and never by the order in which they were registered.
 
-	@SubscribeEvent(priority = EventPriority.HIGHEST)
+	// last, and only a join nobody cancelled: a shot that is never added binds no dodge (the tick's end checks it is there)
+	@SubscribeEvent(priority = EventPriority.LOWEST)
 	public static void onJoined(EntityJoinLevelEvent event) {
-		FateRuntime runtime = guarded();
-		if (runtime != null && !event.getLevel().isClientSide() && !event.loadedFromDisk()) {
+		FateRuntime runtime = FateRuntime.guardedFor(event.getEntity());
+		if (runtime != null && !event.loadedFromDisk()) {
 			runtime.evasions.joined(event.getEntity(), runtime.now());
+		}
+	}
+
+	@SubscribeEvent
+	public static void onLeft(EntityLeaveLevelEvent event) {
+		FateRuntime runtime = FateRuntime.guardedFor(event.getEntity());
+		if (runtime != null) {
+			runtime.evasions.left(event.getEntity());
 		}
 	}
 
 	@SubscribeEvent(priority = EventPriority.HIGHEST)
 	public static void onImpact(ProjectileImpactEvent event) {
-		FateRuntime runtime = guarded();
-		if (runtime != null && !event.getProjectile().level().isClientSide()
-				&& event.getRayTraceResult() instanceof EntityHitResult hit
+		FateRuntime runtime = FateRuntime.guardedFor(event.getProjectile());
+		if (runtime != null && event.getRayTraceResult() instanceof EntityHitResult hit
 				&& runtime.evasions.passesThrough(event.getProjectile(), hit.getEntity(), runtime.now())) {
 			event.setCanceled(true);
 		}
 	}
 
-	@SubscribeEvent(priority = EventPriority.HIGHEST)
-	public static void onIncomingDamage(LivingIncomingDamageEvent event) {
-		FateRuntime runtime = guarded();
-		if (runtime != null && !FateRuntime.applying && !FateLedger.isFate(event.getSource())
-				&& runtime.evasions.evades(event.getEntity(), event.getSource(), runtime.now())) {
-			event.setCanceled(true);
+	// LOW: after the defences and the counters that zero a blow (C-Moon's at HIGH), before the LOWEST listeners that act
+	// on a blow's outcome (Bites the Dust's hold), which see the fated amount
+	@SubscribeEvent(priority = EventPriority.LOW)
+	public static void onDamagePre(LivingDamageEvent.Pre event) {
+		FateRuntime runtime = FateRuntime.guardedFor(event.getEntity());
+		if (runtime != null && !FateRuntime.applying && !FateLedger.isFate(event.getSource())) {
+			runtime.carried.propose(event.getEntity(), event.getContainer(), runtime.now());
 		}
 	}
 
-	// last: the blow that carries a result takes health as fate says, whatever else changed it
-	@SubscribeEvent(priority = EventPriority.LOWEST)
-	public static void onDamagePre(LivingDamageEvent.Pre event) {
-		FateRuntime runtime = guarded();
-		if (runtime != null && !FateRuntime.applying && !FateLedger.isFate(event.getSource())) {
-			event.setNewDamage(runtime.carried.landing(event.getEntity(), event.getSource(), event.getNewDamage(), runtime.now()));
+	// HIGHEST: the blow's outcome is known before anything reads it
+	@SubscribeEvent(priority = EventPriority.HIGHEST)
+	public static void onDamagePost(LivingDamageEvent.Post event) {
+		FateRuntime runtime = FateRuntime.guardedFor(event.getEntity());
+		if (runtime != null) {
+			runtime.carried.confirm(event.getEntity(), event.getNewDamage(), false);
 		}
 	}
 
 	@SubscribeEvent(priority = EventPriority.HIGHEST)
 	public static void onBlastPush(ExplosionKnockbackEvent event) {
-		FateRuntime runtime = guarded();
-		if (runtime != null && runtime.evasions.evadesBlast(event.getAffectedEntity(), event.getExplosion(), runtime.now())) {
+		FateRuntime runtime = FateRuntime.guardedFor(event.getAffectedEntity());
+		if (runtime != null && !runtime.carried.delivering()
+				&& runtime.evasions.evadesBlast(event.getAffectedEntity(), event.getExplosion(), runtime.now())) {
 			event.setKnockbackVelocity(Vec3.ZERO);
 		}
 	}
 
 	@SubscribeEvent(priority = EventPriority.HIGHEST)
 	public static void onEffectApplicable(MobEffectEvent.Applicable event) {
-		FateRuntime runtime = guarded();
-		if (runtime != null && !FateRuntime.applying
-				&& runtime.evasions.evadesEffect(event.getEntity(), event.getEffectSource(), runtime.now())) {
+		FateRuntime runtime = FateRuntime.guardedFor(event.getEntity());
+		if (runtime != null && !FateRuntime.applying && !runtime.carried.delivering()
+				&& runtime.evasions.evadesEffect(event.getEntity(), event.getEffectInstance(), event.getEffectSource(), runtime.now())) {
 			event.setResult(MobEffectEvent.Applicable.Result.DO_NOT_APPLY);
 		}
 	}
 
+	// Added is only posted for an effect that is applied; LOWEST, so it is what every listener let through
 	@SubscribeEvent(priority = EventPriority.LOWEST)
 	public static void onEffectGiven(MobEffectEvent.Added event) {
-		FateRuntime runtime = guarded();
-		if (runtime != null && !FateRuntime.applying) {
-			runtime.carried.afflicted(event.getEntity(), event.getEffectSource(), runtime.now());
+		FateRuntime runtime = FateRuntime.guardedFor(event.getEntity());
+		if (runtime != null && !FateRuntime.applying && !runtime.carried.delivering()) {
+			runtime.carried.afflicted(event.getEntity(), event.getEffectInstance(), event.getOldEffectInstance(),
+					event.getEffectSource(), runtime.now());
 		}
-	}
-
-	// the runtime while a lasting node waits, on the server
-	@javax.annotation.Nullable
-	private static FateRuntime guarded() {
-		return FateRuntime.guarding ? FateRuntime.current() : null;
 	}
 
 	@SubscribeEvent(priority = EventPriority.LOWEST)

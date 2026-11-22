@@ -307,7 +307,9 @@ final class LedgerSessionImpl implements LedgerSession {
 			voided++;
 		}
 		if (living.isDeadOrDying()) {
-			died(subject);
+			// a death fate brought about is no death the recorders hear (FateRuntime.applying): every running fate is told
+			// here, once, so that no other one acts on the body or on one born again under his UUID
+			runtime.diedForReal(living);
 		}
 		return false;
 	}
@@ -323,27 +325,8 @@ final class LedgerSessionImpl implements LedgerSession {
 		}
 	}
 
-	/**
-	 * A carried node is dealt: after its attacker's blow, or at its window's end in the name of the attacker, who is
-	 * there (then he is pushed from its side, as by its blow).
-	 */
-	boolean bringAboutCarried(FateNode node, LivingEntity subject, @Nullable Entity attacker) {
-		if (ended || exempt.contains(subject.getUUID()) || dead.contains(subject.getUUID())) {
-			return false;
-		}
-		if (subject instanceof ServerPlayer player && (player.isCreative() || player.isSpectator())
-				&& (node.kind().equals(FateKinds.DEATH) || node.kind().equals(FateKinds.INJURY))) {
-			return false;
-		}
-		boolean dealt = bringAbout(node, subject);
-		if (dealt && attacker != null && subject.isAlive() && !node.kind().equals(FateKinds.EFFECT_GAINED)) {
-			subject.knockback(0.4, attacker.getX() - subject.getX(), attacker.getZ() - subject.getZ());
-			subject.hurtMarked = true;
-		}
-		if (subject.isDeadOrDying()) {
-			died(subject.getUUID());
-		}
-		return dealt;
+	boolean voidsAtBarrier() {
+		return request.voidAtBarrier();
 	}
 
 	private boolean bringAbout(FateNode node, @Nullable LivingEntity subject) {

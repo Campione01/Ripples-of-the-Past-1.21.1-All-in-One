@@ -102,6 +102,13 @@ public abstract class LivingEntityMixin extends Entity {
 					+ "Lnet/neoforged/neoforge/common/damagesource/DamageContainer;)Z"))
 	private boolean jojo_ripples$popCancelledDamageContainer(LivingEntity entity, DamageContainer container,
 			Operation<Boolean> original) {
+		// An attack a fate makes him evade is no hit at all: decided before any listener hears of it (Epitaph's dodge).
+		if (rotp.core.subsystems.fate.FateRuntime.guarding && rotp.core.subsystems.fate.FateRuntime.evadesIncoming(entity, container)) {
+			if (!damageContainers.isEmpty() && damageContainers.peek() == container) {
+				damageContainers.pop();
+			}
+			return true;
+		}
 		boolean canceled = original.call(entity, container);
 		// only its own container, in case a NeoForge build pops it itself
 		if (canceled && !damageContainers.isEmpty() && damageContainers.peek() == container) {
