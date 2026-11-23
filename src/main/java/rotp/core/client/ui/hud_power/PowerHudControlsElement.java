@@ -309,6 +309,11 @@ public class PowerHudControlsElement extends HudElement {
 		Map<ClientKey, InputsByKeyModifier> binds = curGroup.getBinds();
 		for (var bindEntry : binds.entrySet()) {
 			ClientKey key = bindEntry.getKey();
+			// a Stand that is away leaves the right button to the player (InputHandler.rightButtonStaysVanilla): no row for it
+			if (InputHandler.RMB.equals(key) && controlScheme.powerClassCosmetic == PowerClass.STAND
+					&& !modInput.standTakesRightButton()) {
+				continue;
+			}
 			BindUI bindUI = new BindUI();
 			InputsByKeyModifier bindsForInputMethod = bindEntry.getValue();
 			
