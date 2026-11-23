@@ -314,6 +314,28 @@ public final class FateCapGameTests {
 		});
 	}
 
+	// R4-04: a player's evaded blow leaves the kill credit hurt() leaves, for 100 ticks, not for the victim's age
+	@GameTest(template = "empty", timeoutTicks = 70, batch = BATCH + "credit")
+	public static void anEvadedPlayersBlowLeavesTheCreditForAHundredTicks(GameTestHelper helper) {
+		FateAttackEvadedGameTests.Scene scene = new FateAttackEvadedGameTests.Scene(helper);
+		var server = scene.level.getServer();
+		boolean pvp = server.isPvpAllowed();
+		scene.base.afterTest(() -> server.setPvpAllowed(pvp));
+		server.setPvpAllowed(true);
+		net.minecraft.server.level.ServerPlayer attacker = scene.base.player(3.5, 2.0, 2.5);
+		scene.apply(SettledNode.evaded(scene.victim.getUUID(), ARMED, attacker.getUUID(), 20, 0, FateAttackEvadedGameTests.cause()));
+		helper.runAfterDelay(15, () -> scene.victim.hurt(scene.level.damageSources().playerAttack(attacker), 4.0F));
+		helper.runAfterDelay(16, () -> {
+			var credit = (rotp.core.mixin.fate.LivingEntityKillCreditFateAccessor) scene.victim;
+			helper.assertTrue(scene.victim.getHealth() == 20.0F && scene.victim.getLastHurtByMob() == attacker,
+					"Fixture: the blow was evaded and names its attacker: " + scene.victim.getHealth());
+			// one tick of the countdown has passed since the blow
+			int left = credit.rotp$getLastHurtByPlayerTime();
+			helper.assertTrue(left >= 98 && left <= 100, "the credit runs " + left + " ticks, not 100 as hurt() leaves it");
+			scene.finish();
+		});
+	}
+
 	private static <T extends Event> void listen(FateAttackEvadedGameTests.Scene scene, Class<T> type, EventPriority priority,
 			Consumer<T> listener) {
 		NeoForge.EVENT_BUS.addListener(priority, false, type, listener);
