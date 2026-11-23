@@ -59,15 +59,32 @@ public record SettledNode(@Nullable UUID subject, ResourceLocation kind, int off
 	}
 
 	/**
-	 * This death, injury or effect, carried by the attacker's own attack in the window ({@link FateKinds#CARRIED_BY}).
+	 * This death, carried by the attacker's own blow in the window ({@link FateKinds#CARRIED_BY}): his blow is lethal.
 	 */
 	public SettledNode carriedBy(UUID attacker, int window) {
-		if (!kind.equals(FateKinds.DEATH) && !kind.equals(FateKinds.INJURY) && !kind.equals(FateKinds.EFFECT_GAINED)) {
-			throw new IllegalArgumentException("only a death, an injury or an effect is carried: " + kind);
+		if (!kind.equals(FateKinds.DEATH)) {
+			throw new IllegalArgumentException("only a death is carried without a cap: " + kind);
 		}
 		CompoundTag carried = payload.copy();
 		carried.putUUID(FateKinds.CARRIED_BY, Objects.requireNonNull(attacker, "attacker"));
 		carried.putInt(FateKinds.WINDOW, window);
+		return new SettledNode(subject, kind, offset, carried, cause, takeClip);
+	}
+
+	/**
+	 * This injury as a cap on the attacker's attack in the window ({@link FateKinds#CARRIED_DAMAGE}): that one attack deals
+	 * at most {@code damage}, never more than it would deal by itself; with no attack nothing happens.
+	 *
+	 * @param damage the damage the attack dealt in the vision: the health it took
+	 */
+	public SettledNode carriedBy(UUID attacker, int window, float damage) {
+		if (!kind.equals(FateKinds.INJURY)) {
+			throw new IllegalArgumentException("only an injury is capped: " + kind);
+		}
+		CompoundTag carried = payload.copy();
+		carried.putUUID(FateKinds.CARRIED_BY, Objects.requireNonNull(attacker, "attacker"));
+		carried.putInt(FateKinds.WINDOW, window);
+		carried.putFloat(FateKinds.CARRIED_DAMAGE, Math.max(0.0F, damage));
 		return new SettledNode(subject, kind, offset, carried, cause, takeClip);
 	}
 

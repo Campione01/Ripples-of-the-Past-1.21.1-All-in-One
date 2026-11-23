@@ -56,7 +56,6 @@ final class GameTestBatches {
 	/** A fate ledger's node waiting for a subject that a held stop keeps frozen over its cells. */
 	static final String HELD_TIME_STOP_FATE_LEDGER = "jojo_ripples_fate_ledger_time_stop";
 	static final String HELD_TIME_STOP_FATE_WINDOW = "jojo_ripples_fate_window_time_stop";
-	static final String HELD_TIME_STOP_FATE_ATTACKER = "jojo_ripples_fate_attacker_time_stop";
 	static final String HELD_TIME_STOP_FATE_DODGE = "jojo_ripples_fate_dodge_time_stop";
 
 	/** The world-history rewind beside a stop a creature keeps up over its cells. */

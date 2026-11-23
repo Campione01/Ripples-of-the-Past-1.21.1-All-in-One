@@ -112,11 +112,9 @@ public final class FateEvents {
 		}
 	}
 
-	// LOW: after the counters that zero a blow (C-Moon's at HIGH) and after the core's own Resolve reduction (LOW too, and
-	// registered before this class, as in the room whose health it replays), before the LOWEST listeners that act on the
-	// outcome (Bites the Dust's hold), which see the fated amount. An add-on's LOW listener (Diver Down, The Fool) is
-	// registered after the core and runs after it: what it lessens is respected, and the carry is delivered only if the
-	// outcome at Post is the fated one (R3-06).
+	// LOW: after the counters that zero a blow (C-Moon's at HIGH) and the core's own Resolve reduction (LOW too, registered
+	// before this class), before the LOWEST listeners that act on the outcome (Bites the Dust's hold), which see the capped
+	// or fated amount. What lessens the blow after it (an add-on's LOW listener, LOWEST) lessens it further.
 	@SubscribeEvent(priority = EventPriority.LOW)
 	public static void onDamagePre(LivingDamageEvent.Pre event) {
 		FateRuntime runtime = FateRuntime.guardedFor(event.getEntity());
@@ -130,15 +128,14 @@ public final class FateEvents {
 	public static void onDamagePost(LivingDamageEvent.Post event) {
 		FateRuntime runtime = FateRuntime.guardedFor(event.getEntity());
 		if (runtime != null) {
-			runtime.carried.confirm(event.getEntity(), event.getNewDamage(), false);
+			runtime.carried.confirm(event.getEntity(), false);
 		}
 	}
 
 	@SubscribeEvent(priority = EventPriority.HIGHEST)
 	public static void onBlastPush(ExplosionKnockbackEvent event) {
 		FateRuntime runtime = FateRuntime.guardedFor(event.getAffectedEntity());
-		if (runtime != null && !runtime.carried.delivering()
-				&& runtime.evasions.evadesBlast(event.getAffectedEntity(), event.getExplosion(), runtime.now())) {
+		if (runtime != null && runtime.evasions.evadesBlast(event.getAffectedEntity(), event.getExplosion(), runtime.now())) {
 			event.setKnockbackVelocity(Vec3.ZERO);
 		}
 	}
@@ -146,19 +143,9 @@ public final class FateEvents {
 	@SubscribeEvent(priority = EventPriority.HIGHEST)
 	public static void onEffectApplicable(MobEffectEvent.Applicable event) {
 		FateRuntime runtime = FateRuntime.guardedFor(event.getEntity());
-		if (runtime != null && !FateRuntime.applying && !runtime.carried.delivering()
+		if (runtime != null && !FateRuntime.applying
 				&& runtime.evasions.evadesEffect(event.getEntity(), event.getEffectInstance(), event.getEffectSource(), runtime.now())) {
 			event.setResult(MobEffectEvent.Applicable.Result.DO_NOT_APPLY);
-		}
-	}
-
-	// Added is only posted for an effect that is applied; LOWEST, so it is what every listener let through
-	@SubscribeEvent(priority = EventPriority.LOWEST)
-	public static void onEffectGiven(MobEffectEvent.Added event) {
-		FateRuntime runtime = FateRuntime.guardedFor(event.getEntity());
-		if (runtime != null && !FateRuntime.applying && !runtime.carried.delivering()) {
-			runtime.carried.afflicted(event.getEntity(), event.getEffectInstance(), event.getOldEffectInstance(),
-					event.getEffectSource(), runtime.now());
 		}
 	}
 

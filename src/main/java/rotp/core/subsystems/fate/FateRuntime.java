@@ -241,27 +241,41 @@ public final class FateRuntime {
 		return gameTime();
 	}
 
-	public boolean carriesBlow(LivingEntity subject, net.minecraft.world.damagesource.DamageSource source) {
-		return subject.level() instanceof ServerLevel level && level.getServer() == server
-				&& carried.awaits(subject, source, gameTime());
-	}
-
 	/** The runtime of the subject's server, on its thread, while a lasting node waits; null on a client. */
 	@Nullable
 	public static FateRuntime guardedFor(@Nullable Entity subject) {
 		return guarding && subject != null && subject.level() instanceof ServerLevel level ? of(level.getServer()) : null;
 	}
 
-	/** From the hit's start, before any listener: whether a fate's dodge makes it no hit at all. */
+	/**
+	 * From the hit's start, before any listener: whether a fate's dodge makes it no hit at all. A hit not evaded may take
+	 * a capped injury, whose cap its attack then keeps to (CarriedResults).
+	 */
 	public static boolean evadesIncoming(LivingEntity victim, net.neoforged.neoforge.common.damagesource.DamageContainer container) {
 		FateRuntime runtime = guardedFor(victim);
-		boolean evades = runtime != null && !applying && !runtime.carried.delivering()
-				&& !rotp.core.api.fate.FateLedger.isFate(container.getSource())
-				&& runtime.evasions.evadesHit(victim, container.getSource(), container, runtime.gameTime());
-		if (evades) {
-			runtime.evadedNow.add(victim);
+		if (runtime == null || applying || rotp.core.api.fate.FateLedger.isFate(container.getSource())) {
+			return false;
 		}
-		return evades;
+		net.minecraft.world.damagesource.DamageSource source = container.getSource();
+		long now = runtime.gameTime();
+		if (runtime.evasions.evadesHit(victim, source, container, now)) {
+			runtime.evadedNow.add(victim);
+			markAttacker(victim, source);
+			return true;
+		}
+		runtime.carried.take(victim, source, container, now);
+		return false;
+	}
+
+	// an evaded blow is no contact (no Thorns, no damage), but he was attacked: his pets and allies know by whom (NH-11)
+	private static void markAttacker(LivingEntity victim, net.minecraft.world.damagesource.DamageSource source) {
+		if (source.getEntity() instanceof LivingEntity attacker && attacker != victim
+				&& !source.is(net.minecraft.tags.DamageTypeTags.NO_ANGER)) {
+			victim.setLastHurtByMob(attacker);
+			if (attacker instanceof net.minecraft.world.entity.player.Player player) {
+				victim.setLastHurtByPlayer(player);
+			}
+		}
 	}
 
 	/** Whether a fate's dodge made this subject evade a hit in this tick. */
@@ -282,11 +296,11 @@ public final class FateRuntime {
 		return runtime != null && runtime.carried.takeDeath(victim);
 	}
 
-	/** The hurt cooldown a blow that just delivered a carry leaves; null when no carry was delivered by it. */
+	/** The hurt cooldown a blow a carry set leaves (capped, or a carried death); null when no carry set it. */
 	@Nullable
 	public static Float takeFatedHurt(LivingEntity victim) {
 		FateRuntime runtime = guardedFor(victim);
-		return runtime != null ? runtime.carried.takeFatedHurt(victim) : null;
+		return runtime != null ? runtime.carried.takeSetHurt(victim) : null;
 	}
 
 	/** How many barriers this server has passed: a prediction begun before one decides nothing after it (R3-09). */

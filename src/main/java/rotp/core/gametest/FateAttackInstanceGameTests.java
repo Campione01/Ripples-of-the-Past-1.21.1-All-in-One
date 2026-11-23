@@ -73,150 +73,7 @@ public final class FateAttackInstanceGameTests {
 
 	// ---- EP3-01: a carry commits only on a blow that takes a positive amount after the defences and the other listeners
 
-	@GameTest(template = "empty", timeoutTicks = 70, batch = BATCH + "zeroed_before")
-	public static void aBlowAnEarlierListenerZeroesLeavesTheCarryWaiting(GameTestHelper helper) {
-		FateAttackEvadedGameTests.Scene scene = new FateAttackEvadedGameTests.Scene(helper);
-		Zombie zombie = scene.mob(EntityType.ZOMBIE, 2.5, 2.5);
-		LedgerSession fate = scene.apply(FateAttackEvadedGameTests.injury(scene.victim, 8.0F).carriedBy(zombie.getUUID(), 30));
-		AtomicBoolean counter = new AtomicBoolean(true);
-		// a counter that takes the blow (C-Moon's gravity counter, HIGH)
-		listen(scene, LivingDamageEvent.Pre.class, EventPriority.HIGH, event -> {
-			if (counter.get() && event.getEntity() == scene.victim) {
-				event.setNewDamage(0.0F);
-			}
-		});
-		helper.runAfterDelay(15, () -> zombie.doHurtTarget(scene.victim));
-		helper.runAfterDelay(16, () -> {
-			helper.assertTrue(scene.victim.getHealth() == 20.0F && fate.summary().applied() == 0 && fate.running(),
-					"a countered blow carries nothing and leaves the carry waiting: " + scene.victim.getHealth() + " " + fate.summary());
-			counter.set(false);
-			scene.victim.invulnerableTime = 0;
-			zombie.doHurtTarget(scene.victim);
-		});
-		helper.runAfterDelay(17, () -> {
-			helper.assertTrue(scene.victim.getHealth() == 8.0F && fate.summary().applied() == 1,
-					"the next blow carries it: " + scene.victim.getHealth() + " " + fate.summary());
-			scene.finish();
-		});
-	}
-
-	@GameTest(template = "empty", timeoutTicks = 70, batch = BATCH + "zeroed_after")
-	public static void aBlowALaterListenerZeroesIsNotCountedDelivered(GameTestHelper helper) {
-		FateAttackEvadedGameTests.Scene scene = new FateAttackEvadedGameTests.Scene(helper);
-		Zombie zombie = scene.mob(EntityType.ZOMBIE, 2.5, 2.5);
-		LedgerSession fate = scene.apply(FateAttackEvadedGameTests.injury(scene.victim, 8.0F).carriedBy(zombie.getUUID(), 30));
-		float[] seen = {-1.0F};
-		AtomicBoolean veto = new AtomicBoolean(true);
-		listen(scene, LivingDamageEvent.Pre.class, EventPriority.LOWEST, event -> {
-			if (event.getEntity() == scene.victim) {
-				seen[0] = event.getNewDamage();
-				if (veto.get()) {
-					event.setNewDamage(0.0F);
-				}
-			}
-		});
-		helper.runAfterDelay(15, () -> zombie.doHurtTarget(scene.victim));
-		helper.runAfterDelay(16, () -> {
-			helper.assertTrue(seen[0] == 12.0F, "the LOWEST listeners see the fated amount: " + seen[0]);
-			helper.assertTrue(scene.victim.getHealth() == 20.0F && fate.summary().applied() == 0,
-					"a veto after fate is kept, and the carry is not counted delivered: " + fate.summary());
-			veto.set(false);
-			scene.victim.invulnerableTime = 0;
-			zombie.doHurtTarget(scene.victim);
-		});
-		helper.runAfterDelay(17, () -> {
-			helper.assertTrue(scene.victim.getHealth() == 8.0F && fate.summary().applied() == 1, "the next blow carries it");
-			scene.finish();
-		});
-	}
-
-	@GameTest(template = "empty", timeoutTicks = 70, batch = BATCH + "shield")
-	public static void aFullyBlockedBlowCarriesNothingAPartlyBlockedOneDoes(GameTestHelper helper) {
-		FateAttackEvadedGameTests.Scene scene = new FateAttackEvadedGameTests.Scene(helper);
-		Zombie zombie = scene.mob(EntityType.ZOMBIE, 2.5, 2.5);
-		LedgerSession fate = scene.apply(FateAttackEvadedGameTests.injury(scene.victim, 8.0F).carriedBy(zombie.getUUID(), 30));
-		float[] blocked = {-1.0F};
-		// a raised shield, as LivingEntity.hurt asks it: all of the blow, then part of it
-		listen(scene, LivingShieldBlockEvent.class, EventPriority.NORMAL, event -> {
-			if (event.getEntity() == scene.victim && blocked[0] >= 0.0F) {
-				event.setBlocked(true);
-				event.setBlockedDamage(Math.min(blocked[0], event.getOriginalBlockedDamage()));
-				event.setShieldDamage(0.0F);
-			}
-		});
-		helper.runAfterDelay(15, () -> {
-			blocked[0] = 100.0F;
-			zombie.doHurtTarget(scene.victim);
-		});
-		helper.runAfterDelay(16, () -> {
-			helper.assertTrue(scene.victim.getHealth() == 20.0F && fate.summary().applied() == 0 && fate.running(),
-					"a blow the shield took whole carries nothing: " + scene.victim.getHealth() + " " + fate.summary());
-			blocked[0] = 1.0F;
-			scene.victim.invulnerableTime = 0;
-			zombie.doHurtTarget(scene.victim);
-		});
-		helper.runAfterDelay(17, () -> {
-			helper.assertTrue(scene.victim.getHealth() == 8.0F && fate.summary().applied() == 1,
-					"a blow the shield took part of carries it: " + scene.victim.getHealth());
-			scene.finish();
-		});
-	}
-
-	@GameTest(template = "empty", timeoutTicks = 70, batch = BATCH + "cancelled")
-	public static void aCancelledHitLeavesTheCarryWaiting(GameTestHelper helper) {
-		FateAttackEvadedGameTests.Scene scene = new FateAttackEvadedGameTests.Scene(helper);
-		Zombie zombie = scene.mob(EntityType.ZOMBIE, 2.5, 2.5);
-		LedgerSession fate = scene.apply(FateAttackEvadedGameTests.injury(scene.victim, 8.0F).carriedBy(zombie.getUUID(), 30));
-		AtomicBoolean cancel = new AtomicBoolean(true);
-		listen(scene, LivingIncomingDamageEvent.class, EventPriority.HIGH, event -> {
-			if (cancel.get() && event.getEntity() == scene.victim) {
-				event.setCanceled(true);
-			}
-		});
-		helper.runAfterDelay(15, () -> zombie.doHurtTarget(scene.victim));
-		helper.runAfterDelay(16, () -> {
-			helper.assertTrue(scene.victim.getHealth() == 20.0F && fate.summary().applied() == 0, "a cancelled hit carries nothing");
-			cancel.set(false);
-			scene.victim.invulnerableTime = 0;
-			zombie.doHurtTarget(scene.victim);
-		});
-		helper.runAfterDelay(17, () -> {
-			helper.assertTrue(scene.victim.getHealth() == 8.0F, "the next one does: " + scene.victim.getHealth());
-			scene.finish();
-		});
-	}
-
 	// ---- EP3-02: the carry resolves first; the listeners that act on an outcome see the effective one; one attack, once
-
-	@GameTest(template = "empty", timeoutTicks = 70, batch = BATCH + "two_parts")
-	public static void aDeclaredAttackOfTwoPartsCarriesOnce(GameTestHelper helper) {
-		FateAttackEvadedGameTests.Scene scene = new FateAttackEvadedGameTests.Scene(helper);
-		Zombie zombie = scene.mob(EntityType.ZOMBIE, 2.5, 2.5);
-		Zombie dodger = scene.mob(EntityType.ZOMBIE, 2.5, 3.5);
-		ServerPlayer other = scene.base.player(3.5, 2.0, 0.5);
-		LedgerSession fate = scene.apply(FateAttackEvadedGameTests.injury(scene.victim, 8.0F).carriedBy(zombie.getUUID(), 30));
-		scene.apply(SettledNode.evaded(other.getUUID(), ARMED, dodger.getUUID(), 20, 0, FateAttackEvadedGameTests.cause()));
-		helper.runAfterDelay(15, () -> {
-			// Bites the Dust's blast: an explosion part, then a piercing part, as one attack
-			// its piercing part passes the hurt cooldown the first part starts
-			try (FateLedger.AttackScope blast = FateLedger.attackInstance()) {
-				scene.victim.hurt(scene.level.damageSources().explosion(zombie, zombie), 6.0F);
-				scene.victim.invulnerableTime = 0;
-				scene.victim.hurt(scene.level.damageSources().indirectMagic(zombie, zombie), 4.0F);
-			}
-			try (FateLedger.AttackScope blast = FateLedger.attackInstance()) {
-				other.hurt(scene.level.damageSources().explosion(dodger, dodger), 6.0F);
-				other.invulnerableTime = 0;
-				other.hurt(scene.level.damageSources().indirectMagic(dodger, dodger), 4.0F);
-			}
-		});
-		helper.runAfterDelay(16, () -> {
-			helper.assertTrue(scene.victim.getHealth() == 8.0F && fate.summary().applied() == 1,
-					"the first part carried the injury and the second took nothing more: " + scene.victim.getHealth());
-			helper.assertTrue(other.getHealth() == 20.0F, "a dodge evades the whole attack, both parts: " + other.getHealth());
-			scene.finish();
-		});
-	}
 
 	@GameTest(template = "empty", timeoutTicks = 70, batch = BATCH + "held")
 	public static void aHoldAfterFateSeesTheFatedDeathAndKeepsItOnce(GameTestHelper helper) {
@@ -264,7 +121,7 @@ public final class FateAttackInstanceGameTests {
 		LedgerSession lightFate = scene.apply(SettledNode.death(light.getUUID(), ARMED, FateAttackEvadedGameTests.cause(), false)
 				.carriedBy(zombie.getUUID(), 30));
 		scene.apply(SettledNode.injury(injured.getUUID(), ARMED, 6.0F, 10.0F, FateAttackEvadedGameTests.cause(), false)
-				.carriedBy(zombie.getUUID(), 30));
+				.carriedBy(zombie.getUUID(), 30, 4.0F));
 		List<UUID> deaths = new ArrayList<>();
 		List<String> taken = new ArrayList<>();
 		listen(scene, LivingDamageEvent.Pre.class, EventPriority.LOWEST, event -> {
@@ -294,7 +151,7 @@ public final class FateAttackInstanceGameTests {
 							+ ", hand " + light.getMainHandItem() + ", " + lightFate.summary() + "; the killing one " + lethalFate.summary()
 							+ "; its damage " + taken);
 			helper.assertTrue(injured.isAlive() && injured.getHealth() == 6.0F && injured.getMainHandItem().is(Items.TOTEM_OF_UNDYING),
-					"a killing blow that carries an injury: the injury, no death, no totem: " + injured.getHealth());
+					"a killing blow capped by an injury: the 4 recorded, no death, no totem: " + injured.getHealth());
 			helper.assertTrue(deaths.stream().filter(lethal.getUUID()::equals).count() == 1
 					&& deaths.stream().filter(light.getUUID()::equals).count() == 1 && !deaths.contains(injured.getUUID()),
 					"one death each: " + deaths);
@@ -465,73 +322,7 @@ public final class FateAttackInstanceGameTests {
 		});
 	}
 
-	@GameTest(template = "empty", timeoutTicks = 70, batch = BATCH + "refresh")
-	public static void anIneffectiveRefreshLandsNoAffliction(GameTestHelper helper) {
-		FateAttackEvadedGameTests.Scene scene = new FateAttackEvadedGameTests.Scene(helper);
-		Witch witch = scene.mob(EntityType.WITCH, 2.5, 2.5);
-		scene.victim.addEffect(new MobEffectInstance(MobEffects.POISON, 400, 2));
-		CompoundTag payload = new CompoundTag();
-		payload.putString("Effect", "minecraft:weakness");
-		payload.putInt("Amplifier", 0);
-		payload.putInt("Duration", 100);
-		LedgerSession fate = scene.apply(new SettledNode(scene.victim.getUUID(), FateKinds.EFFECT_GAINED, ARMED, payload,
-				FateAttackEvadedGameTests.cause(), false).carriedBy(witch.getUUID(), 30));
-		helper.runAfterDelay(15, () -> scene.victim.addEffect(new MobEffectInstance(MobEffects.POISON, 40, 0), witch));
-		helper.runAfterDelay(17, () -> {
-			helper.assertTrue(!scene.victim.hasEffect(MobEffects.WEAKNESS) && fate.summary().applied() == 0,
-					"a weaker poison over his stronger one changed nothing: the affliction still waits: " + fate.summary());
-			scene.victim.addEffect(new MobEffectInstance(MobEffects.WITHER, 40, 0), witch);
-		});
-		helper.runAfterDelay(19, () -> {
-			helper.assertTrue(scene.victim.hasEffect(MobEffects.WEAKNESS) && fate.summary().applied() == 1,
-					"a new harmful effect of the witch's lands it: " + fate.summary());
-			scene.finish();
-		});
-	}
-
 	// ---- EP3-10: the server's permission at acceptance and at the fallback
-
-	@GameTest(template = "empty", timeoutTicks = 70, batch = BATCH + "pvp")
-	public static void aPlayerTheServerForbidsHarmingIsNotHarmedByFate(GameTestHelper helper) {
-		FateAttackEvadedGameTests.Scene scene = new FateAttackEvadedGameTests.Scene(helper);
-		ServerPlayer attacker = scene.base.player(3.5, 2.0, 2.5);
-		ServerPlayer teammate = scene.base.player(1.5, 2.0, 4.5);
-		scene.unprotect(teammate);
-		var server = scene.level.getServer();
-		boolean pvp = server.isPvpAllowed();
-		scene.base.afterTest(() -> server.setPvpAllowed(pvp));
-		server.setPvpAllowed(true);
-		PlayerTeam team = scene.level.getScoreboard().addPlayerTeam("fate_peace_" + Math.abs(helper.testInfo.hashCode() % 10000));
-		scene.base.afterTest(() -> scene.level.getScoreboard().removePlayerTeam(team));
-		LedgerSession forbidden = scene.apply(FateAttackEvadedGameTests.injury(scene.victim, 8.0F).carriedBy(attacker.getUUID(), 30));
-		LedgerSession peace = scene.apply(SettledNode.injury(teammate.getUUID(), ARMED, 8.0F, 20.0F,
-				FateAttackEvadedGameTests.cause(), false).carriedBy(attacker.getUUID(), 30));
-		// an effect is given by no blow the server could refuse: only fate's own check keeps it from him
-		ServerPlayer afflicted = scene.base.player(3.5, 2.0, 4.5);
-		scene.unprotect(afflicted);
-		CompoundTag weakness = new CompoundTag();
-		weakness.putString("Effect", "minecraft:weakness");
-		weakness.putInt("Amplifier", 0);
-		weakness.putInt("Duration", 100);
-		LedgerSession spared = scene.apply(new SettledNode(afflicted.getUUID(), FateKinds.EFFECT_GAINED, ARMED, weakness,
-				FateAttackEvadedGameTests.cause(), false).carriedBy(attacker.getUUID(), 30));
-		helper.runAfterDelay(12, () -> {
-			server.setPvpAllowed(false);
-			team.setAllowFriendlyFire(false);
-			scene.level.getScoreboard().addPlayerToTeam(attacker.getScoreboardName(), team);
-			scene.level.getScoreboard().addPlayerToTeam(teammate.getScoreboardName(), team);
-		});
-		helper.runAfterDelay(15, () -> scene.victim.hurt(scene.level.damageSources().playerAttack(attacker), 4.0F));
-		helper.runAfterDelay(45, () -> {
-			helper.assertTrue(scene.victim.getHealth() == 20.0F && forbidden.summary().voided() == 1,
-					"PvP off: no blow, and no fallback: " + scene.victim.getHealth() + " " + forbidden.summary());
-			helper.assertTrue(teammate.getHealth() == 20.0F && peace.summary().voided() == 1,
-					"a teammate without friendly fire: no fallback: " + teammate.getHealth() + " " + peace.summary());
-			helper.assertTrue(!afflicted.hasEffect(MobEffects.WEAKNESS) && spared.summary().voided() == 1,
-					"PvP off: no fated effect of his either: " + spared.summary());
-			scene.finish();
-		});
-	}
 
 	// ---- EP3-11: a death fate brings about ends every fate of that subject, his next incarnation included
 
@@ -581,61 +372,7 @@ public final class FateAttackInstanceGameTests {
 
 	// ---- EP3-16: only the server's thread moves a fate
 
-	@GameTest(template = "empty", timeoutTicks = 70, batch = BATCH + "thread")
-	public static void onlyTheServerThreadMovesAFate(GameTestHelper helper) {
-		FateAttackEvadedGameTests.Scene scene = new FateAttackEvadedGameTests.Scene(helper);
-		Zombie zombie = scene.mob(EntityType.ZOMBIE, 2.5, 2.5);
-		scene.apply(FateAttackEvadedGameTests.injury(scene.victim, 8.0F).carriedBy(zombie.getUUID(), 30));
-		helper.runAfterDelay(14, () -> {
-			boolean[] off = new boolean[1];
-			Thread other = new Thread(() -> {
-				off[0] = FateLedger.carriesBlow(scene.victim, scene.level.damageSources().mobAttack(zombie));
-				FateEvents.onEffectGiven(new MobEffectEvent.Added(scene.victim, null,
-						new MobEffectInstance(MobEffects.POISON, 40, 0), zombie));
-			}, "fate-gametest-other-thread");
-			other.start();
-			try {
-				other.join(5000);
-			}
-			catch (InterruptedException interrupted) {
-				Thread.currentThread().interrupt();
-			}
-			helper.assertTrue(!off[0], "another thread is told nothing of the server's fate");
-			helper.assertTrue(FateLedger.carriesBlow(scene.victim, scene.level.damageSources().mobAttack(zombie)),
-					"the server thread is told");
-			zombie.doHurtTarget(scene.victim);
-		});
-		helper.runAfterDelay(16, () -> {
-			helper.assertTrue(scene.victim.getHealth() == 8.0F, "the carry was untouched by the other thread: " + scene.victim.getHealth());
-			scene.finish();
-		});
-	}
-
 	// ---- EP3-17: the window's edges
-
-	@GameTest(template = "empty", timeoutTicks = 90, batch = BATCH + "edge_leaves")
-	public static void anAttackerPresentAtTheWindowsLastTickDeals(GameTestHelper helper) {
-		FateAttackEvadedGameTests.Scene scene = new FateAttackEvadedGameTests.Scene(helper);
-		Zombie stays = scene.mob(EntityType.ZOMBIE, 3.5, 2.5);
-		Zombie comes = scene.mob(EntityType.ZOMBIE, 3.5, 3.5);
-		ServerPlayer second = scene.base.player(1.5, 2.0, 4.5);
-		scene.unprotect(second);
-		comes.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.FOLLOW_RANGE).setBaseValue(2.0);
-		LedgerSession leaving = scene.apply(FateAttackEvadedGameTests.injury(scene.victim, 8.0F).carriedBy(stays.getUUID(), 30));
-		LedgerSession arriving = scene.apply(SettledNode.injury(second.getUUID(), ARMED, 8.0F, 20.0F,
-				FateAttackEvadedGameTests.cause(), false).carriedBy(comes.getUUID(), 30));
-		scene.base.when(() -> leaving.offset() >= ARMED + 31, 80, "the tick after the window's last", () -> {
-			// the window's last tick was offset 40: one present then deals it, one that came only now does not
-			stays.discard();
-			comes.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.FOLLOW_RANGE).setBaseValue(32.0);
-			helper.runAfterDelay(3, () -> {
-				helper.assertTrue(scene.victim.getHealth() == 8.0F, "present at the last tick: dealt: " + scene.victim.getHealth());
-				helper.assertTrue(second.getHealth() == 20.0F && arriving.summary().voided() == 1,
-						"come only after it: void: " + second.getHealth());
-				scene.finish();
-			});
-		});
-	}
 
 	@GameTest(template = "empty", timeoutTicks = 90, batch = BATCH + "edge_dodge")
 	public static void aDodgeWindowEndsAtItsLastTick(GameTestHelper helper) {
@@ -647,46 +384,6 @@ public final class FateAttackInstanceGameTests {
 			helper.assertTrue(fate.summary().voided() == 1, "void at the end of its last tick: " + fate.summary());
 			zombie.doHurtTarget(scene.victim);
 			helper.assertTrue(scene.victim.getHealth() < 20.0F, "the blow after it lands");
-			scene.finish();
-		});
-	}
-
-	@GameTest(template = "empty", timeoutTicks = 120, batch = GameTestBatches.HELD_TIME_STOP_FATE_WINDOW)
-	public static void aTimeStopHoldingHimPausesTheWindow(GameTestHelper helper) {
-		FateAttackEvadedGameTests.Scene scene = new FateAttackEvadedGameTests.Scene(helper);
-		Zombie zombie = scene.mob(EntityType.ZOMBIE, 3.5, 2.5);
-		LedgerSession fate = scene.apply(FateAttackEvadedGameTests.injury(scene.victim, 8.0F).carriedBy(zombie.getUUID(), 30));
-		GameTestTimeStops.Held[] held = new GameTestTimeStops.Held[1];
-		scene.base.when(() -> fate.offset() >= ARMED + 25, 60, "five ticks before the window's end", () -> {
-			held[0] = GameTestTimeStops.hold(helper, new net.minecraft.world.level.ChunkPos(scene.victim.blockPosition()), 1, 400);
-			helper.runAfterDelay(15, () -> {
-				helper.assertTrue(scene.victim.getHealth() == 20.0F && fate.summary().applied() == 0,
-						"held by the stop: his window waits, nothing dealt past its nominal end: " + scene.victim.getHealth());
-				held[0].release();
-				helper.runAfterDelay(10, () -> {
-					helper.assertTrue(scene.victim.getHealth() == 8.0F, "after the stop the window's rest runs out and it is dealt");
-					scene.finish();
-				});
-			});
-		});
-	}
-
-	// EP3-12: the fallback is a real blow: a shield like Made in Heaven's cinematic one (UniverseGameEvents, incoming
-	// damage HIGH: cancelled unless it bypasses invulnerability) stops it, and then the carry is void.
-	@GameTest(template = "empty", timeoutTicks = 70, batch = BATCH + "shielded_fallback")
-	public static void aShieldThatStopsEveryBlowStopsTheFallback(GameTestHelper helper) {
-		FateAttackEvadedGameTests.Scene scene = new FateAttackEvadedGameTests.Scene(helper);
-		Zombie zombie = scene.mob(EntityType.ZOMBIE, 3.5, 2.5);
-		LedgerSession fate = scene.apply(FateAttackEvadedGameTests.injury(scene.victim, 8.0F).carriedBy(zombie.getUUID(), 30));
-		listen(scene, LivingIncomingDamageEvent.class, EventPriority.HIGH, event -> {
-			if (event.getEntity() == scene.victim
-					&& !event.getSource().is(net.minecraft.tags.DamageTypeTags.BYPASSES_INVULNERABILITY)) {
-				event.setCanceled(true);
-			}
-		});
-		scene.base.when(() -> fate.offset() >= ARMED + 31, 60, "the tick after the window's last", () -> {
-			helper.assertTrue(scene.victim.getHealth() == 20.0F && fate.summary().voided() == 1 && fate.summary().applied() == 0,
-					"the shielded fallback dealt nothing and the carry is void: " + scene.victim.getHealth() + " " + fate.summary());
 			scene.finish();
 		});
 	}

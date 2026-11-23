@@ -15,44 +15,29 @@ import javax.annotation.Nullable;
 import rotp.core.api.fate.FateKinds;
 import rotp.core.api.fate.FateNode;
 
-import net.minecraft.core.Holder;
-import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.nbt.CompoundTag;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.damagesource.DamageSource;
-import net.minecraft.world.effect.MobEffect;
-import net.minecraft.world.effect.MobEffectCategory;
-import net.minecraft.world.effect.MobEffectInstance;
-import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.ai.attributes.AttributeInstance;
-import net.minecraft.world.entity.ai.attributes.Attributes;
-import net.minecraft.world.entity.player.Player;
 import net.neoforged.neoforge.common.damagesource.DamageContainer;
 
 /**
- * Deaths, injuries and effects carried by their attacker ({@link FateKinds#CARRIED_BY}), as one damage transaction.
+ * Results carried by their attacker ({@link FateKinds#CARRIED_BY}): a capped injury, or a death.
  *
- * <p>Armed at a tick's end, a carry waits for the attacker's blows from the next tick on, through its window's last tick.
- * A blow of the attacker (himself, his Stand, what he shot or owns, by UUID) on the subject that still takes a positive
- * amount after the defences and the earlier listeners is proposed at {@code LivingDamageEvent.Pre}, priority LOW: its
- * amount becomes the fated result's (an injury's blow leaves the recorded health, a death's is lethal). The LOWEST
- * listeners (Bites the Dust's hold) see that effective amount. The proposal is confirmed at {@code Post} when the blow
- * took a positive amount, and the carry is finalised once; a blow another listener zeroed or cancelled leaves it waiting.
- * A fated death keeps fate's policy: no totem undoes it, and it is the blow's own one death. The later parts of a blow the
- * carry was finalised on (a declared attack) take nothing more.</p>
+ * <p>Both are armed at a tick's end and wait for the attacker's attack (himself, his Stand, what he shot or owns, by UUID)
+ * from the next tick on, through their window's last tick. With no such attack they are void: nothing is dealt in their
+ * place. A time stop that holds the subject pauses the window.</p>
  *
- * <p>With no such blow, at the end of the window's last tick: while the attacker is there (alive, in the subject's level,
- * within its follow range of him, and allowed to harm him) the result is dealt as his blow, through the whole damage
- * transaction (a shield of another mod, a cinematic, a team's peace stops it); otherwise it is void. A time stop that
- * holds the subject pauses the window.</p>
+ * <p>A capped injury ({@link FateKinds#CARRIED_DAMAGE}, King Crimson's Epitaph) is never a debt: the first attack of the
+ * attacker to reach the subject takes it at the hit's start, whatever then becomes of the blow, and that one attack
+ * instance deals at most the recorded damage, at {@code LivingDamageEvent.Pre} priority LOW. It never deals more than it
+ * would by itself and never heals; what lessens the blow after it lessens it further.</p>
+ *
+ * <p>A carried death (none of Epitaph's: a fate of another source) is proposed on a blow of the attacker that still takes a
+ * positive amount at Pre LOW: the amount is made lethal, and the LOWEST listeners (Bites the Dust's hold) see it. It is
+ * delivered at {@code Post} if he died or a later listener held his death; otherwise it waits. No totem answers it, and
+ * the later parts of its attack take nothing more.</p>
  */
 final class CarriedResults {
 	private static final int DEFAULT_WINDOW = 30;
-	/** How near an attacker with no follow range must be to deal it at the window's end: a bow's reach. */
-	private static final double REACH_WITHOUT_FOLLOW_RANGE = 64.0;
-
-	enum State { AWAITING, EFFECT_LANDED, DONE }
 
 	static final class Carry {
 		final LedgerSessionImpl session;
@@ -60,8 +45,10 @@ final class CarriedResults {
 		final UUID subject;
 		final UUID attacker;
 		final long armedAt;
+		final boolean death;
+		final float cap;
 		long until;
-		State state = State.AWAITING;
+		boolean done;
 		boolean counted;
 
 		Carry(LedgerSessionImpl session, FateNode node, UUID subject, long now) {
@@ -70,34 +57,43 @@ final class CarriedResults {
 			this.subject = subject;
 			this.attacker = node.payload().getUUID(FateKinds.CARRIED_BY);
 			this.armedAt = now;
+			this.death = node.kind().equals(FateKinds.DEATH);
+			this.cap = Math.max(0.0F, node.payload().getFloat(FateKinds.CARRIED_DAMAGE));
 			int window = node.payload().contains(FateKinds.WINDOW) ? node.payload().getInt(FateKinds.WINDOW) : DEFAULT_WINDOW;
 			this.until = now + Math.max(0, window);
 		}
 
 		boolean awaiting(long now) {
-			return state == State.AWAITING && now > armedAt && now <= until;
-		}
-
-		boolean damaging() {
-			return node.kind().equals(FateKinds.INJURY) || node.kind().equals(FateKinds.DEATH);
+			return !done && now > armedAt && now <= until;
 		}
 	}
 
-	/** What fate proposed for a blow: the carry, its attack, its subject, the health it is to leave and the amount it set. */
-	private record Proposal(Carry carry, Object instance, LivingEntity victim, float target, float amount) {}
+	/** What of a taken cap the rest of its attack instance may still deal to that subject. */
+	private static final class Taken {
+		final UUID subject;
+		float left;
+
+		Taken(UUID subject, float left) {
+			this.subject = subject;
+			this.left = left;
+		}
+	}
+
+	/** What fate proposed for a blow carrying a death: the carry, its attack, its subject and the amount it set. */
+	private record Proposal(Carry carry, Object instance, LivingEntity victim, float amount) {}
 
 	private final FateRuntime runtime;
 	private final List<Carry> carries = new ArrayList<>();
-	/** The blow each subject is taking now, with what fate proposed for it (Post names no transaction, only its subject). */
+	/** The attack instances that took a cap in this tick, by key. */
+	private final Map<Object, Taken> taken = new HashMap<>();
+	/** The blow each subject is taking now, with the death fate proposed for it (Post names no transaction, only its subject). */
 	private final Map<LivingEntity, Proposal> proposed = new IdentityHashMap<>();
 	/** Subjects whose blow being taken now carries their fated death. */
 	private final Set<UUID> lethal = new HashSet<>();
-	/** The attacks a carry was finalised on this tick, by key, with their subject: their later parts take nothing more. */
+	/** The attacks a death was finalised on this tick, by key, with their subject: their later parts take nothing more. */
 	private final Map<Object, UUID> finalised = new HashMap<>();
-	/** The carry whose fallback blow is being dealt now. */
-	@Nullable private Carry delivering;
-	/** A blow that delivered its carry: the hurt cooldown is the fated amount (read when the blow's hurt returns). */
-	private final Map<LivingEntity, Float> fatedHurt = new IdentityHashMap<>();
+	/** A blow a carry set: the hurt cooldown it leaves is the amount it set (read when the blow's hurt returns, R3-07). */
+	private final Map<LivingEntity, Float> setHurt = new IdentityHashMap<>();
 
 	CarriedResults(FateRuntime runtime) {
 		this.runtime = runtime;
@@ -107,17 +103,19 @@ final class CarriedResults {
 		return !carries.isEmpty();
 	}
 
+	/** A carried node this takes: a death, or an injury with the damage its vision recorded (its cap). */
 	static boolean takes(FateNode node) {
 		return node.payload().hasUUID(FateKinds.CARRIED_BY) && (node.kind().equals(FateKinds.DEATH)
-				|| node.kind().equals(FateKinds.INJURY) || node.kind().equals(FateKinds.EFFECT_GAINED));
+				|| node.kind().equals(FateKinds.INJURY) && node.payload().contains(FateKinds.CARRIED_DAMAGE));
+	}
+
+	/** A node marked carried that is neither (an effect, an injury with no cap): it changes nothing, and is void. */
+	static boolean carriesNothing(FateNode node) {
+		return node.payload().hasUUID(FateKinds.CARRIED_BY) && !takes(node);
 	}
 
 	void arm(LedgerSessionImpl session, LivingEntity subject, FateNode node, long now) {
 		carries.add(new Carry(session, node, subject.getUUID(), now));
-	}
-
-	boolean delivering() {
-		return delivering != null;
 	}
 
 	/** Whether an awaiting carry of this subject for this attacker was armed before that moment. */
@@ -130,18 +128,14 @@ final class CarriedResults {
 		return false;
 	}
 
-	// ---- the blow
-
 	@Nullable
-	private Carry carrying(LivingEntity victim, DamageSource source, long now) {
-		if (delivering != null && delivering.subject.equals(victim.getUUID())) {
-			return delivering;
-		}
+	private Carry earliest(LivingEntity victim, DamageSource source, long now, boolean death) {
 		Carry first = null;
 		for (Carry carry : carries) {
-			if (carry.subject.equals(victim.getUUID()) && carry.damaging() && carry.awaiting(now)
-					&& AttackOrigin.from(source, carry.attacker) && AttackOrigin.permitted(runtime.server, carry.attacker, victim)
-					&& !runtime.evasions.awaitsBefore(carry.subject, carry.attacker, carry.armedAt, now)
+			if (carry.death == death && carry.subject.equals(victim.getUUID()) && carry.awaiting(now)
+					&& AttackOrigin.from(source, carry.attacker)
+					&& (death ? AttackOrigin.permitted(runtime.server, carry.attacker, victim)
+							: !runtime.evasions.awaitsBefore(carry.subject, carry.attacker, carry.armedAt, now))
 					&& (first == null || carry.armedAt < first.armedAt)) {
 				first = carry;
 			}
@@ -149,223 +143,116 @@ final class CarriedResults {
 		return first;
 	}
 
-	/** Whether a hit on the subject is one a carry waits for: its outcome is fate's. A pure question. */
-	boolean awaits(LivingEntity victim, DamageSource source, long now) {
-		return carrying(victim, source, now) != null || isFinalisedPart(victim, source);
+	// ---- a capped injury
+
+	/** At the hit's start, after the dodges and before any listener: the attacker's first attack takes the earliest cap. */
+	void take(LivingEntity victim, DamageSource source, Object transaction, long now) {
+		Object key = AttackInstances.keyOf(source, transaction);
+		if (taken.containsKey(key)) {
+			return;
+		}
+		Carry first = earliest(victim, source, now, false);
+		if (first != null) {
+			carries.remove(first);
+			first.done = true;
+			taken.put(key, new Taken(victim.getUUID(), first.cap));
+			count(first, true);
+		}
 	}
 
-	private boolean isFinalisedPart(LivingEntity victim, DamageSource source) {
-		Object open = AttackInstances.current();
-		return open != null && victim.getUUID().equals(finalised.get(open));
-	}
+	// ---- the blow
 
-	/** Pre, priority LOW: the blow's amount becomes the fated result's. */
+	/** Pre, priority LOW: a capped attack deals at most what is left of its cap; a carried death makes the blow lethal. */
 	void propose(LivingEntity victim, DamageContainer container, long now) {
 		DamageSource source = container.getSource();
 		Object key = AttackInstances.keyOf(source, container);
+		Taken cap = taken.get(key);
+		if (cap != null && cap.subject.equals(victim.getUUID())) {
+			float dealt = Math.max(0.0F, Math.min(container.getNewDamage(), cap.left));
+			container.setNewDamage(dealt);
+			cap.left -= dealt;
+			setHurt.put(victim, dealt);
+			return;
+		}
 		if (victim.getUUID().equals(finalised.get(key))) {
-			// a later part of the attack that carried his fate: the fated result stands
+			// a later part of the attack that carried his death: the fated result stands
 			container.setNewDamage(0.0F);
 			return;
 		}
 		if (container.getNewDamage() <= 0.0F) {
 			return;
 		}
-		Carry carry = carrying(victim, source, now);
+		Carry carry = earliest(victim, source, now, true);
 		if (carry == null) {
 			return;
 		}
-		float amount;
-		float target;
-		if (carry.node.kind().equals(FateKinds.DEATH)) {
-			target = 0.0F;
-			amount = victim.getHealth() + victim.getAbsorptionAmount() + 1.0F;
-			lethal.add(victim.getUUID());
-		}
-		else {
-			target = Math.max(1.0F, FateApplier.scaledHealth(victim, carry.node.payload()));
-			amount = victim.getHealth() > target ? victim.getHealth() - target + victim.getAbsorptionAmount() : 0.0F;
-		}
+		float amount = victim.getHealth() + victim.getAbsorptionAmount() + 1.0F;
+		lethal.add(victim.getUUID());
 		container.setNewDamage(amount);
-		if (amount <= 0.0F) {
-			// he stands at or below the fated health already: the blow lands as fate has it, taking nothing
-			finalise(carry, key, victim);
-			return;
-		}
-		proposed.put(victim, new Proposal(carry, key, victim, target, amount));
+		proposed.put(victim, new Proposal(carry, key, victim, amount));
 	}
 
-	/** Post: a blow that took a positive amount delivered its carry; one that took nothing leaves it waiting. */
-	void confirm(LivingEntity victim, float taken, boolean held) {
+	/** Post: the carried death was delivered if he died, or a later listener held his death (R3-06); else it waits. */
+	void confirm(LivingEntity victim, boolean held) {
 		Proposal proposal = proposed.remove(victim);
-		if (proposal == null || proposal.carry.state == State.DONE) {
+		if (proposal == null || proposal.carry.done) {
 			return;
 		}
-		// delivered only if what came of the blow, after every listener, is the fated result (R3-06): he died (or a later
-		// listener held his death), or he stands at the recorded health; else the carry waits for the next blow or the
-		// window's end, which bring him to it
 		LivingEntity victimNow = proposal.victim;
-		boolean death = proposal.carry.node.kind().equals(FateKinds.DEATH);
-		boolean reached = held || (death ? victimNow.isDeadOrDying() : Math.abs(victimNow.getHealth() - proposal.target) <= 0.01F);
-		if (!reached || held || !death) {
+		boolean reached = held || victimNow.isDeadOrDying();
+		if (!reached || held) {
 			lethal.remove(victimNow.getUUID());
 		}
 		if (reached) {
-			finalise(proposal.carry, proposal.instance, victimNow);
+			proposal.carry.done = true;
+			carries.remove(proposal.carry);
+			finalised.put(proposal.instance, victimNow.getUUID());
+			count(proposal.carry, true);
 			if (!held) {
-				fatedHurt.put(victimNow, proposal.amount);
+				setHurt.put(victimNow, proposal.amount);
 			}
 		}
 	}
 
-	/** The amount a blow that just delivered a carry is to leave as the hurt cooldown's (R3-07); null for none. */
+	/** The amount a blow a carry set is to leave as the hurt cooldown's (R3-07); null for none. */
 	@Nullable
-	Float takeFatedHurt(LivingEntity victim) {
-		return fatedHurt.isEmpty() ? null : fatedHurt.remove(victim);
+	Float takeSetHurt(LivingEntity victim) {
+		return setHurt.isEmpty() ? null : setHurt.remove(victim);
 	}
 
-	/** The totem check of a fated death: no totem answers it, once (R3-06). */
+	/** The totem check of a fated death: no totem answers it, once. */
 	boolean takeDeath(LivingEntity victim) {
 		return lethal.remove(victim.getUUID());
 	}
 
-	/** A listener after fate held the blow's death (Bites the Dust): the carried result happened as that held death. */
+	/** A listener after fate held the blow's death (Bites the Dust): the carried death happened as that held death. */
 	void held(LivingEntity victim) {
-		confirm(victim, 0.0F, true);
-	}
-
-	private void finalise(Carry carry, Object key, LivingEntity victim) {
-		carry.state = State.DONE;
-		carries.remove(carry);
-		finalised.put(key, victim.getUUID());
-		// the real blow is what the recorders hear (FateRecorder): it is recorded as what it did, once
-		count(carry, true);
+		confirm(victim, true);
 	}
 
 	boolean carriesDeath(LivingEntity victim) {
 		return lethal.contains(victim.getUUID());
 	}
 
-	// ---- an effect
-
-	/** An effect the attacker's attack really gives the subject (new, or stronger than his) lands a carried effect. */
-	void afflicted(LivingEntity victim, MobEffectInstance given, @Nullable MobEffectInstance had, @Nullable Entity source, long now) {
-		if (source == null || given.getEffect().value().getCategory() != MobEffectCategory.HARMFUL
-				|| had != null && !(given.getAmplifier() > had.getAmplifier()
-						|| given.getAmplifier() == had.getAmplifier() && given.getDuration() > had.getDuration())) {
-			return;
-		}
-		Object key = AttackInstances.keyOfEffect(source, new Object());
-		Entity origin = key instanceof UUID shot ? FateRuntime.findIn(runtime.server, shot) : source;
-		for (Carry carry : carries) {
-			if (carry.subject.equals(victim.getUUID()) && carry.node.kind().equals(FateKinds.EFFECT_GAINED) && carry.awaiting(now)
-					&& AttackOrigin.from(origin != null ? origin : source, carry.attacker)
-					&& AttackOrigin.permitted(runtime.server, carry.attacker, victim)) {
-				carry.state = State.EFFECT_LANDED;
-				return;
-			}
-		}
-	}
-
 	// ---- the tick's end
 
-	/** After every hit of the tick: landed effects are given; windows whose last tick this was are dealt or void. */
+	/** After every hit of the tick: a window whose last tick this was is void; nothing is dealt in its place. */
 	void tick(long now) {
 		lethal.clear();
 		finalised.clear();
 		proposed.clear();
-		fatedHurt.clear();
-		// settled one by one outside the walk: a blow dealt here can end other carries (a death drops them)
-		List<Carry> due = new ArrayList<>();
-		for (Carry carry : carries) {
-			if (carry.state == State.EFFECT_LANDED) {
-				due.add(carry);
-			}
-			else if (runtime.heldByTimeStop(carry.subject) || runtime.heldByTimeStop(carry.attacker)) {
-				// a subject or an attacker held in a time stop: the window waits for them (R3-08)
+		taken.clear();
+		setHurt.clear();
+		for (Iterator<Carry> iterator = carries.iterator(); iterator.hasNext();) {
+			Carry carry = iterator.next();
+			if (runtime.heldByTimeStop(carry.subject)) {
 				carry.until++;
 			}
 			else if (now >= carry.until || !(runtime.find(carry.subject) instanceof LivingEntity living) || living.isDeadOrDying()) {
-				due.add(carry);
-			}
-		}
-		for (Carry carry : due) {
-			if (!carries.remove(carry)) {
-				continue;
-			}
-			LivingEntity subject = runtime.find(carry.subject) instanceof LivingEntity living ? living : null;
-			if (subject == null || subject.isDeadOrDying()) {
+				iterator.remove();
 				count(carry, false);
 			}
-			else if (carry.state == State.EFFECT_LANDED) {
-				if (giveEffect(carry, subject)) {
-					count(carry, true);
-				}
-				else if (now < carry.until) {
-					// another policy refused the fated effect: it waits on for the attacker's next attack or the window's end
-					carry.state = State.AWAITING;
-					carries.add(carry);
-				}
-				else {
-					count(carry, false);
-				}
-			}
-			else {
-				count(carry, present(carry, subject) && fallback(carry, subject));
-			}
 		}
-	}
-
-	// the result as the attacker's blow: through the whole damage transaction, so whatever stops a real blow stops it
-	private boolean fallback(Carry carry, LivingEntity subject) {
-		Entity attacker = runtime.find(carry.attacker);
-		if (!carry.damaging()) {
-			return giveEffect(carry, subject);
-		}
-		DamageSource source = attacker instanceof Player player ? subject.damageSources().playerAttack(player)
-				: subject.damageSources().mobAttack((LivingEntity) attacker);
-		subject.invulnerableTime = 0;
-		delivering = carry;
-		try {
-			subject.hurt(source, 1.0F);
-		}
-		finally {
-			delivering = null;
-			proposed.clear();
-		}
-		return carry.state == State.DONE;
-	}
-
-	private boolean giveEffect(Carry carry, LivingEntity subject) {
-		CompoundTag payload = carry.node.payload();
-		ResourceLocation id = ResourceLocation.tryParse(payload.getString("Effect"));
-		Holder<MobEffect> effect = id != null ? BuiltInRegistries.MOB_EFFECT.getHolder(id).orElse(null) : null;
-		if (effect == null) {
-			return false;
-		}
-		Entity attacker = runtime.find(carry.attacker);
-		delivering = carry;
-		try {
-			boolean given = subject.addEffect(new MobEffectInstance(effect, payload.getInt("Duration"), payload.getInt("Amplifier"),
-					payload.getBoolean("Ambient"), payload.getBoolean("Visible"), payload.getBoolean("ShowIcon")), attacker);
-			return given;
-		}
-		finally {
-			delivering = null;
-		}
-	}
-
-	// the attacker can still deal it: alive, in his level, as near as it can attack from, and allowed to harm him
-	private boolean present(Carry carry, LivingEntity subject) {
-		Entity attacker = runtime.find(carry.attacker);
-		// a spectator strikes nobody: he is not there (R3-08)
-		if (!(attacker instanceof LivingEntity living) || !living.isAlive() || living.level() != subject.level()
-				|| living.isSpectator() || !AttackOrigin.permitted(runtime.server, carry.attacker, subject)) {
-			return false;
-		}
-		AttributeInstance follow = living.getAttribute(Attributes.FOLLOW_RANGE);
-		double range = follow != null ? follow.getValue() : REACH_WITHOUT_FOLLOW_RANGE;
-		return living.distanceToSqr(subject) <= range * range;
 	}
 
 	private void count(Carry carry, boolean applied) {
@@ -387,8 +274,10 @@ final class CarriedResults {
 
 	void clear() {
 		carries.clear();
+		taken.clear();
 		proposed.clear();
 		lethal.clear();
 		finalised.clear();
+		setHurt.clear();
 	}
 }

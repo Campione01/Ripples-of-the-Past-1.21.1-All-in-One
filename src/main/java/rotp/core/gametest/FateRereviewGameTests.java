@@ -228,33 +228,6 @@ public final class FateRereviewGameTests {
 
 	// ---- R3-06: a carry is delivered only when the outcome after every listener is the fated one
 
-	@GameTest(template = "empty", timeoutTicks = 70, batch = BATCH + "lessened")
-	public static void aLessenedBlowLeavesTheCarryForTheNext(GameTestHelper helper) {
-		FateAttackEvadedGameTests.Scene scene = new FateAttackEvadedGameTests.Scene(helper);
-		Zombie zombie = scene.mob(EntityType.ZOMBIE, 2.5, 2.5);
-		LedgerSession fate = scene.apply(FateAttackEvadedGameTests.injury(scene.victim, 8.0F).carriedBy(zombie.getUUID(), 30));
-		boolean[] halve = {true};
-		// a protection after fate's (Diver Down's halving, LOW): what fate set is lessened
-		listen(scene, LivingDamageEvent.Pre.class, EventPriority.LOWEST, event -> {
-			if (halve[0] && event.getEntity() == scene.victim) {
-				event.setNewDamage(event.getNewDamage() / 2.0F);
-			}
-		});
-		helper.runAfterDelay(15, () -> zombie.doHurtTarget(scene.victim));
-		helper.runAfterDelay(16, () -> {
-			helper.assertTrue(scene.victim.getHealth() == 14.0F && fate.summary().applied() == 0 && fate.running(),
-					"a halved fated blow is not the fated result: it waits: " + scene.victim.getHealth() + " " + fate.summary());
-			halve[0] = false;
-			scene.victim.invulnerableTime = 0;
-			zombie.doHurtTarget(scene.victim);
-		});
-		helper.runAfterDelay(17, () -> {
-			helper.assertTrue(scene.victim.getHealth() == 8.0F && fate.summary().applied() == 1,
-					"the next blow brings him to it: " + scene.victim.getHealth() + " " + fate.summary());
-			scene.finish();
-		});
-	}
-
 	@GameTest(template = "empty", timeoutTicks = 70, batch = BATCH + "survived")
 	public static void aFatedDeathHeSurvivesLeavesNoTotemUnanswered(GameTestHelper helper) {
 		FateAttackEvadedGameTests.Scene scene = new FateAttackEvadedGameTests.Scene(helper);
@@ -288,65 +261,7 @@ public final class FateRereviewGameTests {
 
 	// ---- R3-07: the hurt cooldown a carried blow leaves is the fated amount
 
-	@GameTest(template = "empty", timeoutTicks = 70, batch = BATCH + "cooldown")
-	public static void aCarriedBlowsCooldownIsTheFatedAmount(GameTestHelper helper) {
-		FateAttackEvadedGameTests.Scene scene = new FateAttackEvadedGameTests.Scene(helper);
-		Zombie zombie = scene.mob(EntityType.ZOMBIE, 2.5, 2.5);
-		Skeleton skeleton = scene.mob(EntityType.SKELETON, 3.5, 3.5);
-		scene.apply(FateAttackEvadedGameTests.injury(scene.victim, 8.0F).carriedBy(zombie.getUUID(), 30));
-		helper.runAfterDelay(15, () -> scene.victim.hurt(scene.level.damageSources().mobAttack(zombie), 3.0F));
-		helper.runAfterDelay(19, () -> {
-			helper.assertTrue(scene.victim.getHealth() == 8.0F, "Fixture: the fated 12 was dealt: " + scene.victim.getHealth());
-			// within the cooldown: a blow of 5 is less than the fated 12 and does nothing, as in the foreseen room
-			scene.victim.hurt(scene.level.damageSources().mobAttack(skeleton), 5.0F);
-			helper.assertTrue(scene.victim.getHealth() == 8.0F, "the cooldown is the fated amount's: " + scene.victim.getHealth());
-			scene.finish();
-		});
-	}
-
 	// ---- R3-08: an attacker who cannot strike does not
-
-	@GameTest(template = "empty", timeoutTicks = 80, batch = BATCH + "spectator")
-	public static void aSpectatorAttackerDealsNoFallback(GameTestHelper helper) {
-		FateAttackEvadedGameTests.Scene scene = new FateAttackEvadedGameTests.Scene(helper);
-		var server = scene.level.getServer();
-		boolean pvp = server.isPvpAllowed();
-		scene.base.afterTest(() -> server.setPvpAllowed(pvp));
-		server.setPvpAllowed(true);
-		ServerPlayer attacker = scene.base.player(3.5, 2.0, 2.5);
-		attacker.setGameMode(GameType.SURVIVAL);
-		LedgerSession fate = scene.apply(FateAttackEvadedGameTests.injury(scene.victim, 8.0F).carriedBy(attacker.getUUID(), 30));
-		helper.runAfterDelay(12, () -> attacker.setGameMode(GameType.SPECTATOR));
-		scene.base.when(() -> fate.offset() >= ARMED + 32, 70, "past the window's end", () -> {
-			helper.assertTrue(scene.victim.getHealth() == 20.0F && fate.summary().voided() == 1,
-					"a spectator strikes nobody: " + scene.victim.getHealth() + " " + fate.summary());
-			scene.finish();
-		});
-	}
-
-	@GameTest(template = "empty", timeoutTicks = 160, batch = GameTestBatches.HELD_TIME_STOP_FATE_ATTACKER)
-	public static void anAttackerHeldInAStopPausesTheFallback(GameTestHelper helper) {
-		FateAttackEvadedGameTests.Scene scene = new FateAttackEvadedGameTests.Scene(helper);
-		// far enough to stand in a chunk of his own, near enough to be within his follow range
-		Zombie zombie = scene.mob(EntityType.ZOMBIE, 34.5, 2.5);
-		LedgerSession fate = scene.apply(FateAttackEvadedGameTests.injury(scene.victim, 8.0F).carriedBy(zombie.getUUID(), 30));
-		GameTestTimeStops.Held[] held = new GameTestTimeStops.Held[1];
-		scene.base.when(() -> fate.offset() >= ARMED + 25, 60, "five ticks before the window's end", () -> {
-			held[0] = GameTestTimeStops.hold(helper, new net.minecraft.world.level.ChunkPos(zombie.blockPosition()), 1, 400);
-			helper.assertTrue(rotp.core.subsystems.timestop.TimeStopState.shouldFreezeOnServer(zombie)
-					&& !rotp.core.subsystems.timestop.TimeStopState.shouldFreezeOnServer(scene.victim),
-					"Fixture: the stop holds the zombie, not him");
-			helper.runAfterDelay(15, () -> {
-				helper.assertTrue(scene.victim.getHealth() == 20.0F && fate.running(),
-						"the attacker held: his window waits past its nominal end: " + scene.victim.getHealth());
-				release(held);
-				helper.runAfterDelay(10, () -> {
-					helper.assertTrue(scene.victim.getHealth() == 8.0F, "after the stop the window runs out and he deals it");
-					scene.finish();
-				});
-			});
-		});
-	}
 
 	// ---- a time stop over a dodge window: the window waits for him
 
