@@ -210,6 +210,23 @@ public final class FateLedger {
 		return FateRuntime.carriesDeath(victim);
 	}
 
+	/**
+	 * How many timeline barriers (Made in Heaven's cut, completion, second reset) this server has passed. What was foreseen
+	 * before one is of a timeline that is over: a prediction stamps this at its press and decides no fate when it changed.
+	 */
+	/**
+	 * Whether a fate's dodge made this subject evade a hit in this tick: an ability that pushes or answers a blow it dealt
+	 * leaves him alone when the blow was evaded (an evaded blow is no hit at all).
+	 */
+	public static boolean evadedThisTick(LivingEntity victim) {
+		return FateRuntime.evadedThisTick(victim);
+	}
+
+	public static int barrierEpoch(MinecraftServer server) {
+		FateRuntime runtime = FateRuntime.of(server);
+		return runtime != null ? runtime.barrierEpoch() : 0;
+	}
+
 	/** Whether damage is fate's own: nothing may answer it with a trigger, a counter or a rewind. */
 	public static boolean isFate(DamageSource source) {
 		return source.is(FATE_DAMAGE);

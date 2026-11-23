@@ -166,6 +166,7 @@
 	"fate.ExplosionFateMixin",
 	"fate.ThrownPotionFateMixin",
 	"fate.LivingEntityTotemFateMixin",
+	"fate.LivingEntityLastHurtFateMixin",
 
 	"RegistryDataLoaderLoaderMixin"
   ],

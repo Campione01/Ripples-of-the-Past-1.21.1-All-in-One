@@ -15,6 +15,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.TraceableEntity;
 import net.minecraft.world.entity.item.PrimedTnt;
+import net.minecraft.world.level.Explosion;
 import net.minecraft.world.entity.projectile.Projectile;
 
 /**
@@ -48,7 +49,13 @@ public final class AttackInstances {
 	@Nullable
 	static Object current() {
 		Object open = OPEN.get().peek();
-		return open instanceof Entity shot ? shot.getUUID() : open;
+		return open instanceof Entity shot ? shot.getUUID() : open instanceof Explosion blast ? blastKey(blast) : open;
+	}
+
+	/** A blast set off by a shot (a fireball, a skull, a wind charge) is that shot's; any other is its own (TNT, a creeper). */
+	static Object blastKey(Explosion blast) {
+		UUID shot = shotKey(blast.getDirectSourceEntity(), null);
+		return shot != null ? shot : blast;
 	}
 
 	/** A cloud joined the level while a potion broke: its effects belong to that potion. */
@@ -59,8 +66,35 @@ public final class AttackInstances {
 		}
 	}
 
-	static void left(Entity entity) {
-		CLOUD_OF.remove(entity.getUUID());
+	/** An entity left the level: a cloud it was is forgotten, whether or not any fate awaits (R3-10). */
+	public static void left(Entity entity) {
+		if (!CLOUD_OF.isEmpty()) {
+			CLOUD_OF.remove(entity.getUUID());
+		}
+	}
+
+	/** The potion a cloud is of; null for no cloud of a potion. */
+	@Nullable
+	static UUID potionOf(UUID cloud) {
+		return CLOUD_OF.get(cloud);
+	}
+
+	/** Whether a cloud this potion left is still there. */
+	static boolean hasCloudOf(UUID potion) {
+		return CLOUD_OF.containsValue(potion);
+	}
+
+	/** The clouds known as a potion's now (for the game tests). */
+	public static int trackedClouds() {
+		return CLOUD_OF.size();
+	}
+
+	/** At each tick's end nothing is open: a scope an exception left open closes here at the latest (R3-10). */
+	public static void endTick() {
+		Deque<Object> open = OPEN.get();
+		if (!open.isEmpty()) {
+			open.clear();
+		}
 	}
 
 	static void clear() {

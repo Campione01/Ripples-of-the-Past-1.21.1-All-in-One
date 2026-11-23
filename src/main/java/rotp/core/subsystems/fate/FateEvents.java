@@ -97,6 +97,10 @@ public final class FateEvents {
 		if (runtime != null) {
 			runtime.evasions.left(event.getEntity());
 		}
+		else if (!event.getLevel().isClientSide()) {
+			// a cloud that outlives every fate is forgotten all the same (R3-10)
+			AttackInstances.left(event.getEntity());
+		}
 	}
 
 	@SubscribeEvent(priority = EventPriority.HIGHEST)
@@ -108,9 +112,10 @@ public final class FateEvents {
 		}
 	}
 
-	// LOW: after the defences and the counters that zero a blow (C-Moon's at HIGH), before the LOWEST listeners that act
-	// on a blow's outcome (Bites the Dust's hold), which see the fated amount
-	@SubscribeEvent(priority = EventPriority.LOW)
+	// NORMAL: after the counters that zero a blow (C-Moon's at HIGH); every listener after it, the protections at LOW
+	// (Diver Down, The Fool) and those at LOWEST that act on the outcome (Bites the Dust's hold), sees the fated amount and
+	// may lessen it. Whatever they do, the carry is delivered only if the outcome at Post is the fated one (R3-06).
+	@SubscribeEvent(priority = EventPriority.NORMAL)
 	public static void onDamagePre(LivingDamageEvent.Pre event) {
 		FateRuntime runtime = FateRuntime.guardedFor(event.getEntity());
 		if (runtime != null && !FateRuntime.applying && !FateLedger.isFate(event.getSource())) {

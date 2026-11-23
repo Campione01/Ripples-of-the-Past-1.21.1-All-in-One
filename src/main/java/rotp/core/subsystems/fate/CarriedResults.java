@@ -83,7 +83,8 @@ final class CarriedResults {
 		}
 	}
 
-	private record Proposal(Carry carry, Object instance, LivingEntity victim) {}
+	/** What fate proposed for a blow: the carry, its attack, its subject, the health it is to leave and the amount it set. */
+	private record Proposal(Carry carry, Object instance, LivingEntity victim, float target, float amount) {}
 
 	private final FateRuntime runtime;
 	private final List<Carry> carries = new ArrayList<>();
@@ -95,6 +96,8 @@ final class CarriedResults {
 	private final Map<Object, UUID> finalised = new HashMap<>();
 	/** The carry whose fallback blow is being dealt now. */
 	@Nullable private Carry delivering;
+	/** A blow that delivered its carry: the hurt cooldown is the fated amount (read when the blow's hurt returns). */
+	private final Map<LivingEntity, Float> fatedHurt = new IdentityHashMap<>();
 
 	CarriedResults(FateRuntime runtime) {
 		this.runtime = runtime;
@@ -173,12 +176,14 @@ final class CarriedResults {
 			return;
 		}
 		float amount;
+		float target;
 		if (carry.node.kind().equals(FateKinds.DEATH)) {
+			target = 0.0F;
 			amount = victim.getHealth() + victim.getAbsorptionAmount() + 1.0F;
 			lethal.add(victim.getUUID());
 		}
 		else {
-			float target = Math.max(1.0F, FateApplier.scaledHealth(victim, carry.node.payload()));
+			target = Math.max(1.0F, FateApplier.scaledHealth(victim, carry.node.payload()));
 			amount = victim.getHealth() > target ? victim.getHealth() - target + victim.getAbsorptionAmount() : 0.0F;
 		}
 		container.setNewDamage(amount);
@@ -187,7 +192,7 @@ final class CarriedResults {
 			finalise(carry, key, victim);
 			return;
 		}
-		proposed.put(victim, new Proposal(carry, key, victim));
+		proposed.put(victim, new Proposal(carry, key, victim, target, amount));
 	}
 
 	/** Post: a blow that took a positive amount delivered its carry; one that took nothing leaves it waiting. */
@@ -196,12 +201,32 @@ final class CarriedResults {
 		if (proposal == null || proposal.carry.state == State.DONE) {
 			return;
 		}
-		if (taken > 0.0F || held) {
-			finalise(proposal.carry, proposal.instance, proposal.victim);
+		// delivered only if what came of the blow, after every listener, is the fated result (R3-06): he died (or a later
+		// listener held his death), or he stands at the recorded health; else the carry waits for the next blow or the
+		// window's end, which bring him to it
+		LivingEntity victimNow = proposal.victim;
+		boolean death = proposal.carry.node.kind().equals(FateKinds.DEATH);
+		boolean reached = held || (death ? victimNow.isDeadOrDying() : Math.abs(victimNow.getHealth() - proposal.target) <= 0.01F);
+		if (!reached || held || !death) {
+			lethal.remove(victimNow.getUUID());
 		}
-		else {
-			lethal.remove(proposal.victim.getUUID());
+		if (reached) {
+			finalise(proposal.carry, proposal.instance, victimNow);
+			if (!held) {
+				fatedHurt.put(victimNow, proposal.amount);
+			}
 		}
+	}
+
+	/** The amount a blow that just delivered a carry is to leave as the hurt cooldown's (R3-07); null for none. */
+	@Nullable
+	Float takeFatedHurt(LivingEntity victim) {
+		return fatedHurt.isEmpty() ? null : fatedHurt.remove(victim);
+	}
+
+	/** The totem check of a fated death: no totem answers it, once (R3-06). */
+	boolean takeDeath(LivingEntity victim) {
+		return lethal.remove(victim.getUUID());
 	}
 
 	/** A listener after fate held the blow's death (Bites the Dust): the carried result happened as that held death. */
@@ -249,13 +274,15 @@ final class CarriedResults {
 		lethal.clear();
 		finalised.clear();
 		proposed.clear();
+		fatedHurt.clear();
 		// settled one by one outside the walk: a blow dealt here can end other carries (a death drops them)
 		List<Carry> due = new ArrayList<>();
 		for (Carry carry : carries) {
 			if (carry.state == State.EFFECT_LANDED) {
 				due.add(carry);
 			}
-			else if (runtime.heldByTimeStop(carry.subject)) {
+			else if (runtime.heldByTimeStop(carry.subject) || runtime.heldByTimeStop(carry.attacker)) {
+				// a subject or an attacker held in a time stop: the window waits for them (R3-08)
 				carry.until++;
 			}
 			else if (now >= carry.until || !(runtime.find(carry.subject) instanceof LivingEntity living) || living.isDeadOrDying()) {
@@ -331,8 +358,9 @@ final class CarriedResults {
 	// the attacker can still deal it: alive, in his level, as near as it can attack from, and allowed to harm him
 	private boolean present(Carry carry, LivingEntity subject) {
 		Entity attacker = runtime.find(carry.attacker);
+		// a spectator strikes nobody: he is not there (R3-08)
 		if (!(attacker instanceof LivingEntity living) || !living.isAlive() || living.level() != subject.level()
-				|| !AttackOrigin.permitted(runtime.server, carry.attacker, subject)) {
+				|| living.isSpectator() || !AttackOrigin.permitted(runtime.server, carry.attacker, subject)) {
 			return false;
 		}
 		AttributeInstance follow = living.getAttribute(Attributes.FOLLOW_RANGE);

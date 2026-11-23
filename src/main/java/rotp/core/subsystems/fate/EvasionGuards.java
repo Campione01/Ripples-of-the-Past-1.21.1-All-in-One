@@ -2,8 +2,10 @@ package rotp.core.subsystems.fate;
 
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -42,8 +44,6 @@ final class EvasionGuards {
 	/** A new shot is aimed at him when its path passes this near his box within so many ticks. */
 	private static final double AIMED_WITHIN = 3.0;
 	private static final int AIM_TICKS = 40;
-	/** Shots of one volley leave together: the same tick, owner and place, all at him. */
-	private static final double VOLLEY_SPREAD = 1.0;
 	/** A shot bound to a dodge is harmless to him while it is there, a minute at most. */
 	private static final int SHOT_SHIELD_TICKS = 1200;
 	private static final int DEFAULT_WINDOW = 20;
@@ -63,7 +63,6 @@ final class EvasionGuards {
 		@Nullable Object instance;
 		long boundAt = -1L;
 		final Set<UUID> shots = new HashSet<>(2);
-		@Nullable Vec3 launch;
 		long shieldUntil = -1L;
 
 		Guard(LedgerSessionImpl session, FateNode node, UUID subject, UUID attacker, long now) {
@@ -83,6 +82,12 @@ final class EvasionGuards {
 		boolean holds(Object key) {
 			return state != State.AWAITING && (key.equals(instance) || key instanceof UUID shot && shots.contains(shot));
 		}
+	}
+
+	// whether a dodge holds this attack (a join still to be confirmed holds it too: the shot is confirmed when it leaves
+	// destroyed or is found at the tick's end, R3-05)
+	private static boolean takes(Guard guard, Object key) {
+		return guard.holds(key);
 	}
 
 	private final FateRuntime runtime;
@@ -120,7 +125,7 @@ final class EvasionGuards {
 	boolean evadesHit(LivingEntity victim, DamageSource source, Object transaction, long now) {
 		Object key = AttackInstances.keyOf(source, transaction);
 		for (Guard guard : guards) {
-			if (guard.subject.equals(victim.getUUID()) && guard.holds(key)) {
+			if (guard.subject.equals(victim.getUUID()) && takes(guard, key)) {
 				return true;
 			}
 		}
@@ -139,43 +144,82 @@ final class EvasionGuards {
 		return false;
 	}
 
-	/** A shot or a cast is added to the level: the attacker's first one aimed at the subject in the window is the attack. */
+	/**
+	 * A shot or a cast is added to the level. Everything an attacker adds in the tick a dodge took his attack is that one
+	 * cast or volley (a row of fangs, a multishot), as the room has it (R3-03). Otherwise the attacker's first one aimed at
+	 * the subject in a window is the attack, and it binds one dodge: the earliest armed of that attacker's (R3-02). A cloud
+	 * is known by the potion that left it (R3-04).
+	 */
 	void joined(Entity entity, long now) {
 		AttackInstances.joined(entity);
 		if (!(entity instanceof Projectile) && !(entity instanceof TraceableEntity) || entity instanceof PrimedTnt
 				|| entity instanceof LivingEntity) {
 			return;
 		}
+		UUID key = AttackInstances.shotKey(entity, null);
+		if (key == null) {
+			return;
+		}
+		Set<Guard> took = new HashSet<>();
 		for (Guard guard : guards) {
-			if (guard.state == State.AWAITING || guard.instance != null || guard.boundAt != now
-					|| !AttackOrigin.from(entity, guard.attacker) || entity.getUUID().equals(guard.attacker)) {
-				continue;
-			}
-			// a part of the volley the guard took this tick: it left with it and toward him
-			if (guard.launch != null && guard.launch.distanceTo(entity.position()) <= VOLLEY_SPREAD && aimedAt(entity, guard)) {
-				guard.shots.add(entity.getUUID());
+			if (guard.state != State.AWAITING && guard.instance == null && guard.boundAt == now
+					&& AttackOrigin.from(entity, guard.attacker) && !entity.getUUID().equals(guard.attacker)) {
+				guard.shots.add(key);
+				took.add(guard);
 			}
 		}
+		Map<UUID, Map<UUID, Guard>> earliest = new HashMap<>();
 		for (Guard guard : guards) {
 			if (guard.awaiting(now) && AttackOrigin.from(entity, guard.attacker) && !entity.getUUID().equals(guard.attacker)
-					&& aimedAt(entity, guard) && !runtime.carried.awaitsBefore(guard.subject, guard.attacker, guard.armedAt, now)) {
+					&& !tookFor(took, guard) && aimedAt(entity, guard)
+					&& !runtime.carried.awaitsBefore(guard.subject, guard.attacker, guard.armedAt, now)) {
+				earliest.computeIfAbsent(guard.subject, subject -> new HashMap<>()).merge(guard.attacker, guard,
+						(had, next) -> next.armedAt < had.armedAt ? next : had);
+			}
+		}
+		for (Map<UUID, Guard> byAttacker : earliest.values()) {
+			for (Guard guard : byAttacker.values()) {
 				guard.state = State.PENDING_JOIN;
-				guard.shots.add(entity.getUUID());
+				guard.shots.add(key);
 				guard.boundAt = now;
-				guard.launch = entity.position();
 				guard.shieldUntil = now + SHOT_SHIELD_TICKS;
 			}
 		}
 	}
 
+	// whether this shot already went to a dodge of the same subject and attacker
+	private static boolean tookFor(Set<Guard> took, Guard guard) {
+		for (Guard bound : took) {
+			if (bound.subject.equals(guard.subject) && bound.attacker.equals(guard.attacker)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * A shot or a cloud left the level. One that was there and is destroyed confirms its join (R3-05). A potion whose cloud
+	 * lingers keeps its key held until the cloud is gone too (R3-04).
+	 */
 	void left(Entity entity) {
+		UUID gone = entity.getUUID();
+		UUID potion = AttackInstances.potionOf(gone);
 		AttackInstances.left(entity);
 		if (entity.getRemovalReason() == null || !entity.getRemovalReason().shouldDestroy()) {
 			return;
 		}
 		for (Guard guard : guards) {
+			if (guard.state == State.PENDING_JOIN && guard.shots.contains(gone)) {
+				guard.state = State.BOUND;
+				count(guard, true);
+			}
 			if (guard.state == State.BOUND && guard.instance == null) {
-				guard.shots.remove(entity.getUUID());
+				if (!AttackInstances.hasCloudOf(gone)) {
+					guard.shots.remove(gone);
+				}
+				if (potion != null && !AttackInstances.hasCloudOf(potion) && FateRuntime.findIn(runtime.server, potion) == null) {
+					guard.shots.remove(potion);
+				}
 			}
 		}
 	}
@@ -187,7 +231,7 @@ final class EvasionGuards {
 			return false;
 		}
 		for (Guard guard : guards) {
-			if (guard.subject.equals(hit.getUUID()) && guard.holds(shot)) {
+			if (guard.subject.equals(hit.getUUID()) && takes(guard, shot)) {
 				return true;
 			}
 		}
@@ -204,15 +248,17 @@ final class EvasionGuards {
 
 	/** Whether a blast's push on this entity is part of the evaded attack. */
 	boolean evadesBlast(Entity victim, Explosion explosion, long now) {
+		// a blast a shot set off is part of that shot: a dodge that holds the shot holds its push (R3-01)
+		Object key = AttackInstances.blastKey(explosion);
 		for (Guard guard : guards) {
-			if (guard.subject.equals(victim.getUUID()) && guard.holds(explosion)) {
+			if (guard.subject.equals(victim.getUUID()) && takes(guard, key)) {
 				return true;
 			}
 		}
 		for (Guard guard : guards) {
 			if (guard.subject.equals(victim.getUUID()) && guard.awaiting(now) && AttackOrigin.from(explosion, guard.attacker)
 					&& !runtime.carried.awaitsBefore(guard.subject, guard.attacker, guard.armedAt, now)) {
-				bind(guard, explosion, now);
+				bind(guard, key, now);
 				return true;
 			}
 		}
@@ -226,7 +272,7 @@ final class EvasionGuards {
 		}
 		Object key = AttackInstances.keyOfEffect(source, new Object());
 		for (Guard guard : guards) {
-			if (guard.subject.equals(victim.getUUID()) && guard.holds(key)) {
+			if (guard.subject.equals(victim.getUUID()) && takes(guard, key)) {
 				return true;
 			}
 		}
@@ -288,12 +334,12 @@ final class EvasionGuards {
 					else {
 						guard.state = State.AWAITING;
 						guard.shots.clear();
-						guard.launch = null;
 						guard.boundAt = -1L;
 					}
 				}
 				case BOUND -> {
-					if (guard.instance != null ? now > guard.boundAt : guard.shots.isEmpty() || now > guard.shieldUntil) {
+					if (guard.instance != null ? now > guard.boundAt
+							: guard.shots.isEmpty() || now > guard.shieldUntil && !lingers(guard)) {
 						iterator.remove();
 					}
 					continue;
@@ -329,6 +375,16 @@ final class EvasionGuards {
 
 	List<Guard> guards() {
 		return List.copyOf(guards);
+	}
+
+	// a potion it holds still has its cloud there: the cloud is protected for its whole life
+	private static boolean lingers(Guard guard) {
+		for (UUID shot : guard.shots) {
+			if (AttackInstances.hasCloudOf(shot)) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	// a mob's shot at the one it targets, or one whose path passes near him

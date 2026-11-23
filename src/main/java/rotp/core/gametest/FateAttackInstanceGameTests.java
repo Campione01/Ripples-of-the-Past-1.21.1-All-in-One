@@ -320,17 +320,27 @@ public final class FateAttackInstanceGameTests {
 		scene.apply(SettledNode.evaded(third.getUUID(), ARMED, skeleton.getUUID(), 20, 40, FateAttackEvadedGameTests.cause()));
 		helper.runAfterDelay(15, () -> {
 			// two blows in one tick, past the hurt cooldown: two instances
+			helper.assertTrue(!FateLedger.evadedThisTick(scene.victim), "Fixture: nothing evaded yet");
 			scene.victim.hurt(scene.level.damageSources().mobAttack(zombie), 4.0F);
+			// what pushes or answers a blow it dealt is told the blow was evaded (King Crimson's ground strikes, R3-12)
+			helper.assertTrue(FateLedger.evadedThisTick(scene.victim), "the evaded blow is known as evaded in its tick");
 			scene.victim.invulnerableTime = 0;
 			scene.victim.hurt(scene.level.damageSources().mobAttack(zombie), 4.0F);
 			// two blasts of one creeper in one tick
 			scene.level.explode(creeper, second.getX() - 1.5, second.getY(), second.getZ(), 1.5F, Level.ExplosionInteraction.NONE);
+			helper.assertTrue(second.getHealth() == 20.0F && second.getDeltaMovement().lengthSqr() < 1.0E-6,
+					"the first blast evaded, its damage and its push: " + second.getDeltaMovement());
 			second.invulnerableTime = 0;
 			scene.level.explode(creeper, second.getX() - 1.5, second.getY(), second.getZ(), 1.5F, Level.ExplosionInteraction.NONE);
-			// two shots of one skeleton in one tick, from two places: no volley
+			helper.assertTrue(second.getDeltaMovement().lengthSqr() > 1.0E-4, "the second blast pushes him");
+			// a shot of the skeleton's; its next shot, a tick later, is another attack (what one caster adds in one tick is
+			// one volley, R3-03)
 			scene.shootFrom(skeleton, third, scene.spot(3.5, -11.5));
-			scene.shootFrom(skeleton, third, scene.spot(7.5, -11.5));
 		});
+		Arrow[] next = new Arrow[1];
+		helper.runAfterDelay(16, () -> next[0] = scene.shootFrom(skeleton, third, scene.spot(5.5, -8.5)));
+		// that next arrow's hit, as it lands
+		helper.runAfterDelay(17, () -> third.hurt(scene.level.damageSources().arrow(next[0], skeleton), 4.0F));
 		helper.runAfterDelay(30, () -> {
 			helper.assertTrue(scene.victim.getHealth() == 16.0F, "the first blow evaded, the second landed: " + scene.victim.getHealth());
 			helper.assertTrue(second.getHealth() < 20.0F, "the first blast evaded, the second landed: " + second.getHealth());
@@ -363,7 +373,8 @@ public final class FateAttackInstanceGameTests {
 		Skeleton skeleton = scene.mob(EntityType.SKELETON, 4.5, 2.5);
 		scene.apply(SettledNode.evaded(scene.victim.getUUID(), ARMED, skeleton.getUUID(), 20, 40, FateAttackEvadedGameTests.cause()));
 		AtomicBoolean veto = new AtomicBoolean(true);
-		listen(scene, EntityJoinLevelEvent.class, EventPriority.HIGH, event -> {
+		// after fate's own join listener (LOWEST, and registered after it): fate saw the join before it was refused
+		listen(scene, EntityJoinLevelEvent.class, EventPriority.LOWEST, event -> {
 			if (veto.get() && event.getEntity() instanceof Arrow) {
 				event.setCanceled(true);
 			}
