@@ -162,19 +162,10 @@ public final class FateLedger {
 	}
 
 	/**
-	 * Whether this blow on the subject is one a running ledger's carried result waits for ({@link FateKinds#CARRIED_BY}):
-	 * its outcome is fate's. An ability that answers hits by itself (a reflex, a rescue at the brink) must leave such a
-	 * blow alone; only what the player does himself may escape his fate. A pure question, on the server only.
-	 */
-	public static boolean carriesBlow(LivingEntity subject, DamageSource source) {
-		FateRuntime runtime = FateRuntime.guardedFor(subject);
-		return runtime != null && runtime.carriesBlow(subject, source);
-	}
-
-	/**
 	 * Declares one attack: every hurt dealt on this thread until the scope closes is one attack instance to a fate that
-	 * awaits one (a dodge evades all of it; a carried result is finalised on its first part, and its later parts take
-	 * nothing more). For an attack an add-on deals in several hurts, such as Bites the Dust's blast.
+	 * awaits one (a dodge evades all of it; a capped injury caps all of it together; a carried death is finalised on its
+	 * first part, and its later parts take nothing more). For an attack an add-on deals in several hurts, such as Bites the
+	 * Dust's blast.
 	 */
 	public static AttackScope attackInstance() {
 		AttackScope scope = new AttackScope();
@@ -204,10 +195,28 @@ public final class FateLedger {
 
 	/**
 	 * Whether the blow being taken (inside LivingDamageEvent.Pre) carries a fated death: no totem saves him from it, so a
-	 * listener that asks whether one would must answer no (Bites the Dust's hold).
+	 * listener that asks whether one would must answer no (Bites the Dust's hold). Never for an Epitaph ledger: it sets no
+	 * carried death.
 	 */
 	public static boolean carriesDeath(LivingEntity victim) {
 		return FateRuntime.carriesDeath(victim);
+	}
+
+	/**
+	 * How many timeline barriers (Made in Heaven's cut, completion, second reset) this server has passed. What was foreseen
+	 * before one is of a timeline that is over: a prediction stamps this at its press and decides no fate when it changed.
+	 */
+	/**
+	 * Whether a fate's dodge made this subject evade a hit in this tick: an ability that pushes or answers a blow it dealt
+	 * leaves him alone when the blow was evaded (an evaded blow is no hit at all).
+	 */
+	public static boolean evadedThisTick(LivingEntity victim) {
+		return FateRuntime.evadedThisTick(victim);
+	}
+
+	public static int barrierEpoch(MinecraftServer server) {
+		FateRuntime runtime = FateRuntime.of(server);
+		return runtime != null ? runtime.barrierEpoch() : 0;
 	}
 
 	/** Whether damage is fate's own: nothing may answer it with a trigger, a counter or a rewind. */

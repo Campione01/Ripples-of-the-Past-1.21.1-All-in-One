@@ -218,60 +218,15 @@ public final class FateAttackEvadedGameTests {
 
 	// ---- carried results
 
-	@GameTest(template = "empty", timeoutTicks = 70, batch = BATCH + "carried_blow")
-	public static void aCarriedInjuryRidesOnTheAttackersBlow(GameTestHelper helper) {
-		Scene scene = new Scene(helper);
-		Zombie zombie = scene.mob(EntityType.ZOMBIE, 2.5, 2.5);
-		LedgerSession fate = scene.apply(injury(scene.victim, 8.0F).carriedBy(zombie.getUUID(), 30));
-		helper.runAfterDelay(15, () -> zombie.doHurtTarget(scene.victim));
-		helper.runAfterDelay(16, () -> {
-			helper.assertTrue(scene.victim.getHealth() == 8.0F && scene.victim.hurtTime > 0,
-					"the zombie's own blow leaves him at the recorded health: " + scene.victim.getHealth());
-			helper.assertTrue(fate.summary().applied() == 1, "the node is brought about: " + fate.summary());
-		});
-		helper.runAfterDelay(30, () -> zombie.doHurtTarget(scene.victim));
-		helper.runAfterDelay(32, () -> {
-			helper.assertTrue(scene.victim.getHealth() < 8.0F, "its next blow is its own: " + scene.victim.getHealth());
-			scene.finish();
-		});
-	}
-
-	@GameTest(template = "empty", timeoutTicks = 70, batch = BATCH + "carried_end")
-	public static void aCarriedInjuryLandsAtTheWindowsEndWhileTheAttackerIsThere(GameTestHelper helper) {
-		Scene scene = new Scene(helper);
-		Zombie zombie = scene.mob(EntityType.ZOMBIE, 3.5, 2.5);
-		scene.apply(injury(scene.victim, 8.0F).carriedBy(zombie.getUUID(), 30));
-		helper.runAfterDelay(39, () -> helper.assertTrue(scene.victim.getHealth() == 20.0F, "not before the window's end"));
-		helper.runAfterDelay(42, () -> {
-			helper.assertTrue(scene.victim.getHealth() == 8.0F, "the zombie is there: the result lands: " + scene.victim.getHealth());
-			helper.assertTrue(scene.victim.getDeltaMovement().x < 0.0, "pushed away from the zombie's side");
-			scene.finish();
-		});
-	}
-
 	@GameTest(template = "empty", timeoutTicks = 70, batch = BATCH + "carried_dead")
 	public static void aCarriedResultIsVoidWhenItsAttackerIsDead(GameTestHelper helper) {
 		Scene scene = new Scene(helper);
 		Zombie zombie = scene.mob(EntityType.ZOMBIE, 3.5, 2.5);
-		LedgerSession fate = scene.apply(injury(scene.victim, 8.0F).carriedBy(zombie.getUUID(), 30));
+		LedgerSession fate = scene.apply(injury(scene.victim, 8.0F).carriedBy(zombie.getUUID(), 30, 12.0F));
 		helper.runAfterDelay(12, () -> zombie.kill());
 		helper.runAfterDelay(45, () -> {
 			helper.assertTrue(scene.victim.getHealth() == 20.0F && fate.summary().voided() == 1 && !fate.running(),
 					"a dead attacker never strikes: " + scene.victim.getHealth() + " " + fate.summary());
-			scene.finish();
-		});
-	}
-
-	@GameTest(template = "empty", timeoutTicks = 70, batch = BATCH + "carried_away")
-	public static void aCarriedResultIsVoidWhenItsAttackerIsAway(GameTestHelper helper) {
-		Scene scene = new Scene(helper);
-		Zombie zombie = scene.mob(EntityType.ZOMBIE, 4.5, 2.5);
-		// it can attack no farther than two blocks: three away, it is out of reach of him
-		zombie.getAttribute(Attributes.FOLLOW_RANGE).setBaseValue(2.0);
-		LedgerSession fate = scene.apply(injury(scene.victim, 8.0F).carriedBy(zombie.getUUID(), 30));
-		helper.runAfterDelay(45, () -> {
-			helper.assertTrue(scene.victim.getHealth() == 20.0F && fate.summary().voided() == 1,
-					"an attacker beyond its reach never strikes: " + scene.victim.getHealth() + " " + fate.summary());
 			scene.finish();
 		});
 	}
@@ -286,27 +241,6 @@ public final class FateAttackEvadedGameTests {
 		helper.runAfterDelay(15, () -> zombie.doHurtTarget(cow));
 		helper.runAfterDelay(16, () -> {
 			helper.assertTrue(!cow.isAlive(), "the blow carried its death");
-			scene.finish();
-		});
-	}
-
-	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "carried_known")
-	public static void aBlowThatCarriesFateIsKnownToItsAnswerers(GameTestHelper helper) {
-		Scene scene = new Scene(helper);
-		Zombie zombie = scene.mob(EntityType.ZOMBIE, 2.5, 2.5);
-		Zombie other = scene.mob(EntityType.ZOMBIE, 2.5, 3.5);
-		scene.apply(injury(scene.victim, 8.0F).carriedBy(zombie.getUUID(), 30));
-		helper.runAfterDelay(9, () -> helper.assertTrue(!FateLedger.carriesBlow(scene.victim, scene.level.damageSources().mobAttack(zombie)),
-				"not before the node is armed"));
-		helper.runAfterDelay(15, () -> {
-			helper.assertTrue(FateLedger.carriesBlow(scene.victim, scene.level.damageSources().mobAttack(zombie))
-					&& !FateLedger.carriesBlow(scene.victim, scene.level.damageSources().mobAttack(other)),
-					"the zombie's blow carries the fated injury, the other's does not");
-			zombie.doHurtTarget(scene.victim);
-		});
-		helper.runAfterDelay(17, () -> {
-			helper.assertTrue(!FateLedger.carriesBlow(scene.victim, scene.level.damageSources().mobAttack(zombie)),
-					"once dealt, no blow carries it any more");
 			scene.finish();
 		});
 	}

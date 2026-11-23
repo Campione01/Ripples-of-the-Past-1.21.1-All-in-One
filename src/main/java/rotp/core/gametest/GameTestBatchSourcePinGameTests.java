@@ -91,8 +91,10 @@ public final class GameTestBatchSourcePinGameTests {
 					GameTestBatches.KEPT_UP_TIME_STOP_WORLD_HISTORY),
 			Map.entry("FateLedgerGameTests.aFrozenSubjectsNodeWaitsForHisRelease",
 					GameTestBatches.HELD_TIME_STOP_FATE_LEDGER),
-			Map.entry("FateAttackInstanceGameTests.aTimeStopHoldingHimPausesTheWindow",
-					GameTestBatches.HELD_TIME_STOP_FATE_WINDOW));
+			Map.entry("FateCapGameTests.aTimeStopHoldingHimKeepsTheCapPastItsEnd",
+					GameTestBatches.HELD_TIME_STOP_FATE_WINDOW),
+			Map.entry("FateRereviewGameTests.aTimeStopHoldingHimPausesTheDodgeWindow",
+					GameTestBatches.HELD_TIME_STOP_FATE_DODGE));
 	// An ISOLATED test removes its held stop when it fails or times out too: a GameTestListener on its test info.
 	private static final String CLEANS_UP_ON_FAILURE = "testInfo.addListener(";
 	// Detector self-check for the held stops: one that is held in place, one that is moved far away.

@@ -61,14 +61,18 @@ public final class FateKinds {
 	public static final ResourceLocation ATTACK_EVADED = kind("attack_evaded");
 
 	/**
-	 * Payload key that makes a {@link #DEATH}, {@link #INJURY} or {@link #EFFECT_GAINED} node carried by its attacker
-	 * (UUID). Such a node is armed at its tick and waits {@link #WINDOW} ticks: the first real damage on the subject from
-	 * the attacker, its Stand or anything it owns deals the recorded result (an injury's blow is set to leave him at the
-	 * recorded health; a death or an effect follows the blow in the same tick). If none lands, the result is dealt at the
-	 * window's end while the attacker is alive, in the subject's level and within its follow range of him (64 blocks for
-	 * one without one); otherwise the node is void.
+	 * Payload key that makes a {@link #DEATH} or a capped {@link #INJURY} node carried by its attacker (UUID). Such a node
+	 * is armed at its tick and waits {@link #WINDOW} ticks for the attacker's attack on the subject (himself, his Stand,
+	 * anything he owns). A capped injury ({@link #CARRIED_DAMAGE}) makes that one attack deal at most the recorded damage,
+	 * never more than it would deal by itself; a death makes the attacker's blow lethal. If no attack comes, nothing
+	 * happens. A node of any other kind marked carried changes nothing and is void.
 	 */
 	public static final String CARRIED_BY = "CarriedBy";
+	/**
+	 * Payload key of a carried injury: the damage its attack dealt in the vision, its cap (the owner's rule, 2026-11-22:
+	 * King Crimson's Epitaph never leaves its caster worse off than he would be without it).
+	 */
+	public static final String CARRIED_DAMAGE = "CarriedDamage";
 	/** Payload key: the ticks a lasting or carried node waits for its attack, from its tick. */
 	public static final String WINDOW = "Window";
 

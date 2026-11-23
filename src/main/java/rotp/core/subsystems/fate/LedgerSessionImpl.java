@@ -294,6 +294,11 @@ final class LedgerSessionImpl implements LedgerSession {
 			voided++;
 			return false;
 		}
+		if (CarriedResults.carriesNothing(node)) {
+			// marked carried, yet neither a death nor a capped injury: it changes nothing (the blow does what it does)
+			voided++;
+			return false;
+		}
 		if (EvasionGuards.takes(node) || CarriedResults.takes(node)) {
 			// a lasting node: it is armed now and settled by the attack it waits for
 			guarded++;

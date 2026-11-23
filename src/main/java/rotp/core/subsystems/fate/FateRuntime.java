@@ -73,6 +73,9 @@ public final class FateRuntime {
 	final ClipRing ring = new ClipRing();
 	final Map<UUID, PlayerLook> looks = new HashMap<>();
 	final EvasionGuards evasions = new EvasionGuards(this);
+	private int barrierEpoch;
+	/** The subjects a fate's dodge made evade a hit in this tick. */
+	private final java.util.Set<LivingEntity> evadedNow = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
 	final CarriedResults carried = new CarriedResults(this);
 	private int ticks;
 
@@ -238,29 +241,71 @@ public final class FateRuntime {
 		return gameTime();
 	}
 
-	public boolean carriesBlow(LivingEntity subject, net.minecraft.world.damagesource.DamageSource source) {
-		return subject.level() instanceof ServerLevel level && level.getServer() == server
-				&& carried.awaits(subject, source, gameTime());
-	}
-
 	/** The runtime of the subject's server, on its thread, while a lasting node waits; null on a client. */
 	@Nullable
 	public static FateRuntime guardedFor(@Nullable Entity subject) {
 		return guarding && subject != null && subject.level() instanceof ServerLevel level ? of(level.getServer()) : null;
 	}
 
-	/** From the hit's start, before any listener: whether a fate's dodge makes it no hit at all. */
+	/**
+	 * From the hit's start, before any listener: whether a fate's dodge makes it no hit at all. A hit not evaded may take
+	 * a capped injury, whose cap its attack then keeps to (CarriedResults).
+	 */
 	public static boolean evadesIncoming(LivingEntity victim, net.neoforged.neoforge.common.damagesource.DamageContainer container) {
 		FateRuntime runtime = guardedFor(victim);
-		return runtime != null && !applying && !runtime.carried.delivering()
-				&& !rotp.core.api.fate.FateLedger.isFate(container.getSource())
-				&& runtime.evasions.evadesHit(victim, container.getSource(), container, runtime.gameTime());
+		if (runtime == null || applying || rotp.core.api.fate.FateLedger.isFate(container.getSource())) {
+			return false;
+		}
+		net.minecraft.world.damagesource.DamageSource source = container.getSource();
+		long now = runtime.gameTime();
+		if (runtime.evasions.evadesHit(victim, source, container, now)) {
+			runtime.evadedNow.add(victim);
+			markAttacker(victim, source);
+			return true;
+		}
+		runtime.carried.take(victim, source, container, now);
+		return false;
+	}
+
+	// an evaded blow is no contact (no Thorns, no damage), but he was attacked: his pets and allies know by whom (NH-11)
+	private static void markAttacker(LivingEntity victim, net.minecraft.world.damagesource.DamageSource source) {
+		if (source.getEntity() instanceof LivingEntity attacker && attacker != victim
+				&& !source.is(net.minecraft.tags.DamageTypeTags.NO_ANGER)) {
+			victim.setLastHurtByMob(attacker);
+			if (attacker instanceof net.minecraft.world.entity.player.Player player) {
+				victim.setLastHurtByPlayer(player);
+			}
+		}
+	}
+
+	/** Whether a fate's dodge made this subject evade a hit in this tick. */
+	public static boolean evadedThisTick(LivingEntity victim) {
+		FateRuntime runtime = guardedFor(victim);
+		return runtime != null && runtime.evadedNow.contains(victim);
 	}
 
 	/** Whether the blow being taken now carries this subject's fated death (no totem undoes it). */
 	public static boolean carriesDeath(LivingEntity victim) {
 		FateRuntime runtime = guardedFor(victim);
 		return runtime != null && runtime.carried.carriesDeath(victim);
+	}
+
+	/** The totem check of the blow that carried this subject's fated death: true once, then the flag is gone. */
+	public static boolean takeDeath(LivingEntity victim) {
+		FateRuntime runtime = guardedFor(victim);
+		return runtime != null && runtime.carried.takeDeath(victim);
+	}
+
+	/** The hurt cooldown a blow a carry set leaves (capped, or a carried death); null when no carry set it. */
+	@Nullable
+	public static Float takeFatedHurt(LivingEntity victim) {
+		FateRuntime runtime = guardedFor(victim);
+		return runtime != null ? runtime.carried.takeSetHurt(victim) : null;
+	}
+
+	/** How many barriers this server has passed: a prediction begun before one decides nothing after it (R3-09). */
+	public int barrierEpoch() {
+		return barrierEpoch;
 	}
 
 	public void resultHeld(LivingEntity victim) {
@@ -277,6 +322,7 @@ public final class FateRuntime {
 	 * across a timeline's end is over, and what of it waited is void.
 	 */
 	public void barrier(ResourceLocation cause) {
+		barrierEpoch++;
 		for (LedgerSessionImpl session : List.copyOf(sessions)) {
 			if (session.running() && session.voidsAtBarrier()) {
 				session.end(cause);
@@ -457,6 +503,11 @@ public final class FateRuntime {
 			evasions.tick(now);
 			carried.tick(now);
 			guarding = evasions.any() || carried.any();
+		}
+		// whatever was left open or noted in the tick ends with it, with or without a fate still awaiting
+		AttackInstances.endTick();
+		if (!evadedNow.isEmpty()) {
+			evadedNow.clear();
 		}
 		if (!sessions.isEmpty() && sessions.removeIf(session -> !session.running())) {
 			refreshFlags();

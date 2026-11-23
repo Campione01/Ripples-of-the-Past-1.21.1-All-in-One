@@ -19,7 +19,7 @@ public abstract class LivingEntityTotemFateMixin {
 
 	@Inject(method = "checkTotemDeathProtection", at = @At("HEAD"), cancellable = true)
 	private void jojo_ripples$fatedDeathKeepsNoTotem(DamageSource source, CallbackInfoReturnable<Boolean> cir) {
-		if (FateRuntime.guarding && FateRuntime.carriesDeath((LivingEntity) (Object) this)) {
+		if (FateRuntime.guarding && FateRuntime.takeDeath((LivingEntity) (Object) this)) {
 			cir.setReturnValue(false);
 		}
 	}
