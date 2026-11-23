@@ -273,7 +273,10 @@ public final class FateRuntime {
 				&& !source.is(net.minecraft.tags.DamageTypeTags.NO_ANGER)) {
 			victim.setLastHurtByMob(attacker);
 			if (attacker instanceof net.minecraft.world.entity.player.Player player) {
-				victim.setLastHurtByPlayer(player);
+				// as LivingEntity.hurt names him (R4-04): the credit lasts 100 ticks, not the victim's age
+				var credit = (rotp.core.mixin.fate.LivingEntityKillCreditFateAccessor) victim;
+				credit.rotp$setLastHurtByPlayer(player);
+				credit.rotp$setLastHurtByPlayerTime(100);
 			}
 		}
 	}
