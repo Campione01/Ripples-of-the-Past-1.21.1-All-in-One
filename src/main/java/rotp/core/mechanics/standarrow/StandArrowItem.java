@@ -164,10 +164,12 @@ public class StandArrowItem extends ArrowItem implements ProjectileItem {
     			if (standToGive == null) {
     				return false;
     			}
+    			// asked before the grant, which marks him a past user
+    			boolean firstStand = !stand.userStandAwakeningState.hadStandBefore;
     			stand.setStand(standToGive);
     			stand.healingDamageFromArrow = true;
     			stand.getStandInstance().ifPresent(standInstance ->
-    					stand.userStandAwakeningState.onGivenStandInSurvival(entity, standInstance, AwakeningStage.FULL_CONTROL));
+    					stand.userStandAwakeningState.onGivenStandInSurvival(entity, standInstance, AwakeningStage.FULL_CONTROL, firstStand));
     			return true;
     		}
         }
