@@ -97,8 +97,8 @@ public final class FateEvents {
 		if (runtime != null) {
 			runtime.evasions.left(event.getEntity());
 		}
-		else if (!event.getLevel().isClientSide()) {
-			// a cloud that outlives every fate is forgotten all the same (R3-10)
+		// a cloud is forgotten when it goes, whether or not a fate still awaits (R3-10)
+		if (!event.getLevel().isClientSide()) {
 			AttackInstances.left(event.getEntity());
 		}
 	}
@@ -112,10 +112,12 @@ public final class FateEvents {
 		}
 	}
 
-	// NORMAL: after the counters that zero a blow (C-Moon's at HIGH); every listener after it, the protections at LOW
-	// (Diver Down, The Fool) and those at LOWEST that act on the outcome (Bites the Dust's hold), sees the fated amount and
-	// may lessen it. Whatever they do, the carry is delivered only if the outcome at Post is the fated one (R3-06).
-	@SubscribeEvent(priority = EventPriority.NORMAL)
+	// LOW: after the counters that zero a blow (C-Moon's at HIGH) and after the core's own Resolve reduction (LOW too, and
+	// registered before this class, as in the room whose health it replays), before the LOWEST listeners that act on the
+	// outcome (Bites the Dust's hold), which see the fated amount. An add-on's LOW listener (Diver Down, The Fool) is
+	// registered after the core and runs after it: what it lessens is respected, and the carry is delivered only if the
+	// outcome at Post is the fated one (R3-06).
+	@SubscribeEvent(priority = EventPriority.LOW)
 	public static void onDamagePre(LivingDamageEvent.Pre event) {
 		FateRuntime runtime = FateRuntime.guardedFor(event.getEntity());
 		if (runtime != null && !FateRuntime.applying && !FateLedger.isFate(event.getSource())) {
