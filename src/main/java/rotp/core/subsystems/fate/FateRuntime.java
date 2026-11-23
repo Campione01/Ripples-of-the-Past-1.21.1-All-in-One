@@ -268,16 +268,26 @@ public final class FateRuntime {
 	}
 
 	// an evaded blow is no contact (no Thorns, no damage), but he was attacked: his pets and allies know by whom (NH-11)
+	// as LivingEntity.hurt names its attacker (R4-04): the anger where the blow would anger, and the kill credit of a player,
+	// or of a tamed creature's owning player, for 100 ticks whatever the anger
 	private static void markAttacker(LivingEntity victim, net.minecraft.world.damagesource.DamageSource source) {
-		if (source.getEntity() instanceof LivingEntity attacker && attacker != victim
-				&& !source.is(net.minecraft.tags.DamageTypeTags.NO_ANGER)) {
+		Entity entity = source.getEntity();
+		if (entity == null || entity == victim) {
+			return;
+		}
+		if (entity instanceof LivingEntity attacker && !source.is(net.minecraft.tags.DamageTypeTags.NO_ANGER)
+				&& (!source.is(net.minecraft.world.damagesource.DamageTypes.WIND_CHARGE)
+						|| !victim.getType().is(net.minecraft.tags.EntityTypeTags.NO_ANGER_FROM_WIND_CHARGE))) {
 			victim.setLastHurtByMob(attacker);
-			if (attacker instanceof net.minecraft.world.entity.player.Player player) {
-				// as LivingEntity.hurt names him (R4-04): the credit lasts 100 ticks, not the victim's age
-				var credit = (rotp.core.mixin.fate.LivingEntityKillCreditFateAccessor) victim;
-				credit.rotp$setLastHurtByPlayer(player);
-				credit.rotp$setLastHurtByPlayerTime(100);
-			}
+		}
+		var credit = (rotp.core.mixin.fate.LivingEntityKillCreditFateAccessor) victim;
+		if (entity instanceof net.minecraft.world.entity.player.Player player) {
+			credit.rotp$setLastHurtByPlayerTime(100);
+			credit.rotp$setLastHurtByPlayer(player);
+		}
+		else if (entity instanceof net.minecraft.world.entity.TamableAnimal tamed && tamed.isTame()) {
+			credit.rotp$setLastHurtByPlayerTime(100);
+			credit.rotp$setLastHurtByPlayer(tamed.getOwner() instanceof net.minecraft.world.entity.player.Player owner ? owner : null);
 		}
 	}
 

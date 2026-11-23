@@ -336,6 +336,42 @@ public final class FateCapGameTests {
 		});
 	}
 
+	// R4-04: a tamed wolf's evaded blow credits its owning player for 100 ticks, as hurt() does; and a player's evaded blow
+	// that would anger nobody (NO_ANGER) still leaves his credit
+	@GameTest(template = "empty", timeoutTicks = 70, batch = BATCH + "credit_owner")
+	public static void anEvadedBlowCreditsAsHurtDoes(GameTestHelper helper) {
+		FateAttackEvadedGameTests.Scene scene = new FateAttackEvadedGameTests.Scene(helper);
+		var server = scene.level.getServer();
+		boolean pvp = server.isPvpAllowed();
+		scene.base.afterTest(() -> server.setPvpAllowed(pvp));
+		server.setPvpAllowed(true);
+		net.minecraft.server.level.ServerPlayer owner = scene.base.player(4.5, 2.0, 4.5);
+		net.minecraft.world.entity.animal.Wolf wolf = scene.mob(EntityType.WOLF, 2.5, 2.5);
+		wolf.tame(owner);
+		net.minecraft.server.level.ServerPlayer quiet = scene.base.player(3.5, 2.0, 1.5);
+		Pig pig = scene.mob(EntityType.PIG, 0.5, 4.5);
+		scene.apply(SettledNode.evaded(scene.victim.getUUID(), ARMED, wolf.getUUID(), 20, 0, FateAttackEvadedGameTests.cause()));
+		scene.apply(SettledNode.evaded(pig.getUUID(), ARMED, quiet.getUUID(), 20, 0, FateAttackEvadedGameTests.cause()));
+		// a blow of his that angers nobody (NO_ANGER)
+		net.minecraft.world.damagesource.DamageSource unangering = scene.level.damageSources().noAggroMobAttack(quiet);
+		helper.runAfterDelay(15, () -> {
+			helper.assertTrue(unangering.is(net.minecraft.tags.DamageTypeTags.NO_ANGER), "Fixture: the blow angers nobody");
+			scene.victim.hurt(scene.level.damageSources().mobAttack(wolf), 4.0F);
+			pig.hurt(unangering, 4.0F);
+		});
+		helper.runAfterDelay(16, () -> {
+			var victim = (rotp.core.mixin.fate.LivingEntityKillCreditFateAccessor) scene.victim;
+			helper.assertTrue(scene.victim.getHealth() == 20.0F && scene.victim.getKillCredit() == owner
+					&& victim.rotp$getLastHurtByPlayerTime() >= 98, "the wolf's evaded blow does not credit its owner: credit "
+							+ scene.victim.getKillCredit() + ", " + victim.rotp$getLastHurtByPlayerTime() + " ticks");
+			var credited = (rotp.core.mixin.fate.LivingEntityKillCreditFateAccessor) pig;
+			helper.assertTrue(pig.getHealth() == pig.getMaxHealth() && pig.getLastHurtByMob() == null
+					&& credited.rotp$getLastHurtByPlayerTime() >= 98, "a player's evaded blow that angers nobody left no credit: "
+							+ credited.rotp$getLastHurtByPlayerTime() + ", anger at " + pig.getLastHurtByMob());
+			scene.finish();
+		});
+	}
+
 	private static <T extends Event> void listen(FateAttackEvadedGameTests.Scene scene, Class<T> type, EventPriority priority,
 			Consumer<T> listener) {
 		NeoForge.EVENT_BUS.addListener(priority, false, type, listener);
