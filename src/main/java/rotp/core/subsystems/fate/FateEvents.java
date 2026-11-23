@@ -97,7 +97,7 @@ public final class FateEvents {
 		if (runtime != null) {
 			runtime.evasions.left(event.getEntity());
 		}
-		// a cloud is forgotten when it goes, whether or not a fate still awaits (R3-10)
+		// a cloud is forgotten when it goes, here alone, whether or not a fate still awaits (R3-10)
 		if (!event.getLevel().isClientSide()) {
 			AttackInstances.left(event.getEntity());
 		}

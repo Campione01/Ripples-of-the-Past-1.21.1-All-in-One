@@ -84,6 +84,16 @@ public final class AttackInstances {
 		return CLOUD_OF.containsValue(potion);
 	}
 
+	/** Whether a cloud this potion left, other than that one, is still there. */
+	static boolean hasCloudOf(UUID potion, UUID except) {
+		for (Map.Entry<UUID, UUID> cloud : CLOUD_OF.entrySet()) {
+			if (cloud.getValue().equals(potion) && !cloud.getKey().equals(except)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
 	/** The clouds known as a potion's now (for the game tests). */
 	public static int trackedClouds() {
 		return CLOUD_OF.size();

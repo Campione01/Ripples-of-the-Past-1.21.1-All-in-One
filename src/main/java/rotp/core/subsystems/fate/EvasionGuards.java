@@ -204,7 +204,6 @@ final class EvasionGuards {
 	void left(Entity entity) {
 		UUID gone = entity.getUUID();
 		UUID potion = AttackInstances.potionOf(gone);
-		AttackInstances.left(entity);
 		if (entity.getRemovalReason() == null || !entity.getRemovalReason().shouldDestroy()) {
 			return;
 		}
@@ -217,7 +216,7 @@ final class EvasionGuards {
 				if (!AttackInstances.hasCloudOf(gone)) {
 					guard.shots.remove(gone);
 				}
-				if (potion != null && !AttackInstances.hasCloudOf(potion) && FateRuntime.findIn(runtime.server, potion) == null) {
+				if (potion != null && !AttackInstances.hasCloudOf(potion, gone) && FateRuntime.findIn(runtime.server, potion) == null) {
 					guard.shots.remove(potion);
 				}
 			}
