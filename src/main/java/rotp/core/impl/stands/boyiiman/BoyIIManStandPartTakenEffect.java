@@ -6,6 +6,7 @@ import java.util.UUID;
 import javax.annotation.Nullable;
 
 import rotp.core.JojoModConfig;
+import rotp.core.api.simulation.EntitySimulations;
 import rotp.core.entityattachment.custom_effect.EntityCustomEffectType;
 import rotp.core.init.power.ModStandAbilities;
 import rotp.core.powersystem.PowerClass;
@@ -77,8 +78,9 @@ public class BoyIIManStandPartTakenEffect extends StandEffectInstance {
 					});
 				}
 			}
-			// the custody of a whole Stand ends here, whether it came back or not
-			if (custodyOwner != null && level.getServer() != null) {
+			// the custody of a whole Stand ends here, whether it came back or not; not for a copy of the effect on a copy of
+			// its user outside the world (EntitySimulations): the reservation is the real loser's
+			if (custodyOwner != null && level.getServer() != null && !EntitySimulations.isSimulated(getStandUser())) {
 				StandUniqueness.release(level.getServer(), custodyOwner, CUSTODY_KEY);
 			}
 		}

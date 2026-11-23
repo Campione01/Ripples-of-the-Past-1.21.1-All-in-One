@@ -427,7 +427,7 @@ public class StandVirusActualEffect extends EntityCustomEffect implements Synced
 
 	private boolean refuseCocoVirusIfHeld(LivingEntity target) {
 		if (isCocoArrowVirus(target) && StandArrowItem.cocoAwakeningRefused(target)) {
-			tellCocoVirusShooter("held");
+			tellCocoVirusShooter(target, "held");
 			return true;
 		}
 		return false;
@@ -435,14 +435,14 @@ public class StandVirusActualEffect extends EntityCustomEffect implements Synced
 
 	private void tellCocoVirusResult(LivingEntity target, boolean gaveStand) {
 		if (isCocoArrowVirus(target)) {
-			tellCocoVirusShooter(gaveStand ? "awakened" : (target.isAlive() ? "not_chosen" : "died"));
+			tellCocoVirusShooter(target, gaveStand ? "awakened" : (target.isAlive() ? "not_chosen" : "died"));
 		}
 	}
 
-	private void tellCocoVirusShooter(String outcome) {
+	private void tellCocoVirusShooter(LivingEntity target, String outcome) {
 		if (standArrowShooterUUID != null && level instanceof ServerLevel serverLevel) {
 			StandArrowItem.tellCocoArrowOutcome(serverLevel.getServer().getPlayerList().getPlayer(standArrowShooterUUID),
-					outcome);
+					target, outcome);
 		}
 	}
 

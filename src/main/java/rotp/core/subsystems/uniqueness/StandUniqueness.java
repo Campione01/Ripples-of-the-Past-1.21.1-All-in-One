@@ -18,6 +18,7 @@ import java.util.stream.Stream;
 import javax.annotation.Nullable;
 
 import rotp.core.JojoModConfig;
+import rotp.core.api.simulation.EntitySimulations;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.api.stand.StandPowerTransitions.MutationQuery;
 import rotp.core.api.stand.StandUniquenessApi.FixedStandMobPolicy;
@@ -320,7 +321,8 @@ public final class StandUniqueness {
 
 	/** Records the player's Stands as his power has them now. A dead player whose Stand does not stay with him holds none. */
 	public static void sync(ServerPlayer player) {
-		if (!isCounted(player)) {
+		// a player's copy outside the world (EntitySimulations) has his UUID: his entry is not its to change
+		if (!isCounted(player) || EntitySimulations.isSimulated(player)) {
 			return;
 		}
 		StandPower power = StandPower.get(player);

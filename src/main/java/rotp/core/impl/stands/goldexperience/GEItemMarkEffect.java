@@ -4,6 +4,7 @@ import java.util.UUID;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.simulation.EntitySimulations;
 import rotp.core.entityattachment.custom_effect.EntityCustomEffectType;
 import rotp.core.init.power.ModStandAbilities;
 import rotp.core.powersystem.standpower.StandPower;
@@ -66,9 +67,11 @@ public class GEItemMarkEffect extends StandEffectInstance {
         }
     }
 
+    // a copy of the mark on a copy of its user outside the world (EntitySimulations) shares the real mark's tracker
     @Override
     protected void stop() {
-        if (!level.isClientSide() && itemTrackerId != null && level instanceof ServerLevel serverLevel) {
+        if (!level.isClientSide() && itemTrackerId != null && level instanceof ServerLevel serverLevel
+                && !EntitySimulations.isSimulated(getStandUser())) {
             ItemTracking.getItemTracking(level).stopTracking(itemTrackerId, serverLevel);
             itemTracker = null;
         }

@@ -98,8 +98,11 @@ public class MrPresidentRoomStateOwner extends SavedData {
 		for (Tag element : rooms) {
 			if (element instanceof CompoundTag roomNbt) {
 				RoomRecord room = RoomRecord.fromNbt(roomNbt);
-				if (room != null) {
+				if (room != null && !holdsNothing(room)) {
 					data.roomsByTurtle.put(room.turtleUuid(), room);
+				}
+				else if (room != null) {
+					data.setDirty();
 				}
 			}
 		}
@@ -115,6 +118,16 @@ public class MrPresidentRoomStateOwner extends SavedData {
 			}
 		}
 		return data;
+	}
+
+	/**
+	 * A record of a room that was never placed, with nobody in it: what a copy of a turtle outside the world (King
+	 * Crimson's Epitaph) left under its own UUID before it was kept out. Its owner, if it is a real one, makes it again
+	 * on its next tick or use, and nothing of the room is lost.
+	 */
+	static boolean holdsNothing(RoomRecord room) {
+		return !room.generated() && roomSection(room) == null && room.occupyingPlayer() == null
+				&& room.enteredEntities().isEmpty();
 	}
 
 	public static MrPresidentRoomStateOwner get(MinecraftServer server) {
