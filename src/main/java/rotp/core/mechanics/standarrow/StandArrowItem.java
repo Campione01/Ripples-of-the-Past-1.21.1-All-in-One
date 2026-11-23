@@ -11,6 +11,7 @@ import java.util.stream.Stream;
 
 import org.jetbrains.annotations.Nullable;
 
+import rotp.core.api.simulation.EntitySimulations;
 import rotp.core.JojoModConfig;
 import rotp.core.api.stand.StandUniquenessApi.MobStandSource;
 import rotp.core.api.stand.StandVirusMobGivers;
@@ -194,8 +195,9 @@ public class StandArrowItem extends ArrowItem implements ProjectileItem {
         return !StandUniqueness.fixedStandMobMayGet(turtle, ModStands.MR_PRESIDENT.get(), MobStandSource.ARROW);
     }
 
-    static void tellCocoArrowOutcome(@Nullable Entity shooter, String outcome) {
-        if (shooter instanceof ServerPlayer player) {
+    // not about a copy outside the world (EntitySimulations): the shooter told is the real one
+    static void tellCocoArrowOutcome(@Nullable Entity shooter, Entity coco, String outcome) {
+        if (shooter instanceof ServerPlayer player && !EntitySimulations.isSimulated(coco)) {
             player.displayClientMessage(Component.translatable("coco_jumbo.arrow." + outcome), true);
         }
     }
@@ -241,12 +243,12 @@ public class StandArrowItem extends ArrowItem implements ProjectileItem {
     	}
         boolean coco = livingEntity.getType() == ModEntityTypes.COCO_JUMBO_TURTLE.get();
         if (coco && StandUtil.isEntityStandUser(livingEntity)) {
-            tellCocoArrowOutcome(arrowShooter.orElse(null), "already_awakened");
+            tellCocoArrowOutcome(arrowShooter.orElse(null), livingEntity, "already_awakened");
             return false;
         }
         if (livingEntity.hasEffect(ModStatusEffects.STAND_VIRUS)) {
             if (coco) {
-                tellCocoArrowOutcome(arrowShooter.orElse(null), "already_infected");
+                tellCocoArrowOutcome(arrowShooter.orElse(null), livingEntity, "already_infected");
             }
             return false;
         }
@@ -283,13 +285,13 @@ public class StandArrowItem extends ArrowItem implements ProjectileItem {
         if (coco) {
             StandType standToGive = pickStandToGive(livingEntity);
             if (standToGive == null) {
-                tellCocoArrowOutcome(arrowShooter.orElse(null), "held");
+                tellCocoArrowOutcome(arrowShooter.orElse(null), livingEntity, "held");
                 return false;
             }
             int amplifier = arrowVirusLevel(level, arrowItem);
             boolean pierced = applyStandVirusFromArrow(livingEntity, arrowItem, arrowShooter, standToGive, 600, amplifier);
             if (pierced && amplifier < StandVirusActualEffect.MAX_VIRUS_INHIBITION) {
-                tellCocoArrowOutcome(arrowShooter.orElse(null), "inhibited");
+                tellCocoArrowOutcome(arrowShooter.orElse(null), livingEntity, "inhibited");
             }
             return pierced;
         }

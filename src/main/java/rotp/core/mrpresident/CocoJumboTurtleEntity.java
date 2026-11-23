@@ -6,6 +6,7 @@ import java.util.function.Predicate;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.simulation.EntitySimulations;
 import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
 import rotp.core.JojoModConfig;
 import rotp.core.core.JojoMod;
@@ -135,24 +136,11 @@ public class CocoJumboTurtleEntity extends Turtle {
 	public void tick() {
 		super.tick();
 		if (level() instanceof ServerLevel serverLevel) {
-			for (ServerPlayer player : serverLevel.players()) {
-				if (player.distanceToSqr(this) < 36.0D) {
-					ModCriteriaTriggers.triggerMetModdedMob(player, this);
-				}
-			}
 			if (getVehicle() == null) {
 				setCarried(false);
 			}
-			MinecraftServer server = serverLevel.getServer();
-			MrPresidentRoomStateOwner owner = MrPresidentRoomStateOwner.get(server);
-			boolean hasMrPresidentStand = hasMrPresidentStandPower();
-			if (hasMrPresidentStand || owner.getForTurtle(getUUID()) != null) {
-				owner.rememberTurtlePosition(this);
-			}
-			boolean roomLocked = isRoomLocked();
-			owner.tickRoomLockState(server, getUUID(), roomLocked);
-			if (hasMrPresidentStand && !roomLocked) {
-				tryTeleportFallingTargetsIntoRoom(serverLevel, owner);
+			if (isInWorld()) {
+				tickRoomsAndPlayers(serverLevel);
 			}
 		}
 		LivingEntity carrier = getCarrier();
@@ -168,9 +156,36 @@ public class CocoJumboTurtleEntity extends Turtle {
 		}
 	}
 
+	/**
+	 * Not a copy an add-on ticks outside the world (King Crimson's Epitaph, EntitySimulations): a copy has its own UUID,
+	 * so its room record would be an orphan saved with the world, and the players and rooms it would reach are real.
+	 */
+	private boolean isInWorld() {
+		return !EntitySimulations.isSimulated(this);
+	}
+
+	private void tickRoomsAndPlayers(ServerLevel serverLevel) {
+		for (ServerPlayer player : serverLevel.players()) {
+			if (player.distanceToSqr(this) < 36.0D) {
+				ModCriteriaTriggers.triggerMetModdedMob(player, this);
+			}
+		}
+		MinecraftServer server = serverLevel.getServer();
+		MrPresidentRoomStateOwner owner = MrPresidentRoomStateOwner.get(server);
+		boolean hasMrPresidentStand = hasMrPresidentStandPower();
+		if (hasMrPresidentStand || owner.getForTurtle(getUUID()) != null) {
+			owner.rememberTurtlePosition(this);
+		}
+		boolean roomLocked = isRoomLocked();
+		owner.tickRoomLockState(server, getUUID(), roomLocked);
+		if (hasMrPresidentStand && !roomLocked) {
+			tryTeleportFallingTargetsIntoRoom(serverLevel, owner);
+		}
+	}
+
 	@Override
 	public void remove(Entity.RemovalReason reason) {
-		if (reason.shouldDestroy() && !level().isClientSide() && level().getServer() != null) {
+		if (reason.shouldDestroy() && !level().isClientSide() && level().getServer() != null && isInWorld()) {
 			MrPresidentRoomStateOwner.get(level().getServer()).cleanupRoomForTurtle(level().getServer(), getUUID());
 		}
 		super.remove(reason);
@@ -264,11 +279,7 @@ public class CocoJumboTurtleEntity extends Turtle {
 			if (!level().isClientSide()) {
 				setHasKey(true);
 				setAssignedKey(true);
-				MinecraftServer server = level().getServer();
-				if (server != null) {
-					MrPresidentRoomStateOwner.get(server).getOrCreateForTurtle(getUUID());
-				}
-				triggerKeyAdvancement(player);
+				keyPutIn(player);
 				stack.shrink(1);
 			}
 			return InteractionResult.sidedSuccess(level().isClientSide());
@@ -294,14 +305,18 @@ public class CocoJumboTurtleEntity extends Turtle {
 			setHasKey(true);
 			setAssignedKey(true);
 			keyItem.assignToTurtle(stack, getUUID(), getDisplayName());
-			MinecraftServer server = level().getServer();
-			if (server != null) {
-				MrPresidentRoomStateOwner.get(server).getOrCreateForTurtle(getUUID());
-			}
-			triggerKeyAdvancement(player);
+			keyPutIn(player);
 			stack.shrink(1);
 		}
 		return InteractionResult.sidedSuccess(level().isClientSide());
+	}
+
+	private void keyPutIn(Player player) {
+		MinecraftServer server = level().getServer();
+		if (server != null && isInWorld()) {
+			MrPresidentRoomStateOwner.get(server).getOrCreateForTurtle(getUUID());
+			triggerKeyAdvancement(player);
+		}
 	}
 
 	private boolean hasStandPower() {

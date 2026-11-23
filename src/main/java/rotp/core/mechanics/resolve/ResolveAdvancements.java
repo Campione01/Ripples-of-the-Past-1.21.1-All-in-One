@@ -1,5 +1,6 @@
 package rotp.core.mechanics.resolve;
 
+import rotp.core.api.simulation.EntitySimulations;
 import rotp.core.core.JojoMod;
 import rotp.core.init.ModCriteriaTriggers;
 import rotp.core.powersystem.standpower.StandPower;
@@ -21,7 +22,7 @@ public final class ResolveAdvancements {
 	public static void onResolveLevelSet(StandPower stand, int level) {
 		LivingEntity user = stand.getUser();
 		if (reachesStandMax(level, stand.getMaxResolveLevel(), stand.usesResolve() && stand.hasPower())
-				&& user instanceof ServerPlayer player) {
+				&& user instanceof ServerPlayer player && !EntitySimulations.isSimulated(player)) {
 			ModCriteriaTriggers.STAND_MAX.get().trigger(player);
 		}
 	}

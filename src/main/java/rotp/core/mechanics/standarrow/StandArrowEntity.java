@@ -100,7 +100,7 @@ public class StandArrowEntity extends AbstractArrow {
     	Entity shooter = getOwner();
         if (level instanceof ServerLevel && target instanceof CocoJumboTurtleEntity turtle
                 && !StandUtil.isEntityStandUser(turtle) && StandArrowItem.cocoAwakeningRefused(turtle)) {
-            StandArrowItem.tellCocoArrowOutcome(shooter, "held");
+            StandArrowItem.tellCocoArrowOutcome(shooter, turtle, "held");
             returnRefusedArrow(shooter);
             return;
         }
@@ -249,7 +249,7 @@ public class StandArrowEntity extends AbstractArrow {
         boolean coco = target instanceof CocoJumboTurtleEntity;
         if (!target.isAlive()) {
             if (coco) {
-                StandArrowItem.tellCocoArrowOutcome(shooter, "died");
+                StandArrowItem.tellCocoArrowOutcome(shooter, target, "died");
             }
             return;
         }

@@ -4,6 +4,7 @@ import java.util.Optional;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.simulation.EntitySimulations;
 import rotp.core.core.JojoMod;
 import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.mrpresident.MrPresidentRoomStateOwner;
@@ -482,51 +483,103 @@ public final class ModCriteriaTriggers {
     }
 
     public static void triggerGetPower(ServerPlayer player, Power<?> power) {
+        if (simulated(player)) {
+            return;
+        }
         GET_POWER.get().trigger(player, power);
     }
 
     public static void triggerSoulAscension(ServerPlayer player) {
+        if (simulated(player)) {
+            return;
+        }
         SOUL_ASCENSION.get().trigger(player);
     }
 
     public static void triggerSummonStand(ServerPlayer player) {
+        if (simulated(player)) {
+            return;
+        }
         SUMMON_STAND.get().trigger(player);
     }
 
     public static void triggerRpsGame(ServerPlayer player, boolean wonGame, boolean standTaken) {
+        if (simulated(player)) {
+            return;
+        }
         RPS_GAME.get().trigger(player, wonGame, standTaken);
     }
 
     public static void triggerAbandonHamon(ServerPlayer player) {
+        if (simulated(player)) {
+            return;
+        }
         ABANDON_HAMON.get().trigger(player);
     }
 
     public static void triggerAfk(ServerPlayer player) {
+        if (simulated(player)) {
+            return;
+        }
         AFK.get().trigger(player);
     }
 
     public static void triggerHamonStats(ServerPlayer player, HamonData hamon) {
+        if (simulated(player)) {
+            return;
+        }
         HAMON_STATS.get().trigger(player, hamon);
     }
 
     public static void triggerLastHamon(ServerPlayer player, Entity hamonSource) {
+        if (simulated(player, hamonSource)) {
+            return;
+        }
         LAST_HAMON.get().trigger(player, hamonSource);
     }
 
     public static void triggerHamonChargeKill(ServerPlayer player, LivingEntity killed, @Nullable Entity chargedEntity) {
+        if (simulated(player, killed, chargedEntity)) {
+            return;
+        }
         HAMON_CHARGE_KILL.get().trigger(player, killed, chargedEntity);
     }
 
     public static void triggerVampirePeopleDrained(ServerPlayer player, int peopleDrained, int zombiesCreated) {
+        if (simulated(player)) {
+            return;
+        }
         VAMPIRE_PEOPLE_DRAINED.get().trigger(player, peopleDrained, zombiesCreated);
     }
 
     public static void triggerVampireHamonDamageScarf(ServerPlayer player) {
+        if (simulated(player)) {
+            return;
+        }
         VAMPIRE_HAMON_DAMAGE_SCARF.get().trigger(player);
     }
 
     public static void triggerVampirismCured(ServerPlayer player) {
+        if (simulated(player)) {
+            return;
+        }
         VAMPIRISM_CURED.get().trigger(player);
+    }
+
+    /**
+     * A copy an add-on ticks outside the world (King Crimson's Epitaph, EntitySimulations) earns nothing, and nobody earns
+     * anything through one: a player's copy shares his advancements.
+     */
+    private static boolean simulated(@Nullable Entity entity) {
+        return EntitySimulations.isSimulated(entity);
+    }
+
+    private static boolean simulated(@Nullable Entity first, @Nullable Entity second) {
+        return EntitySimulations.isSimulated(first) || EntitySimulations.isSimulated(second);
+    }
+
+    private static boolean simulated(@Nullable Entity first, @Nullable Entity second, @Nullable Entity third) {
+        return EntitySimulations.isSimulated(first) || EntitySimulations.isSimulated(second) || EntitySimulations.isSimulated(third);
     }
 
     public static void triggerGetPowerIfPresent(ServerPlayer player) {
@@ -542,69 +595,114 @@ public final class ModCriteriaTriggers {
     }
 
     public static void triggerStandArrowHit(ServerPlayer player, LivingEntity target, boolean gaveStand, boolean shotSelf) {
+        if (simulated(player, target)) {
+            return;
+        }
         STAND_ARROW_HIT.get().trigger(player, target, gaveStand, shotSelf);
     }
 
     public static void triggerMetModdedMob(ServerPlayer player, Entity entity) {
+        if (simulated(player, entity)) {
+            return;
+        }
         MET_MODDED_MOB.get().trigger(player, entity);
     }
 
     public static void triggerCocoJumboKey(ServerPlayer player) {
+        if (simulated(player)) {
+            return;
+        }
         COCO_JUMBO_KEY.get().trigger(player);
     }
 
     public static void triggerMrPresidentRoomEntered(ServerPlayer player) {
+        if (simulated(player)) {
+            return;
+        }
         MR_PRESIDENT_ROOM_ENTERED.get().trigger(player);
     }
 
     public static void triggerMrPresidentRoomWalls(ServerPlayer player) {
+        if (simulated(player)) {
+            return;
+        }
         MR_PRESIDENT_ROOM_WALLS.get().trigger(player);
     }
 
     public static void triggerPlayerKilledEntity(ServerPlayer player, LivingEntity killer, LivingEntity killed) {
+        if (simulated(player, killer, killed)) {
+            return;
+        }
         PLAYER_KILLED_ENTITY.get().trigger(player, killer, killed);
         KILL_PILLARMAN.get().trigger(player, killer, killed);
     }
 
     public static void triggerTempleMap(ServerPlayer player, String templeMap) {
+        if (simulated(player)) {
+            return;
+        }
         TEMPLE_MAP.get().trigger(player, templeMap);
     }
 
     public static void triggerPillarmanEvolve(ServerPlayer player) {
+        if (simulated(player)) {
+            return;
+        }
         EVOLVE_PILLARMAN.get().trigger(player);
     }
 
     public static void triggerPillarmanEvolveAja(ServerPlayer player) {
+        if (simulated(player)) {
+            return;
+        }
         EVOLVE_PILLARMAN_AJA.get().trigger(player);
     }
 
     public static void triggerMaskSuicide(ServerPlayer player) {
+        if (simulated(player)) {
+            return;
+        }
         MASK_SUICIDE.get().trigger(player);
     }
 
     public static void triggerStoneMaskDestroyed(ServerPlayer player, Block block, ItemStack itemUsed, ItemStack stoneMaskItem) {
+        if (simulated(player)) {
+            return;
+        }
         STONE_MASK_DESTROYED.get().trigger(player, block, itemUsed, stoneMaskItem);
     }
 
     public static void triggerPillarmanWindMode(ServerPlayer player) {
+        if (simulated(player)) {
+            return;
+        }
         PILLARMAN_WIND_MODE.get().trigger(player);
     }
 
     public static void triggerPillarmanHeatMode(ServerPlayer player) {
+        if (simulated(player)) {
+            return;
+        }
         PILLARMAN_HEAT_MODE.get().trigger(player);
     }
 
     public static void triggerPillarmanLightMode(ServerPlayer player) {
+        if (simulated(player)) {
+            return;
+        }
         PILLARMAN_LIGHT_MODE.get().trigger(player);
     }
 
     public static void triggerCoffinSleep(ServerPlayer player) {
+        if (simulated(player)) {
+            return;
+        }
         COFFIN_SLEEP.get().trigger(player);
     }
 
     // players only, as 1.16 action_perform
     public static void triggerTimeAbility(LivingEntity user, @Nullable StandPower power) {
-        if (user instanceof ServerPlayer player) {
+        if (user instanceof ServerPlayer player && !simulated(player)) {
             TIME_ABILITY.get().trigger(player,
                     power != null && power.getPowerType() != null ? power.getPowerType().getId() : null);
         }

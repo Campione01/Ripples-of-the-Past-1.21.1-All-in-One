@@ -23,6 +23,7 @@ import com.mojang.datafixers.util.Either;
 import io.netty.channel.embedded.EmbeddedChannel;
 
 import rotp.core.JojoModConfig;
+import rotp.core.api.simulation.EntitySimulations;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.api.stand.StandPowerTransitions.Status;
 import rotp.core.api.stand.StandPowerTransitions.TransitionContext;
@@ -35,6 +36,7 @@ import rotp.core.api.stand.StandUniquenessApi.MultiplayerMode;
 import rotp.core.core.JojoMod;
 import rotp.core.core.JojoRegistries;
 import rotp.core.impl.npc.rps.RockPaperScissorsKidEntity;
+import rotp.core.impl.stands.boyiiman.BoyIIManStandPartTakenEffect;
 import rotp.core.impl.stands.crazydiamond.CrazyDLeaveObjectPunchEffect;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.ModEntityTypes;
@@ -624,6 +626,118 @@ public final class StandUniquenessGameTests {
 			}
 		}
 		helper.succeed();
+	}
+
+	// a copy outside the world (King Crimson's Epitaph, EntitySimulations): the real shooter hears nothing of it
+	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
+	public static void cocoArrowTellsNothingOfACopy(GameTestHelper helper) {
+		ResourceLocation rule = JojoMod.resLoc("gametest_sim_coco_arrow");
+		try (Fixture f = new Fixture(helper, MultiplayerMode.NEVER)) {
+			TestPlayer shooter = f.join("CocoArcher");
+			List<LivingEntity> turtles = new ArrayList<>();
+			LivingEntity copy = f.mob(ModEntityTypes.COCO_JUMBO_TURTLE.get(), turtles);
+			LivingEntity real = f.mob(ModEntityTypes.COCO_JUMBO_TURTLE.get(), turtles);
+			try {
+				copy.setHealth(2);
+				EntitySimulations.register(rule, entity -> entity == copy);
+				try {
+					hitCoco(shooter, copy, new ItemStack(ModItems.STAND_ARROW.get()));
+				}
+				finally {
+					EntitySimulations.unregister(rule);
+				}
+				helper.assertTrue(!copy.isAlive(), "Setup: the impact did not kill the copy");
+				helper.assertTrue(shooter.cocoMessages.isEmpty(), "The shooter was told of a copy's death: " + shooter.cocoMessages);
+
+				real.setHealth(2);
+				hitCoco(shooter, real, new ItemStack(ModItems.STAND_ARROW.get()));
+				assertCocoMessage(helper, shooter, "died");
+			}
+			finally {
+				turtles.forEach(LivingEntity::discard);
+			}
+		}
+		helper.succeed();
+	}
+
+	// a player's copy outside the world has his UUID: its Stand changes neither the taken count nor his registry entry
+	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
+	public static void aPlayersCopyLeavesTheTakenCountAndTheRegistryAlone(GameTestHelper helper) {
+		ResourceLocation rule = JojoMod.resLoc("gametest_sim_player_stand");
+		try (Fixture f = new Fixture(helper, MultiplayerMode.ALWAYS)) {
+			TestPlayer copy = f.join("UniqueCopy");
+			StandType stand = f.type("star_platinum");
+			StandHolders holders = StandHolders.get(f.server);
+			EntitySimulations.register(rule, entity -> entity == copy);
+			try {
+				helper.assertTrue(StandPowerTransitions.insert(power(copy), new StandInstance(stand)).status() == Status.APPLIED,
+						"Setup: the copy did not get Star Platinum");
+			}
+			finally {
+				EntitySimulations.unregister(rule);
+			}
+			helper.assertTrue(holders.getHeld(copy.getUUID()) == null && equipped(f, copy) == null,
+					"A player's copy changed the world's records: taken count " + holders.getHeld(copy.getUUID())
+							+ ", registry " + f.registry.holding(copy.getUUID()));
+
+			StandUtil.trackTakenStand(copy, stand);
+			StandUniqueness.sync(copy);
+			helper.assertTrue(stand.getId().equals(holders.getHeld(copy.getUUID())) && stand.getId().equals(equipped(f, copy)),
+					"Setup: the same player, not simulated, was not recorded: taken count " + holders.getHeld(copy.getUUID())
+							+ ", registry " + f.registry.holding(copy.getUUID()));
+		}
+		helper.succeed();
+	}
+
+	// Boy II Man's custody of a whole Stand: a copy of the effect on a copy of its user ends without the loser's reservation
+	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
+	public static void aCopysCustodyEndsWithoutTheLosersReservation(GameTestHelper helper) {
+		ResourceLocation rule = JojoMod.resLoc("gametest_sim_custody");
+		try (Fixture f = new Fixture(helper, MultiplayerMode.ALWAYS)) {
+			TestPlayer loser = f.join("CustodyLoser");
+			StandType stand = f.type("star_platinum");
+			FakePlayer winnerCopy = new FakePlayer(helper.getLevel(), new GameProfile(UUID.randomUUID(), "CustodyWinnerCopy"));
+			FakePlayer winner = new FakePlayer(helper.getLevel(), new GameProfile(UUID.randomUUID(), "CustodyWinner"));
+			try {
+				StandUniqueness.reserve(loser, stand.getId(), BoyIIManStandPartTakenEffect.CUSTODY_KEY);
+				helper.assertTrue(inCustody(f, loser), "Setup: the custody was not reserved");
+				BoyIIManStandPartTakenEffect copied = new BoyIIManStandPartTakenEffect(new StandInstance(stand));
+				copied.withTarget(loser);
+				power(winnerCopy).userStandEffects.addEffect(copied);
+				EntitySimulations.register(rule, entity -> entity == winnerCopy);
+				try {
+					power(winnerCopy).userStandEffects.removeEffect(copied);
+				}
+				finally {
+					EntitySimulations.unregister(rule);
+				}
+				helper.assertTrue(copied.isStopped() && inCustody(f, loser),
+						"A copy's custody effect released the real loser's reservation");
+
+				BoyIIManStandPartTakenEffect custody = new BoyIIManStandPartTakenEffect(new StandInstance(stand));
+				custody.withTarget(loser);
+				power(winner).userStandEffects.addEffect(custody);
+				power(winner).userStandEffects.removeEffect(custody);
+				helper.assertTrue(!inCustody(f, loser), "Setup: the end of a real custody kept the reservation");
+			}
+			finally {
+				winnerCopy.discard();
+				winner.discard();
+			}
+		}
+		helper.succeed();
+	}
+
+	@Nullable
+	private static ResourceLocation equipped(Fixture f, ServerPlayer player) {
+		PlayerStandRegistry.Holding holding = f.registry.holding(player.getUUID());
+		return holding != null ? holding.equipped() : null;
+	}
+
+	private static boolean inCustody(Fixture f, ServerPlayer player) {
+		PlayerStandRegistry.Holding holding = f.registry.holding(player.getUUID());
+		return holding != null && holding.reservations().stream()
+				.anyMatch(reservation -> reservation.key().equals(BoyIIManStandPartTakenEffect.CUSTODY_KEY));
 	}
 
 	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)

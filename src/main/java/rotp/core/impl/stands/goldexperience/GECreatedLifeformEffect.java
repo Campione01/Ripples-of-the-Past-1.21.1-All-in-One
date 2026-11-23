@@ -9,6 +9,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.simulation.EntitySimulations;
 import rotp.core.customobjects.ObjectEntity;
 import rotp.core.entityattachment.custom_effect.EntityCustomEffectType;
 import rotp.core.powersystem.standpower.effect.StandEffectInstance;
@@ -296,8 +297,12 @@ public class GECreatedLifeformEffect extends StandEffectInstance {
         }
     }
 
-    // the server's records by their creature, for an arrival to find its record without a look at every entity's data
+    // the server's records by their creature, for an arrival to find its record without a look at every entity's data;
+    // a copy of the record on a copy of its user outside the world (EntitySimulations) would take the real one's place
     private void index() {
+        if (EntitySimulations.isSimulated(getStandUser())) {
+            return;
+        }
         UUID id = getTargetUUID();
         if (!Objects.equals(id, indexedId)) {
             if (indexedId != null) {

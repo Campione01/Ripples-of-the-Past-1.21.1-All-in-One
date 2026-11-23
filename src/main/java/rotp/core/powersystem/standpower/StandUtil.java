@@ -11,6 +11,7 @@ import java.util.WeakHashMap;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
 
+import rotp.core.api.simulation.EntitySimulations;
 import rotp.core.JojoModConfig;
 import rotp.core.api.stand.StandArrowPoolOverrides;
 import rotp.core.command.configpack.PlayerStandAssignmentConfig;
@@ -140,7 +141,8 @@ public class StandUtil {
 	// 1.16 StandPower give/clear kept the server-wide taken count
 	public static void trackTakenStand(ServerPlayer player, @Nullable StandType stand) {
 		MinecraftServer server = player.getServer();
-		if (server != null) {
+		// a player's copy outside the world (EntitySimulations) has his UUID: the world's count is not its to change
+		if (server != null && !EntitySimulations.isSimulated(player)) {
 			StandPower power = StandPower.get(player);
 			ResourceLocation reserved = power != null ? power.reservedStandDuringLoan() : null;
 			ResourceLocation held = reserved != null ? reserved : stand != null ? stand.getId() : null;
