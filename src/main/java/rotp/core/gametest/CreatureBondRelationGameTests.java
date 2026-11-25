@@ -34,6 +34,7 @@ public final class CreatureBondRelationGameTests {
 	static final String BATCH = "jojo_ripples_creature_relations";
 	// a fixed tick past the memory's window: a delay read from WINDOW_TICKS would shrink with it
 	private static final int PAST_THE_WINDOW = 230;
+	private static final int OLD_WORLD = GECreatedLifeformEffect.COUNTED_TICKS + 20;
 
 	private CreatureBondRelationGameTests() {}
 
@@ -166,19 +167,18 @@ public final class CreatureBondRelationGameTests {
 
 	/**
 	 * The owner's permanence: past its counting time a lifeform is free of its creator, on that very tick, though its
-	 * bond is cached (CreatureBonds.CACHE_TICKS). A record's age is reckoned from the world's game time and a record
-	 * cannot be older than the world, so a young test world is first let run past the counting time (alone, in a batch
-	 * of its own).
+	 * bond is cached (CreatureBonds.CACHE_TICKS). A record cannot be older than the world (GameTestWorldAge), so a young
+	 * test world is first let run past the counting time, alone in a batch of its own.
 	 */
 	@GameTest(template = "empty", batch = "jojo_ripples_creature_permanence",
-			timeoutTicks = GECreatedLifeformEffect.COUNTED_TICKS + 100)
+			timeoutTicks = OLD_WORLD + GameTestWorldAge.SPARE_TICKS)
 	public static void aLifeformTurnsPermanentOnTheTickItsCountingEnds(GameTestHelper helper) {
 		CreatureScene scene = CreatureScene.open(helper, 143);
 		CreatureScene.TestPlayer owner = scene.player("TurnOwner", scene.at(0, 0));
 		StandPower power = scene.goldExperience(owner, false);
 		Cow turning = scene.mob(EntityType.COW, scene.at(2, 1), false);
 		Cow permanent = scene.mob(EntityType.COW, scene.at(4, 1), false);
-		int worldOldEnough = (int) Math.max(1L, GECreatedLifeformEffect.COUNTED_TICKS + 20L - scene.level.getGameTime());
+		int worldOldEnough = (int) Math.max(1L, OLD_WORLD - scene.level.getGameTime());
 		GECreatedLifeformEffect[] turningRecord = new GECreatedLifeformEffect[1];
 		helper.runAfterDelay(worldOldEnough, () -> {
 			long now = scene.level.getGameTime();

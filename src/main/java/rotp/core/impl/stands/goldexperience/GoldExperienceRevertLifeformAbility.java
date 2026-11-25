@@ -147,14 +147,19 @@ public class GoldExperienceRevertLifeformAbility extends GoldExperienceUtilityAb
                 .anyMatch(effect -> !effect.isStopped());
     }
 
-    /** The user's lifeforms Revert can reach where he stands: loaded, in his dimension, within 128 blocks. */
+    /**
+     * The user's lifeforms Revert can reach where he stands: loaded, in his dimension, within 128 blocks, and still
+     * counting (the owner: one past its counting time is reality and is not turned back).
+     */
     static Stream<GECreatedLifeformEffect> reachableLifeforms(StandPower standPower, LivingEntity user) {
         if (standPower == null || user == null) {
             return Stream.empty();
         }
         double rangeSqr = MAX_LIFEFORM_DISTANCE * MAX_LIFEFORM_DISTANCE;
+        long gameTime = user.level().getGameTime();
         return standPower.userStandEffects.getEffectsOfType(ModStandAbilities.EFFECT_GE_CREATED_LIFEFORM.get())
-                .filter(effect -> !effect.isStopped() && isWithinReach(effect.getTarget(), user, rangeSqr));
+                .filter(effect -> !effect.isStopped() && effect.countsTowardLimit(gameTime)
+                        && isWithinReach(effect.getTarget(), user, rangeSqr));
     }
 
     static boolean isWithinReach(Entity target, LivingEntity user, double rangeSqr) {
@@ -215,7 +220,8 @@ public class GoldExperienceRevertLifeformAbility extends GoldExperienceUtilityAb
         }
         if (!(standPower.userStandEffects.getById(effectId) instanceof GECreatedLifeformEffect effect)
                 || effect.effectType != ModStandAbilities.EFFECT_GE_CREATED_LIFEFORM.get()
-                || effect.getStandUser() != user || effect.isStopped()) {
+                || effect.getStandUser() != user || effect.isStopped()
+                || !effect.countsTowardLimit(user.level().getGameTime())) {
             return Optional.empty();
         }
         return isWithinReach(effect.getTarget(), user, MAX_LIFEFORM_DISTANCE * MAX_LIFEFORM_DISTANCE)

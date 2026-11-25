@@ -51,7 +51,6 @@ public final class CreatureOrderState implements INBTSerializable<CompoundTag> {
 	private final List<ActiveOrder> orders = new ArrayList<>();
 	private long nextSequence = 1L;
 	private Stance stance = Stance.NATURAL;
-	private boolean disguised;
 
 	public CreatureOrderState(IAttachmentHolder holder) {
 		this.mob = holder instanceof Mob creature ? creature : null;
@@ -68,20 +67,6 @@ public final class CreatureOrderState implements INBTSerializable<CompoundTag> {
 
 	public Stance stance() {
 		return stance;
-	}
-
-	/** Whether the creature hides in a block or an entity (Disguise order) now. */
-	public boolean isDisguised() {
-		return disguised;
-	}
-
-	public void setDisguised(boolean disguised) {
-		if (this.disguised != disguised) {
-			this.disguised = disguised;
-			if (mob != null) {
-				CreatureMarks.requestRefresh(mob);
-			}
-		}
 	}
 
 	public boolean isEmpty() {
@@ -156,13 +141,13 @@ public final class CreatureOrderState implements INBTSerializable<CompoundTag> {
 		ActiveOrder under = order.under;
 		order.under = null;
 		if (under != null) {
-			if (GIVE_BACK.contains(reason) && under.left > 0) {
+			if (GIVE_BACK.contains(reason) && under.isAlive()) {
 				under.mob = mob;
 				orders.add(under);
 				run(under, true);
 			}
 			else {
-				dropAside(under, under.left > 0 ? reason : OrderEndReason.EXPIRED);
+				dropAside(under, under.isAlive() ? reason : OrderEndReason.EXPIRED);
 			}
 		}
 		refreshStance();
@@ -260,11 +245,13 @@ public final class CreatureOrderState implements INBTSerializable<CompoundTag> {
 			if (!orders.contains(order)) {
 				continue;
 			}
-			if (reason == null && --order.left <= 0) {
+			if (reason == null && !order.isUnlimited() && --order.left <= 0) {
 				reason = OrderEndReason.EXPIRED;
 			}
 			for (ActiveOrder aside = order.under; aside != null; aside = aside.under) {
-				aside.left--;
+				if (!aside.isUnlimited()) {
+					aside.left--;
+				}
 			}
 			if (reason == null && (mob.tickCount + order.sequence) % VALIDATE_INTERVAL == 0) {
 				reason = validate(order);
@@ -326,7 +313,7 @@ public final class CreatureOrderState implements INBTSerializable<CompoundTag> {
 		ListTag list = tag.getList("Orders", Tag.TAG_COMPOUND);
 		for (int i = 0; i < list.size(); i++) {
 			ActiveOrder order = ActiveOrder.load(list.getCompound(i));
-			if (order != null && order.left > 0) {
+			if (order != null && order.isAlive()) {
 				order.mob = mob;
 				orders.add(order);
 			}

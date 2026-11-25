@@ -63,6 +63,7 @@ import rotp.core.powersystem.standpower.type.StandTypePersistentData;
 import rotp.core.powersystem.standpower.type.SummonedStand;
 import rotp.core.subsystems.fate.FateRecorder;
 import rotp.core.subsystems.mobcontrol.MobControlTicks;
+import rotp.core.impl.stands.goldexperience.GoldExperienceLifeformState;
 import rotp.core.subsystems.soul.SoulEntity;
 import rotp.core.subsystems.time.RateStepper;
 import rotp.core.subsystems.uniqueness.StandUniqueness;
@@ -236,6 +237,7 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 				// every mob Stand user gets the same arbitration of its goals, whoever drives its Stand
 				MobControlTicks.onStandChanged(mob, newStand != null);
 			}
+			GoldExperienceLifeformState.onCapsMayHaveChanged(user);
 			if (newStand != null && !userStandAwakeningState.hadStandBefore) {
 				// 1.16 onNewPowerGiven: every Stand given, by any route, marks a past user; only a full clear takes it off
 				userStandAwakeningState.hadStandBefore = true;
@@ -1151,6 +1153,8 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 		if (data != null && type != null && data.setResolveLevel(this, level) && !user.level().isClientSide()) {
 			StandStats.updateStandStatAttributes(this, user);
 			type.onNewResolveLevel(this);
+			// Gold Experience's caps grow with its Resolve: its user's client learns which kinds unlocked
+			GoldExperienceLifeformState.onCapsMayHaveChanged(user);
 		}
 		// 1.16 StandPower.setResolveLevel: STAND_MAX for a level at the maximum, changed or not
 		if (fireStandMax && data != null && type != null) {

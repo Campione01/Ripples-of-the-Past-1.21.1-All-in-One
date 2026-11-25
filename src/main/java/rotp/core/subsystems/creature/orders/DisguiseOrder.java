@@ -1,13 +1,11 @@
 package rotp.core.subsystems.creature.orders;
 
-import java.util.List;
 import java.util.UUID;
 
 import javax.annotation.Nullable;
 
 import rotp.core.api.creature.ControlHandle;
 import rotp.core.api.creature.ControlSlot;
-import rotp.core.api.creature.CreatureBonds;
 import rotp.core.api.creature.CreatureDisguise;
 import rotp.core.api.creature.CreatureOrders;
 import rotp.core.api.creature.MoveDirective;
@@ -15,9 +13,6 @@ import rotp.core.api.creature.OrderBehaviour;
 import rotp.core.api.creature.OrderContext;
 import rotp.core.api.creature.OrderEndReason;
 import rotp.core.api.creature.OrderParam;
-import rotp.core.api.creature.Relation;
-import rotp.core.api.entity.MobAiPause;
-import rotp.core.subsystems.creature.CreatureOrderState;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -26,12 +21,8 @@ import net.minecraft.nbt.NbtUtils;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
-import net.minecraft.world.entity.monster.Enemy;
-import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -54,9 +45,6 @@ public final class DisguiseOrder implements OrderBehaviour {
 	private static final String BLOCK = "Block";
 	private static final String BLOCK_ID = "BlockId";
 	private static final String HIDDEN = "Hidden";
-	private static final String WAS_INVISIBLE = "WasInvisible";
-	private static final String WAS_NO_GRAVITY = "WasNoGravity";
-	private static final String WAS_SILENT = "WasSilent";
 	private static final int TRAVEL = 0;
 	private static final int HIDING = 1;
 
@@ -107,8 +95,11 @@ public final class DisguiseOrder implements OrderBehaviour {
 			}
 			return null;
 		}
-		holdHidden(order, creature);
-		if (creature.tickCount % TRIGGER_CHECK_INTERVAL == 0 && sprung(order, creature)) {
+		if (!CreatureDisguise.isHeld(creature)) {
+			// let out by someone else's hand (an add-on's release)
+			return OrderEndReason.CANCELLED;
+		}
+		if (creature.tickCount % TRIGGER_CHECK_INTERVAL == 0 && CreatureDisguise.foeNear(creature)) {
 			return OrderEndReason.TRIGGERED;
 		}
 		return null;
@@ -170,83 +161,19 @@ public final class DisguiseOrder implements OrderBehaviour {
 		order.release(ControlSlot.MOVE);
 		order.release(ControlSlot.LOOK);
 		order.release(ControlSlot.TARGET);
-		if (!data.getBoolean(HIDDEN)) {
-			data.putBoolean(HIDDEN, true);
-			data.putBoolean(WAS_INVISIBLE, creature.isInvisible() && !creature.hasEffect(MobEffects.INVISIBILITY));
-			data.putBoolean(WAS_NO_GRAVITY, creature.isNoGravity());
-			data.putBoolean(WAS_SILENT, creature.isSilent());
-		}
-		creature.getNavigation().stop();
-		creature.setTarget(null);
-		creature.setAggressive(false);
-		holdHidden(order, creature);
-		CreatureOrderState state = CreatureOrderState.existing(creature);
-		if (state != null) {
-			state.setDisguised(true);
-		}
-	}
-
-	private static void holdHidden(OrderContext order, Mob creature) {
-		Vec3 place = hidePosition(order, creature);
-		if (place != null) {
-			creature.setPos(place.x, place.y, place.z);
-		}
-		creature.setDeltaMovement(Vec3.ZERO);
-		creature.fallDistance = 0.0F;
-		creature.setInvisible(true);
-		creature.setNoGravity(true);
-		creature.setSilent(true);
-		creature.noPhysics = true;
-		MobAiPause.pause(creature, 2);
+		Entity entity = order.paramEntity();
+		BlockPos pos = order.param().shape() == OrderParam.Shape.POSITION ? blockOf(order) : null;
+		boolean held = entity != null ? CreatureDisguise.hold(creature, entity) : pos != null && CreatureDisguise.hold(creature, pos);
+		data.putBoolean(HIDDEN, held);
 	}
 
 	private static void emerge(OrderContext order, Mob creature) {
 		CompoundTag data = order.data();
-		if (!data.getBoolean(HIDDEN)) {
-			return;
-		}
-		data.putBoolean(HIDDEN, false);
-		creature.noPhysics = false;
-		creature.setInvisible(data.getBoolean(WAS_INVISIBLE) || creature.hasEffect(MobEffects.INVISIBILITY));
-		creature.setNoGravity(data.getBoolean(WAS_NO_GRAVITY));
-		creature.setSilent(data.getBoolean(WAS_SILENT));
-		Vec3 out = freeSpot(order, creature);
-		if (out != null) {
-			creature.setPos(out.x, out.y, out.z);
-		}
-		if (MobAiPause.remainingTicks(creature) <= 2) {
-			MobAiPause.end(creature);
-		}
-		CreatureOrderState state = CreatureOrderState.existing(creature);
-		if (state != null) {
-			state.setDisguised(false);
+		if (data.getBoolean(HIDDEN)) {
+			data.putBoolean(HIDDEN, false);
+			CreatureDisguise.release(creature);
 		}
 	}
-
-	private static boolean sprung(OrderContext order, Mob creature) {
-		AABB place = placeBox(order);
-		if (place == null) {
-			return false;
-		}
-		AABB zone = place.inflate(CreatureDisguise.TRIGGER_RANGE);
-		List<LivingEntity> near = creature.level().getEntitiesOfClass(LivingEntity.class, zone,
-				other -> other != creature && other.isAlive() && !other.isSpectator());
-		for (LivingEntity other : near) {
-			if (other instanceof Player player) {
-				if (!player.isCreative() && !CreatureBonds.relation(creature, player).isFriendly()) {
-					return true;
-				}
-			}
-			else if (other instanceof Mob mob) {
-				Relation relation = CreatureBonds.relation(creature, mob);
-				if (!relation.isFriendly() && (mob instanceof Enemy || relation == Relation.HOSTILE)) {
-					return true;
-				}
-			}
-		}
-		return false;
-	}
-
 	private static boolean placeLost(OrderContext order) {
 		if (order.param().shape() == OrderParam.Shape.ENTITY) {
 			Entity entity = order.paramEntity();
@@ -285,38 +212,5 @@ public final class DisguiseOrder implements OrderBehaviour {
 		}
 		BlockPos pos = order.param().shape() == OrderParam.Shape.POSITION ? blockOf(order) : null;
 		return pos != null ? new AABB(pos) : null;
-	}
-
-	// inside the block (its bottom centre), or where the entity stands
-	@Nullable
-	private static Vec3 hidePosition(OrderContext order, Mob creature) {
-		Entity entity = order.paramEntity();
-		if (entity != null) {
-			return entity.position();
-		}
-		BlockPos pos = order.param().shape() == OrderParam.Shape.POSITION ? blockOf(order) : null;
-		return pos != null ? Vec3.atBottomCenterOf(pos) : null;
-	}
-
-	// out on top of the block or beside it, or beside the entity, wherever the creature fits
-	@Nullable
-	private static Vec3 freeSpot(OrderContext order, Mob creature) {
-		Entity entity = order.paramEntity();
-		BlockPos base = entity != null ? entity.blockPosition() : blockOf(order);
-		if (base == null) {
-			return null;
-		}
-		BlockPos[] candidates = entity != null
-				? new BlockPos[] { base.north(), base.south(), base.east(), base.west(), base.above(), base }
-				: new BlockPos[] { base.above(), base.north(), base.south(), base.east(), base.west(),
-						base.north().east(), base.north().west(), base.south().east(), base.south().west() };
-		for (BlockPos candidate : candidates) {
-			Vec3 spot = Vec3.atBottomCenterOf(candidate);
-			AABB box = creature.getDimensions(creature.getPose()).makeBoundingBox(spot);
-			if (creature.level().noCollision(creature, box)) {
-				return spot;
-			}
-		}
-		return null;
 	}
 }

@@ -25,7 +25,9 @@ public enum OrderEndReason {
 	/** A disguise was sprung by a foe passing by. */
 	TRIGGERED,
 	/** A disguise's hiding place is gone. */
-	PLACE_LOST;
+	PLACE_LOST,
+	/** A Stand nullification met the creature, and its issuer's Stand kept the order up. */
+	NULLIFIED;
 
 	public String translationKey() {
 		return "jojo_ripples.order.end." + name().toLowerCase(Locale.ROOT);

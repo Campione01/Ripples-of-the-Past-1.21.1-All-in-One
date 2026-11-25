@@ -26,6 +26,7 @@ import net.minecraft.client.gui.components.ContainerObjectSelectionList;
 import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.narration.NarratableEntry;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.network.chat.Component;
@@ -128,8 +129,13 @@ final class GoldExperienceLifeformList extends PaperKit.PaperListBase<GoldExperi
             return row.id();
         }
 
+        // the owner's permanence: only a lifeform that still counts can be turned back
         private boolean revertible() {
-            return row.place().revertible() && !screen.isPending(row.id());
+            return row.place().revertible() && screen.liveCounts(row) && !screen.isPending(row.id());
+        }
+
+        private boolean permanent() {
+            return !screen.liveCounts(row) && !screen.isPending(row.id());
         }
 
         private boolean sameDimension() {
@@ -155,7 +161,7 @@ final class GoldExperienceLifeformList extends PaperKit.PaperListBase<GoldExperi
             boolean revertible = revertible();
             boolean pending = screen.isPending(row.id());
             int rowRight = left + width;
-            button.active = revertible;
+            button.active = revertible || permanent();
             button.setRectangle(width + 4, ROW_HEIGHT - 2, left - 2, top - 2);
             if (hovering && revertible) {
                 graphics.fill(left - 2, top - 2, rowRight + 2, top + ROW_HEIGHT - 4, PaperKit.HOVER);
@@ -274,6 +280,9 @@ final class GoldExperienceLifeformList extends PaperKit.PaperListBase<GoldExperi
             if (revertible()) {
                 lines.add(Component.translatable(TEXT + "tooltip.revert"));
             }
+            else if (permanent()) {
+                lines.add(Component.translatable(TEXT + "tooltip.permanent"));
+            }
             return lines;
         }
 
@@ -301,6 +310,9 @@ final class GoldExperienceLifeformList extends PaperKit.PaperListBase<GoldExperi
             public void onPress() {
                 if (revertible()) {
                     screen.requestRevert(row);
+                }
+                else if (permanent() && Screen.hasShiftDown()) {
+                    screen.requestForget(row);
                 }
             }
 

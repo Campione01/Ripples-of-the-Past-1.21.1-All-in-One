@@ -87,6 +87,13 @@ public final class NetworkPayloadValidation {
 		return size;
 	}
 
+	public static double requireFinite(double value, String description) {
+		if (!Double.isFinite(value)) {
+			throw new DecoderException("Non-finite " + description);
+		}
+		return value;
+	}
+
 	public static Vec3 requireFinite(Vec3 position, String description) {
 		if (!Double.isFinite(position.x) || !Double.isFinite(position.y)
 				|| !Double.isFinite(position.z)) {

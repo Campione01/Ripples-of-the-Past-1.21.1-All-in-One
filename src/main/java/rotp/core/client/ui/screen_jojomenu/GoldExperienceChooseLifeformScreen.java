@@ -8,6 +8,7 @@ import javax.annotation.Nullable;
 
 import org.lwjgl.glfw.GLFW;
 
+import rotp.core.api.creature.LifeformCaps;
 import rotp.core.client.ClientProxy;
 import rotp.core.client.input.InputHandler;
 import rotp.core.client.input.controlscheme.ClientKey;
@@ -154,7 +155,11 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
         int unlockWidth = Math.min(Math.max(48, font.width(unlockLabel) + 14), layout.inner() / 3);
         // only a creative player has it, as before; the search takes its room otherwise
         boolean unlockShown = creative();
-        int clearRight = unlockShown ? right - unlockWidth - GoldExperienceChooseLifeformLayout.GAP : right;
+        // the birth order its next lifeform is born with (創生後指令), between the search and Unlock all
+        boolean birthShown = BirthOrderSlot.shown();
+        int birthWidth = birthShown ? Math.min(Math.max(70, font.width(BirthOrderSlot.widest()) + 14), layout.inner() / 3) : 0;
+        int clearRight = (unlockShown ? right - unlockWidth - GoldExperienceChooseLifeformLayout.GAP : right)
+                - (birthShown ? birthWidth + GoldExperienceChooseLifeformLayout.GAP : 0);
         int fieldRight = clearRight - PaperKit.CONTROL_HEIGHT - GoldExperienceChooseLifeformLayout.GAP;
         // added in the order Tab goes through them: the search first
         searchBox = new PaperKit.Field(font, Component.translatable("jojo.ge_lifeform.search_field"));
@@ -176,6 +181,10 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
         unlockAllButton = addRenderableWidget(new PaperKit.Action(right - unlockWidth, y, unlockWidth, PaperKit.CONTROL_HEIGHT,
                 unlockLabel, this::unlockAll));
         unlockAllButton.visible = unlockShown;
+        if (birthShown) {
+            addRenderableWidget(new BirthOrderSlot(clearRight + GoldExperienceChooseLifeformLayout.GAP, y, birthWidth,
+                    PaperKit.CONTROL_HEIGHT));
+        }
     }
 
     private void addFilterRow() {
@@ -286,6 +295,14 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
     boolean isNew(String lifeformId) {
         GoldExperienceLifeformState state = playerState();
         return state != null && state.isNewUnseen(lifeformId);
+    }
+
+    /** Why the player's Stand cannot create this recorded kind yet (more Resolve, or Requiem), or null. */
+    @Nullable
+    LifeformCaps.Excess lockReason(String lifeformId) {
+        GoldExperienceLifeformState state = playerState();
+        return state != null && Minecraft.getInstance().level != null
+                ? state.lockReason(lifeformId, Minecraft.getInstance().level) : null;
     }
 
     @Override
@@ -560,6 +577,10 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
         String namespace = cell.choice.getId().withoutSubtype().getNamespace();
         if (!"minecraft".equals(namespace)) {
             lines.add(Component.literal(modName(cell.choice)));
+        }
+        LifeformCaps.Excess locked = lockReason(cell.id);
+        if (locked != null) {
+            lines.add(Component.translatable("jojo_ripples.lifeform.locked.tooltip", GoldExperienceLifeforms.capText(locked)));
         }
         lines.add(Component.translatable(TEXT + "hint"));
         return lines;

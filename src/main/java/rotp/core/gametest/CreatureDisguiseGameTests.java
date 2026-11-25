@@ -5,6 +5,7 @@ import java.util.List;
 
 import rotp.core.api.creature.CoreOrders;
 import rotp.core.api.creature.CreatureDisguise;
+import rotp.core.api.creature.CreatureHideEvent;
 import rotp.core.api.creature.CreatureOrderEvent;
 import rotp.core.api.creature.CreatureOrders;
 import rotp.core.api.creature.OrderEndReason;
@@ -19,6 +20,7 @@ import rotp.core.subsystems.creature.CreatureMark;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.ai.targeting.TargetingConditions;
 import net.minecraft.world.entity.animal.Cat;
@@ -195,6 +197,67 @@ public final class CreatureDisguiseGameTests {
 			CreatureMark hidden = wolf.getExistingDataOrNull(ModDataAttachmentTypes.CREATURE_MARK);
 			helper.assertTrue(hidden != null && hidden.disguised() && stone.equals(hidden.hidingBlock()),
 					"CREATURE: a hidden lifeform's creator is not told where it hides: " + hidden);
+			helper.succeed();
+		});
+	}
+
+	/**
+	 * The hold an add-on's own order uses (SCARY's "disguise as itself"): no size rule in the core, never a target, never
+	 * hurt, shown to its owner, kept through a save, let out beside its place.
+	 */
+	@GameTest(template = "empty", batch = BATCH, timeoutTicks = 40)
+	public static void aHeldCreatureOfAnySizeStaysHiddenThroughASaveAndComesOut(GameTestHelper helper) {
+		CreatureScene scene = CreatureScene.open(helper, 146);
+		CreatureScene.TestPlayer owner = scene.player("HoldOwner", scene.at(0, 0));
+		Spider spider = scene.mob(EntityType.SPIDER, scene.at(2, 2), false);
+		Husk husk = scene.mob(EntityType.HUSK, scene.at(-6, 6), false);
+		BlockPos stone = scene.blockAt(3, 2);
+		scene.block(stone, Blocks.STONE.defaultBlockState());
+		helper.assertTrue(!CreatureDisguise.fits(spider), "CREATURE premise: a spider fits the core's Disguise order");
+		helper.assertTrue(CreatureDisguise.hold(spider, stone) && CreatureDisguise.isHeld(spider) && CreatureDisguise.isDisguised(spider)
+				&& spider.isInvisible() && spider.position().distanceTo(Vec3.atBottomCenterOf(stone)) < 0.01D,
+				"CREATURE: a spider (medium) was not held hidden in the stone: " + spider.position());
+		helper.assertTrue(!spider.hurt(scene.mobAttack(husk), 4.0F), "CREATURE: a held spider was hurt");
+		helper.assertTrue(!TargetingConditions.forCombat().ignoreLineOfSight().test(husk, spider),
+				"CREATURE: a held spider may be picked as a target");
+		CreatureDisguise.HidingPlace place = CreatureDisguise.hidingPlace(spider);
+		helper.assertTrue(place != null && stone.equals(place.block()), "CREATURE: a held spider's hiding place is not its stone: " + place);
+		CompoundTag saved = new CompoundTag();
+		spider.saveWithoutId(saved);
+		Spider copy = EntityType.SPIDER.create(scene.level);
+		copy.load(saved);
+		helper.assertTrue(CreatureDisguise.isHeld(copy) && stone.equals(CreatureDisguise.hidingPlace(copy).block()),
+				"CREATURE: a held spider came back from a save not held");
+		copy.discard();
+		helper.runAfterDelay(5, () -> {
+			helper.assertTrue(CreatureDisguise.isHeld(spider) && MobAiPause.remainingTicks(spider) > 0,
+					"CREATURE: a held spider let go by itself, or thinks");
+			helper.assertTrue(CreatureDisguise.release(spider) && !CreatureDisguise.isHeld(spider) && !spider.isInvisible()
+					&& !spider.noPhysics && !spider.getBoundingBox().intersects(new AABB(stone)),
+					"CREATURE: a released spider did not come out beside its stone: " + spider.position());
+			helper.assertTrue(!CreatureDisguise.release(spider), "CREATURE: a spider not held was released again");
+			helper.succeed();
+		});
+	}
+
+	@GameTest(template = "empty", batch = BATCH, timeoutTicks = 60)
+	public static void aHeldCreatureComesOutWhenItsPlaceIsGone(GameTestHelper helper) {
+		CreatureScene scene = CreatureScene.open(helper, 147);
+		Spider spider = scene.mob(EntityType.SPIDER, scene.at(2, 2), false);
+		BlockPos stone = scene.blockAt(3, 2);
+		scene.block(stone, Blocks.STONE.defaultBlockState());
+		List<CreatureHideEvent.Reason> released = new ArrayList<>();
+		scene.listen(CreatureHideEvent.Released.class, event -> {
+			if (event.getCreature() == spider) {
+				released.add(event.getReason());
+			}
+		});
+		helper.assertTrue(CreatureDisguise.hold(spider, stone), "CREATURE premise: the spider was not held");
+		scene.level.setBlockAndUpdate(stone, Blocks.AIR.defaultBlockState());
+		helper.runAfterDelay(25, () -> {
+			helper.assertTrue(!CreatureDisguise.isHeld(spider) && !spider.isInvisible()
+					&& released.equals(List.of(CreatureHideEvent.Reason.PLACE_LOST)),
+					"CREATURE: a held spider stayed hidden in a broken block: " + released);
 			helper.succeed();
 		});
 	}

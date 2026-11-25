@@ -108,6 +108,37 @@ public final class StandSpecials {
 	public static final Special GE_LIFESHOT_SECONDS = decimal(GOLD_EXPERIENCE, "lifeshotSeconds", 5, 0.25, 60);
 	public static final Special GE_LIFESHOT_REACH = decimal(GOLD_EXPERIENCE, "lifeshotReach", 8, 1, 32);
 	public static final Special GE_HEAL_REGEN_SECONDS = decimal(GOLD_EXPERIENCE, "healRegenSeconds", 300, 1, 3600);
+	// the kinds Gold Experience can give life to: the small line at its first Resolve level, the full one at its last
+	// (api.creature.LifeformCaps)
+	public static final Special GE_LIFEFORM_SMALL_WIDTH = decimal(GOLD_EXPERIENCE, "lifeformSmallWidth", 1.0, 0.1, 16);
+	public static final Special GE_LIFEFORM_SMALL_HEIGHT = decimal(GOLD_EXPERIENCE, "lifeformSmallHeight", 1.5, 0.1, 16);
+	public static final Special GE_LIFEFORM_SMALL_HEALTH = decimal(GOLD_EXPERIENCE, "lifeformSmallHealth", 30, 1, 1024);
+	// a frog's kind hits for 10 (it eats slimes): the small line holds it
+	public static final Special GE_LIFEFORM_SMALL_ATTACK = decimal(GOLD_EXPERIENCE, "lifeformSmallAttack", 10, 0, 1024);
+	public static final Special GE_LIFEFORM_FULL_WIDTH = decimal(GOLD_EXPERIENCE, "lifeformFullWidth", 1.4, 0.1, 16);
+	public static final Special GE_LIFEFORM_FULL_HEIGHT = decimal(GOLD_EXPERIENCE, "lifeformFullHeight", 2.0, 0.1, 16);
+	// a horse's, a donkey's and a llama's kind has 53 (each one born rolls less): the medium line holds them
+	public static final Special GE_LIFEFORM_FULL_HEALTH = decimal(GOLD_EXPERIENCE, "lifeformFullHealth", 60, 1, 1024);
+	public static final Special GE_LIFEFORM_FULL_ATTACK = decimal(GOLD_EXPERIENCE, "lifeformFullAttack", 12, 0, 1024);
+	// its orders to its lifeforms (GoldExperienceOrders): the longest time of each in seconds, then their scales
+	public static final Special GE_ORDER_FOLLOW_SECONDS = decimal(GOLD_EXPERIENCE, "orderFollowSeconds", 600, 1, 36000);
+	public static final Special GE_ORDER_STAY_SECONDS = decimal(GOLD_EXPERIENCE, "orderStaySeconds", 300, 1, 36000);
+	public static final Special GE_ORDER_GO_TO_SECONDS = decimal(GOLD_EXPERIENCE, "orderGoToSeconds", 60, 1, 3600);
+	public static final Special GE_ORDER_ATTACK_SECONDS = decimal(GOLD_EXPERIENCE, "orderAttackSeconds", 30, 1, 3600);
+	public static final Special GE_ORDER_GUARD_SECONDS = decimal(GOLD_EXPERIENCE, "orderGuardSeconds", 180, 1, 36000);
+	public static final Special GE_ORDER_STANCE_SECONDS = decimal(GOLD_EXPERIENCE, "orderStanceSeconds", 600, 1, 36000);
+	public static final Special GE_ORDER_DISGUISE_SECONDS = decimal(GOLD_EXPERIENCE, "orderDisguiseSeconds", 120, 1, 36000);
+	public static final Special GE_ORDER_HOMING_SECONDS = decimal(GOLD_EXPERIENCE, "orderHomingSeconds", 60, 1, 3600);
+	public static final Special GE_ORDER_DELAYED_BIRTH_MAX_SECONDS = decimal(GOLD_EXPERIENCE, "orderDelayedBirthMaxSeconds", 10, 1, 600);
+	public static final Special GE_ORDER_TIMED_RETURN_MAX_SECONDS = decimal(GOLD_EXPERIENCE, "orderTimedReturnMaxSeconds", 120, 1, 3600);
+	public static final Special GE_ORDER_VENOM_SECONDS = decimal(GOLD_EXPERIENCE, "orderVenomSeconds", 120, 1, 3600);
+	public static final Special GE_ORDER_SCOUT_SECONDS = decimal(GOLD_EXPERIENCE, "orderScoutSeconds", 30, 1, 3600);
+	public static final Special GE_ORDER_RIDE_SECONDS = decimal(GOLD_EXPERIENCE, "orderRideSeconds", 300, 1, 36000);
+	public static final Special GE_ORDER_FRENZY_SECONDS = decimal(GOLD_EXPERIENCE, "orderFrenzySeconds", 10, 1, 600);
+	public static final Special GE_ORDER_STAND_ASSAULT_SECONDS = decimal(GOLD_EXPERIENCE, "orderStandAssaultSeconds", 30, 1, 3600);
+	public static final Special GE_ORDER_COOLDOWN_SCALE = decimal(GOLD_EXPERIENCE, "orderCooldownScale", 1, 0, 10);
+	public static final Special GE_ORDER_STAMINA_SCALE = decimal(GOLD_EXPERIENCE, "orderStaminaScale", 1, 0, 10);
+	public static final Special GE_ORDERS_PER_ISSUE = integer(GOLD_EXPERIENCE, "ordersPerIssue", 4, 1, 64);
 
 	private StandSpecials() {}
 

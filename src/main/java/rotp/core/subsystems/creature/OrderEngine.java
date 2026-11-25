@@ -2,16 +2,20 @@ package rotp.core.subsystems.creature;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 import javax.annotation.Nullable;
 
 import org.jetbrains.annotations.ApiStatus;
 
+import rotp.core.api.creature.BirthOrder;
 import rotp.core.api.creature.CommanderProfile;
+import rotp.core.api.creature.CoreOrders;
 import rotp.core.api.creature.CreatureBonds;
 import rotp.core.api.creature.CreatureOrderType;
 import rotp.core.api.creature.CreatureOrders;
@@ -19,8 +23,11 @@ import rotp.core.api.creature.OrderEndReason;
 import rotp.core.api.creature.OrderGroup;
 import rotp.core.api.creature.OrderLimits;
 import rotp.core.api.creature.OrderParam;
+import rotp.core.api.creature.OrderParamKind;
 import rotp.core.api.creature.OrderResult;
 import rotp.core.api.creature.OrderView;
+import rotp.core.api.creature.Stance;
+import rotp.core.network.s2c.TrBirthPresetPacket;
 import rotp.core.subsystems.mobcontrol.MobControlState;
 
 import net.minecraft.nbt.CompoundTag;
@@ -32,6 +39,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.network.PacketDistributor;
 
 /** The server side of {@link CreatureOrders}: the checks of an order, its start, its end. */
 @ApiStatus.Internal
@@ -110,7 +118,7 @@ public final class OrderEngine {
 			return CreatureOrders.REFUSED_NOT_OWNER;
 		}
 		OrderLimits limits = profile.limits(type.id(), issuer);
-		if (limits == null || limits.maxTicks() <= 0 && type.group() != OrderGroup.INSTANT) {
+		if (limits == null) {
 			return CreatureOrders.REFUSED_NOT_IN_PROFILE;
 		}
 		if (!type.timing().anyTime()) {
@@ -171,7 +179,7 @@ public final class OrderEngine {
 				}
 			}
 			case TICKS -> {
-				if (param.ticks() <= 0 || param.ticks() > limits.maxTicks()) {
+				if (param.ticks() <= 0 || !limits.isUnlimited() && param.ticks() > limits.maxTicks()) {
 					return CreatureOrders.REFUSED_BAD_PARAM;
 				}
 			}
@@ -182,7 +190,7 @@ public final class OrderEngine {
 
 	/**
 	 * Starts an order without the issue checks (a birth order, an automatic order, an add-on's own); for an INSTANT
-	 * order runs it once.
+	 * order runs it once. Ticks of 0 ({@link OrderLimits#UNLIMITED}) give it no time limit.
 	 */
 	@Nullable
 	public static OrderView begin(Mob creature, CreatureOrderType type, OrderParam param, UUID issuer,
@@ -202,7 +210,7 @@ public final class OrderEngine {
 			}
 			return null;
 		}
-		if (ticks <= 0) {
+		if (ticks < 0) {
 			return null;
 		}
 		// an add-on may begin an order from inside the creature's own goals: they are added after its tick
@@ -236,6 +244,66 @@ public final class OrderEngine {
 		if (state != null) {
 			state.stopAll(reason, order -> !(order.birth && order.group() == OrderGroup.MODIFIER));
 		}
+	}
+
+	/** Why these birth orders cannot be the player's under the profile (a reason), or null when they can. */
+	@Nullable
+	public static String birthRefusal(ServerPlayer player, ResourceLocation profileId, List<BirthOrder> orders) {
+		CommanderProfile profile = CreatureOrders.profile(profileId);
+		if (profile == null) {
+			return CreatureOrders.REFUSED_NOT_IN_PROFILE;
+		}
+		if (orders.size() > profile.birthOrderSlots()) {
+			return CreatureOrders.REFUSED_TOO_MANY;
+		}
+		Set<ResourceLocation> seen = new HashSet<>();
+		for (BirthOrder birth : orders) {
+			CreatureOrderType type = CreatureOrders.type(birth.orderId());
+			OrderLimits limits = profile.limits(birth.orderId(), player);
+			if (type == null || limits == null || !seen.add(birth.orderId())) {
+				return CreatureOrders.REFUSED_NOT_IN_PROFILE;
+			}
+			if (!type.timing().atBirth()) {
+				return CreatureOrders.REFUSED_NOT_AT_BIRTH;
+			}
+			OrderParam param = birth.param();
+			boolean fits = switch (param.shape()) {
+				// an entity order takes the origin of its source at birth (Homing)
+				case NONE -> type.param().accepts(param) || type.param() == OrderParamKind.ENTITY;
+				case TICKS -> type.param().accepts(param) && param.ticks() > 0
+						&& (limits.isUnlimited() || param.ticks() <= limits.maxTicks());
+				case MODE -> type.param().accepts(param) && (type != CoreOrders.STANCE.get() || isStance(param.mode()));
+				// a target or a place is found at birth, never picked before
+				case ENTITY, POSITION -> false;
+			};
+			if (!fits) {
+				return CreatureOrders.REFUSED_BAD_PARAM;
+			}
+		}
+		return null;
+	}
+
+	/** Keeps the player's birth orders under the profile and tells his client; the reason it would not, or null. */
+	@Nullable
+	public static String setBirthPreset(ServerPlayer player, ResourceLocation profileId, List<BirthOrder> orders) {
+		String refusal = birthRefusal(player, profileId, orders);
+		if (refusal != null) {
+			return refusal;
+		}
+		CommanderState.get(player).setPresets(profileId, orders);
+		sendBirthPreset(player, profileId);
+		return null;
+	}
+
+	public static void sendBirthPreset(ServerPlayer player, ResourceLocation profileId) {
+		if (player.connection != null) {
+			PacketDistributor.sendToPlayer(player, new TrBirthPresetPacket(profileId, CommanderState.get(player).presets(profileId)));
+		}
+	}
+
+	private static boolean isStance(@Nullable String mode) {
+		Stance stance = Stance.byId(mode);
+		return stance != null && stance != Stance.NATURAL;
 	}
 
 	public static List<OrderView> views(Mob creature) {

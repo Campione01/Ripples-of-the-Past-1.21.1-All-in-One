@@ -17,11 +17,13 @@ import rotp.core.init.ModDamageTypes;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.init.power.ModPlayerPowers;
+import rotp.core.init.power.ModStandAbilities;
 import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.entity.StandUserGuard;
+import rotp.core.powersystem.standpower.effect.UserStandEffects;
 import rotp.core.util.functions.JojoModUtil;
 import rotp.core.util.objects_java.DefaultedValue;
 import rotp.core.util.objects_java.Lerp;
@@ -725,10 +727,11 @@ public class ResolveCounter {
 
 		else if (dmgSource.getEntity() instanceof LivingEntity) {
 			LivingEntity attacker = (LivingEntity) dmgSource.getEntity();
-//			UserStandEffects.getEffectsTargetedBy(attacker, ModStandEffects.GE_CREATED_LIFEFORM.get()).findAny().ifPresent(geLifeform -> {
-//				StandPower geUserPower = geLifeform.getUserPower();
-//				addResolve(geUserPower, target, points * 1.25F);
-//			});
+			// 1.16: a Gold Experience lifeform's hit gives its creator Resolve for 1.25 times its damage
+			UserStandEffects.getEffectsTargetedBy(attacker, ModStandAbilities.EFFECT_GE_CREATED_LIFEFORM.get())
+					.filter(geLifeform -> !geLifeform.isStopped())
+					.findAny()
+					.ifPresent(geLifeform -> addResolve(geLifeform.getUserPower(), target, points * 1.25F));
 
 			StandPower attackerStand = StandPower.get(attacker);
 			if (attackerStand != null && attackerStand.isSummoned()) {

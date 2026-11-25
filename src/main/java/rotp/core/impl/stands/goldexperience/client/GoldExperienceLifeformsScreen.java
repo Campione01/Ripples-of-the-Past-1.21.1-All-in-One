@@ -182,6 +182,15 @@ public class GoldExperienceLifeformsScreen extends Screen implements IJojoMenuSc
         }
     }
 
+    // a permanent lifeform's row: Shift-click takes it off the panel
+    void requestForget(Row row) {
+        long now = Util.getMillis();
+        if (now - lastRevertAsked >= REVERT_SPACING_MILLIS && pending.add(row.id())) {
+            lastRevertAsked = now;
+            PacketDistributor.sendToServer(ClGELifeformRosterPacket.forget(row.id()));
+        }
+    }
+
     boolean isPending(UUID id) {
         return pending.contains(id);
     }
@@ -218,9 +227,11 @@ public class GoldExperienceLifeformsScreen extends Screen implements IJojoMenuSc
             case GONE -> Component.translatable(TEXT + "answer.gone");
             case NOT_HERE -> Component.translatable(TEXT + "answer.not_here");
             case REFUSED -> Component.translatable(TEXT + "answer.refused");
+            case PERMANENT -> Component.translatable(TEXT + "answer.permanent");
+            case FORGOTTEN -> Component.translatable(TEXT + "answer.forgotten", name);
             case NONE -> null;
         };
-        noticeColor = answer == Answer.REVERTED ? PaperKit.ON : PaperKit.ERROR;
+        noticeColor = answer == Answer.REVERTED || answer == Answer.FORGOTTEN ? PaperKit.ON : PaperKit.ERROR;
         noticeUntil = Util.getMillis() + NOTICE_MILLIS;
     }
 

@@ -3,14 +3,19 @@ package rotp.core.subsystems.creature;
 import org.jetbrains.annotations.ApiStatus;
 
 import rotp.core.api.creature.Bond;
+import rotp.core.api.creature.CommanderProfile;
 import rotp.core.api.creature.CreatureBonds;
 import rotp.core.api.creature.CreatureDisguise;
+import rotp.core.api.creature.CreatureOrders;
+import rotp.core.api.creature.OrderEndReason;
 import rotp.core.api.creature.OwnerCombatMemory;
+import rotp.core.api.stand.StandNullificationEvent;
 import rotp.core.core.JojoMod;
 import rotp.core.subsystems.mobcontrol.MobControlState;
 import rotp.core.subsystems.mobcontrol.MobControlTicks;
 
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
@@ -23,6 +28,7 @@ import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.entity.living.AnimalTameEvent;
 import net.neoforged.neoforge.event.entity.living.LivingChangeTargetEvent;
 import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.event.tick.EntityTickEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
@@ -41,6 +47,7 @@ public final class CreatureEvents {
 			return;
 		}
 		OrderEngine.tick(mob);
+		CreatureHiding.tick(mob);
 		MobControlState state = MobControlState.existing(mob);
 		if (state == null && (mob.tickCount + mob.getId()) % CreatureMarks.REFRESH_INTERVAL != 0) {
 			return;
@@ -127,6 +134,36 @@ public final class CreatureEvents {
 		}
 		if (canOwn(origin)) {
 			OwnerCombatMemory.markFight(origin.getUUID(), victim.getUUID(), now);
+		}
+	}
+
+	/**
+	 * A Stand nullification ends, on the creatures in its range, the orders their issuer's Stand keeps up (a profile that
+	 * pays with the Stand), the caster's own excepted (owner Q7, decision 2).
+	 */
+	@SubscribeEvent
+	public static void onStandNullified(StandNullificationEvent.Others event) {
+		for (Mob mob : event.getLevel().getEntitiesOfClass(Mob.class, event.getRegion())) {
+			CreatureOrderState orders = CreatureOrderState.existing(mob);
+			if (orders != null && !orders.isEmpty()) {
+				orders.stopAll(OrderEndReason.NULLIFIED,
+						order -> !event.isCaster(order.issuer()) && keptUpByStand(order));
+			}
+		}
+	}
+
+	private static boolean keptUpByStand(ActiveOrder order) {
+		CommanderProfile profile = CreatureOrders.profile(order.profile());
+		return profile != null && profile.stamina() == CommanderProfile.StaminaPayer.STAND;
+	}
+
+	// his client keeps a copy of his birth orders: every profile's, none included, so another world's do not linger
+	@SubscribeEvent
+	public static void onLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
+		if (event.getEntity() instanceof ServerPlayer player) {
+			for (CommanderProfile profile : CreatureOrders.profiles()) {
+				OrderEngine.sendBirthPreset(player, profile.id());
+			}
 		}
 	}
 

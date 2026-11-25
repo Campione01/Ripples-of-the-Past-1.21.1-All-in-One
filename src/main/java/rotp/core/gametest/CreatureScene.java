@@ -7,8 +7,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import javax.annotation.Nullable;
+
 import com.mojang.authlib.GameProfile;
 
+import rotp.core.api.creature.BirthOrder;
 import rotp.core.api.creature.CommanderProfile;
 import rotp.core.api.creature.CoreOrders;
 import rotp.core.api.creature.CreatureBonds;
@@ -21,6 +24,7 @@ import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.core.JojoMod;
 import rotp.core.core.JojoRegistries;
 import rotp.core.impl.stands.goldexperience.GECreatedLifeformEffect;
+import rotp.core.impl.stands.goldexperience.GETransformationEntity;
 import rotp.core.init.power.ModStandAbilities;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandInstance;
@@ -34,6 +38,8 @@ import net.minecraft.gametest.framework.GameTestInfo;
 import net.minecraft.gametest.framework.GameTestListener;
 import net.minecraft.gametest.framework.GameTestRunner;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -66,6 +72,8 @@ final class CreatureScene implements GameTestListener, AutoCloseable {
 	static final ResourceLocation LIMITED_PROFILE = JojoMod.resLoc("creature_test_limited");
 	static final String TEST_TAG = "jojo_ripples_creature_test";
 	static final String LIMITED_TAG = "jojo_ripples_creature_test_limited";
+	static final ResourceLocation UNLIMITED_PROFILE = JojoMod.resLoc("creature_test_unlimited");
+	static final String UNLIMITED_TAG = "jojo_ripples_creature_test_unlimited";
 	static final String COMMANDER_TAG = "jojo_ripples_creature_test_commander";
 	static final int ATTACK_COOLDOWN = 0;
 	static final int LIMITED_FOLLOW_COOLDOWN = 100;
@@ -158,6 +166,14 @@ final class CreatureScene implements GameTestListener, AutoCloseable {
 				.order(CoreOrders.FOLLOW.getId(), OrderLimits.of(600, LIMITED_FOLLOW_COOLDOWN, 0.0F))
 				.order(CoreOrders.STAY.getId(), OrderLimits.of(600, 0, LIMITED_STAY_STAMINA))
 				.build());
+		// the owner: 「恐龍指令一般無時間限制」
+		CreatureOrders.registerProfile(CommanderProfile.builder(UNLIMITED_PROFILE)
+				.issuer((player, creature) -> player.getTags().contains(COMMANDER_TAG)
+						&& creature.getTags().contains(UNLIMITED_TAG) && CreatureBonds.isBondedTo(creature, player.getUUID()))
+				.order(CoreOrders.STAY.getId(), OrderLimits.unlimited(0, 0.0F))
+				.order(CoreOrders.ATTACK.getId(), OrderLimits.unlimited(0, 0.0F))
+				.stamina(CommanderProfile.StaminaPayer.FREE)
+				.build());
 	}
 
 	/** A point of the scene's ground, in blocks from its centre. */
@@ -231,6 +247,25 @@ final class CreatureScene implements GameTestListener, AutoCloseable {
 		effect.withTarget(creature);
 		power.userStandEffects.addEffect(effect);
 		CreatureBonds.invalidate(creature);
+		return effect;
+	}
+
+	/**
+	 * A Gold Experience record of a creature just born the way it was made (the follow mode of its making, the birth
+	 * orders its creator picked): its user's effects tick once, which hands the record its creature and the orders.
+	 */
+	GECreatedLifeformEffect lifeformBorn(StandPower power, Mob creature, @Nullable Entity followed,
+			@Nullable GETransformationEntity.FollowTargetMode mode, List<BirthOrder> birthOrders) {
+		GECreatedLifeformEffect effect = ModStandAbilities.EFFECT_GE_CREATED_LIFEFORM.get().create(level);
+		effect.setSourceItem(new ItemStack(Items.STICK));
+		if (followed != null && mode != null) {
+			effect.setFollowTarget(followed.getUUID(), mode);
+		}
+		effect.setBirthOrders(birthOrders);
+		effect.withTarget(creature);
+		power.userStandEffects.addEffect(effect);
+		CreatureBonds.invalidate(creature);
+		power.userStandEffects.tick();
 		return effect;
 	}
 
@@ -346,6 +381,8 @@ final class CreatureScene implements GameTestListener, AutoCloseable {
 	 */
 	static final class TestPlayer extends FakePlayer {
 		boolean pvp = true;
+		/** What his action bar was told, oldest first. */
+		final List<Component> actionBar = new ArrayList<>();
 
 		TestPlayer(ServerLevel level, String name) {
 			super(level, new GameProfile(UUID.randomUUID(), name));
@@ -362,6 +399,19 @@ final class CreatureScene implements GameTestListener, AutoCloseable {
 		@Override
 		public boolean isInvulnerableTo(DamageSource source) {
 			return false;
+		}
+
+		@Override
+		public void displayClientMessage(Component message, boolean overlay) {
+			if (overlay) {
+				actionBar.add(message);
+			}
+		}
+
+		/** Whether the action bar was told this translation key last. */
+		boolean lastToldKey(String key) {
+			return !actionBar.isEmpty() && actionBar.get(actionBar.size() - 1).getContents() instanceof TranslatableContents told
+					&& told.getKey().equals(key);
 		}
 
 		@Override

@@ -11,7 +11,7 @@ import rotp.core.api.creature.OrderParam;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Mob;
 
-/** 召回: a Go to its issuer, with the profile's Go to numbers (a minute when the profile has none). */
+/** 召回: a Go to its issuer, with the profile's Go to numbers (a minute when the profile offers no Go to). */
 public final class RecallOrder implements OrderBehaviour {
 	static final int DEFAULT_TICKS = 60 * 20;
 
@@ -24,7 +24,8 @@ public final class RecallOrder implements OrderBehaviour {
 		}
 		CommanderProfile profile = CreatureOrders.profile(order.profile());
 		OrderLimits limits = profile != null ? profile.limits(CoreOrders.GO_TO.getId(), issuer) : null;
-		int ticks = limits != null && limits.maxTicks() > 0 ? limits.maxTicks() : DEFAULT_TICKS;
+		// a profile's Go to of no time limit gives one: it ends on arrival anyway
+		int ticks = limits != null ? limits.maxTicks() : DEFAULT_TICKS;
 		CreatureOrders.impose(creature, CoreOrders.GO_TO.get(),
 				OrderParam.position(issuer.level().dimension(), issuer.position()), order.issuer(), order.profile(), ticks,
 				false, order.isImplicit());

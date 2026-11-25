@@ -77,164 +77,177 @@ import net.neoforged.neoforge.network.connection.ConnectionType;
 public final class GoldExperienceLifeformRosterGameTests {
 	private static final String BATCH = "ge_lifeform_roster";
 	private static final short KEY = 25;
+	// records made 7 minutes ago need a world that old: a young test world is let run that long first
+	private static final int OLD_WORLD = GECreatedLifeformEffect.COUNTED_TICKS + 20;
+	private static final int OLD_WORLD_TIMEOUT = OLD_WORLD + GameTestWorldAge.SPARE_TICKS;
 
 	private GoldExperienceLifeformRosterGameTests() {}
 
-	@GameTest(template = "empty", batch = BATCH)
+	@GameTest(template = "empty", batch = BATCH, timeoutTicks = OLD_WORLD_TIMEOUT)
 	public static void goldExperienceLifeformStopsCountingTowardTheLimitAfterSevenMinutes(GameTestHelper helper) {
-		Scene scene = new Scene(helper);
-		try {
-			scene.open(true);
-			Pig pig = scene.pig(0.0D, 4.0D);
-			long now = scene.level.getGameTime();
-			for (int i = 0; i < GoldExperienceCreateLifeformAbility.MAX_CREATED_LIFEFORMS - 1; i++) {
-				scene.lifeform(pig);
+		GameTestWorldAge.whenOlderThan(helper, OLD_WORLD, () -> {
+			Scene scene = new Scene(helper);
+			try {
+				scene.open(true);
+				Pig pig = scene.pig(0.0D, 4.0D);
+				long now = scene.level.getGameTime();
+				for (int i = 0; i < GoldExperienceCreateLifeformAbility.MAX_CREATED_LIFEFORMS - 1; i++) {
+					scene.lifeform(pig);
+				}
+				GECreatedLifeformEffect old = scene.lifeformCreatedAt(pig, now - GECreatedLifeformEffect.COUNTED_TICKS - 1);
+				helper.assertTrue(old.getCreatedGameTime() == now - GECreatedLifeformEffect.COUNTED_TICKS - 1,
+						"GE-LIFE premise: the record made from saved data lost its creation time");
+				helper.assertTrue(GoldExperienceCreateLifeformAbility.countedLifeforms(scene.power) == 15
+						&& GoldExperienceCreateLifeformAbility.canCreateMoreLifeforms(scene.power),
+						"GE-LIFE: a lifeform 7 minutes and a tick old still takes one of the 16 places ("
+								+ GoldExperienceCreateLifeformAbility.countedLifeforms(scene.power) + " counted)");
+
+				scene.power.userStandEffects.removeEffect(old);
+				scene.lifeformCreatedAt(pig, now - GECreatedLifeformEffect.COUNTED_TICKS + 1);
+				helper.assertTrue(GoldExperienceCreateLifeformAbility.countedLifeforms(scene.power) == 16
+						&& !GoldExperienceCreateLifeformAbility.canCreateMoreLifeforms(scene.power),
+						"GE-LIFE: a lifeform a tick short of 7 minutes must still count; 16 of them leave no place");
+
+				GECreatedLifeformEffect fresh = scene.lifeform(pig);
+				helper.assertTrue(fresh.getCreatedGameTime() == now,
+						"GE-LIFE: a new record must take the game time it was made at, got " + fresh.getCreatedGameTime());
+				CompoundTag saved = fresh.toNBT();
+				EntityCustomEffect reloaded = EntityCustomEffect.fromNBT(saved, scene.level);
+				helper.assertTrue(reloaded instanceof GECreatedLifeformEffect copy && copy.getCreatedGameTime() == now,
+						"GE-LIFE: the creation time does not survive a save and a reload");
 			}
-			GECreatedLifeformEffect old = scene.lifeformCreatedAt(pig, now - GECreatedLifeformEffect.COUNTED_TICKS - 1);
-			helper.assertTrue(old.getCreatedGameTime() == now - GECreatedLifeformEffect.COUNTED_TICKS - 1,
-					"GE-LIFE premise: the record made from saved data lost its creation time");
-			helper.assertTrue(GoldExperienceCreateLifeformAbility.countedLifeforms(scene.power) == 15
-					&& GoldExperienceCreateLifeformAbility.canCreateMoreLifeforms(scene.power),
-					"GE-LIFE: a lifeform 7 minutes and a tick old still takes one of the 16 places ("
-							+ GoldExperienceCreateLifeformAbility.countedLifeforms(scene.power) + " counted)");
-
-			scene.power.userStandEffects.removeEffect(old);
-			scene.lifeformCreatedAt(pig, now - GECreatedLifeformEffect.COUNTED_TICKS + 1);
-			helper.assertTrue(GoldExperienceCreateLifeformAbility.countedLifeforms(scene.power) == 16
-					&& !GoldExperienceCreateLifeformAbility.canCreateMoreLifeforms(scene.power),
-					"GE-LIFE: a lifeform a tick short of 7 minutes must still count; 16 of them leave no place");
-
-			GECreatedLifeformEffect fresh = scene.lifeform(pig);
-			helper.assertTrue(fresh.getCreatedGameTime() == now,
-					"GE-LIFE: a new record must take the game time it was made at, got " + fresh.getCreatedGameTime());
-			CompoundTag saved = fresh.toNBT();
-			EntityCustomEffect reloaded = EntityCustomEffect.fromNBT(saved, scene.level);
-			helper.assertTrue(reloaded instanceof GECreatedLifeformEffect copy && copy.getCreatedGameTime() == now,
-					"GE-LIFE: the creation time does not survive a save and a reload");
-		}
-		finally {
-			scene.close();
-		}
-		helper.succeed();
+			finally {
+				scene.close();
+			}
+			helper.succeed();
+		});
 	}
 
-	@GameTest(template = "empty", batch = BATCH)
+	@GameTest(template = "empty", batch = BATCH, timeoutTicks = OLD_WORLD_TIMEOUT)
 	public static void goldExperienceLifeformPastSevenMinutesIsFreeOfTheDistanceLeash(GameTestHelper helper) {
-		Scene scene = new Scene(helper);
-		ServerLevel level = helper.getLevel();
-		ChunkPos far = null;
-		try {
-			scene.open(true);
-			double away = GoldExperienceRevertLifeformAbility.MAX_LIFEFORM_DISTANCE + 72.0D;
-			far = new ChunkPos(BlockPos.containing(scene.origin.add(0.0D, 0.0D, away)));
-			level.setChunkForced(far.x, far.z, true);
-			level.getChunk(far.x, far.z);
-			Pig counted = scene.pig(0.0D, away);
-			Pig free = scene.pig(2.0D, away);
-			GECreatedLifeformEffect countedRecord = scene.lifeform(counted);
-			GECreatedLifeformEffect freeRecord = scene.lifeformCreatedAt(free, level.getGameTime() - GECreatedLifeformEffect.COUNTED_TICKS - 1);
-			// a chunk forced in this tick lists its creatures by UUID only after the next ticket update: the record is
-			// handed its creature, as the creation press hands it
-			freeRecord.withTarget(free);
-			for (int tick = 0; tick < 5; tick++) {
-				scene.tick();
+		GameTestWorldAge.whenOlderThan(helper, OLD_WORLD, () -> {
+			Scene scene = new Scene(helper);
+			ServerLevel level = helper.getLevel();
+			ChunkPos far = null;
+			try {
+				scene.open(true);
+				double away = GoldExperienceRevertLifeformAbility.MAX_LIFEFORM_DISTANCE + 72.0D;
+				far = new ChunkPos(BlockPos.containing(scene.origin.add(0.0D, 0.0D, away)));
+				level.setChunkForced(far.x, far.z, true);
+				level.getChunk(far.x, far.z);
+				Pig counted = scene.pig(0.0D, away);
+				Pig free = scene.pig(2.0D, away);
+				GECreatedLifeformEffect countedRecord = scene.lifeform(counted);
+				GECreatedLifeformEffect freeRecord = scene.lifeformCreatedAt(free, level.getGameTime() - GECreatedLifeformEffect.COUNTED_TICKS - 1);
+				// a chunk forced in this tick lists its creatures by UUID only after the next ticket update: the record is
+				// handed its creature, as the creation press hands it
+				freeRecord.withTarget(free);
+				for (int tick = 0; tick < 5; tick++) {
+					scene.tick();
+				}
+				helper.assertTrue(countedRecord.isStopped(),
+						"GE-LIFE: a lifeform that still counts must turn back more than 128 blocks from its user, as in 1.16");
+				helper.assertTrue(!freeRecord.isStopped() && free.isAlive(),
+						"GE-LIFE: a lifeform past 7 minutes turned back by distance; it must go on existing wherever its user goes");
+				Row row = scene.row(free.getUUID());
+				helper.assertTrue(row.place() == Place.HERE && !row.counts() && row.entityId() == free.getId(),
+						"GE-LIFE: a far lifeform past 7 minutes must be in the menu, located and not counted, got " + row);
+				// the owner's permanence (R773): past its counting time it is reality and the menu no longer turns it back
+				helper.assertTrue(GoldExperienceLifeformRoster.revert(scene.user, free.getUUID()) == Answer.PERMANENT
+						&& !freeRecord.isStopped() && free.isAlive(),
+						"GE-LIFE: the menu turned back a lifeform past 7 minutes; it is permanent and only leaves the panel");
 			}
-			helper.assertTrue(countedRecord.isStopped(),
-					"GE-LIFE: a lifeform that still counts must turn back more than 128 blocks from its user, as in 1.16");
-			helper.assertTrue(!freeRecord.isStopped() && free.isAlive(),
-					"GE-LIFE: a lifeform past 7 minutes turned back by distance; it must go on existing wherever its user goes");
-			Row row = scene.row(free.getUUID());
-			helper.assertTrue(row.place() == Place.HERE && !row.counts() && row.entityId() == free.getId(),
-					"GE-LIFE: a far lifeform past 7 minutes must be in the menu, revertible and not counted, got " + row);
-			helper.assertTrue(GoldExperienceLifeformRoster.revert(scene.user, free.getUUID()) == Answer.REVERTED && freeRecord.isStopped(),
-					"GE-LIFE: the menu must still revert a lifeform past 7 minutes, however far it is in its user's dimension");
-		}
-		finally {
-			if (far != null) {
-				// what the pigs turned back into lies out there
-				Vec3 there = scene.origin.add(0.0D, 0.0D, GoldExperienceRevertLifeformAbility.MAX_LIFEFORM_DISTANCE + 72.0D);
-				level.getEntitiesOfClass(Entity.class, new AABB(there, there).inflate(8.0D), entity -> !(entity instanceof FakePlayer))
-						.forEach(Entity::discard);
-				level.setChunkForced(far.x, far.z, false);
+			finally {
+				if (far != null) {
+					// what the pigs turned back into lies out there
+					Vec3 there = scene.origin.add(0.0D, 0.0D, GoldExperienceRevertLifeformAbility.MAX_LIFEFORM_DISTANCE + 72.0D);
+					level.getEntitiesOfClass(Entity.class, new AABB(there, there).inflate(8.0D), entity -> !(entity instanceof FakePlayer))
+							.forEach(Entity::discard);
+					level.setChunkForced(far.x, far.z, false);
+				}
+				scene.close();
 			}
-			scene.close();
-		}
-		helper.succeed();
+			helper.succeed();
+		});
 	}
 
 	// the coordinator's last point of 2026-11-10: past 7 minutes a lifeform is free of its creator, his stamina included
-	@GameTest(template = "empty", batch = BATCH)
+	@GameTest(template = "empty", batch = BATCH, timeoutTicks = OLD_WORLD_TIMEOUT)
 	public static void goldExperienceLifeformPastSevenMinutesCostsItsCreatorNoStamina(GameTestHelper helper) {
-		Scene none = new Scene(helper);
-		Scene free = new Scene(helper);
-		Scene counting = new Scene(helper);
-		try {
-			none.open(false);
-			free.openAt(none.origin.add(6.0D, 0.0D, 0.0D), false);
-			counting.openAt(none.origin.add(12.0D, 0.0D, 0.0D), false);
-			Pig freePig = free.pig(0.0D, 4.0D);
-			Pig countingPig = counting.pig(0.0D, 4.0D);
-			GECreatedLifeformEffect freeRecord = free.lifeformCreatedAt(freePig,
-					free.level.getGameTime() - GECreatedLifeformEffect.COUNTED_TICKS - 1);
-			freeRecord.withTarget(freePig);
-			GECreatedLifeformEffect countingRecord = counting.lifeform(countingPig);
-			float start = none.power.getMaxStamina() / 2.0F;
-			for (Scene scene : List.of(none, free, counting)) {
-				scene.power.setStamina(start);
+		GameTestWorldAge.whenOlderThan(helper, OLD_WORLD, () -> {
+			Scene none = new Scene(helper);
+			Scene free = new Scene(helper);
+			Scene counting = new Scene(helper);
+			try {
+				none.open(false);
+				free.openAt(none.origin.add(6.0D, 0.0D, 0.0D), false);
+				counting.openAt(none.origin.add(12.0D, 0.0D, 0.0D), false);
+				Pig freePig = free.pig(0.0D, 4.0D);
+				Pig countingPig = counting.pig(0.0D, 4.0D);
+				GECreatedLifeformEffect freeRecord = free.lifeformCreatedAt(freePig,
+						free.level.getGameTime() - GECreatedLifeformEffect.COUNTED_TICKS - 1);
+				freeRecord.withTarget(freePig);
+				GECreatedLifeformEffect countingRecord = counting.lifeform(countingPig);
+				float start = none.power.getMaxStamina() / 2.0F;
+				for (Scene scene : List.of(none, free, counting)) {
+					scene.power.setStamina(start);
+				}
+				helper.assertTrue(none.power.usesStamina() && !none.power.isStaminaInfinite()
+						&& free.power.getStamina() == start && counting.power.getStamina() == start,
+						"GE-LIFE premise: the three users do not start with the same finite stamina");
+				// three users alike but for their lifeform: none, one past 7 minutes, one that counts. What a user's stamina
+				// is below the one without a lifeform is what his lifeform took; a tick's cost is paid on the next tick
+				for (int tick = 0; tick < 3; tick++) {
+					none.tick();
+					free.tick();
+					counting.tick();
+				}
+				float perTick = GoldExperienceCreateLifeformAbility.getStaminaCostTicking(counting.power, countingPig);
+				float tookCounting = none.power.getStamina() - counting.power.getStamina();
+				float tookFree = none.power.getStamina() - free.power.getStamina();
+				helper.assertTrue(!countingRecord.isStopped() && Math.abs(tookCounting - 2.0F * perTick) < perTick * 0.25F,
+						"GE-LIFE: a lifeform that still counts must cost its creator stamina every tick, as in 1.16 (took "
+								+ tookCounting + ", " + perTick + " a tick)");
+				helper.assertTrue(!freeRecord.isStopped() && Math.abs(tookFree) < perTick * 0.25F,
+						"GE-LIFE: a lifeform past 7 minutes still drains its creator's stamina (took " + tookFree + ")");
 			}
-			helper.assertTrue(none.power.usesStamina() && !none.power.isStaminaInfinite()
-					&& free.power.getStamina() == start && counting.power.getStamina() == start,
-					"GE-LIFE premise: the three users do not start with the same finite stamina");
-			// three users alike but for their lifeform: none, one past 7 minutes, one that counts. What a user's stamina
-			// is below the one without a lifeform is what his lifeform took; a tick's cost is paid on the next tick
-			for (int tick = 0; tick < 3; tick++) {
-				none.tick();
-				free.tick();
-				counting.tick();
+			finally {
+				counting.close();
+				free.close();
+				none.close();
 			}
-			float perTick = GoldExperienceCreateLifeformAbility.getStaminaCostTicking(counting.power, countingPig);
-			float tookCounting = none.power.getStamina() - counting.power.getStamina();
-			float tookFree = none.power.getStamina() - free.power.getStamina();
-			helper.assertTrue(!countingRecord.isStopped() && Math.abs(tookCounting - 2.0F * perTick) < perTick * 0.25F,
-					"GE-LIFE: a lifeform that still counts must cost its creator stamina every tick, as in 1.16 (took "
-							+ tookCounting + ", " + perTick + " a tick)");
-			helper.assertTrue(!freeRecord.isStopped() && Math.abs(tookFree) < perTick * 0.25F,
-					"GE-LIFE: a lifeform past 7 minutes still drains its creator's stamina (took " + tookFree + ")");
-		}
-		finally {
-			counting.close();
-			free.close();
-			none.close();
-		}
-		helper.succeed();
+			helper.succeed();
+		});
 	}
 
-	@GameTest(template = "empty", batch = BATCH)
+	@GameTest(template = "empty", batch = BATCH, timeoutTicks = OLD_WORLD_TIMEOUT)
 	public static void goldExperienceLifeformPastSevenMinutesOutlastsItsCreatorsStamina(GameTestHelper helper) {
-		Scene scene = new Scene(helper);
-		try {
-			scene.open(false);
-			Pig countingPig = scene.pig(0.0D, 4.0D);
-			Pig freePig = scene.pig(2.0D, 4.0D);
-			GECreatedLifeformEffect countingRecord = scene.lifeform(countingPig);
-			GECreatedLifeformEffect freeRecord = scene.lifeformCreatedAt(freePig,
-					scene.level.getGameTime() - GECreatedLifeformEffect.COUNTED_TICKS - 1);
-			freeRecord.withTarget(freePig);
-			scene.tick();
-			helper.assertTrue(!countingRecord.isStopped() && !freeRecord.isStopped(),
-					"GE-LIFE premise: the two lifeforms did not last a tick with stamina to spare");
-			// his stamina runs out: only the lifeforms' own ticks, so no regeneration comes between
-			scene.power.setStamina(0.0F);
-			scene.power.userStandEffects.tick();
-			helper.assertTrue(countingRecord.isStopped(),
-					"GE-LIFE: a lifeform that still counts must turn back when its creator's stamina runs out, as in 1.16");
-			helper.assertTrue(!freeRecord.isStopped() && freePig.isAlive(),
-					"GE-LIFE: a lifeform past 7 minutes turned back when its creator's stamina ran out; it must go on existing");
-		}
-		finally {
-			scene.close();
-		}
-		helper.succeed();
+		GameTestWorldAge.whenOlderThan(helper, OLD_WORLD, () -> {
+			Scene scene = new Scene(helper);
+			try {
+				scene.open(false);
+				Pig countingPig = scene.pig(0.0D, 4.0D);
+				Pig freePig = scene.pig(2.0D, 4.0D);
+				GECreatedLifeformEffect countingRecord = scene.lifeform(countingPig);
+				GECreatedLifeformEffect freeRecord = scene.lifeformCreatedAt(freePig,
+						scene.level.getGameTime() - GECreatedLifeformEffect.COUNTED_TICKS - 1);
+				freeRecord.withTarget(freePig);
+				scene.tick();
+				helper.assertTrue(!countingRecord.isStopped() && !freeRecord.isStopped(),
+						"GE-LIFE premise: the two lifeforms did not last a tick with stamina to spare");
+				// his stamina runs out: only the lifeforms' own ticks, so no regeneration comes between
+				scene.power.setStamina(0.0F);
+				scene.power.userStandEffects.tick();
+				helper.assertTrue(countingRecord.isStopped(),
+						"GE-LIFE: a lifeform that still counts must turn back when its creator's stamina runs out, as in 1.16");
+				helper.assertTrue(!freeRecord.isStopped() && freePig.isAlive(),
+						"GE-LIFE: a lifeform past 7 minutes turned back when its creator's stamina ran out; it must go on existing");
+			}
+			finally {
+				scene.close();
+			}
+			helper.succeed();
+		});
 	}
 
 	/*
@@ -242,60 +255,66 @@ public final class GoldExperienceLifeformRosterGameTests {
 	 * 1.16 one that still counts turns back when he dies, leaves a published server, or his Stand changes (lost,
 	 * swapped, lent by a Temp Disc or given back, all through StandPower.setStandInstance); one past 7 minutes stays.
 	 */
-	@GameTest(template = "empty", batch = BATCH)
+	@GameTest(template = "empty", batch = BATCH, timeoutTicks = OLD_WORLD_TIMEOUT)
 	public static void goldExperienceLifeformPastSevenMinutesOutlivesItsCreatorsDeath(GameTestHelper helper) {
-		Scene scene = new Scene(helper);
-		try {
-			Pair lifeforms = Pair.make(scene);
-			// what the death event does with its user's Stand effects (EventHandler, LivingDeathEvent)
-			scene.power.userStandEffects.onStandUserDeath(scene.user);
-			helper.assertTrue(lifeforms.counting.isStopped() && scene.power.userStandEffects.getById(lifeforms.counting.getId()) == null,
-					"GE-LIFE: a lifeform that still counts must turn back when its creator dies, as in 1.16");
-			helper.assertTrue(lifeforms.staysWith(scene),
-					"GE-LIFE: a lifeform past 7 minutes turned back when its creator died; it must go on existing");
-		}
-		finally {
-			scene.close();
-		}
-		helper.succeed();
+		GameTestWorldAge.whenOlderThan(helper, OLD_WORLD, () -> {
+			Scene scene = new Scene(helper);
+			try {
+				Pair lifeforms = Pair.make(scene);
+				// what the death event does with its user's Stand effects (EventHandler, LivingDeathEvent)
+				scene.power.userStandEffects.onStandUserDeath(scene.user);
+				helper.assertTrue(lifeforms.counting.isStopped() && scene.power.userStandEffects.getById(lifeforms.counting.getId()) == null,
+						"GE-LIFE: a lifeform that still counts must turn back when its creator dies, as in 1.16");
+				helper.assertTrue(lifeforms.staysWith(scene),
+						"GE-LIFE: a lifeform past 7 minutes turned back when its creator died; it must go on existing");
+			}
+			finally {
+				scene.close();
+			}
+			helper.succeed();
+		});
 	}
 
-	@GameTest(template = "empty", batch = BATCH)
+	@GameTest(template = "empty", batch = BATCH, timeoutTicks = OLD_WORLD_TIMEOUT)
 	public static void goldExperienceLifeformPastSevenMinutesStaysWhenItsCreatorLogsOut(GameTestHelper helper) {
-		Scene scene = new Scene(helper);
-		try {
-			Pair lifeforms = Pair.make(scene);
-			// what a logout from a published server does (UserStandEffects.onStandUserLogout); single player keeps all
-			scene.power.userStandEffects.removeLogoutEffects(true);
-			helper.assertTrue(lifeforms.counting.isStopped() && scene.power.userStandEffects.getById(lifeforms.counting.getId()) == null,
-					"GE-LIFE: a lifeform that still counts must turn back when its creator leaves a published server, as in 1.16");
-			helper.assertTrue(lifeforms.staysWith(scene),
-					"GE-LIFE: a lifeform past 7 minutes turned back when its creator logged out; it must go on existing");
-		}
-		finally {
-			scene.close();
-		}
-		helper.succeed();
+		GameTestWorldAge.whenOlderThan(helper, OLD_WORLD, () -> {
+			Scene scene = new Scene(helper);
+			try {
+				Pair lifeforms = Pair.make(scene);
+				// what a logout from a published server does (UserStandEffects.onStandUserLogout); single player keeps all
+				scene.power.userStandEffects.removeLogoutEffects(true);
+				helper.assertTrue(lifeforms.counting.isStopped() && scene.power.userStandEffects.getById(lifeforms.counting.getId()) == null,
+						"GE-LIFE: a lifeform that still counts must turn back when its creator leaves a published server, as in 1.16");
+				helper.assertTrue(lifeforms.staysWith(scene),
+						"GE-LIFE: a lifeform past 7 minutes turned back when its creator logged out; it must go on existing");
+			}
+			finally {
+				scene.close();
+			}
+			helper.succeed();
+		});
 	}
 
-	@GameTest(template = "empty", batch = BATCH)
+	@GameTest(template = "empty", batch = BATCH, timeoutTicks = OLD_WORLD_TIMEOUT)
 	public static void goldExperienceLifeformPastSevenMinutesStaysWhenItsCreatorsStandChanges(GameTestHelper helper) {
-		Scene scene = new Scene(helper);
-		try {
-			Pair lifeforms = Pair.make(scene);
-			StandType other = JojoRegistries.DEFAULT_STANDS_REG.get(JojoMod.resLoc("star_platinum"));
-			helper.assertTrue(other != null, "GE-LIFE premise: missing Star Platinum");
-			scene.power.setStand(other);
-			helper.assertTrue(scene.power.getPowerType() == other, "GE-LIFE premise: the Stand did not change");
-			helper.assertTrue(lifeforms.counting.isStopped() && scene.power.userStandEffects.getById(lifeforms.counting.getId()) == null,
-					"GE-LIFE: a lifeform that still counts must turn back when its creator's Stand changes, as in 1.16");
-			helper.assertTrue(lifeforms.staysWith(scene),
-					"GE-LIFE: a lifeform past 7 minutes turned back when its creator's Stand changed; it must go on existing");
-		}
-		finally {
-			scene.close();
-		}
-		helper.succeed();
+		GameTestWorldAge.whenOlderThan(helper, OLD_WORLD, () -> {
+			Scene scene = new Scene(helper);
+			try {
+				Pair lifeforms = Pair.make(scene);
+				StandType other = JojoRegistries.DEFAULT_STANDS_REG.get(JojoMod.resLoc("star_platinum"));
+				helper.assertTrue(other != null, "GE-LIFE premise: missing Star Platinum");
+				scene.power.setStand(other);
+				helper.assertTrue(scene.power.getPowerType() == other, "GE-LIFE premise: the Stand did not change");
+				helper.assertTrue(lifeforms.counting.isStopped() && scene.power.userStandEffects.getById(lifeforms.counting.getId()) == null,
+						"GE-LIFE: a lifeform that still counts must turn back when its creator's Stand changes, as in 1.16");
+				helper.assertTrue(lifeforms.staysWith(scene),
+						"GE-LIFE: a lifeform past 7 minutes turned back when its creator's Stand changed; it must go on existing");
+			}
+			finally {
+				scene.close();
+			}
+			helper.succeed();
+		});
 	}
 
 	// one lifeform that still counts and one past 7 minutes, made by the same user

@@ -1,26 +1,34 @@
 package rotp.core.subsystems.creature;
 
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 import org.jetbrains.annotations.ApiStatus;
 
+import rotp.core.api.creature.BirthOrder;
 import rotp.core.init.ModDataAttachmentTypes;
 
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.player.Player;
 import net.neoforged.neoforge.common.util.INBTSerializable;
 
 /**
  * A player's side of creature orders (attachment {@code jojo_ripples:creature_commander}, saved, kept through death):
- * the game time until which each order cools down for him.
+ * the game time until which each order cools down for him, and the birth orders he picked for each profile.
  */
 @ApiStatus.Internal
 public final class CommanderState implements INBTSerializable<CompoundTag> {
 	private static final int FORMAT = 1;
+	/** More than any profile's birth slots; what a save holds beyond it is dropped. */
+	public static final int MAX_PRESET = 4;
 	private final Map<ResourceLocation, Long> cooldowns = new HashMap<>();
+	private final Map<ResourceLocation, List<BirthOrder>> presets = new HashMap<>();
 
 	public static CommanderState get(Player player) {
 		return player.getData(ModDataAttachmentTypes.CREATURE_COMMANDER);
@@ -41,6 +49,24 @@ public final class CommanderState implements INBTSerializable<CompoundTag> {
 		cooldowns.clear();
 	}
 
+	/** The birth orders he picked for this profile, none when he picked none. */
+	public List<BirthOrder> presets(ResourceLocation profile) {
+		return presets.getOrDefault(profile, List.of());
+	}
+
+	public void setPresets(ResourceLocation profile, List<BirthOrder> orders) {
+		if (orders.isEmpty()) {
+			presets.remove(profile);
+		}
+		else {
+			presets.put(profile, List.copyOf(orders.subList(0, Math.min(orders.size(), MAX_PRESET))));
+		}
+	}
+
+	public Map<ResourceLocation, List<BirthOrder>> allPresets() {
+		return Map.copyOf(presets);
+	}
+
 	@Override
 	public CompoundTag serializeNBT(HolderLookup.Provider provider) {
 		CompoundTag tag = new CompoundTag();
@@ -48,6 +74,13 @@ public final class CommanderState implements INBTSerializable<CompoundTag> {
 		CompoundTag saved = new CompoundTag();
 		cooldowns.forEach((id, until) -> saved.putLong(id.toString(), until));
 		tag.put("Cooldowns", saved);
+		CompoundTag savedPresets = new CompoundTag();
+		presets.forEach((profile, orders) -> {
+			ListTag list = new ListTag();
+			orders.forEach(order -> list.add(order.save()));
+			savedPresets.put(profile.toString(), list);
+		});
+		tag.put("Presets", savedPresets);
 		return tag;
 	}
 
@@ -60,6 +93,23 @@ public final class CommanderState implements INBTSerializable<CompoundTag> {
 			if (id != null) {
 				cooldowns.put(id, saved.getLong(key));
 			}
+		}
+		presets.clear();
+		CompoundTag savedPresets = tag.getCompound("Presets");
+		for (String key : savedPresets.getAllKeys()) {
+			ResourceLocation profile = ResourceLocation.tryParse(key);
+			if (profile == null) {
+				continue;
+			}
+			List<BirthOrder> orders = new ArrayList<>();
+			ListTag list = savedPresets.getList(key, Tag.TAG_COMPOUND);
+			for (int i = 0; i < list.size() && orders.size() < MAX_PRESET; i++) {
+				BirthOrder order = BirthOrder.load(list.getCompound(i));
+				if (order != null) {
+					orders.add(order);
+				}
+			}
+			setPresets(profile, orders);
 		}
 	}
 }

@@ -1,7 +1,6 @@
 package rotp.core.impl.stands.goldexperience;
 
 import java.util.ArrayList;
-import java.util.EnumSet;
 import java.util.List;
 import java.util.UUID;
 
@@ -40,7 +39,6 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.Pose;
-import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.Container;
 import net.minecraft.world.Containers;
@@ -137,6 +135,14 @@ public class GETransformationEntity extends Entity implements IEntityWithComplex
         return duration;
     }
 
+    /** A Delayed birth (延時誕生): the object stays itself this many ticks before it starts to turn. */
+    public GETransformationEntity withDormantTicks(int ticks) {
+        if (ticks > 0) {
+            tickCount = -ticks;
+        }
+        return this;
+    }
+
     public boolean isTurningBack() {
         return turningBack || entityData.get(DATA_TURNING_BACK);
     }
@@ -163,7 +169,8 @@ public class GETransformationEntity extends Entity implements IEntityWithComplex
     }
 
     public float getTfProgressTime(float partialTick) {
-        float time = Math.min(tickCount + partialTick, duration);
+        // a Delayed birth's object waits as itself first (tickCount starts below 0)
+        float time = Mth.clamp(tickCount + partialTick, 0.0F, duration);
         return isTurningBack() ? duration - time : time;
     }
 
@@ -440,29 +447,13 @@ public class GETransformationEntity extends Entity implements IEntityWithComplex
         copyStatus(this, target);
 
         if (level().addFreshEntity(target)) {
-            if (target instanceof Mob mob) {
-                applyFollowTargetOnSpawn(mob);
-            }
+            // its record takes the creature now, and with it its bond and the orders it is born with
+            GECreatedLifeformEffect.creatureBorn(this, target);
             targetSpawned = true;
             discard();
             return target;
         }
         return null;
-    }
-
-    private void applyFollowTargetOnSpawn(Mob mob) {
-        if (!(level() instanceof ServerLevel serverLevel) || followTarget == null || followTargetMode == null) {
-            return;
-        }
-        if (followTargetMode == FollowTargetMode.AGGRO_TRACK) {
-            mob.targetSelector.addGoal(0, new SpecificTargetGoal(mob, followTarget));
-        }
-        else if (followTargetMode == FollowTargetMode.AGGRO_FORGETFUL) {
-            Entity target = serverLevel.getEntity(followTarget);
-            if (target instanceof LivingEntity livingTarget) {
-                mob.setTarget(livingTarget);
-            }
-        }
     }
 
     public void turnBackIntoSource(@Nullable LivingEntity owner) {
@@ -970,63 +961,6 @@ public class GETransformationEntity extends Entity implements IEntityWithComplex
         restoreOwnerId = nbt.hasUUID("GERestoreOwner") ? nbt.getUUID("GERestoreOwner") : null;
         if (nbt.contains("GETargetEntity", Tag.TAG_COMPOUND)) {
             transformationTarget = EntityType.create(nbt.getCompound("GETargetEntity"), level()).orElse(null);
-        }
-    }
-
-    private static final class SpecificTargetGoal extends Goal {
-        private final Mob mob;
-        private final UUID targetUuid;
-        @Nullable private LivingEntity targetEntity;
-
-        private SpecificTargetGoal(Mob mob, UUID targetUuid) {
-            this.mob = mob;
-            this.targetUuid = targetUuid;
-            setFlags(EnumSet.of(Goal.Flag.TARGET));
-        }
-
-        @Nullable
-        private LivingEntity getTargetEntity() {
-            if (targetEntity != null) {
-                if (targetEntity.isAlive()) {
-                    return targetEntity;
-                }
-                targetEntity = null;
-            }
-            if (mob.level() instanceof ServerLevel serverLevel) {
-                Entity entity = serverLevel.getEntity(targetUuid);
-                if (entity instanceof LivingEntity livingTarget) {
-                    targetEntity = livingTarget;
-                }
-            }
-            return targetEntity;
-        }
-
-        @Override
-        public boolean canUse() {
-            LivingEntity target = getTargetEntity();
-            return target != null && target.isAlive();
-        }
-
-        @Override
-        public boolean canContinueToUse() {
-            LivingEntity target = getTargetEntity();
-            return target != null && target.isAlive();
-        }
-
-        @Override
-        public void start() {
-            LivingEntity target = getTargetEntity();
-            if (target != null) {
-                mob.setTarget(target);
-            }
-        }
-
-        @Override
-        public void tick() {
-            LivingEntity target = getTargetEntity();
-            if (target != null && mob.getTarget() != target) {
-                mob.setTarget(target);
-            }
         }
     }
 }

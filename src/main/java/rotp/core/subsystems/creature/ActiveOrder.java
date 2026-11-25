@@ -142,6 +142,16 @@ public final class ActiveOrder implements OrderContext {
 		return data;
 	}
 
+	/** No time limit: its total is {@link rotp.core.api.creature.OrderLimits#UNLIMITED}. */
+	public boolean isUnlimited() {
+		return total == 0;
+	}
+
+	/** Time left to it, or no limit. */
+	boolean isAlive() {
+		return isUnlimited() || left > 0;
+	}
+
 	public long sequence() {
 		return sequence;
 	}

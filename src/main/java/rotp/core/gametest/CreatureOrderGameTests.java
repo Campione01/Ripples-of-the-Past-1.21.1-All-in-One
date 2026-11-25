@@ -12,6 +12,7 @@ import rotp.core.api.creature.OrderEndReason;
 import rotp.core.api.creature.OrderParam;
 import rotp.core.api.creature.OrderResult;
 import rotp.core.api.creature.OrderView;
+import rotp.core.api.stand.StandNullificationEvent;
 import rotp.core.core.JojoMod;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.powersystem.standpower.StandPower;
@@ -253,6 +254,91 @@ public final class CreatureOrderGameTests {
 				CreatureOrders.REFUSED_STAMINA, "an order its issuer has no stamina for");
 		helper.succeed();
 	}
+
+	/** Owner Q7 and decision 2: a nullification ends what another user's Stand keeps up in its range, never the caster's. */
+	@GameTest(template = "empty", batch = BATCH)
+	public static void aNullificationEndsTheOrdersAStandKeepsUpButNotTheCastersOwn(GameTestHelper helper) {
+		CreatureScene scene = CreatureScene.open(helper, 144);
+		CreatureScene.TestPlayer owner = scene.player("NullOwner", scene.at(0, -3));
+		CreatureScene.TestPlayer caster = scene.player("NullCaster", scene.at(0, 0));
+		Wolf kept = limitedWolf(scene, owner, scene.at(1, 1));
+		Wolf castersOwn = limitedWolf(scene, caster, scene.at(1, -1));
+		Wolf far = limitedWolf(scene, owner, scene.at(10, 10));
+		Wolf free = scene.tamed(EntityType.WOLF, owner, scene.at(-1, 1), false);
+		List<OrderEndReason> keptEnds = new ArrayList<>();
+		scene.listen(CreatureOrderEvent.Stopped.class, event -> {
+			if (event.getCreature() == kept) {
+				keptEnds.add(event.getReason());
+			}
+		});
+		for (Wolf wolf : List.of(kept, far)) {
+			helper.assertTrue(CreatureOrders.impose(wolf, CoreOrders.STAY.get(), OrderParam.NONE, owner.getUUID(),
+					CreatureScene.LIMITED_PROFILE, 600, false, false) != null, "CREATURE premise: a Stay did not begin");
+		}
+		helper.assertTrue(CreatureOrders.impose(castersOwn, CoreOrders.STAY.get(), OrderParam.NONE, caster.getUUID(),
+				CreatureScene.LIMITED_PROFILE, 600, false, false) != null, "CREATURE premise: the caster's Stay did not begin");
+		scene.imposed(free, CoreOrders.STAY.get(), OrderParam.NONE, owner, 600);
+		StandNullificationEvent.post(caster, caster.position(), 4.0D, JojoMod.resLoc("creature_test_nullification"));
+		helper.assertTrue(CreatureOrders.active(kept).isEmpty() && keptEnds.equals(List.of(OrderEndReason.NULLIFIED)),
+				"CREATURE: a nullification left an order its issuer's Stand keeps up: " + CreatureOrders.active(kept) + " " + keptEnds);
+		helper.assertTrue(ids(castersOwn).equals(List.of(CoreOrders.STAY.getId())),
+				"CREATURE: a nullification ended its caster's own order: " + ids(castersOwn));
+		helper.assertTrue(ids(far).equals(List.of(CoreOrders.STAY.getId())),
+				"CREATURE: a nullification ended an order out of its range: " + ids(far));
+		helper.assertTrue(ids(free).equals(List.of(CoreOrders.STAY.getId())),
+				"CREATURE: a nullification ended an order no Stand keeps up: " + ids(free));
+		helper.succeed();
+	}
+
+	/** The owner: 「恐龍指令一般無時間限制」: a profile's order of time 0 (OrderLimits.UNLIMITED) lasts until it ends otherwise. */
+	@GameTest(template = "empty", batch = BATCH, timeoutTicks = 100)
+	public static void anUnlimitedOrderLastsUntilItIsEndedOtherwise(GameTestHelper helper) {
+		CreatureScene scene = CreatureScene.open(helper, 145);
+		CreatureScene.TestPlayer owner = scene.player("UnlimitedOwner", scene.at(0, 0));
+		Wolf wolf = scene.tamed(EntityType.WOLF, owner, scene.at(1, 1), false);
+		wolf.removeTag(CreatureScene.TEST_TAG);
+		wolf.addTag(CreatureScene.UNLIMITED_TAG);
+		Pig pig = scene.mob(EntityType.PIG, scene.at(4, 1), false);
+		List<OrderEndReason> ends = new ArrayList<>();
+		scene.listen(CreatureOrderEvent.Stopped.class, event -> {
+			if (event.getCreature() == wolf) {
+				ends.add(event.getReason());
+			}
+		});
+		helper.assertTrue(CreatureOrders.issue(owner, wolf, CoreOrders.STAY.get(), OrderParam.NONE).isOrdered()
+				&& CreatureOrders.issue(owner, wolf, CoreOrders.ATTACK.get(), OrderParam.entity(pig)).isOrdered(),
+				"CREATURE: a profile's unlimited Stay or Attack was refused");
+		helper.assertTrue(CreatureOrders.active(wolf).size() == 2 && CreatureOrders.active(wolf).stream().allMatch(OrderView::isUnlimited),
+				"CREATURE: the orders of time 0 did not begin unlimited: " + CreatureOrders.active(wolf));
+		helper.runAfterDelay(60, () -> {
+			helper.assertTrue(CreatureOrders.active(wolf).size() == 2 && ends.isEmpty(),
+					"CREATURE: unlimited orders ended on their own: " + CreatureOrders.active(wolf) + " " + ends);
+			CompoundTag saved = new CompoundTag();
+			wolf.saveWithoutId(saved);
+			Wolf copy = EntityType.WOLF.create(scene.level);
+			copy.load(saved);
+			helper.assertTrue(CreatureOrders.active(copy).size() == 2 && CreatureOrders.active(copy).stream().allMatch(OrderView::isUnlimited),
+					"CREATURE: unlimited orders did not come back from a save: " + CreatureOrders.active(copy));
+			copy.discard();
+			pig.kill();
+		});
+		helper.runAfterDelay(64, () -> {
+			helper.assertTrue(ends.equals(List.of(OrderEndReason.TARGET_LOST)),
+					"CREATURE: an unlimited Attack did not end with its target: " + ends);
+			helper.assertTrue(CreatureOrders.cancel(owner, wolf, CoreOrders.STAY.getId())
+					&& ends.equals(List.of(OrderEndReason.TARGET_LOST, OrderEndReason.CANCELLED)) && CreatureOrders.active(wolf).isEmpty(),
+					"CREATURE: an unlimited Stay was not cancelled: " + ends);
+			helper.succeed();
+		});
+	}
+
+	private static Wolf limitedWolf(CreatureScene scene, CreatureScene.TestPlayer owner, Vec3 pos) {
+		Wolf wolf = scene.tamed(EntityType.WOLF, owner, pos, false);
+		wolf.removeTag(CreatureScene.TEST_TAG);
+		wolf.addTag(CreatureScene.LIMITED_TAG);
+		return wolf;
+	}
+
 	@GameTest(template = "empty", batch = GameTestBatches.TIME_STOP)
 	public static void stoppedTimeSpendsNoneOfAnOrdersTime(GameTestHelper helper) {
 		CreatureScene scene = CreatureScene.open(helper, 133);

@@ -1,11 +1,14 @@
 package rotp.core.impl.stands.goldexperience;
 
 import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.creature.BirthOrder;
+import rotp.core.api.creature.LifeformCaps;
 import rotp.core.client.ClientProxy;
 import rotp.core.impl.stands._entitybase.StandEntityPunchAbility;
 import rotp.core.client.input.ClientsideAim;
@@ -43,13 +46,16 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.UUIDUtil;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.BlockTags;
+import net.minecraft.tags.TagKey;
 import net.minecraft.world.Container;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
@@ -89,6 +95,8 @@ public class GoldExperienceCreateLifeformAbility extends GoldExperienceChosenLif
     private static final double SOURCE_BLOCK_TARGET_RANGE = 10.0D;
     private static final ResourceLocation ENCH_TABLE_ID = ResourceLocation.fromNamespaceAndPath("minecraft", "enchanting_table");
     static final String CREATE_LIFEFORM_ABILITY_NAME = "create_lifeform";
+    /** Items it never gives life to, whatever they are made of: the Saint's Corpse parts of the D4C add-on. */
+    public static final TagKey<Item> NEVER_GIVEN_LIFE = TagKey.create(Registries.ITEM, JojoMod.resLoc("never_given_life"));
 
     public GoldExperienceCreateLifeformAbility(AbilityType<?> abilityType, AbilityId abilityId) {
         super(abilityType, abilityId);
@@ -108,6 +116,10 @@ public class GoldExperienceCreateLifeformAbility extends GoldExperienceChosenLif
 
         if (!canCreateMoreLifeforms(standPower)) {
             return ConditionCheck.createNegative("ge_too_many_mobs");
+        }
+        ConditionCheck caps = capsCondition(user, null);
+        if (!caps.isPositive()) {
+            return caps;
         }
 
         ItemTracker markedItem = GoldExperienceMarkItemAbility.getTargetedMarkedItem(standPower, user);
@@ -197,6 +209,11 @@ public class GoldExperienceCreateLifeformAbility extends GoldExperienceChosenLif
             ConditionCheck.sendActionFailedMessage(this, ConditionCheck.createNegative("choose_lifeform"), user);
             return;
         }
+        ConditionCheck caps = capsCondition(user, selectedLifeformInput);
+        if (!caps.isPositive()) {
+            ConditionCheck.sendActionFailedMessage(this, caps, user);
+            return;
+        }
 
         Entity createdEntity = createLifeformEntity(level, user, selectedLifeform.get());
         if (createdEntity == null) {
@@ -218,6 +235,8 @@ public class GoldExperienceCreateLifeformAbility extends GoldExperienceChosenLif
 
         placeTransformationEntity(transformation, createdEntity, source, performer, user);
         transformation.withTransformationTarget(createdEntity).withDuration(ticks);
+        List<BirthOrder> birthOrders = GoldExperienceBirthOrders.presetOf(user);
+        transformation.withDormantTicks(GoldExperienceBirthOrders.delayTicks(birthOrders, standPower));
         source.applyToTransformation(transformation);
         applyFollowTarget(transformation, followTarget, user);
         if (!source.consume(level, user)) {
@@ -235,6 +254,7 @@ public class GoldExperienceCreateLifeformAbility extends GoldExperienceChosenLif
         GECreatedLifeformEffect createdLifeform = ModStandAbilities.EFFECT_GE_CREATED_LIFEFORM.get().create(level);
         source.applyToEffect(createdLifeform);
         createdLifeform.setFollowTarget(transformation.getFollowTarget(), transformation.getFollowTargetMode());
+        createdLifeform.setBirthOrders(birthOrders);
         createdLifeform.withTarget(transformation);
         standPower.userStandEffects.addEffect(createdLifeform);
         enterMrPresidentRoomOnCreation(serverLevel, user, standPower, transformation, createdEntity, source);
@@ -268,7 +288,7 @@ public class GoldExperienceCreateLifeformAbility extends GoldExperienceChosenLif
     }
 
     public static boolean canGiveLifeTo(ItemStack item) {
-        return !isItemLivingMatter(item) || isFishBucketItem(item.getItem());
+        return !item.is(NEVER_GIVEN_LIFE) && (!isItemLivingMatter(item) || isFishBucketItem(item.getItem()));
     }
 
     public static boolean canCreateMoreLifeforms(StandPower standPower) {
@@ -282,6 +302,22 @@ public class GoldExperienceCreateLifeformAbility extends GoldExperienceChosenLif
         return (int) standPower.userStandEffects.getEffectsOfType(ModStandAbilities.EFFECT_GE_CREATED_LIFEFORM.get())
                 .filter(lifeform -> !lifeform.isStopped() && lifeform.countsTowardLimit(gameTime))
                 .count();
+    }
+
+    /**
+     * Refuses a selected kind the user's Stand cannot create yet (LifeformCaps), naming the cap it is over: the server
+     * works it out, a client reads what the server last sent.
+     */
+    static ConditionCheck capsCondition(LivingEntity user, @Nullable String requestedLifeformId) {
+        Level level = user.level();
+        Optional<EntitySubtype<?>> selected = selectedLifeformSubtype(level, user, requestedLifeformId);
+        LifeformCaps.Excess excess = selected
+                .map(subtype -> GoldExperienceLifeformState.get(user).lockReason(subtype.getId().toString(), level))
+                .orElse(null);
+        return excess != null
+                ? ConditionCheck.createNegative(Component.translatable(
+                        "jojo.message.action_condition.ge_lifeform_needs_requiem", GoldExperienceLifeforms.capText(excess)))
+                : ConditionCheck.POSITIVE;
     }
 
     public static boolean hasSelectedLifeform(LivingEntity user) {
@@ -594,9 +630,9 @@ public class GoldExperienceCreateLifeformAbility extends GoldExperienceChosenLif
     }
 
     // 1.16 checkTarget asks isItemLivingMatter of a dropped item, without canGiveLifeTo's fish bucket exception
-    private static boolean isDroppedItemSource(ItemEntity itemEntity) {
+    public static boolean isDroppedItemSource(ItemEntity itemEntity) {
         ItemStack item = itemEntity.getItem();
-        return !item.isEmpty() && !isItemLivingMatter(item);
+        return !item.isEmpty() && !isItemLivingMatter(item) && !item.is(NEVER_GIVEN_LIFE);
     }
 
     // 1.16 has no server-side pick of its own. The target is the one its client sends: the vanilla pick, or the
