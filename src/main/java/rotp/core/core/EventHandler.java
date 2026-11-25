@@ -390,7 +390,8 @@ public class EventHandler {
 							return;
 						}
 						if (!UserStandEffects.isTargetedBy(attackerLiving, ModStandAbilities.EFFECT_GE_CREATED_LIFEFORM.get())) {
-							boolean dealtDamage = attackerLiving.hurt(dmgSource, event.getAmount());
+							boolean dealtDamage = LifeformReflection.reflect(creator, target, attackerLiving, dmgSource,
+									event.getAmount());
 							event.setCanceled(true);
 							// his own or a friend's hit turned back earns him nothing (no farming)
 							if (dealtDamage && !friendly && creator != null) {

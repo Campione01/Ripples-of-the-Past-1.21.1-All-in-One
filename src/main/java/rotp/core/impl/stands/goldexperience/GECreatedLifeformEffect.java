@@ -10,7 +10,9 @@ import java.util.concurrent.ConcurrentHashMap;
 import javax.annotation.Nullable;
 
 import rotp.core.api.creature.BirthOrder;
+import rotp.core.api.creature.LifeformTier;
 import rotp.core.api.simulation.EntitySimulations;
+import rotp.core.core.JojoMod;
 import rotp.core.customobjects.ObjectEntity;
 import rotp.core.entityattachment.custom_effect.EntityCustomEffectType;
 import rotp.core.powersystem.standpower.effect.StandEffectInstance;
@@ -35,6 +37,9 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.ai.attributes.AttributeInstance;
+import net.minecraft.world.entity.ai.attributes.AttributeModifier;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
@@ -45,10 +50,11 @@ import net.minecraft.world.phys.Vec3;
  * unloaded chunks and other dimensions, and the record ends when it dies, is reverted or no longer exists.
  */
 public class GECreatedLifeformEffect extends StandEffectInstance {
-    private static final double MAX_LIFEFORM_DISTANCE = 128.0;
     // the owner: a lifeform that has lived 7 minutes no longer takes one of its creator's 16 places
     public static final int COUNTED_TICKS = 7 * 60 * 20;
     static final String BORN_TAG = "jojo_ripples:ge_lifeform_born";
+    /** The modifier of its maximum health its creator's tier gives a lifeform at birth (LifeformTier#birthHealthFactor). */
+    public static final ResourceLocation BIRTH_HEALTH = JojoMod.resLoc("lifeform_birth_health");
     private static final int RELOCATE_INTERVAL = 20;
     private static final Map<UUID, GECreatedLifeformEffect> BY_CREATURE = new ConcurrentHashMap<>();
     @Nullable private UUID indexedId;
@@ -393,8 +399,9 @@ public class GECreatedLifeformEffect extends StandEffectInstance {
                 remove();
                 return;
             }
+            double leash = LifeformTier.of(userPower).leash();
             if (target != null && tied && target.level() == getStandUser().level()
-                    && target.distanceToSqr(getStandUser()) > MAX_LIFEFORM_DISTANCE * MAX_LIFEFORM_DISTANCE) {
+                    && target.distanceToSqr(getStandUser()) > leash * leash) {
                 remove();
                 return;
             }
@@ -425,8 +432,20 @@ public class GECreatedLifeformEffect extends StandEffectInstance {
         }
         bornOrdersGiven = true;
         if (countsTowardLimit(level.getGameTime())) {
+            giveBirthHealth(creature, LifeformTier.of(getUserPower()).birthHealthFactor());
             GoldExperienceBirthOrders.give(creature, user, getUserPower(), followTarget, followTargetMode, birthOrders);
         }
+    }
+
+    // a stronger life than its kind's (Requiem's tier), for good: the creature keeps it past its counting time
+    private static void giveBirthHealth(Mob creature, float factor) {
+        AttributeInstance maxHealth = creature.getAttribute(Attributes.MAX_HEALTH);
+        if (factor == 1.0F || maxHealth == null || maxHealth.hasModifier(BIRTH_HEALTH)) {
+            return;
+        }
+        maxHealth.addPermanentModifier(new AttributeModifier(BIRTH_HEALTH, factor - 1.0F,
+                AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL));
+        creature.setHealth(creature.getMaxHealth());
     }
 
     private void applyProductEffects(@Nullable Entity target) {

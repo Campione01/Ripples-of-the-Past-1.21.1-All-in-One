@@ -9,6 +9,7 @@ import javax.annotation.Nullable;
 
 import rotp.core.api.creature.BirthOrder;
 import rotp.core.api.creature.LifeformCaps;
+import rotp.core.api.creature.LifeformTier;
 import rotp.core.client.ClientProxy;
 import rotp.core.impl.stands._entitybase.StandEntityPunchAbility;
 import rotp.core.client.input.ClientsideAim;
@@ -292,7 +293,12 @@ public class GoldExperienceCreateLifeformAbility extends GoldExperienceChosenLif
     }
 
     public static boolean canCreateMoreLifeforms(StandPower standPower) {
-        return countedLifeforms(standPower) < MAX_CREATED_LIFEFORMS;
+        return countedLifeforms(standPower) < maxCounted(standPower);
+    }
+
+    /** How many of the user's lifeforms may count at once: his Stand's tier (Gold Experience's 16). */
+    public static int maxCounted(@Nullable StandPower standPower) {
+        return LifeformTier.of(standPower).maxCounted();
     }
 
     /** The user's lifeforms that take one of the 16 places: the ones younger than GECreatedLifeformEffect#COUNTED_TICKS. */
@@ -887,6 +893,7 @@ public class GoldExperienceCreateLifeformAbility extends GoldExperienceChosenLif
         if (GoldExperienceLifeforms.isNativeLifeform(targetEntity, user.level(), user)) {
             value *= 0.5D;
         }
+        value *= LifeformTier.of(standPower).creationTimeFactor();
         return Math.max((int) value, 1);
     }
 
@@ -899,9 +906,9 @@ public class GoldExperienceCreateLifeformAbility extends GoldExperienceChosenLif
             if (entityStrength > 0.0) {
                 entityMultiplier *= Mth.clamp((float) entityStrength, 2.0F, 6.0F) * 0.45F + 0.3F;
             }
-            return STAMINA_COST_TICK * entityMultiplier;
+            return STAMINA_COST_TICK * entityMultiplier * LifeformTier.of(standPower).tieStaminaFactor();
         }
-        return STAMINA_COST_TICK;
+        return STAMINA_COST_TICK * LifeformTier.of(standPower).tieStaminaFactor();
     }
 
     public static float getVolume(Entity entity) {

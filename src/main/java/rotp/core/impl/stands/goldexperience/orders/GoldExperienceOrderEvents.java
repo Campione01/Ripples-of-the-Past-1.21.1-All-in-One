@@ -1,6 +1,7 @@
 package rotp.core.impl.stands.goldexperience.orders;
 
 import rotp.core.api.creature.CreatureOrders;
+import rotp.core.api.creature.LifeformTier;
 import rotp.core.api.creature.OrderEndReason;
 import rotp.core.core.JojoMod;
 import rotp.core.impl.stands.goldexperience.GoldExperienceOrders;
@@ -24,7 +25,11 @@ public final class GoldExperienceOrderEvents {
     public static void onVenomousHit(LivingDamageEvent.Post event) {
         if (event.getNewDamage() > 0.0F && event.getSource().getDirectEntity() instanceof Mob creature
                 && !creature.level().isClientSide() && CreatureOrders.has(creature, GoldExperienceOrders.VENOM.getId())) {
-            event.getEntity().addEffect(new MobEffectInstance(MobEffects.POISON, LifeformModifiers.Venom.POISON_TICKS, 0), creature);
+            // its creator's tier: Requiem's venom is stronger and lasts longer
+            LifeformTier tier = LifeformTier.ofLifeform(creature);
+            event.getEntity().addEffect(new MobEffectInstance(MobEffects.POISON,
+                    Math.max(1, Math.round(LifeformModifiers.Venom.POISON_TICKS * tier.effectTimeFactor())), tier.effectBoost()),
+                    creature);
         }
     }
 

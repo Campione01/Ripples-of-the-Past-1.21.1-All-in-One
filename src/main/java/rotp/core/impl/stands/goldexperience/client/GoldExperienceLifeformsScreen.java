@@ -355,10 +355,11 @@ public class GoldExperienceLifeformsScreen extends Screen implements IJojoMenuSc
         PaperKit.text(graphics, font, name, x + (windowWidth - font.width(name)) / 2, y + 7, PaperKit.INK);
         if (windowHeight >= TALL_HEADER_FROM && rows != null && !rows.isEmpty()) {
             long counted = rows.stream().filter(this::liveCounts).count();
-            String summary = PaperKit.oneLine(font, Component.translatable(TEXT + "counted", counted,
-                    GoldExperienceCreateLifeformAbility.MAX_CREATED_LIFEFORMS).getString(), windowWidth - 24);
+            int max = GoldExperienceCreateLifeformAbility.maxCounted(JojoMenuTabs.getPowerForMenu(PowerClass.STAND));
+            String summary = PaperKit.oneLine(font, Component.translatable(TEXT + "counted", counted, max).getString(),
+                    windowWidth - 24);
             PaperKit.text(graphics, font, Component.literal(summary), x + (windowWidth - font.width(summary)) / 2, y + 18,
-                    counted >= GoldExperienceCreateLifeformAbility.MAX_CREATED_LIFEFORMS ? PaperKit.PENDING : PaperKit.INK_SOFT);
+                    counted >= max ? PaperKit.PENDING : PaperKit.INK_SOFT);
         }
         int lineY = y + headerHeight() - 2;
         graphics.fill(x + 8, lineY, x + windowWidth - 8, lineY + 1, PaperKit.LINE_SOFT);
