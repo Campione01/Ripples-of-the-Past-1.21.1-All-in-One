@@ -38,6 +38,7 @@ import rotp.core.network.s2c.SimpleTagSyncPacket.TypeTags;
 import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.type.StandType;
 import com.mojang.authlib.GameProfile;
+import com.mojang.datafixers.util.Either;
 
 import io.netty.buffer.Unpooled;
 import io.netty.channel.embedded.EmbeddedChannel;
@@ -332,6 +333,43 @@ public final class SimpleTagDatapackGameTests {
 		Set<ResourceLocation> atStart = SimpleTagFixtures.atServerStart(tag.getTagName());
 		helper.assertTrue(atStart.equals(expected) && tag.values().equals(expected),
 				what + ": at the server start " + atStart + ", now " + tag.values());
+	}
+
+	/** Owner decision 5c: the core's The World never comes from the Arrow, even when a data pack lists it. */
+	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
+	public static void theWorldStaysOutWhateverAPackLists(GameTestHelper helper) {
+		Map<SimpleTagType<?>, Map<ResourceLocation, LoadedTag>> loaded = loadedNow();
+		FakePlayer user = new FakePlayer(helper.getLevel(), new GameProfile(UUID.randomUUID(), "SimpleTagsTheWorld"));
+		String arrowFile = "jojo_ripples/ripples_tags/stands/player_can_get_from_arrow.json";
+		try {
+			loadOnly(new MemoryPack("file/lists_the_world", Map.of(arrowFile, "{\"values\": [\"jojo_ripples:the_world\"]}")));
+			helper.assertTrue(ModStands.PLAYER_CAN_GET_FROM_ARROW.contains(TW), "the pack put The World in the Arrow tag");
+			helper.assertTrue(!arrowPool().isEmpty() && !arrowPool().contains(TW) && !clientArrowPool().contains(TW),
+					"the Arrow pool leaves it out, on the server and the client: " + arrowPool());
+			helper.assertTrue(!StandArrowPoolOverrides.ownersExcluding(TW).isEmpty(),
+					"a core exclusion holds it out: " + StandArrowPoolOverrides.ownersExcluding(TW));
+
+			loadOnly(new MemoryPack("file/only_the_world", Map.of(arrowFile,
+					"{\"replace\": true, \"values\": [\"jojo_ripples:the_world\"]}")));
+			Either<StandType, Component> roll = StandUtil.randomStandOrError(user, user.getRandom());
+			helper.assertTrue(arrowPool().isEmpty() && roll.left().isEmpty(),
+					"with only The World listed the Arrow gives nothing: " + roll.left().map(StandType::getId));
+		}
+		finally {
+			restore(loaded);
+			user.discard();
+		}
+		helper.succeed();
+	}
+
+	private static void loadOnly(MemoryPack pack) {
+		try (var resources = new MultiPackResourceManager(PackType.SERVER_DATA, List.of(pack))) {
+			SimpleTagLoader.loadNow(resources);
+		}
+	}
+
+	private static Set<ResourceLocation> clientArrowPool() {
+		return StandUtil.standsForPlayerArrow(true).map(StandType::getId).collect(Collectors.toSet());
 	}
 
 	/** Each type's data pack word as the server's last load left it. */

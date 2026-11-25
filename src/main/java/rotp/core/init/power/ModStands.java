@@ -1,5 +1,6 @@
 package rotp.core.init.power;
 
+import rotp.core.api.stand.StandArrowPoolOverrides;
 import rotp.core.core.JojoMod;
 import rotp.core.core.JojoRegistries;
 import rotp.core.init.SimpleTagKey;
@@ -18,6 +19,7 @@ import rotp.core.impl.stands.StandInitStarPlatinum;
 import rotp.core.impl.stands.StandInitTheWorld;
 import rotp.core.impl.stands.boyiiman.BoyIIManStandType;
 
+import net.minecraft.resources.ResourceLocation;
 import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredRegister;
 
@@ -31,6 +33,8 @@ public class ModStands {
 	
 	
 	public static final SimpleTagKey<StandType> PLAYER_CAN_GET_FROM_ARROW = SimpleTagKey.create(StandType.class, JojoMod.resLoc("player_can_get_from_arrow"));
+	/** The core's owner of Arrow exclusions (StandArrowPoolOverrides): they hold whatever a data pack lists. */
+	public static final ResourceLocation CORE_ARROW_EXCLUSIONS = JojoMod.resLoc("core_arrow_pool");
 	
 	// Adding all the abilities and skills takes quite a few lines, so I decided to put each into a separate file.
 	// Makes it a bit easier to compare them between each other too.
@@ -52,6 +56,8 @@ public class ModStands {
 		PLAYER_CAN_GET_FROM_ARROW.add(MAGICIANS_RED);
 		PLAYER_CAN_GET_FROM_ARROW.add(SILVER_CHARIOT);
 		//PLAYER_CAN_GET_FROM_ARROW.add(THE_WORLD); // 5c user decision: NO — legacy villain stand, special path acquisition, not arrow-pool
+		// 5c holds even when a data pack lists The World in the Arrow tag
+		StandArrowPoolOverrides.exclude(CORE_ARROW_EXCLUSIONS, THE_WORLD.getId());
 		PLAYER_CAN_GET_FROM_ARROW.add(GOLD_EXPERIENCE);
 		// R773 owner: the add-ons' player versions, obtained as they were (the arrow, Boy II Man at weight 1, Mr. President at
 		// the default 2); a kid or a turtle gets its Stand only while no player holds it (StandUniqueness rule 1)
