@@ -35,6 +35,10 @@ import net.minecraft.world.entity.player.Player;
  * rule that fails counts as false. Without a rule nothing is asked, so a rule is best cheap when no simulation runs (a
  * static flag first). Server side.
  *
+ * <p>An entity the core makes for a simulated one, such as the Stand its summon creates for a copy of its user, is
+ * simulated from its creation for as long as its maker is ({@link #madeFor}): the add-on's rule knows of it only once the
+ * summon has returned.</p>
+ *
  * <p>A copy never joins a level and is ticked by its add-on, so no join or tick event is posted for it: the add-on runs
  * the core's own work for it with {@link #runJoinWork}, {@link #runTickStartWork} and {@link #runTickEndWork}, and lets
  * the add-ons that asked for it do theirs with {@link #runTickListeners}.</p>
@@ -76,10 +80,17 @@ public final class EntitySimulations {
 		return rules.length > 0;
 	}
 
-	@SuppressWarnings("unchecked")
 	public static boolean isSimulated(@Nullable Entity entity) {
 		Predicate<?>[] all = rules;
 		if (all.length == 0 || entity == null) {
+			return false;
+		}
+		return byRules(entity, all) || entity instanceof MadeForAnother made && byRules(made.simulationMaker(), all);
+	}
+
+	@SuppressWarnings("unchecked")
+	private static boolean byRules(@Nullable Entity entity, Predicate<?>[] all) {
+		if (entity == null) {
 			return false;
 		}
 		ResourceLocation[] keys = owners;
@@ -94,6 +105,28 @@ public final class EntitySimulations {
 			}
 		}
 		return false;
+	}
+
+	/**
+	 * An entity the core makes for another one and can mark from its creation: the Stand a summon creates for its user.
+	 */
+	public interface MadeForAnother {
+		@Nullable
+		Entity simulationMaker();
+
+		void setSimulationMaker(@Nullable Entity maker);
+	}
+
+	/**
+	 * Called by the core as soon as it has created an entity for another (EntityStandType.summon: the Stand for its user).
+	 * When the maker is simulated, the made entity counts as simulated from then on, for as long as its maker does: an
+	 * add-on that summons a Stand for its copy (King Crimson's Epitaph) adds it to its room only after the summon, whose
+	 * own work for it (placing it, the effects it shares with its user) runs before.
+	 */
+	public static void madeFor(@Nullable Entity made, @Nullable Entity maker) {
+		if (made instanceof MadeForAnother mark && maker != null && maker != made && isSimulated(maker)) {
+			mark.setSimulationMaker(maker);
+		}
 	}
 
 	/**

@@ -20,6 +20,7 @@ import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
 import rotp.core.JojoModLivingVariables;
 import rotp.core.JojoModConfig;
 import rotp.core.api.damage.DefencePiercing;
+import rotp.core.api.simulation.EntitySimulations;
 import rotp.core.api.stand.StandDefaultRotationRules;
 import rotp.core.api.stand.StandManualMovementObservers;
 import rotp.core.api.stand.StandManualMovementObservers.LogicalSide;
@@ -160,7 +161,8 @@ import net.neoforged.neoforge.entity.IEntityWithComplexSpawn;
 import net.neoforged.neoforge.event.entity.living.LivingKnockBackEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
 
-public class StandEntity extends LivingEntity implements SummonedStand, IEntityWithComplexSpawn, LivingReactToNewAction, EntityStandVisibility, EntityWithStandSkin {
+public class StandEntity extends LivingEntity implements SummonedStand, IEntityWithComplexSpawn, LivingReactToNewAction, EntityStandVisibility, EntityWithStandSkin,
+		EntitySimulations.MadeForAnother {
 	private static final ResourceLocation SILVER_CHARIOT_ID = JojoMod.resLoc("silver_chariot");
 	private static final ResourceLocation THE_WORLD_ID = JojoMod.resLoc("the_world");
 	private static final ResourceLocation MAGICIANS_RED_ID = JojoMod.resLoc("magicians_red");
@@ -206,6 +208,9 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 	protected static final EntityDataAccessor<Integer> BARRAGE_CLASH_OPPONENT_ID = SynchedEntityData.defineId(StandEntity.class, EntityDataSerializers.INT);
 	static final EntityDataAccessor<Byte> MANUAL_MOVEMENT_LOCK = SynchedEntityData.defineId(StandEntity.class, EntityDataSerializers.BYTE);
 	protected WeakReference<LivingEntity> userRef = new WeakReference<>(null);
+	// set only by a summon for a simulated user (EntitySimulations.madeFor); read from the super constructors on
+	@Nullable
+	private WeakReference<Entity> simulationMaker;
 	protected StandPower userPower;
 	private Optional<PlayerClientBroadcastedSettings> playerSettings = Optional.empty();
 	protected final LivingComponentAction standAction;
@@ -262,6 +267,18 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 		}
 	}
 	
+	@Override
+	@Nullable
+	public Entity simulationMaker() {
+		WeakReference<Entity> maker = simulationMaker;
+		return maker != null ? maker.get() : null;
+	}
+
+	@Override
+	public void setSimulationMaker(@Nullable Entity maker) {
+		simulationMaker = new WeakReference<>(maker);
+	}
+
 	public StandEntity withStandType(StandType standType) {
 		if (isAddedToLevel()) throw new IllegalStateException();
 		initStandTypeState(standType);

@@ -8,6 +8,7 @@ import java.util.function.Consumer;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.simulation.EntitySimulations;
 import rotp.core.client.ClientProxy;
 import rotp.core.core.JojoMod;
 import rotp.core.init.ModCriteriaTriggers;
@@ -390,8 +391,10 @@ public class EntityStandType extends StandType {
 		
 		Level level = user.level();
 		if (!level.isClientSide()) {
-			StandEntity standEntity = entityType.value.create(level/*, EntitySpawnReason.NATURAL*/)
-					.withStandType(this);
+			StandEntity standEntity = entityType.value.create(level/*, EntitySpawnReason.NATURAL*/);
+			// the Stand of a simulated user (an Epitaph copy's) is one from here, before its add-on's room knows of it
+			EntitySimulations.madeFor(standEntity, user);
+			standEntity.withStandType(this);
 			standEntity.refreshDimensions();
 			standEntity.copyPosition(user);
 			standEntity.copyStandUserRotation(user);
