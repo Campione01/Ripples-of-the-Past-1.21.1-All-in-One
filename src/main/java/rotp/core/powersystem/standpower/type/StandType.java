@@ -68,7 +68,7 @@ import net.neoforged.neoforgespi.language.IConfigurable;
 
 public class StandType extends PowerType {
 	static {
-		SimpleTagKey.SimpleTagType.registerType(StandType.class, StandType::getId, "stands");
+		SimpleTagKey.SimpleTagType.registerType(StandType.class, StandType::getId, "stands", DataDrivenStandsLoader::isKnownStandId);
 	}
 
 	protected final ResourceLocation standTypeId;

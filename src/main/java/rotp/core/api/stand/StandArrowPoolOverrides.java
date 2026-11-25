@@ -72,6 +72,22 @@ public final class StandArrowPoolOverrides {
 		}
 	}
 
+	/** Drops one owner's exclusions, leaving every other owner's. */
+	@ApiStatus.Internal
+	public static void releaseForTests(ResourceLocation ownerId) {
+		synchronized (LOCK) {
+			Set<ResourceLocation> stands = EXCLUSIONS_BY_OWNER.remove(ownerId);
+			if (stands != null) {
+				for (ResourceLocation standId : stands) {
+					Set<ResourceLocation> owners = OWNERS_BY_STAND.get(standId);
+					if (owners != null && owners.remove(ownerId) && owners.isEmpty()) {
+						OWNERS_BY_STAND.remove(standId);
+					}
+				}
+			}
+		}
+	}
+
 	@ApiStatus.Internal
 	public static void resetForTests() {
 		synchronized (LOCK) {

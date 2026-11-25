@@ -17,12 +17,15 @@ public class ModDataPackResources {
 	public static void addDataPackManagers(/*AddServerReloadListenersEvent*/AddReloadListenerEvent event) {
 //		event.addListener(JojoMod.resLoc("stands"), DataDrivenStandsLoader.getDatapackStandsLoader());
 		event.addListener(DataDrivenStandsLoader.getDatapackStandsLoader());
+		// after the data-driven Stands: a tag may list one of them
+		event.addListener(new SimpleTagLoader());
 	}
 	
 	@SubscribeEvent
 	public static void syncDataPack(OnDatapackSyncEvent event) {
 		MinecraftServer server = event.getPlayerList().getServer();
 		DataDrivenStandsLoader.syncDatapackTo(event.getRelevantPlayers(), server);
+		SimpleTagLoader.sendTo(event.getRelevantPlayers());
 		if (event.getPlayer() == null) {
 			event.getRelevantPlayers().filter(player -> player.hasData(ModDataAttachmentTypes.GE_LIFEFORM_STATE))
 					.forEach(player -> GoldExperienceLifeformState.get(player).syncToPlayer(player));
