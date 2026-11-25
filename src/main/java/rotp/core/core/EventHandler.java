@@ -3,6 +3,7 @@ package rotp.core.core;
 import javax.annotation.Nullable;
 
 import rotp.core.api.creature.CreatureBonds;
+import rotp.core.api.creature.LifeformReflection;
 import rotp.core.api.damage.DefencePiercing;
 import rotp.core.api.fate.FateLedger;
 import rotp.core.api.time.event.RewindAppliedEvent;
@@ -378,17 +379,21 @@ public class EventHandler {
 							&& counted.countsTowardLimit(gameTime))
 					.findAny()
 					.ifPresent(lifeform -> {
-						// its creator's or a friend's hit is cancelled, not turned back (Q1)
-						if (target instanceof Mob creature && CreatureBonds.relation(creature, attackerLiving).isFriendly()) {
+						StandPower creator = ((GECreatedLifeformEffect) lifeform).getUserPower();
+						boolean friendly = target instanceof Mob creature
+								&& CreatureBonds.relation(creature, attackerLiving).isFriendly();
+						// his other creatures never hurt it (friendly fire); Requiem spares him and his friends (「黃鎮除外」)
+						if (friendly && (CreatureBonds.isFriendlyFire(attackerLiving, target)
+								|| LifeformReflection.sparesCreatorAndFriends(creator))) {
 							event.setCanceled(true);
 							return;
 						}
 						if (!UserStandEffects.isTargetedBy(attackerLiving, ModStandAbilities.EFFECT_GE_CREATED_LIFEFORM.get())) {
 							boolean dealtDamage = attackerLiving.hurt(dmgSource, event.getAmount());
 							event.setCanceled(true);
-							if (dealtDamage && lifeform instanceof GECreatedLifeformEffect geLifeform
-									&& geLifeform.getUserPower() != null) {
-								ResolveCounter.addResolve(geLifeform.getUserPower(), target, event.getAmount());
+							// his own or a friend's hit turned back earns him nothing (no farming)
+							if (dealtDamage && !friendly && creator != null) {
+								ResolveCounter.addResolve(creator, target, event.getAmount());
 							}
 						}
 					});

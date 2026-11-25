@@ -729,7 +729,8 @@ public class ResolveCounter {
 			LivingEntity attacker = (LivingEntity) dmgSource.getEntity();
 			// 1.16: a Gold Experience lifeform's hit gives its creator Resolve for 1.25 times its damage
 			UserStandEffects.getEffectsTargetedBy(attacker, ModStandAbilities.EFFECT_GE_CREATED_LIFEFORM.get())
-					.filter(geLifeform -> !geLifeform.isStopped())
+					// a permanent one is handed back to its native AI: its hits no longer earn its creator Resolve
+					.filter(geLifeform -> !geLifeform.isStopped() && geLifeform.countsTowardLimit(attacker.level().getGameTime()))
 					.findAny()
 					.ifPresent(geLifeform -> addResolve(geLifeform.getUserPower(), target, points * 1.25F));
 
