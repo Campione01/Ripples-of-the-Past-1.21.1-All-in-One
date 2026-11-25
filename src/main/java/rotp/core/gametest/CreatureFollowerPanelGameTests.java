@@ -16,10 +16,12 @@ import rotp.core.api.creature.OrderParam;
 import rotp.core.api.creature.OrderView;
 import rotp.core.core.JojoMod;
 import rotp.core.impl.stands.goldexperience.GECreatedLifeformEffect;
+import rotp.core.impl.stands.goldexperience.GoldExperienceLifeformRoster;
 import rotp.core.network.c2s.ClFollowerPanelPacket;
 import rotp.core.network.s2c.TrFollowerRosterPacket;
 import rotp.core.network.s2c.TrTargetMarksPacket;
 import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.subsystems.creature.CoreBondProviders;
 import rotp.core.subsystems.creature.FollowerMenu;
 import rotp.core.subsystems.creature.FollowerPanelRequests;
 import io.netty.buffer.Unpooled;
@@ -31,6 +33,7 @@ import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.entity.animal.Pig;
 import net.minecraft.world.entity.animal.Wolf;
 import net.minecraft.world.phys.Vec3;
@@ -41,12 +44,14 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
  * The follower panels as the owner rules them (只有恐龍化有單獨可打開的揹包，創造生物只需要總面板): a lifeform has no page,
  * no backpack and opens on no click, and is managed on the overall panel (its age, how long it still counts, its timed
  * orders); what a panel asks of the server is checked and answered to its player alone, at most as often as it may ask;
- * the panels' packets keep everything on the wire.
+ * the panels' packets keep everything on the wire; a permanent lifeform is a view-only row its creator may take off.
  */
 @GameTestHolder(JojoMod.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class CreatureFollowerPanelGameTests {
 	private static final String BATCH = "jojo_ripples_creature_follower";
+	private static final String PERMANENCE_BATCH = "jojo_ripples_ge_permanence";
+	private static final int OLD_WORLD = GECreatedLifeformEffect.COUNTED_TICKS + 20;
 
 	private CreatureFollowerPanelGameTests() {}
 
@@ -160,7 +165,12 @@ public final class CreatureFollowerPanelGameTests {
 				&& CreatureOrders.issue(owner, wolf, CoreOrders.HUNT.get(), OrderParam.entity(prey)).isOrdered()
 				&& CreatureOrders.issue(owner, pig, CoreOrders.STAY.get(), OrderParam.NONE).isOrdered(),
 				"CREATURE premise: could not set or order the followers");
-		List<FollowerRow> rows = List.of(CreaturePanels.rowOf(owner, wolf), CreaturePanels.rowOf(owner, pig));
+		FollowerRow counting = CreaturePanels.rowOf(owner, pig);
+		// a permanent lifeform's row, as its creator's panel is sent it (a real one needs a world 7 minutes old)
+		FollowerRow permanent = new FollowerRow(UUID.randomUUID(), -1, counting.type(), null, counting.source(), 0.0F, 0.0F,
+				counting.dimension(), counting.pos(), false, false, FollowerMode.IDLE, null, List.of(), List.of(), 0, false,
+				GECreatedLifeformEffect.COUNTED_TICKS + 5L, -1L, true);
+		List<FollowerRow> rows = List.of(CreaturePanels.rowOf(owner, wolf), counting, permanent);
 		helper.assertTrue(rows.get(0).name() != null && rows.get(0).rules() != null && !rows.get(0).orders().isEmpty()
 				&& rows.get(0).page() && rows.get(1).age() >= 0L && rows.get(1).bondLeft() > 0L
 				&& !rows.get(1).orders().isEmpty(), "CREATURE premise: the rows lack what the wire must keep: " + rows);
@@ -177,7 +187,8 @@ public final class CreatureFollowerPanelGameTests {
 				ClFollowerPanelPacket.settings(ids, null, null),
 				ClFollowerPanelPacket.order(ids, CoreOrders.HUNT.getId(), OrderParam.entity(prey)),
 				ClFollowerPanelPacket.order(ids, CoreOrders.GO_TO.getId(), OrderParam.position(scene.level.dimension(), point)),
-				ClFollowerPanelPacket.cancel(ids, CoreOrders.STAY.getId()), ClFollowerPanelPacket.cancel(ids, null))) {
+				ClFollowerPanelPacket.cancel(ids, CoreOrders.STAY.getId()), ClFollowerPanelPacket.cancel(ids, null),
+				ClFollowerPanelPacket.forget(pig.getUUID()))) {
 			ClFollowerPanelPacket read = roundTrip(scene, asked::write, ClFollowerPanelPacket::new);
 			helper.assertTrue(read.equals(asked), "CREATURE: a panel's ask did not come back whole: " + asked + " -> " + read);
 		}
@@ -199,6 +210,61 @@ public final class CreatureFollowerPanelGameTests {
 				&& readMarks.ticks() == 200 && readMarks.rgb() == CreatureOutlines.FOE_RGB,
 				"CREATURE: a player's marks did not come back whole");
 		helper.succeed();
+	}
+
+	/**
+	 * A record cannot be older than the world (GameTestWorldAge): in Gold Experience's permanence batch, which lets a
+	 * young test world run past the counting time first.
+	 */
+	@GameTest(template = "empty", batch = PERMANENCE_BATCH, timeoutTicks = OLD_WORLD + GameTestWorldAge.SPARE_TICKS)
+	public static void aPermanentLifeformIsViewOnlyAndLeavesThePanelWhenForgotten(GameTestHelper helper) {
+		GameTestWorldAge.whenOlderThan(helper, OLD_WORLD, () -> permanentRows(helper));
+	}
+
+	private static void permanentRows(GameTestHelper helper) {
+		CreatureScene scene = CreatureScene.open(helper, 185);
+		CreatureScene.TestPlayer owner = scene.player("PermanentOwner", scene.at(0, 0));
+		owner.recordPackets();
+		StandPower power = scene.goldExperience(owner, false);
+		Pig old = scene.mob(EntityType.PIG, scene.at(3, 0), false);
+		Cow young = scene.mob(EntityType.COW, scene.at(-3, 0), false);
+		scene.lifeformCreatedAt(power, old, scene.level.getGameTime() - GECreatedLifeformEffect.COUNTED_TICKS - 1);
+		scene.lifeform(power, young);
+		List<FollowerRow> rows = CreaturePanels.rowsOf(owner);
+		FollowerRow permanent = find(rows, old.getUUID());
+		FollowerRow counting = find(rows, young.getUUID());
+		// the owner: permanent, native AI, cannot be reverted, view only in the panel, can be removed from the panel
+		helper.assertTrue(permanent != null && permanent.permanent() && !permanent.orderable() && permanent.offered().isEmpty()
+				&& permanent.orders().isEmpty() && permanent.rules() == null && !permanent.page() && permanent.backpack() == 0
+				&& permanent.bondLeft() == -1L && permanent.age() >= GECreatedLifeformEffect.COUNTED_TICKS
+				&& permanent.entityId() == old.getId() && CoreBondProviders.GOLD_EXPERIENCE.equals(permanent.source()),
+				"CREATURE: a permanent lifeform is not a view-only row on its creator's panel: " + permanent);
+		helper.assertTrue(counting != null && !counting.permanent() && counting.orderable() && !counting.offered().isEmpty(),
+				"CREATURE: a counting lifeform's row cannot be ordered: " + counting);
+		helper.assertTrue(GoldExperienceLifeformRoster.revert(owner, old.getUUID()) == GoldExperienceLifeformRoster.Answer.PERMANENT
+				&& old.isAlive(), "CREATURE: a permanent lifeform was reverted");
+		ClFollowerPanelPacket.order(List.of(old.getUUID()), CoreOrders.STAY.getId(), OrderParam.NONE).handle(owner);
+		helper.assertTrue(last(owner).refused() && CreatureOrders.active(old).isEmpty(),
+				"CREATURE: a permanent lifeform took an order from the panel");
+		// a counting one is not taken off: it is still his to order
+		ClFollowerPanelPacket.forget(young.getUUID()).handle(owner);
+		helper.assertTrue(last(owner).refused() && find(CreaturePanels.rowsOf(owner), young.getUUID()) != null,
+				"CREATURE: a counting lifeform was taken off the panel");
+		ClFollowerPanelPacket.forget(old.getUUID()).handle(owner);
+		TrFollowerRosterPacket forgotten = last(owner);
+		helper.assertTrue(!forgotten.refused() && forgotten.full() && find(forgotten.rows(), old.getUUID()) == null
+				&& find(forgotten.rows(), young.getUUID()) != null,
+				"CREATURE: forgetting did not answer with the list without the permanent lifeform: " + forgotten);
+		helper.assertTrue(find(CreaturePanels.rowsOf(owner), old.getUUID()) == null
+				&& GoldExperienceLifeformRoster.rows(owner).stream().noneMatch(row -> row.id().equals(old.getUUID())),
+				"CREATURE: a forgotten lifeform is still on its creator's panel");
+		helper.assertTrue(old.isAlive() && !old.isRemoved() && scene.level.getEntity(old.getUUID()) == old,
+				"CREATURE: forgetting a permanent lifeform did not leave the creature as it is");
+		helper.succeed();
+	}
+
+	private static FollowerRow find(List<FollowerRow> rows, UUID id) {
+		return rows.stream().filter(row -> row.id().equals(id)).findFirst().orElse(null);
 	}
 
 	private static TrFollowerRosterPacket last(CreatureScene.TestPlayer player) {

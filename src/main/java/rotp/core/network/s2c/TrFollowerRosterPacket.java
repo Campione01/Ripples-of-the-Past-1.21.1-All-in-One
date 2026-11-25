@@ -99,6 +99,7 @@ public record TrFollowerRosterPacket(boolean full, List<FollowerRow> rows, @Null
         buf.writeBoolean(row.page());
         buf.writeVarLong(row.age());
         buf.writeVarLong(row.bondLeft());
+        buf.writeBoolean(row.permanent());
     }
 
     private static FollowerRow readRow(RegistryFriendlyByteBuf buf) {
@@ -113,7 +114,7 @@ public record TrFollowerRosterPacket(boolean full, List<FollowerRow> rows, @Null
                 NetworkUtil.readCollection(buf, TrFollowerRosterPacket::readOrder, FollowerRow.MAX_ORDERS),
                 NetworkUtil.readCollection(buf, in -> in.readResourceLocation(), FollowerRow.MAX_OFFERED),
                 Math.max(0, Math.min(FollowerMenu.MAX_SLOTS, buf.readVarInt())), buf.readBoolean(), buf.readVarLong(),
-                buf.readVarLong());
+                buf.readVarLong(), buf.readBoolean());
     }
 
     private static void writeRules(RegistryFriendlyByteBuf buf, FollowerRules rules) {

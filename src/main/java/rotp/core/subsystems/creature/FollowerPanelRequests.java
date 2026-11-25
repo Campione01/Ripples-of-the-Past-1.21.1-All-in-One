@@ -27,7 +27,7 @@ import net.neoforged.neoforge.network.PacketDistributor;
 
 /**
  * What a player's follower panel asks of the server (ClFollowerPanelPacket), answered to him alone: his rows, a
- * follower's panel, settings, orders and their cancel. Everything goes through the same checks as any other way of
+ * follower's panel, settings, orders and their cancel, a permanent row taken off. Everything goes through the same checks as any other way of
  * asking; rows are built only for his own followers, and only as often as {@link #ASK_INTERVAL} allows when merely
  * asked for.
  */
@@ -35,6 +35,7 @@ import net.neoforged.neoforge.network.PacketDistributor;
 public final class FollowerPanelRequests {
 	/** A panel's rows are built at most once in this many ticks for one player, unless he changed something. */
 	public static final int ASK_INTERVAL = 10;
+	public static final String FORGOTTEN = "jojo_ripples.followers.forgotten";
 
 	private FollowerPanelRequests() {}
 
@@ -88,6 +89,16 @@ public final class FollowerPanelRequests {
 			CreatureOrders.cancel(player, creature, order);
 		}
 		answer(player, false, rowsOf(player, found), null, false);
+	}
+
+	/** Takes a row off his panel (a permanent lifeform: CreaturePanels#forget), the creature left as it is. */
+	public static void forget(ServerPlayer player, Collection<UUID> creatures) {
+		if (creatures.isEmpty() || !CreaturePanels.forget(player, creatures.iterator().next())) {
+			refuse(player, CreatureOrders.REFUSED_NO_CREATURE);
+			return;
+		}
+		// the whole list, which no longer has it
+		answer(player, true, CreaturePanels.rowsOf(player), Component.translatable(FORGOTTEN), false);
 	}
 
 	// the named creatures alive in his level; the others (unloaded, elsewhere, gone) take nothing
