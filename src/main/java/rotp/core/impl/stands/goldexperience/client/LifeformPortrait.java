@@ -42,7 +42,7 @@ public final class LifeformPortrait {
     /**
      * @param live the lifeform as this client has it, if it does; else a creature of its kind is drawn
      */
-    static void render(GuiGraphics graphics, @Nullable Entity live, @Nullable ResourceLocation typeId,
+    public static void render(GuiGraphics graphics, @Nullable Entity live, @Nullable ResourceLocation typeId,
             int x, int y, int size, boolean grey, float partialTick) {
         Minecraft mc = Minecraft.getInstance();
         EntityType<?> type = typeId != null ? BuiltInRegistries.ENTITY_TYPE.getOptional(typeId).orElse(null) : null;

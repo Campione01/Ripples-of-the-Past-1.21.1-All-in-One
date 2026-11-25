@@ -29,9 +29,21 @@ public final class CommanderState implements INBTSerializable<CompoundTag> {
 	public static final int MAX_PRESET = 4;
 	private final Map<ResourceLocation, Long> cooldowns = new HashMap<>();
 	private final Map<ResourceLocation, List<BirthOrder>> presets = new HashMap<>();
+	private static final long NEVER = Long.MIN_VALUE;
+	// not saved: when his follower panel last had its rows built
+	private long lastPanelAsk = NEVER;
 
 	public static CommanderState get(Player player) {
 		return player.getData(ModDataAttachmentTypes.CREATURE_COMMANDER);
+	}
+
+	/** Whether his follower panel may have rows built now (at most once in {@code interval} ticks); counts the ask. */
+	public boolean askPanel(long now, int interval) {
+		if (lastPanelAsk != NEVER && now >= lastPanelAsk && now - lastPanelAsk < interval) {
+			return false;
+		}
+		lastPanelAsk = now;
+		return true;
 	}
 
 	public long cooldownLeft(ResourceLocation orderId, long now) {

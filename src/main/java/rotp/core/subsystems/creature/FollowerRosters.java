@@ -69,12 +69,16 @@ public final class FollowerRosters {
 		boolean mine = settings != null && owner.getUUID().equals(settings.owner());
 		Bond bond = CreatureBonds.bondOf(mob);
 		CommanderProfile profile = CreaturePanels.profileFor(owner, mob);
+		boolean page = profile != null && profile.creaturePage();
+		long now = mob.level().getGameTime();
+		long age = bond != null ? CoreBondProviders.ageOf(bond, now) : -1L;
+		long bondLeft = bond != null && bond.until() != Bond.OPEN ? Math.max(0L, bond.until() - now) : -1L;
 		return new FollowerRow(mob.getUUID(), mob.level() == owner.level() ? mob.getId() : -1,
 				BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()), mob.getCustomName(), bond != null ? bond.source() : null,
 				mob.getHealth(), mob.getMaxHealth(), mob.level().dimension().location(), mob.position(), true,
 				mine && settings.follow(), mine ? settings.mode() : FollowerMode.IDLE,
 				profile != null ? profile.followerRules() : null, CreatureOrders.active(mob),
-				offered(owner, mob, profile), CreatureBackpacks.slots(mob));
+				offered(owner, mob, profile), page ? CreatureBackpacks.slots(mob) : 0, page, age, bondLeft);
 	}
 
 	// the orders the owner may give it now: its profile's list for it, given any time, fitting its kind

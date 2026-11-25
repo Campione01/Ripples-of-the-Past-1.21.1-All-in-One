@@ -30,6 +30,7 @@ import com.mojang.blaze3d.vertex.VertexSorting;
 import com.mojang.logging.LogUtils;
 
 import rotp.core.api.client.render.ClientRenderCompatibility;
+import rotp.core.client.creature.ClientTargetMarks;
 import rotp.core.core.JojoMod;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.subsystems.creature.CreatureMark;
@@ -72,7 +73,8 @@ import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
  * silhouette but outside it is painted on the main target by the creature_outline shader, inside their screen rectangle
  * only; then the next colour.</li>
  * </ol>
- * Nothing is drawn and the private target is released while no creature is marked.
+ * The beings marked for the local player alone (ClientTargetMarks: what his scouts spotted) are outlined the same way, in
+ * their mark's colour. Nothing is drawn and the private target is released while nothing is marked.
  */
 @EventBusSubscriber(modid = JojoMod.MOD_ID, value = Dist.CLIENT)
 public final class CreatureOutlineRenderer {
@@ -117,7 +119,7 @@ public final class CreatureOutlineRenderer {
 			return;
 		}
 		captured = false;
-		if (!CreatureMark.hasClientMarked() || ClientRenderCompatibility.isIrisShadowPass()) {
+		if (!anyMarked() || ClientRenderCompatibility.isIrisShadowPass()) {
 			return;
 		}
 		VIEW.set(RenderSystem.getModelViewMatrix());
@@ -132,9 +134,17 @@ public final class CreatureOutlineRenderer {
 		release();
 		REDIRECTS.clear();
 		CreatureMark.clearClientMarked();
+		ClientTargetMarks.clear();
 	}
 
-	/** The local player's marked creatures in his level, by colour, and the disguised ones; drops stale entries. */
+	private static boolean anyMarked() {
+		return CreatureMark.hasClientMarked() || ClientTargetMarks.any();
+	}
+
+	/**
+	 * The local player's marked creatures in his level and the beings marked for him, by colour, and the disguised
+	 * creatures; drops stale entries.
+	 */
 	private static Map<Integer, List<Entity>> outlinedByColour(Minecraft minecraft, List<Entity> disguised) {
 		Map<Integer, List<Entity>> byColour = new LinkedHashMap<>();
 		UUID self = minecraft.player.getUUID();
@@ -156,6 +166,11 @@ public final class CreatureOutlineRenderer {
 				byColour.computeIfAbsent(mark.rgb(), rgb -> new ArrayList<>()).add(entity);
 			}
 		}
+		ClientTargetMarks.forEach(minecraft, (entity, rgb) -> {
+			if (entity != minecraft.player && entity.position().distanceToSqr(eyes) <= MAX_DISTANCE * MAX_DISTANCE) {
+				byColour.computeIfAbsent(rgb, colour -> new ArrayList<>()).add(entity);
+			}
+		});
 		return byColour;
 	}
 
@@ -164,7 +179,7 @@ public final class CreatureOutlineRenderer {
 		boolean draw = captured && minecraft.level != null && minecraft.player != null;
 		captured = false;
 		if (!draw) {
-			if (!CreatureMark.hasClientMarked()) {
+			if (!anyMarked()) {
 				release();
 			}
 			return;

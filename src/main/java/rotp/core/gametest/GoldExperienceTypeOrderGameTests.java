@@ -1,6 +1,9 @@
 package rotp.core.gametest;
 
+import java.util.List;
+
 import rotp.core.api.creature.CreatureOrders;
+import rotp.core.api.creature.CreatureOutlines;
 import rotp.core.api.creature.OrderEndReason;
 import rotp.core.api.creature.OrderParam;
 import rotp.core.api.creature.OrderResult;
@@ -9,6 +12,8 @@ import rotp.core.impl.stands.goldexperience.GECreatedLifeformEffect;
 import rotp.core.impl.stands.goldexperience.GoldExperienceCreateLifeformAbility;
 import rotp.core.impl.stands.goldexperience.GoldExperienceOrders;
 import rotp.core.impl.stands.goldexperience.orders.LifeformModifiers;
+import rotp.core.impl.stands.goldexperience.orders.ScoutOrder;
+import rotp.core.network.s2c.TrTargetMarksPacket;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.StandSpecials;
 
@@ -99,6 +104,9 @@ public final class GoldExperienceTypeOrderGameTests {
 	public static void aScoutShowsTheFoesNearItsPoint(GameTestHelper helper) {
 		CreatureScene scene = CreatureScene.open(helper, 165);
 		CreatureScene.TestPlayer owner = scene.player("ScoutOwner", scene.at(0, 0));
+		CreatureScene.TestPlayer bystander = scene.player("ScoutBystander", scene.at(4, 5));
+		owner.recordPackets();
+		bystander.recordPackets();
 		StandPower power = scene.goldExperience(owner, false);
 		Parrot parrot = scene.mob(EntityType.PARROT, scene.at(2, 1), false);
 		Cow cow = scene.mob(EntityType.COW, scene.at(-2, 1), false);
@@ -111,8 +119,13 @@ public final class GoldExperienceTypeOrderGameTests {
 				OrderParam.position(scene.level.dimension(), zombie.position())), CreatureOrders.REFUSED_NOT_FOR_KIND,
 				"Scout by a cow, which does not fly");
 		helper.runAfterDelay(25, () -> {
-			helper.assertTrue(zombie.hasEffect(MobEffects.GLOWING) && !owner.hasEffect(MobEffects.GLOWING),
-					"CREATURE: a scout did not show the zombie near it (or showed its owner)");
+			// the owner: marked for him alone, through the outline of his creatures, not glowing for all
+			List<TrTargetMarksPacket> marks = owner.sent(TrTargetMarksPacket.class);
+			helper.assertTrue(marks.stream().anyMatch(mark -> mark.marks(zombie.getId()) && mark.rgb() == CreatureOutlines.FOE_RGB
+					&& mark.ticks() == ScoutOrder.MARK_TICKS) && marks.stream().noneMatch(mark -> mark.marks(owner.getId())),
+					"CREATURE: a scout did not mark the zombie near it for its owner (or marked its owner)");
+			helper.assertTrue(bystander.sent(TrTargetMarksPacket.class).isEmpty() && !zombie.hasEffect(MobEffects.GLOWING),
+					"CREATURE: a scout's marks were shown to another player, or its foe glows for all");
 			helper.succeed();
 		});
 	}

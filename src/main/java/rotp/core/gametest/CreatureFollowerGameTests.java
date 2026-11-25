@@ -258,16 +258,22 @@ public final class CreatureFollowerGameTests {
 		CreatureScene.TestPlayer owner = scene.player("ClickOwner", scene.at(0, 0));
 		CreatureScene.TestPlayer stranger = scene.player("ClickStranger", scene.at(0, 2));
 		Wolf wolf = scene.follower(EntityType.WOLF, owner, scene.at(2, 0), false, true);
+		wolf.addTag(CreatureScene.SNEAK_OPENER_TAG);
 		Wolf plainClick = scene.follower(EntityType.WOLF, owner, scene.at(-2, 0), false, false);
 		plainClick.addTag(CreatureScene.OPENER_TAG);
+		Wolf noOpener = scene.follower(EntityType.WOLF, owner, scene.at(0, -2), false, true);
+		// the owner: no click opens a creature no opener takes, not even sneaking
+		helper.assertTrue(!click(owner, noOpener, true) && !(owner.containerMenu instanceof FollowerMenu),
+				"CREATURE: a sneak click opened the panel of a creature no opener takes");
 		helper.assertTrue(!click(owner, wolf, false) && !(owner.containerMenu instanceof FollowerMenu),
-				"CREATURE: a plain click opened the panel of a creature no opener takes");
+				"CREATURE: a plain click opened the panel of a creature whose opener wants sneak");
 		helper.assertTrue(!click(stranger, wolf, true) && !(stranger.containerMenu instanceof FollowerMenu),
 				"CREATURE: a stranger opened another's follower's panel");
 		helper.assertTrue(click(owner, wolf, true) && owner.containerMenu instanceof FollowerMenu menu
 				&& menu.creatureId() == wolf.getId() && menu.backpackSlots() == CreatureScene.BACKPACK_SLOTS,
 				"CREATURE: the owner's sneak click did not open his follower's panel with its backpack");
 		helper.assertTrue(owner.clientMenu instanceof FollowerMenu copy && copy.creatureId() == wolf.getId()
+				&& copy.creatureUuid().equals(wolf.getUUID())
 				&& copy.backpackSlots() == CreatureScene.BACKPACK_SLOTS && copy.slots.size() == owner.containerMenu.slots.size(),
 				"CREATURE: the panel's client copy does not match the server's");
 		// its backpack resized while the panel is open: the panel closes at its next check
@@ -382,8 +388,10 @@ public final class CreatureFollowerGameTests {
 				"CREATURE: an add-on's stored follower is not on the owner's panel");
 		FollowerRow row = rows.get(0);
 		helper.assertTrue(row.follow() && row.mode() == FollowerMode.PICKUP && row.backpack() == CreatureScene.BACKPACK_SLOTS
-				&& row.entityId() == near.getId() && row.loaded() && CreatureScene.FOLLOWER_RULES.equals(row.rules()),
-				"CREATURE: a follower's row does not show its settings, backpack and rules: " + row);
+				&& row.entityId() == near.getId() && row.loaded() && CreatureScene.FOLLOWER_RULES.equals(row.rules())
+				&& row.page(), "CREATURE: a follower's row does not show its settings, backpack, rules and page: " + row);
+		helper.assertTrue(row.age() == -1L && row.bondLeft() == -1L,
+				"CREATURE: a tamed wolf's row shows an age or an end of its bond: " + row);
 		helper.succeed();
 	}
 
@@ -433,10 +441,10 @@ public final class CreatureFollowerGameTests {
 				drop -> drop.getItem().is(item)).stream().mapToInt(drop -> drop.getItem().getCount()).sum();
 	}
 
-	private static boolean click(CreatureScene.TestPlayer player, Wolf wolf, boolean sneaking) {
+	static boolean click(CreatureScene.TestPlayer player, Mob creature, boolean sneaking) {
 		player.setShiftKeyDown(sneaking);
 		try {
-			return CommonHooks.onInteractEntity(player, wolf, InteractionHand.MAIN_HAND) != null;
+			return CommonHooks.onInteractEntity(player, creature, InteractionHand.MAIN_HAND) != null;
 		}
 		finally {
 			player.setShiftKeyDown(false);
