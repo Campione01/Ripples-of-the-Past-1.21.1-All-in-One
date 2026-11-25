@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.ListIterator;
 import java.util.function.Consumer;
 
+import rotp.core.api.creature.CreatureOrderType;
 import rotp.core.entityattachment.custom_effect.EntityCustomEffectType;
 import rotp.core.mechanics.clothes.itemdata.ClothesSet;
 import rotp.core.mechanics.clothes.itemdata.StoryCharacter;
@@ -86,6 +87,14 @@ public final class JojoRegistries {
 			.create();
 	
 	
+	public static final ResourceKey<Registry<CreatureOrderType>> CREATURE_ORDERS_REG_KEY = ResourceKey.createRegistryKey(
+			JojoMod.resLoc("creature_order"));
+	
+	public static final Registry<CreatureOrderType> CREATURE_ORDERS_REG = new RegistryBuilder<>(CREATURE_ORDERS_REG_KEY)
+			.sync(true)
+			.create();
+	
+	
 	public static final ResourceKey<Registry<StoryCharacter>> STORY_CHARACTERS_REG_KEY = ResourceKey.createRegistryKey(
 			ResourceLocation.fromNamespaceAndPath("ripples_clothes", "character"));
 	
@@ -110,6 +119,7 @@ public final class JojoRegistries {
 		event.register(STAND_EFFECTS_REG);
 		event.register(DEFAULT_STANDS_REG);
 		event.register(NON_POWER_ACTIONS_REG);
+		event.register(CREATURE_ORDERS_REG);
 	}
 	
 	

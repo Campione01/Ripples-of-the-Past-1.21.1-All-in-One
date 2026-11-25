@@ -333,7 +333,8 @@ public final class ControlledMobBehaviorLeases {
 		}
 	}
 
-	private static synchronized boolean isPeaceful(Mob mob) {
+	/** Whether a PEACEFUL lease holds the mob now: it takes no target and deals no damage. */
+	public static synchronized boolean isPeaceful(Mob mob) {
 		pruneInvalid();
 		SubjectState state = stateFor(mob);
 		return state != null

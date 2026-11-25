@@ -1,0 +1,162 @@
+package rotp.core.api.creature;
+
+import java.util.Objects;
+
+import javax.annotation.Nullable;
+
+import rotp.core.core.JojoRegistries;
+
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
+
+/**
+ * A kind of order a creature can be given (指令), registered in the {@code jojo_ripples:creature_order} registry (add-ons
+ * use a DeferredRegister on {@link JojoRegistries#CREATURE_ORDERS_REG_KEY}). Its name and description are the keys
+ * {@code <namespace>.order.<path>} and {@code <namespace>.order.<path>.desc}.
+ */
+public final class CreatureOrderType {
+	private final OrderGroup group;
+	private final OrderTiming timing;
+	private final long requiredTraits;
+	private final long anyTraits;
+	private final OrderParamKind param;
+	private final OrderBehaviour behaviour;
+	private final boolean pushesMovement;
+	@Nullable private final ResourceLocation icon;
+
+	private CreatureOrderType(Builder builder) {
+		this.group = builder.group;
+		this.timing = builder.timing;
+		this.requiredTraits = builder.requiredTraits;
+		this.anyTraits = builder.anyTraits;
+		this.param = builder.param;
+		this.behaviour = builder.behaviour;
+		this.pushesMovement = builder.pushesMovement;
+		this.icon = builder.icon;
+	}
+
+	public static Builder builder(OrderGroup group, OrderBehaviour behaviour) {
+		return new Builder(group, behaviour);
+	}
+
+	/** The registry id; throws for a type that was never registered. */
+	public ResourceLocation id() {
+		ResourceLocation id = JojoRegistries.CREATURE_ORDERS_REG.getKey(this);
+		if (id == null) {
+			throw new IllegalStateException("Unregistered creature order type");
+		}
+		return id;
+	}
+
+	public OrderGroup group() {
+		return group;
+	}
+
+	public OrderTiming timing() {
+		return timing;
+	}
+
+	/** Traits the creature must all have. */
+	public long requiredTraits() {
+		return requiredTraits;
+	}
+
+	/** Traits the creature must have one of at least (0: none needed). */
+	public long anyTraits() {
+		return anyTraits;
+	}
+
+	public boolean fits(long creatureTraits) {
+		return CreatureTraits.hasAll(creatureTraits, requiredTraits) && CreatureTraits.hasAny(creatureTraits, anyTraits);
+	}
+
+	public OrderParamKind param() {
+		return param;
+	}
+
+	public OrderBehaviour behaviour() {
+		return behaviour;
+	}
+
+	/** A MOVEMENT order that puts the one it replaces aside and gives it back when it ends (Go to). */
+	public boolean pushesMovement() {
+		return pushesMovement;
+	}
+
+	@Nullable
+	public ResourceLocation icon() {
+		return icon;
+	}
+
+	public String translationKey() {
+		ResourceLocation id = id();
+		return id.getNamespace() + ".order." + id.getPath();
+	}
+
+	public Component name() {
+		return Component.translatable(translationKey());
+	}
+
+	public Component description() {
+		return Component.translatable(translationKey() + ".desc");
+	}
+
+	@Override
+	public String toString() {
+		ResourceLocation id = JojoRegistries.CREATURE_ORDERS_REG.getKey(this);
+		return "CreatureOrderType[" + (id != null ? id : group) + "]";
+	}
+
+	public static final class Builder {
+		private final OrderGroup group;
+		private final OrderBehaviour behaviour;
+		private OrderTiming timing = OrderTiming.ANY_TIME;
+		private long requiredTraits;
+		private long anyTraits;
+		private OrderParamKind param = OrderParamKind.NONE;
+		private boolean pushesMovement;
+		@Nullable private ResourceLocation icon;
+
+		private Builder(OrderGroup group, OrderBehaviour behaviour) {
+			this.group = Objects.requireNonNull(group, "group");
+			this.behaviour = Objects.requireNonNull(behaviour, "behaviour");
+		}
+
+		public Builder timing(OrderTiming timing) {
+			this.timing = Objects.requireNonNull(timing, "timing");
+			return this;
+		}
+
+		public Builder requires(long traits) {
+			this.requiredTraits |= traits;
+			return this;
+		}
+
+		public Builder requiresAny(long traits) {
+			this.anyTraits |= traits;
+			return this;
+		}
+
+		public Builder param(OrderParamKind param) {
+			this.param = Objects.requireNonNull(param, "param");
+			return this;
+		}
+
+		public Builder pushesMovement() {
+			if (group != OrderGroup.MOVEMENT) {
+				throw new IllegalStateException("Only a MOVEMENT order pushes the movement order down");
+			}
+			this.pushesMovement = true;
+			return this;
+		}
+
+		public Builder icon(ResourceLocation icon) {
+			this.icon = icon;
+			return this;
+		}
+
+		public CreatureOrderType build() {
+			return new CreatureOrderType(this);
+		}
+	}
+}

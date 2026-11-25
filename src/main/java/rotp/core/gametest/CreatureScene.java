@@ -1,0 +1,377 @@
+package rotp.core.gametest;
+
+import java.lang.reflect.Field;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+import com.mojang.authlib.GameProfile;
+
+import rotp.core.api.creature.CommanderProfile;
+import rotp.core.api.creature.CoreOrders;
+import rotp.core.api.creature.CreatureBonds;
+import rotp.core.api.creature.CreatureOrderType;
+import rotp.core.api.creature.CreatureOrders;
+import rotp.core.api.creature.OrderLimits;
+import rotp.core.api.creature.OrderParam;
+import rotp.core.api.creature.OrderView;
+import rotp.core.api.stand.StandPowerTransitions;
+import rotp.core.core.JojoMod;
+import rotp.core.core.JojoRegistries;
+import rotp.core.impl.stands.goldexperience.GECreatedLifeformEffect;
+import rotp.core.init.power.ModStandAbilities;
+import rotp.core.powersystem.PowerClass;
+import rotp.core.powersystem.standpower.StandInstance;
+import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.powersystem.standpower.effect.StandEffectInstance;
+import rotp.core.powersystem.standpower.type.StandType;
+
+import net.minecraft.core.BlockPos;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.gametest.framework.GameTestInfo;
+import net.minecraft.gametest.framework.GameTestListener;
+import net.minecraft.gametest.framework.GameTestRunner;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.TamableAnimal;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.scores.PlayerTeam;
+import net.minecraft.world.scores.Team;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.common.util.FakePlayer;
+
+/**
+ * The creature layer's test ground: mortal test players on the test's floor, creatures with the test tag, tamed or made
+ * by Gold Experience, the blocks and teams it set, and everything taken away again when the test passes or fails. The
+ * test profile orders only creatures with the test tag, for players with the commander tag, whose creatures they are.
+ */
+final class CreatureScene implements GameTestListener, AutoCloseable {
+	static final ResourceLocation TEST_PROFILE = JojoMod.resLoc("creature_test");
+	static final ResourceLocation LIMITED_PROFILE = JojoMod.resLoc("creature_test_limited");
+	static final String TEST_TAG = "jojo_ripples_creature_test";
+	static final String LIMITED_TAG = "jojo_ripples_creature_test_limited";
+	static final String COMMANDER_TAG = "jojo_ripples_creature_test_commander";
+	static final int ATTACK_COOLDOWN = 0;
+	static final int LIMITED_FOLLOW_COOLDOWN = 100;
+	static final float LIMITED_STAY_STAMINA = 5.0F;
+	private static final double SPAN = 14.0D;
+	private static final int CLEAR_HEIGHT = 12;
+	private static boolean profilesRegistered;
+
+	final GameTestHelper helper;
+	final ServerLevel level;
+	private final BlockPos cell;
+	private final List<Entity> entities = new ArrayList<>();
+	private final List<TestPlayer> players = new ArrayList<>();
+	private final Map<BlockPos, BlockState> blocks = new LinkedHashMap<>();
+	private final List<PlayerTeam> teams = new ArrayList<>();
+	private final List<StandPower> powers = new ArrayList<>();
+	private final List<Object> listeners = new ArrayList<>();
+	private final List<Runnable> cleanups = new ArrayList<>();
+	private boolean closed;
+
+	private CreatureScene(GameTestHelper helper, BlockPos cell) {
+		this.helper = helper;
+		this.level = helper.getLevel();
+		this.cell = cell;
+	}
+
+	/**
+	 * A scene off the test grid, in a lane of its own (GameTestChunkTickets), on the flat world's ground: the grid's one-block
+	 * cells stand 6 blocks apart inside barrier boxes, where walking creatures and players do not fit. Its chunks tick
+	 * entities before the scene begins.
+	 */
+	static CreatureScene open(GameTestHelper helper, int lane) {
+		registerProfiles();
+		BlockPos cell = GameTestChunkTickets.offGridCell(helper, lane);
+		Vec3 centre = Vec3.atBottomCenterOf(cell);
+		new GameTestChunkTickets(helper).hold(centre.add(-SPAN, 0.0D, -SPAN), centre.add(SPAN, 0.0D, SPAN));
+		CreatureScene scene = new CreatureScene(helper, cell);
+		helper.testInfo.addListener(scene);
+		scene.clearGround();
+		return scene;
+	}
+
+	// the flat world grows villages: a scene stands on bare grass, alone
+	private void clearGround() {
+		int span = (int) SPAN;
+		BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+		BlockState air = Blocks.AIR.defaultBlockState();
+		BlockState grass = Blocks.GRASS_BLOCK.defaultBlockState();
+		for (int x = -span; x <= span; x++) {
+			for (int z = -span; z <= span; z++) {
+				for (int y = 0; y <= CLEAR_HEIGHT; y++) {
+					pos.set(cell.getX() + x, cell.getY() + y, cell.getZ() + z);
+					if (!level.getBlockState(pos).isAir()) {
+						level.setBlock(pos, air, Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
+					}
+				}
+				pos.set(cell.getX() + x, cell.getY() - 1, cell.getZ() + z);
+				if (!level.getBlockState(pos).is(Blocks.GRASS_BLOCK)) {
+					level.setBlock(pos, grass, Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
+				}
+			}
+		}
+		AABB area = new AABB(cell).inflate(SPAN, CLEAR_HEIGHT, SPAN);
+		level.getEntitiesOfClass(Entity.class, area, entity -> !(entity instanceof Player)).forEach(Entity::discard);
+	}
+
+	private static synchronized void registerProfiles() {
+		if (profilesRegistered) {
+			return;
+		}
+		profilesRegistered = true;
+		CommanderProfile.Builder test = CommanderProfile.builder(TEST_PROFILE)
+				.issuer((player, creature) -> player.getTags().contains(COMMANDER_TAG)
+						&& creature.getTags().contains(TEST_TAG) && CreatureBonds.isBondedTo(creature, player.getUUID()))
+				.maxCreaturesPerOrder(CreatureOrders.MAX_CREATURES_PER_ORDER)
+				.stamina(CommanderProfile.StaminaPayer.FREE);
+		test.order(CoreOrders.FOLLOW.getId(), OrderLimits.of(600, 0, 0.0F));
+		test.order(CoreOrders.STAY.getId(), OrderLimits.of(6000, 0, 0.0F));
+		test.order(CoreOrders.GO_TO.getId(), OrderLimits.of(1200, 0, 0.0F));
+		test.order(CoreOrders.ATTACK.getId(), OrderLimits.of(600, ATTACK_COOLDOWN, 0.0F));
+		test.order(CoreOrders.GUARD.getId(), OrderLimits.of(3600, 0, 0.0F));
+		test.order(CoreOrders.STANCE.getId(), OrderLimits.of(6000, 0, 0.0F));
+		test.order(CoreOrders.RECALL.getId(), OrderLimits.of(0, 0, 0.0F));
+		test.order(CoreOrders.CLEAR.getId(), OrderLimits.of(0, 0, 0.0F));
+		test.order(CoreOrders.DISGUISE.getId(), OrderLimits.of(2400, 0, 0.0F));
+		CreatureOrders.registerProfile(test.build());
+		CreatureOrders.registerProfile(CommanderProfile.builder(LIMITED_PROFILE)
+				.issuer((player, creature) -> player.getTags().contains(COMMANDER_TAG)
+						&& creature.getTags().contains(LIMITED_TAG) && CreatureBonds.isBondedTo(creature, player.getUUID()))
+				.order(CoreOrders.FOLLOW.getId(), OrderLimits.of(600, LIMITED_FOLLOW_COOLDOWN, 0.0F))
+				.order(CoreOrders.STAY.getId(), OrderLimits.of(600, 0, LIMITED_STAY_STAMINA))
+				.build());
+	}
+
+	/** A point of the scene's ground, in blocks from its centre. */
+	Vec3 at(double x, double z) {
+		return Vec3.atBottomCenterOf(cell).add(x, 0.0D, z);
+	}
+
+	BlockPos blockAt(int x, int z) {
+		return BlockPos.containing(at(x, z));
+	}
+
+	TestPlayer player(String name, Vec3 pos) {
+		TestPlayer player = new TestPlayer(level, name);
+		player.setGameMode(GameType.SURVIVAL);
+		player.moveTo(pos.x, pos.y, pos.z, 0.0F, 0.0F);
+		player.addTag(COMMANDER_TAG);
+		helper.assertTrue(level.addFreshEntity(player), "CREATURE premise: could not add the player " + name);
+		players.add(player);
+		return player;
+	}
+
+	<T extends Mob> T mob(EntityType<T> type, Vec3 pos, boolean ai) {
+		T mob = type.create(level);
+		helper.assertTrue(mob != null, "CREATURE premise: could not create " + type);
+		mob.moveTo(pos.x, pos.y, pos.z, 0.0F, 0.0F);
+		mob.setPersistenceRequired();
+		mob.setNoAi(!ai);
+		mob.addTag(TEST_TAG);
+		helper.assertTrue(level.addFreshEntity(mob), "CREATURE premise: could not add " + type);
+		entities.add(mob);
+		return mob;
+	}
+
+	<T extends Entity> T entity(EntityType<T> type, Vec3 pos) {
+		T entity = type.create(level);
+		helper.assertTrue(entity != null, "CREATURE premise: could not create " + type);
+		entity.moveTo(pos.x, pos.y, pos.z, 0.0F, 0.0F);
+		helper.assertTrue(level.addFreshEntity(entity), "CREATURE premise: could not add " + type);
+		entities.add(entity);
+		return entity;
+	}
+
+	<T extends TamableAnimal> T tamed(EntityType<T> type, Player owner, Vec3 pos, boolean ai) {
+		T animal = mob(type, pos, ai);
+		animal.setTame(true, false);
+		animal.setOwnerUUID(owner.getUUID());
+		CreatureBonds.invalidate(animal);
+		return animal;
+	}
+
+	/** Gold Experience given to the player, out or not, with stamina that never ends. */
+	StandPower goldExperience(TestPlayer player, boolean summon) {
+		StandType type = JojoRegistries.DEFAULT_STANDS_REG.get(JojoMod.resLoc("gold_experience"));
+		helper.assertTrue(type != null, "CREATURE premise: missing Gold Experience");
+		player.getAbilities().instabuild = true;
+		StandPower power = PowerClass.STAND.attachGet(player);
+		StandPowerTransitions.Result inserted = StandPowerTransitions.insert(power, new StandInstance(type));
+		helper.assertTrue(inserted.status() == StandPowerTransitions.Status.APPLIED,
+				"CREATURE premise: could not give Gold Experience: " + inserted.status());
+		powers.add(power);
+		if (summon) {
+			helper.assertTrue(type.summon(player, power), "CREATURE premise: could not summon Gold Experience");
+		}
+		return power;
+	}
+
+	/** A Gold Experience record of the creature, made now (or at the given game time). */
+	GECreatedLifeformEffect lifeform(StandPower power, Mob creature) {
+		GECreatedLifeformEffect effect = ModStandAbilities.EFFECT_GE_CREATED_LIFEFORM.get().create(level);
+		effect.setSourceItem(new ItemStack(Items.STICK));
+		effect.withTarget(creature);
+		power.userStandEffects.addEffect(effect);
+		CreatureBonds.invalidate(creature);
+		return effect;
+	}
+
+	GECreatedLifeformEffect lifeformCreatedAt(StandPower power, Mob creature, long createdAt) {
+		CompoundTag nbt = new CompoundTag();
+		nbt.putString("Type", ModStandAbilities.EFFECT_GE_CREATED_LIFEFORM.get().registryKey.toString());
+		nbt.putInt("TickCount", 0);
+		nbt.putUUID("Target", creature.getUUID());
+		nbt.putLong("GECreatedTime", createdAt);
+		GECreatedLifeformEffect effect = (GECreatedLifeformEffect) rotp.core.entityattachment.custom_effect.EntityCustomEffect
+				.fromNBT(nbt, level);
+		// the target first: the effect's start puts it on the creature's list of records (StandEffectsTarget)
+		effect.withTarget(creature);
+		power.userStandEffects.addEffect(effect);
+		CreatureBonds.invalidate(creature);
+		return effect;
+	}
+
+	void block(BlockPos pos, BlockState state) {
+		blocks.putIfAbsent(pos.immutable(), level.getBlockState(pos));
+		level.setBlockAndUpdate(pos, state);
+	}
+
+	PlayerTeam team(String name, boolean friendlyFire, Player... members) {
+		PlayerTeam team = level.getScoreboard().addPlayerTeam(name + "_" + UUID.randomUUID().toString().substring(0, 8));
+		team.setAllowFriendlyFire(friendlyFire);
+		for (Player member : members) {
+			level.getScoreboard().addPlayerToTeam(member.getScoreboardName(), team);
+		}
+		teams.add(team);
+		return team;
+	}
+
+	/** A listener on the NeoForge bus for the test's length. */
+	<E extends net.neoforged.bus.api.Event> void listen(Class<E> event, java.util.function.Consumer<E> listener) {
+		NeoForge.EVENT_BUS.addListener(net.neoforged.bus.api.EventPriority.HIGHEST, true, event, listener);
+		listeners.add(listener);
+	}
+
+	void onClose(Runnable cleanup) {
+		cleanups.add(cleanup);
+	}
+
+	DamageSource mobAttack(Mob attacker) {
+		return level.damageSources().mobAttack(attacker);
+	}
+
+	OrderView imposed(Mob creature, CreatureOrderType type, OrderParam param, Player issuer, int ticks) {
+		OrderView view = CreatureOrders.impose(creature, type, param, issuer.getUUID(), TEST_PROFILE, ticks, false, false);
+		helper.assertTrue(view != null, "CREATURE premise: the " + type + " order did not begin");
+		return view;
+	}
+
+	@Override
+	public void close() {
+		if (closed) {
+			return;
+		}
+		closed = true;
+		for (Object listener : listeners) {
+			NeoForge.EVENT_BUS.unregister(listener);
+		}
+		listeners.clear();
+		try {
+			cleanups.forEach(Runnable::run);
+			for (StandPower power : powers) {
+				for (StandEffectInstance effect : List.copyOf(power.userStandEffects.getEffects())) {
+					power.userStandEffects.removeEffect(effect);
+				}
+				if (power.isSummoned() && power.getPowerType() != null && power.getUser() != null) {
+					power.getPowerType().forceUnsummon(power.getUser(), power);
+				}
+			}
+		}
+		finally {
+			entities.forEach(Entity::discard);
+			for (TestPlayer player : players) {
+				AABB around = player.getBoundingBox().inflate(16.0D);
+				level.getEntitiesOfClass(Entity.class, around,
+						entity -> !(entity instanceof Player) && (entity.getTags().contains(TEST_TAG)
+								|| entity instanceof net.minecraft.world.entity.item.ItemEntity))
+						.forEach(Entity::discard);
+			}
+			players.forEach(Entity::discard);
+			blocks.forEach((pos, state) -> level.setBlockAndUpdate(pos, state));
+			for (PlayerTeam team : teams) {
+				level.getScoreboard().removePlayerTeam(team);
+			}
+		}
+	}
+
+	@Override
+	public void testStructureLoaded(GameTestInfo test) {}
+
+	@Override
+	public void testPassed(GameTestInfo test, GameTestRunner runner) {
+		close();
+	}
+
+	@Override
+	public void testFailed(GameTestInfo test, GameTestRunner runner) {
+		close();
+	}
+
+	@Override
+	public void testAddedForRerun(GameTestInfo oldTest, GameTestInfo newTest, GameTestRunner runner) {
+		close();
+	}
+
+	/**
+	 * A player that can be hurt from its first tick (a fake player keeps its spawn shelter for ever, for it never ticks
+	 * as a server player does), and who may harm other players by the team rule unless {@link #pvp} is off.
+	 */
+	static final class TestPlayer extends FakePlayer {
+		boolean pvp = true;
+
+		TestPlayer(ServerLevel level, String name) {
+			super(level, new GameProfile(UUID.randomUUID(), name));
+			try {
+				Field shelter = ServerPlayer.class.getDeclaredField("spawnInvulnerableTime");
+				shelter.setAccessible(true);
+				shelter.setInt(this, 0);
+			}
+			catch (ReflectiveOperationException error) {
+				throw new IllegalStateException("CREATURE premise: could not end the test player's spawn shelter", error);
+			}
+		}
+
+		@Override
+		public boolean isInvulnerableTo(DamageSource source) {
+			return false;
+		}
+
+		@Override
+		public boolean canHarmPlayer(Player other) {
+			if (!pvp) {
+				return false;
+			}
+			Team mine = getTeam();
+			Team theirs = other.getTeam();
+			return mine == null || !mine.isAlliedTo(theirs) || mine.isAllowFriendlyFire();
+		}
+	}
+}

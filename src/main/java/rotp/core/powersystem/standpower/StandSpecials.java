@@ -119,9 +119,35 @@ public final class StandSpecials {
 		return define(new Special(standId, key, true, defaultValue, min, max));
 	}
 
-	private static Special define(Special special) {
+	private static synchronized Special define(Special special) {
 		BY_STAND.computeIfAbsent(special.standId(), id -> new ArrayList<>()).add(special);
 		return special;
+	}
+
+	/**
+	 * An add-on's own number of its Stand, listed on the settings screen's Stands page after those registered before
+	 * it and read as the core's are. Register it on both sides, in the add-on's constructor.
+	 *
+	 * @throws IllegalStateException    for a key the Stand has already
+	 * @throws IllegalArgumentException for a default outside its bounds
+	 */
+	public static synchronized Special register(Special special) {
+		if (find(special.standId(), special.key()) != null) {
+			throw new IllegalStateException("Duplicate Stand special " + special.standId() + " " + special.key());
+		}
+		if (special.min() > special.max() || special.defaultValue() < special.min() || special.defaultValue() > special.max()) {
+			throw new IllegalArgumentException("Stand special " + special.standId() + " " + special.key()
+					+ " has its default outside its bounds");
+		}
+		return define(special);
+	}
+
+	public static Special registerDecimal(ResourceLocation standId, String key, double defaultValue, double min, double max) {
+		return register(new Special(standId, key, false, defaultValue, min, max));
+	}
+
+	public static Special registerInteger(ResourceLocation standId, String key, int defaultValue, int min, int max) {
+		return register(new Special(standId, key, true, defaultValue, min, max));
 	}
 
 	/** This Stand's special values in the order the page lists them; none for a Stand without any. */

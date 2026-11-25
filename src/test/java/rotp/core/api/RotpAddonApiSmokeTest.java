@@ -457,7 +457,21 @@ public final class RotpAddonApiSmokeTest {
 				RotpAddonApi.FEATURE_STAND_OFFSET_NO_LERP_V1)
 						&& "stand_offset_no_lerp_v1".equals(RotpAddonApi.FEATURE_STAND_OFFSET_NO_LERP_V1),
 				"Stand offset no-lerp feature missing");
-
+		check(RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_CREATURE_BONDS_V1)
+				&& "creature_bonds_v1".equals(RotpAddonApi.FEATURE_CREATURE_BONDS_V1), "creature bonds feature missing");
+		check(RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_CREATURE_ORDERS_V1)
+				&& "creature_orders_v1".equals(RotpAddonApi.FEATURE_CREATURE_ORDERS_V1), "creature orders feature missing");
+		check(RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_MOB_CONTROL_V1)
+				&& "mob_control_v1".equals(RotpAddonApi.FEATURE_MOB_CONTROL_V1), "mob control feature missing");
+		check(RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_CREATURE_DISGUISE_V1)
+				&& "creature_disguise_v1".equals(RotpAddonApi.FEATURE_CREATURE_DISGUISE_V1), "creature disguise feature missing");
+		check(RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_CREATURE_OUTLINES_V1)
+				&& "creature_outlines_v1".equals(RotpAddonApi.FEATURE_CREATURE_OUTLINES_V1), "creature outlines feature missing");
+		check(RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_STAND_SPECIALS_ADDON_V1)
+				&& "stand_specials_addon_v1".equals(RotpAddonApi.FEATURE_STAND_SPECIALS_ADDON_V1),
+				"add-on Stand specials feature missing");
+		check(RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_BOSS_LIKE_ENTITIES_V1)
+				&& "boss_like_entities_v1".equals(RotpAddonApi.FEATURE_BOSS_LIKE_ENTITIES_V1), "boss-like entities feature missing");
 		AbilityType<Ability> addonType = new AbilityType<>(
 				id("rotp_test", "freeze"), Ability::new);
 		Ability addonAbility = addonType.createInstance(new AbilityId(

@@ -18,6 +18,8 @@ public class ModEntityTypeTags {
 	// Whitesnake's thrown disc, whose disc stays (owner decision 2) and which only its own end drops
 	// (rotp_whitesnake:disc, optional)
 	public static final TagKey<EntityType<?>> NULLIFICATION_EXEMPT = create("nullification_exempt");
+	// BossLikeEntities: packs' own bosses, beside c:bosses and the vanilla four
+	public static final TagKey<EntityType<?>> BOSS_LIKE = create("boss_like");
 
 	private static TagKey<EntityType<?>> create(String path) {
 		return TagKey.create(Registries.ENTITY_TYPE, JojoMod.resLoc(path));
