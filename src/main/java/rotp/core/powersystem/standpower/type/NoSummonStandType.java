@@ -92,25 +92,6 @@ public class NoSummonStandType extends StandType {
 		return new StandHud(hud.toggle(), false, false);
 	}
 
-	/**
-	 * The owner's ruling (R773 pass 4f, 「替身收回後不應該再因為右鍵防禦自動召喚」): the right mouse button drives the Stand
-	 * only while it is out, its arms alone too. With it recalled, taken away by a skill that leaves its bar up, or with the
-	 * bar opened while it is away, every right click is the player's own (an item, a shield, a block, a mob) and none of
-	 * guard, heavy punch or grab brings it out, whatever modifier is held. The left button keeps the bar's moves.
-	 */
-	public static boolean rightButtonStaysVanilla(boolean rightButton, boolean standControls, boolean standOut) {
-		return rightButton && standControls && !standOut;
-	}
-
-	/**
-	 * The own Stand is out for the right button: summoned, the arms alone too, and not on its way back. A Stand that never
-	 * comes out (this type: Mr. President, Cheap Trick...) has its bar as its only controls, so the ruling leaves it alone.
-	 */
-	public static boolean standOutForRightButton(boolean hasStand, boolean neverSummons, boolean summoned,
-			boolean fullBodyUnsummoning) {
-		return hasStand && (neverSummons || summoned && !fullBodyUnsummoning);
-	}
-
 	/** Taken away otherwise (a rule, a skill): 1.16 left the Stand mode as it was, so a bar that was up stays up. */
 	public static StandHud standHudAfterForcedUnsummon(StandHud hud, boolean standOut) {
 		if (hud.toggle() == null && standOut && !hud.closedWhileOut()) {

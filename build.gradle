@@ -546,6 +546,15 @@ tasks.register('meditationVanillaClickSmokeTest', JavaExec) {
             'rotp.core.client.input.MeditationVanillaClickSmokeTest'
 }
 
+tasks.register('standAwayMouseButtonsSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Verifies both mouse buttons stay vanilla while the own Stand is away, as the owner ruled (R773 4f, D5).'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.powersystem.standpower.type.StandAwayMouseButtonsSmokeTest'
+    workingDir = projectDir
+}
+
 tasks.register('playerActionVanillaClickSmokeTest', JavaExec) {
     group = 'verification'
     description = 'Verifies a vanilla click of a key with no ability is cancelled during a continuous player action, as in 1.16.'
@@ -768,6 +777,7 @@ tasks.named('check').configure {
     dependsOn tasks.named('refusedClickVanillaInputSmokeTest')
     dependsOn tasks.named('meditationVanillaClickSmokeTest')
     dependsOn tasks.named('playerActionVanillaClickSmokeTest')
+    dependsOn tasks.named('standAwayMouseButtonsSmokeTest')
     dependsOn tasks.named('stoppedTimeVanillaClickSmokeTest')
     dependsOn tasks.named('distanceStrengthDecayPolicySmokeTest')
     dependsOn tasks.named('goldExperienceLifeformOrderingSmokeTest')

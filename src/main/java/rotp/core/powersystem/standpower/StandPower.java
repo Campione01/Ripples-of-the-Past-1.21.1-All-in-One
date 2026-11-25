@@ -230,6 +230,13 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 		
 		if (user != null && !user.level().isClientSide()) {
 			userStandEffects.onStandChanged(user);
+			if (newStand != null && !userStandAwakeningState.hadStandBefore) {
+				// 1.16 onNewPowerGiven: every Stand given, by any route, marks a past user; only a full clear takes it off
+				userStandAwakeningState.hadStandBefore = true;
+				if (user instanceof ServerPlayer player && player.connection != null) {
+					userStandAwakeningState.syncToUser(player);
+				}
+			}
 			if (oldStand == null && newStand != null) {
 				// 1.16 onNewPowerGiven: no leftover leap cooldown, half stamina
 				applyNewStandDefaults();

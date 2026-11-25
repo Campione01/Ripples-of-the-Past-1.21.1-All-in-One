@@ -33,8 +33,9 @@ public class StandAwakening {
 		}
 	}
 
-	public void onGivenStandInSurvival(LivingEntity user, StandInstance stand, AwakeningStage startingStage) {
-		if (!user.level().isClientSide() && stand != null && !hadStandBefore) {
+	/** @param firstStand whether he had no Stand before this one: the grant itself marks him a past user */
+	public void onGivenStandInSurvival(LivingEntity user, StandInstance stand, AwakeningStage startingStage, boolean firstStand) {
+		if (!user.level().isClientSide() && stand != null && firstStand) {
 			this.hadStandBefore = true;
 			this.stage = startingStage;
 			this.fatedFutureStands = null;
