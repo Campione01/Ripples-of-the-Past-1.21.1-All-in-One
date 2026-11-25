@@ -1,8 +1,11 @@
 package rotp.core.gametest;
 
+import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.util.Set;
 import java.util.UUID;
 
+import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import rotp.core.api.simulation.EntitySimulations;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.core.JojoMod;
@@ -13,6 +16,8 @@ import rotp.core.init.ModStatusEffects;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.powersystem.standpower.entity.EntityStandType;
+import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.type.StandType;
 import rotp.core.subsystems.ServerBlockDestroyTracker;
 import rotp.core.subsystems.timestop.TimeStopState;
@@ -21,6 +26,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
@@ -197,6 +203,123 @@ public final class EntitySimulationGameTests {
 		helper.assertTrue(power.getStamina() > stamina, "The core's tick work did not tick the copy's Stand power: stamina "
 				+ stamina + " -> " + power.getStamina());
 		helper.succeed();
+	}
+
+	/*
+	 * KC-FATE's gap: Epitaph summons the Stand of a user's copy through the core's summon (never added, its real Stand's
+	 * id) and puts it in its room only after the summon returns, so its rule names it only then. The core marks it as it
+	 * creates it: simulated within the summon already, for as long as its user is; the Stand of a real user is not.
+	 */
+	@GameTest(template = "empty")
+	public static void theStandOfASimulatedUserIsSimulatedFromItsCreation(GameTestHelper helper) {
+		ResourceLocation owner = JojoMod.resLoc("entity_simulation_stand_test");
+		EntityStandType type = (EntityStandType) JojoRegistries.DEFAULT_STANDS_REG.get(JojoMod.resLoc("star_platinum"));
+		Zombie real = standUser(helper, type);
+		Zombie copy = standUser(helper, type);
+		StandPower realPower = StandPower.get(real);
+		StandPower copyPower = StandPower.get(copy);
+		boolean[] seenInTheSummon = new boolean[2];
+		EntitySimulations.register(owner, entity -> entity == copy);
+		try {
+			type.summon(copy, copyPower, stand -> seenInTheSummon[0] = EntitySimulations.isSimulated(stand), false);
+			type.summon(real, realPower, stand -> seenInTheSummon[1] = EntitySimulations.isSimulated(stand), false);
+			StandEntity copysStand = copyPower.getSummonedStandEntity();
+			StandEntity realStand = realPower.getSummonedStandEntity();
+			helper.assertTrue(copysStand != null && realStand != null, "Setup: a summon made no Stand");
+			helper.assertTrue(seenInTheSummon[0] && EntitySimulations.isSimulated(copysStand),
+					"The Stand summoned for a simulated user was not simulated within its summon (" + seenInTheSummon[0]
+							+ ") or after it (" + EntitySimulations.isSimulated(copysStand) + ")");
+			helper.assertTrue(!seenInTheSummon[1] && !EntitySimulations.isSimulated(realStand),
+					"The Stand of a real user counted as simulated");
+			EntitySimulations.unregister(owner);
+			EntitySimulations.register(owner, entity -> false);
+			helper.assertTrue(!EntitySimulations.isSimulated(copysStand),
+					"The Stand stayed simulated after its user's simulation ended");
+		}
+		finally {
+			EntitySimulations.unregister(owner);
+			for (Zombie user : new Zombie[] { real, copy }) {
+				StandPower power = StandPower.get(user);
+				if (power.isSummoned()) {
+					type.forceUnsummon(user, power);
+				}
+				user.discard();
+			}
+		}
+		helper.succeed();
+	}
+
+	/*
+	 * What the mark keeps out within the summon: in stopped time with a frozen viewer every entity data change is queued by
+	 * id for a resync (TimeStopState.onEntityDataDirty), and Epitaph gives the copy's Stand its real Stand's id in the
+	 * summon, before its room knows of it. The queue must not take the real Stand's id from the copy.
+	 */
+	@GameTest(template = "empty", batch = GameTestBatches.TIME_STOP)
+	public static void aCopysStandQueuesNoDataUnderItsRealStandsIdInItsSummon(GameTestHelper helper) {
+		ResourceLocation owner = JojoMod.resLoc("entity_simulation_stand_dirty_test");
+		EntityStandType type = (EntityStandType) JojoRegistries.DEFAULT_STANDS_REG.get(JojoMod.resLoc("star_platinum"));
+		TimeStopState state = helper.getLevel().getData(ModDataAttachmentTypes.TIME_STOP.get());
+		Zombie copy = standUser(helper, type);
+		Zombie control = standUser(helper, type);
+		StandPower copyPower = StandPower.get(copy);
+		StandPower controlPower = StandPower.get(control);
+		int realStandId = -7_361_000;
+		UUID viewer = UUID.randomUUID();
+		Set<UUID> frozenViewers = field(state, "playersVisionFrozen");
+		IntOpenHashSet dirty = field(state, "dirtyEntityData");
+		frozenViewers.add(viewer);
+		EntitySimulations.register(owner, entity -> entity == copy);
+		try {
+			// as Epitaph's PhantomStands: the real Stand's id, then its state onto the copy
+			type.summon(copy, copyPower, stand -> {
+				stand.setId(realStandId);
+				stand.setCustomName(Component.literal("copy"));
+			}, false);
+			helper.assertTrue(!dirty.contains(realStandId),
+					"The Stand summoned for a copy queued a resync of the real Stand's id in stopped time");
+			type.summon(control, controlPower, stand -> {
+				stand.setId(realStandId);
+				stand.setCustomName(Component.literal("control"));
+			}, false);
+			helper.assertTrue(dirty.contains(realStandId),
+					"Setup: the same summon for a real user queued no resync in stopped time, so this test shows nothing");
+		}
+		finally {
+			EntitySimulations.unregister(owner);
+			frozenViewers.remove(viewer);
+			dirty.remove(realStandId);
+			for (Zombie user : new Zombie[] { copy, control }) {
+				StandPower power = StandPower.get(user);
+				if (power.isSummoned()) {
+					type.forceUnsummon(user, power);
+				}
+				user.discard();
+			}
+		}
+		helper.succeed();
+	}
+
+	@SuppressWarnings("unchecked")
+	private static <T> T field(Object owner, String name) {
+		try {
+			Field field = owner.getClass().getDeclaredField(name);
+			field.setAccessible(true);
+			return (T) field.get(owner);
+		}
+		catch (ReflectiveOperationException error) {
+			throw new IllegalStateException("Setup: no field " + name, error);
+		}
+	}
+
+	// a Stand user as Epitaph's copy of one is: created, never added to the level
+	private static Zombie standUser(GameTestHelper helper, EntityStandType type) {
+		Zombie zombie = EntityType.ZOMBIE.create(helper.getLevel());
+		helper.assertTrue(zombie != null, "Setup: could not create a zombie");
+		Vec3 at = Vec3.atBottomCenterOf(helper.absolutePos(new BlockPos(2, 2, 2)));
+		zombie.moveTo(at.x, at.y, at.z, 0.0F, 0.0F);
+		helper.assertTrue(StandPowerTransitions.insert(PowerClass.STAND.attachGet(zombie), new StandInstance(type)).status()
+				== StandPowerTransitions.Status.APPLIED, "Setup: could not give a zombie Star Platinum");
+		return zombie;
 	}
 
 	private static Cow cow(GameTestHelper helper, int x) {
