@@ -160,6 +160,18 @@ public abstract class Power<P extends Power<P>> implements SynchronizablePlayerD
 			});
 		}
 	}
+
+	/**
+	 * A copy of what this power keeps for the power type, as it saves it; empty when it keeps nothing. Unlike
+	 * {@link #getPowerTypeData}, it neither creates nor decodes an entry, and the copy is the caller's.
+	 */
+	public Optional<CompoundTag> peekTypeDataNbt(@Nullable ResourceLocation powerTypeId) {
+		Either<PowerData, CompoundTag> dataEntry = powerTypeId != null ? powerData.get(powerTypeId) : null;
+		if (dataEntry == null) {
+			return Optional.empty();
+		}
+		return Optional.of(dataEntry.map(data -> data.serializeNBT(getUser().registryAccess()), CompoundTag::copy));
+	}
 	
 	@Nonnull
 	public Moveset getMoveset() {

@@ -531,6 +531,13 @@ public final class RotpAddonApi {
 	public static final String FEATURE_BOSS_LIKE_ENTITIES_V1 =
 			"boss_like_entities_v1";
 
+	/**
+	 * Per-Stand growth kept on the user (rotp.core.api.stand.StandProgression): a read-only peek, the "up, never down"
+	 * raise, and a clone of a player with no Stand on hand keeps it unless a death takes Stands (keepStandOnDeath off).
+	 */
+	public static final String FEATURE_STAND_PROGRESSION_V1 =
+			"stand_progression_v1";
+
 	public static final Set<String> FEATURES = Set.of(
 			FEATURE_ABILITY_RESOURCE_NAMESPACE_V1,
 			FEATURE_STAND_VISUAL_CONTEXT_V1,
@@ -648,7 +655,8 @@ public final class RotpAddonApi {
 			FEATURE_CREATURE_DISGUISE_V1,
 			FEATURE_CREATURE_OUTLINES_V1,
 			FEATURE_STAND_SPECIALS_ADDON_V1,
-			FEATURE_BOSS_LIKE_ENTITIES_V1);
+			FEATURE_BOSS_LIKE_ENTITIES_V1,
+			FEATURE_STAND_PROGRESSION_V1);
 
 	private RotpAddonApi() {}
 

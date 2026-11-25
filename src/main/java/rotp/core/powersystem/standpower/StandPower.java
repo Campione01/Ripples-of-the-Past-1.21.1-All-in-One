@@ -1161,6 +1161,23 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 			ResolveAdvancements.onResolveLevelSet(this, level);
 		}
 	}
+
+	/** Server: what is stored for the current Stand rose from outside (StandProgression#raiseTo), as a level gained in play. */
+	@ApiStatus.Internal
+	public void onCurrentProgressionRaised(boolean resolveLevelRose) {
+		StandTypePersistentData data = getCurTypeData();
+		StandType type = getPowerType();
+		if (data == null || type == null || user.level().isClientSide()) {
+			return;
+		}
+		StandStats.updateStandStatAttributes(this, user);
+		if (resolveLevelRose) {
+			type.onNewResolveLevel(this);
+			GoldExperienceLifeformState.onCapsMayHaveChanged(user);
+		}
+		cachedMovesThisTick = false;
+		data.syncOnUpdate(user);
+	}
 	
 	protected void tickResolve() {
 		resolveCounter.tick(this);
@@ -1340,7 +1357,10 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 		boolean losesStand = standType == null || wasDeath && !standType.keepOnDeath(this);
 		newEntityData.temporaryStandLoan = temporaryStandLoan != null ? temporaryStandLoan.copyForClone(losesStand) : null;
 		if (losesStand) {
-			clearClonedStandData(newEntityData);
+			// with no Stand on hand (it is on a disc) its growth stays, unless the death is one that takes a held Stand
+			boolean keepsProgression = standType == null
+					&& (!wasDeath || JojoModConfig.getCommonConfigInstance(false).keepStandOnDeath.get());
+			clearClonedStandData(newEntityData, keepsProgression);
 			return;
 		}
 		newEntityData.standInstance = copyStandInstance(this.standInstance);
@@ -1366,11 +1386,13 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 		}
 	}
 
-	private void clearClonedStandData(StandPower newEntityData) {
+	private void clearClonedStandData(StandPower newEntityData, boolean keepProgression) {
 		newEntityData.standInstance = Optional.empty();
 		newEntityData.summonedStand = null;
 		newEntityData.moveset = null;
-		newEntityData.powerData = new HashMap<>();
+		if (!keepProgression) {
+			newEntityData.powerData = new HashMap<>();
+		}
 		newEntityData.staminaLerp = new Lerp.FloatValue();
 		newEntityData.leapCooldown = 0;
 		newEntityData.abilityCooldowns.clear();

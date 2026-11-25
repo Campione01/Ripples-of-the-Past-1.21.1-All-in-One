@@ -424,7 +424,45 @@ public class StandTypePersistentData extends PowerData {
 		}
 		return false;
 	}
-	
+
+	/**
+	 * Raises this data to the source's field by field and never lowers one (StandProgression#raiseTo): exp, the Resolve
+	 * level, the highest Resolve level and each ability's training take the higher value; unlocked skills and defeated
+	 * characters and Stands are joined. The time stop's day flags stay this data's. As on a load, no callback runs.
+	 * @return whether anything rose
+	 */
+	@ApiStatus.Internal
+	public boolean raiseTo(StandTypePersistentData source) {
+		boolean changed = false;
+		if (source.exp > exp) {
+			exp = source.exp;
+			changed = true;
+		}
+		if (source.getResolveLevel() > getResolveLevel()) {
+			resolveLevel = source.getResolveLevel();
+			changed = true;
+		}
+		if (source.getHighestResolveLevel() > getHighestResolveLevel()) {
+			highestResolveLevel = source.getHighestResolveLevel();
+			changed = true;
+		}
+		for (String skillName : source.unlockedSkills) {
+			if (!isSkillUnlocked(skillName) && _setSkillUnlocked(skillName, true, false)) {
+				changed = true;
+			}
+		}
+		for (Map.Entry<String, Float> entry : source.abilityLearningProgress.entrySet()) {
+			Float points = abilityLearningProgress.get(entry.getKey());
+			if (points == null || points < entry.getValue()) {
+				abilityLearningProgress.put(entry.getKey(), entry.getValue());
+				changed = true;
+			}
+		}
+		changed |= defeatedCharacters.addAll(source.defeatedCharacters);
+		changed |= defeatedStands.addAll(source.defeatedStands);
+		return changed;
+	}
+
 
 	@Override
 	public CompoundTag serializeNBT(Provider provider) {
