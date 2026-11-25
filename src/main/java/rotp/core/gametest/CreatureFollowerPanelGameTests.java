@@ -1,0 +1,222 @@
+package rotp.core.gametest;
+
+import java.util.List;
+import java.util.UUID;
+import java.util.function.Consumer;
+import java.util.function.Function;
+
+import rotp.core.api.creature.CoreOrders;
+import rotp.core.api.creature.CreatureOrders;
+import rotp.core.api.creature.CreatureOutlines;
+import rotp.core.api.creature.CreaturePanels;
+import rotp.core.api.creature.FollowerMode;
+import rotp.core.api.creature.FollowerRow;
+import rotp.core.api.creature.FollowerSettings;
+import rotp.core.api.creature.OrderParam;
+import rotp.core.api.creature.OrderView;
+import rotp.core.core.JojoMod;
+import rotp.core.impl.stands.goldexperience.GECreatedLifeformEffect;
+import rotp.core.network.c2s.ClFollowerPanelPacket;
+import rotp.core.network.s2c.TrFollowerRosterPacket;
+import rotp.core.network.s2c.TrTargetMarksPacket;
+import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.subsystems.creature.FollowerMenu;
+import rotp.core.subsystems.creature.FollowerPanelRequests;
+import io.netty.buffer.Unpooled;
+import io.netty.handler.codec.DecoderException;
+
+import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.animal.Pig;
+import net.minecraft.world.entity.animal.Wolf;
+import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.gametest.GameTestHolder;
+import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+
+/**
+ * The follower panels as the owner rules them (只有恐龍化有單獨可打開的揹包，創造生物只需要總面板): a lifeform has no page,
+ * no backpack and opens on no click, and is managed on the overall panel (its age, how long it still counts, its timed
+ * orders); what a panel asks of the server is checked and answered to its player alone, at most as often as it may ask;
+ * the panels' packets keep everything on the wire.
+ */
+@GameTestHolder(JojoMod.MOD_ID)
+@PrefixGameTestTemplate(false)
+public final class CreatureFollowerPanelGameTests {
+	private static final String BATCH = "jojo_ripples_creature_follower";
+
+	private CreatureFollowerPanelGameTests() {}
+
+	@GameTest(template = "empty", batch = BATCH)
+	public static void aLifeformHasNoPageNorBackpackAndIsOrderedFromTheOverallPanel(GameTestHelper helper) {
+		CreatureScene scene = CreatureScene.open(helper, 182);
+		CreatureScene.TestPlayer owner = scene.player("LifeformPanelOwner", scene.at(0, 0));
+		StandPower power = scene.goldExperience(owner, false);
+		Pig pig = scene.mob(EntityType.PIG, scene.at(2, 0), false);
+		// a backpack provider takes it: a lifeform still has none on any panel
+		pig.addTag(CreatureScene.BACKPACK_TAG);
+		scene.lifeform(power, pig);
+		helper.assertTrue(!CreatureFollowerGameTests.click(owner, pig, true) && !CreatureFollowerGameTests.click(owner, pig, false)
+				&& !(owner.containerMenu instanceof FollowerMenu), "CREATURE: its owner's click opened a lifeform's page");
+		helper.assertTrue(!CreaturePanels.open(owner, pig) && !(owner.containerMenu instanceof FollowerMenu),
+				"CREATURE: a lifeform's page opened, which its profile does not give");
+		FollowerRow row = CreaturePanels.rowOf(owner, pig);
+		helper.assertTrue(!row.page() && row.backpack() == 0, "CREATURE: a lifeform's row offers a page or a backpack: " + row);
+		helper.assertTrue(row.age() >= 0L && row.bondLeft() > 0L
+				&& row.age() + row.bondLeft() == GECreatedLifeformEffect.COUNTED_TICKS,
+				"CREATURE: a lifeform's row does not show its age and how long it still counts: " + row);
+		helper.assertTrue(CreaturePanels.rowsOf(owner).stream().anyMatch(listed -> listed.id().equals(pig.getUUID())),
+				"CREATURE: a lifeform is not on its owner's overall panel");
+		// ordered from the overall panel: a timed order, its countdown on the row
+		ClFollowerPanelPacket.order(List.of(pig.getUUID()), CoreOrders.STAY.getId(), OrderParam.NONE).handle(owner);
+		List<OrderView> orders = CreaturePanels.rowOf(owner, pig).orders();
+		helper.assertTrue(CreatureOrders.has(pig, CoreOrders.STAY.getId()) && orders.size() == 1
+				&& !orders.get(0).isUnlimited() && orders.get(0).ticksLeft() > 0,
+				"CREATURE: a lifeform did not take a timed order from the overall panel: " + orders);
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", batch = BATCH, timeoutTicks = 100)
+	public static void aPanelsAskingIsCheckedAndAnsweredToItsPlayerAlone(GameTestHelper helper) {
+		CreatureScene scene = CreatureScene.open(helper, 183);
+		CreatureScene.TestPlayer owner = scene.player("PanelOwner", scene.at(0, 0));
+		CreatureScene.TestPlayer stranger = scene.player("PanelStranger", scene.at(0, -4));
+		CreatureScene.TestPlayer prey = scene.player("PanelPrey", scene.at(-6, 6));
+		owner.recordPackets();
+		stranger.recordPackets();
+		Wolf wolf = scene.follower(EntityType.WOLF, owner, scene.at(3, 0), false, false);
+		List<UUID> wolfId = List.of(wolf.getUUID());
+		// a stranger's asking changes nothing and tells him nothing of another's follower
+		ClFollowerPanelPacket.settings(wolfId, true, FollowerMode.FIGHT).handle(stranger);
+		ClFollowerPanelPacket.rows(wolfId).handle(stranger);
+		ClFollowerPanelPacket.order(wolfId, CoreOrders.STAY.getId(), OrderParam.NONE).handle(stranger);
+		helper.assertTrue(FollowerSettings.existing(wolf) == null && CreatureOrders.active(wolf).isEmpty(),
+				"CREATURE: a stranger's panel set or ordered another's follower");
+		List<TrFollowerRosterPacket> toStranger = stranger.sent(TrFollowerRosterPacket.class);
+		helper.assertTrue(toStranger.size() == 3 && toStranger.stream().allMatch(answer -> answer.rows().isEmpty())
+				&& toStranger.get(2).refused(), "CREATURE: a stranger was told of another's follower, or not refused");
+		ClFollowerPanelPacket.open(wolf.getUUID()).handle(stranger);
+		helper.assertTrue(!(stranger.containerMenu instanceof FollowerMenu) && last(stranger).refused(),
+				"CREATURE: a stranger's panel opened another's follower's page");
+
+		ClFollowerPanelPacket.settings(wolfId, true, FollowerMode.FIGHT).handle(owner);
+		FollowerSettings settings = FollowerSettings.existing(wolf);
+		TrFollowerRosterPacket set = last(owner);
+		helper.assertTrue(settings != null && settings.follow() && settings.mode() == FollowerMode.FIGHT && !set.full()
+				&& !set.refused() && set.rows().size() == 1 && set.rows().get(0).follow()
+				&& set.rows().get(0).mode() == FollowerMode.FIGHT,
+				"CREATURE: the owner's panel did not set his follower, or did not answer with its row: " + set);
+		ClFollowerPanelPacket.order(wolfId, CoreOrders.HUNT.getId(), OrderParam.entity(prey)).handle(owner);
+		TrFollowerRosterPacket hunted = last(owner);
+		helper.assertTrue(CreatureOrders.has(wolf, CoreOrders.HUNT.getId()) && !hunted.refused() && hunted.rows().size() == 1
+				&& hunted.rows().get(0).orders().stream().anyMatch(order -> order.id().equals(CoreOrders.HUNT.getId())),
+				"CREATURE: the owner's panel could not send his follower hunting: " + hunted);
+		ClFollowerPanelPacket.order(wolfId, JojoMod.resLoc("creature_test_no_such_order"), OrderParam.NONE).handle(owner);
+		helper.assertTrue(last(owner).refused(), "CREATURE: an order no one registered was not refused");
+		ClFollowerPanelPacket.cancel(wolfId, null).handle(owner);
+		TrFollowerRosterPacket cancelled = last(owner);
+		helper.assertTrue(!CreatureOrders.has(wolf, CoreOrders.HUNT.getId()) && cancelled.rows().size() == 1
+				&& cancelled.rows().get(0).orders().isEmpty(), "CREATURE: the owner's panel did not cancel his orders");
+		int beforeOpen = owner.sent(TrFollowerRosterPacket.class).size();
+		ClFollowerPanelPacket.open(wolf.getUUID()).handle(owner);
+		helper.assertTrue(owner.containerMenu instanceof FollowerMenu menu && menu.creatureUuid().equals(wolf.getUUID()),
+				"CREATURE: the owner's panel did not open his follower's page");
+		TrFollowerRosterPacket opened = last(owner);
+		helper.assertTrue(owner.sent(TrFollowerRosterPacket.class).size() == beforeOpen + 1 && !opened.refused()
+				&& opened.rows().size() == 1 && opened.rows().get(0).id().equals(wolf.getUUID()),
+				"CREATURE: a page that opened was not sent its follower's row: " + opened);
+		owner.closeContainer();
+
+		// asked for, the rows are built at most once in the interval
+		int before = owner.sent(TrFollowerRosterPacket.class).size();
+		ClFollowerPanelPacket.list().handle(owner);
+		ClFollowerPanelPacket.list().handle(owner);
+		List<TrFollowerRosterPacket> answers = owner.sent(TrFollowerRosterPacket.class);
+		helper.assertTrue(answers.size() == before + 1 && answers.get(before).full()
+				&& answers.get(before).rows().stream().anyMatch(row -> row.id().equals(wolf.getUUID())),
+				"CREATURE: a panel's asks within the interval were each answered, or not with his rows");
+		helper.runAfterDelay(FollowerPanelRequests.ASK_INTERVAL, () -> {
+			ClFollowerPanelPacket.list().handle(owner);
+			helper.assertTrue(owner.sent(TrFollowerRosterPacket.class).size() == before + 2,
+					"CREATURE: a panel's ask was not answered once its interval passed");
+			helper.succeed();
+		});
+	}
+
+	@GameTest(template = "empty", batch = BATCH)
+	public static void thePanelsPacketsKeepEverythingOnTheWire(GameTestHelper helper) {
+		CreatureScene scene = CreatureScene.open(helper, 184);
+		CreatureScene.TestPlayer owner = scene.player("WireOwner", scene.at(0, 0));
+		CreatureScene.TestPlayer prey = scene.player("WirePrey", scene.at(-6, 6));
+		Wolf wolf = scene.follower(EntityType.WOLF, owner, scene.at(2, 0), false, true);
+		wolf.setCustomName(Component.literal("Rex"));
+		StandPower power = scene.goldExperience(owner, false);
+		Pig pig = scene.mob(EntityType.PIG, scene.at(-2, 0), false);
+		scene.lifeform(power, pig);
+		helper.assertTrue(CreaturePanels.setSettings(owner, List.of(wolf), true, FollowerMode.PICKUP).isOrdered()
+				&& CreatureOrders.issue(owner, wolf, CoreOrders.HUNT.get(), OrderParam.entity(prey)).isOrdered()
+				&& CreatureOrders.issue(owner, pig, CoreOrders.STAY.get(), OrderParam.NONE).isOrdered(),
+				"CREATURE premise: could not set or order the followers");
+		List<FollowerRow> rows = List.of(CreaturePanels.rowOf(owner, wolf), CreaturePanels.rowOf(owner, pig));
+		helper.assertTrue(rows.get(0).name() != null && rows.get(0).rules() != null && !rows.get(0).orders().isEmpty()
+				&& rows.get(0).page() && rows.get(1).age() >= 0L && rows.get(1).bondLeft() > 0L
+				&& !rows.get(1).orders().isEmpty(), "CREATURE premise: the rows lack what the wire must keep: " + rows);
+		TrFollowerRosterPacket answer = new TrFollowerRosterPacket(true, rows, Component.translatable("jojo_ripples.order.refused.not_owner"),
+				true);
+		TrFollowerRosterPacket readAnswer = roundTrip(scene, answer::write, TrFollowerRosterPacket::new);
+		helper.assertTrue(readAnswer.full() && readAnswer.refused() && readAnswer.rows().equals(rows)
+				&& answer.notice().equals(readAnswer.notice()), "CREATURE: the panel's rows did not come back whole: " + readAnswer);
+
+		List<UUID> ids = List.of(wolf.getUUID(), pig.getUUID());
+		Vec3 point = scene.at(1, 3);
+		for (ClFollowerPanelPacket asked : List.of(ClFollowerPanelPacket.list(), ClFollowerPanelPacket.rows(ids),
+				ClFollowerPanelPacket.open(wolf.getUUID()), ClFollowerPanelPacket.settings(ids, true, FollowerMode.FIGHT),
+				ClFollowerPanelPacket.settings(ids, null, null),
+				ClFollowerPanelPacket.order(ids, CoreOrders.HUNT.getId(), OrderParam.entity(prey)),
+				ClFollowerPanelPacket.order(ids, CoreOrders.GO_TO.getId(), OrderParam.position(scene.level.dimension(), point)),
+				ClFollowerPanelPacket.cancel(ids, CoreOrders.STAY.getId()), ClFollowerPanelPacket.cancel(ids, null))) {
+			ClFollowerPanelPacket read = roundTrip(scene, asked::write, ClFollowerPanelPacket::new);
+			helper.assertTrue(read.equals(asked), "CREATURE: a panel's ask did not come back whole: " + asked + " -> " + read);
+		}
+		ClFollowerPanelPacket nowhere = ClFollowerPanelPacket.order(ids, CoreOrders.GO_TO.getId(),
+				OrderParam.position(scene.level.dimension(), new Vec3(Double.NaN, point.y, point.z)));
+		boolean refused;
+		try {
+			roundTrip(scene, nowhere::write, ClFollowerPanelPacket::new);
+			refused = false;
+		}
+		catch (DecoderException expected) {
+			refused = true;
+		}
+		helper.assertTrue(refused, "CREATURE: a panel's order to a place that is no number was read");
+
+		TrTargetMarksPacket marks = new TrTargetMarksPacket(new int[] { wolf.getId(), pig.getId() }, 200, CreatureOutlines.FOE_RGB);
+		TrTargetMarksPacket readMarks = roundTrip(scene, marks::write, TrTargetMarksPacket::new);
+		helper.assertTrue(readMarks.marks(wolf.getId()) && readMarks.marks(pig.getId()) && readMarks.entityIds().length == 2
+				&& readMarks.ticks() == 200 && readMarks.rgb() == CreatureOutlines.FOE_RGB,
+				"CREATURE: a player's marks did not come back whole");
+		helper.succeed();
+	}
+
+	private static TrFollowerRosterPacket last(CreatureScene.TestPlayer player) {
+		List<TrFollowerRosterPacket> answers = player.sent(TrFollowerRosterPacket.class);
+		return answers.isEmpty() ? new TrFollowerRosterPacket(false, List.of(), null, false) : answers.get(answers.size() - 1);
+	}
+
+	private static <T> T roundTrip(CreatureScene scene, Consumer<RegistryFriendlyByteBuf> write,
+			Function<RegistryFriendlyByteBuf, T> read) {
+		RegistryFriendlyByteBuf buf = new RegistryFriendlyByteBuf(new FriendlyByteBuf(Unpooled.buffer()), scene.level.registryAccess());
+		try {
+			write.accept(buf);
+			T value = read.apply(buf);
+			scene.helper.assertTrue(buf.readableBytes() == 0, "CREATURE: a packet left bytes unread: " + value);
+			return value;
+		}
+		finally {
+			buf.release();
+		}
+	}
+}

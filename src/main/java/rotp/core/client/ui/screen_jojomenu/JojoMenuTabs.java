@@ -13,6 +13,7 @@ import rotp.core.client.standskin.StandSkin;
 import rotp.core.client.standskin.StandSkinsLoader;
 import rotp.core.client.standskin.StandSkinsScreen;
 import rotp.core.client.ui.hud_power.PowerHud;
+import rotp.core.client.ui.screen.follower.FollowerRosterScreen;
 import rotp.core.client.ui.utils.BlitFloat;
 import rotp.core.client.ui.utils.GuiIcon;
 import rotp.core.client.util.functions.ClientUtil;
@@ -309,6 +310,17 @@ public class JojoMenuTabs {
 	}
 			.withName(Component.translatable("jojo_ripples.menu.stand.lifeforms"))
 			.withScreen(tab -> new GoldExperienceLifeformsScreen(tab, null));
+
+	// the overall follower panel of a Stand that commands creatures (CreaturePanels#registerCommandingStand)
+	public static final Tab STAND_FOLLOWERS = new Tab(CATEGORY_STAND) {
+		@Override
+		public boolean isActive() {
+			return super.isActive() && FollowerRosterScreen.hasPage(getPowerForMenu(PowerClass.STAND));
+		}
+	}
+			.withName(Component.translatable("jojo_ripples.menu.stand.followers"))
+			.withIcon(new GuiIcon(JojoMod.resLoc("textures/gui/group.png"), 16, 16))
+			.withScreen(FollowerRosterScreen::new);
 
 	private static StandInfoScreen createStandInfoScreen(Tab tab) {
 		StandPower standPower = getPowerForMenu(PowerClass.STAND);

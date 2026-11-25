@@ -4,6 +4,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Function;
@@ -11,6 +12,7 @@ import java.util.function.Predicate;
 
 import javax.annotation.Nullable;
 
+import rotp.core.core.JojoMod;
 import rotp.core.subsystems.creature.FollowerMenus;
 import rotp.core.subsystems.creature.FollowerRosters;
 
@@ -20,10 +22,12 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Mob;
 
 /**
- * The follower panels (the owner: 獨立的生物面板, 總的指令面板), on the server. A follower's own panel shows its owner who
- * it is, its orders (those its profile lists for it: {@link CommanderProfile.Builder#orderList}), its standing settings
- * and its backpack ({@link CreatureBackpacks}); his overall panel lists all his followers ({@link #rowsOf}) and sets
- * their settings at once. Only the owner opens and sets them, and only under a profile that takes him and the creature.
+ * The follower panels (the owner: 獨立的生物面板, 總的指令面板), on the server. His overall panel lists all his followers
+ * ({@link #rowsOf}) and gives the ones he picks their settings and orders. A follower whose profile gives it its own
+ * page ({@link CommanderProfile.Builder#creaturePage}, the owner: 只有恐龍化有單獨可打開的揹包) also has a panel of its
+ * own: who it is, its orders (those its profile lists for it: {@link CommanderProfile.Builder#orderList}), its settings
+ * and its backpack ({@link CreatureBackpacks}). Only the owner opens and sets them, and only under a profile that takes
+ * him and the creature.
  */
 public final class CreaturePanels {
 	/** How far from its owner a loaded follower is listed on his overall panel (one box query when his panel asks). */
@@ -36,13 +40,30 @@ public final class CreaturePanels {
 
 	private static final List<Opener> OPENERS = new CopyOnWriteArrayList<>();
 	private static final Map<ResourceLocation, Function<ServerPlayer, List<FollowerRow>>> SOURCES = new ConcurrentHashMap<>();
+	private static final Set<ResourceLocation> COMMANDING_STANDS = ConcurrentHashMap.newKeySet();
+
+	static {
+		registerCommandingStand(JojoMod.resLoc("gold_experience"));
+	}
 
 	private CreaturePanels() {}
 
 	/**
+	 * On both sides, in the mod constructor: the users of this Stand (by its type id) find the overall follower panel
+	 * among their Stand's pages in the JoJo menu.
+	 */
+	public static void registerCommandingStand(ResourceLocation standTypeId) {
+		COMMANDING_STANDS.add(Objects.requireNonNull(standTypeId, "standTypeId"));
+	}
+
+	public static boolean isCommandingStand(@Nullable ResourceLocation standTypeId) {
+		return standTypeId != null && COMMANDING_STANDS.contains(standTypeId);
+	}
+
+	/**
 	 * In the mod constructor: its owner's right-click with an empty hand opens the panel of the creatures this opener
-	 * takes, with sneak only when {@code sneakNeeded}. A creature no opener takes opens it on sneak + right-click with an
-	 * empty hand. The first opener that takes a creature decides. An add-on that wants another click calls
+	 * takes (those of a profile with its own page), with sneak only when {@code sneakNeeded}. A click opens no other
+	 * creature's panel. The first opener that takes a creature decides. An add-on that wants another click calls
 	 * {@link #open} from its own interaction.
 	 */
 	public static synchronized void registerOpener(ResourceLocation id, Predicate<Mob> kinds, boolean sneakNeeded) {
@@ -66,12 +87,12 @@ public final class CreaturePanels {
 				return sneaking || !opener.sneakNeeded();
 			}
 		}
-		return sneaking;
+		return false;
 	}
 
 	/**
-	 * Opens the creature's panel for the player when he is its owner under a profile, from near or afar (its backpack only
-	 * within {@link #BACKPACK_REACH}); false otherwise.
+	 * Opens the creature's panel for the player when he is its owner under a profile that gives it its own page, from
+	 * near or afar (its backpack only within {@link #BACKPACK_REACH}); false otherwise.
 	 */
 	public static boolean open(ServerPlayer player, Mob creature) {
 		return FollowerMenus.open(player, creature);

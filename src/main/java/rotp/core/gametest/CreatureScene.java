@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 import javax.annotation.Nullable;
@@ -44,17 +45,29 @@ import net.minecraft.gametest.framework.GameTestInfo;
 import net.minecraft.gametest.framework.GameTestListener;
 import net.minecraft.gametest.framework.GameTestRunner;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.Connection;
+import net.minecraft.network.DisconnectionDetails;
+import net.minecraft.network.PacketListener;
+import net.minecraft.network.PacketSendListener;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.network.protocol.game.ClientboundBundlePacket;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.network.CommonListenerCookie;
+import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.TamableAnimal;
 import net.minecraft.world.entity.animal.Cat;
+import net.minecraft.world.entity.RelativeMovement;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -92,6 +105,8 @@ final class CreatureScene implements GameTestListener, AutoCloseable {
 	static final int SMALL_BACKPACK_SLOTS = 9;
 	/** A creature its owner's plain right-click opens (a registered opener). */
 	static final String OPENER_TAG = "jojo_ripples_creature_test_opener";
+	/** A creature its owner's sneak + right-click opens (a registered opener that wants sneak). */
+	static final String SNEAK_OPENER_TAG = "jojo_ripples_creature_test_sneak_opener";
 	/** A player whose overall panel lists a stored follower of an add-on's (a registered roster source). */
 	static final String ROSTER_SOURCE_TAG = "jojo_ripples_creature_test_roster";
 	static final UUID STORED_FOLLOWER = UUID.fromString("5f0c9a8e-3d1b-4c6e-9a2f-7b8d0e1c2a3b");
@@ -204,6 +219,7 @@ final class CreatureScene implements GameTestListener, AutoCloseable {
 				.maxCreaturesPerOrder(CreatureOrders.MAX_CREATURES_PER_ORDER)
 				.stamina(CommanderProfile.StaminaPayer.FREE)
 				.followerRules(FOLLOWER_RULES)
+				.creaturePage(true)
 				.orderList((player, creature) -> creature instanceof Cat ? List.of(CoreOrders.STAY.getId())
 						: List.of(CoreOrders.FOLLOW.getId(), CoreOrders.STAY.getId(), CoreOrders.ATTACK.getId(),
 								CoreOrders.HUNT.getId()))
@@ -212,6 +228,8 @@ final class CreatureScene implements GameTestListener, AutoCloseable {
 				? BACKPACK_SLOTS : mob.getTags().contains(SMALL_BACKPACK_TAG) ? SMALL_BACKPACK_SLOTS : 0);
 		CreaturePanels.registerOpener(JojoMod.resLoc("creature_test_opener"), mob -> mob.getTags().contains(OPENER_TAG),
 				false);
+		CreaturePanels.registerOpener(JojoMod.resLoc("creature_test_sneak_opener"),
+				mob -> mob.getTags().contains(SNEAK_OPENER_TAG), true);
 		CreaturePanels.registerRosterSource(JojoMod.resLoc("creature_test_roster"),
 				player -> player.getTags().contains(ROSTER_SOURCE_TAG) ? List.of(storedRow(player)) : List.of());
 	}
@@ -447,6 +465,8 @@ final class CreatureScene implements GameTestListener, AutoCloseable {
 		boolean pvp = true;
 		/** What his action bar was told, oldest first. */
 		final List<Component> actionBar = new ArrayList<>();
+		/** What the server sent him since recordPackets (nothing goes anywhere). */
+		final List<CustomPacketPayload> sent = new ArrayList<>();
 		/** The client's copy of the last menu opened, made from the data the server would send. */
 		@Nullable net.minecraft.world.inventory.AbstractContainerMenu clientMenu;
 		private int openedMenus;
@@ -461,6 +481,15 @@ final class CreatureScene implements GameTestListener, AutoCloseable {
 			catch (ReflectiveOperationException error) {
 				throw new IllegalStateException("CREATURE premise: could not end the test player's spawn shelter", error);
 			}
+		}
+
+		/** From now on keeps what the server sends him, as a fake player's connection would not. */
+		void recordPackets() {
+			new RecordingListener(this);
+		}
+
+		<T extends CustomPacketPayload> List<T> sent(Class<T> type) {
+			return sent.stream().filter(type::isInstance).map(type::cast).toList();
 		}
 
 		@Override
@@ -522,6 +551,56 @@ final class CreatureScene implements GameTestListener, AutoCloseable {
 			Team mine = getTeam();
 			Team theirs = other.getTeam();
 			return mine == null || !mine.isAlliedTo(theirs) || mine.isAllowFriendlyFire();
+		}
+	}
+
+	/** A test player's connection that keeps the payloads sent him and, as a fake player's, sends nothing. */
+	private static final class RecordingListener extends ServerGamePacketListenerImpl {
+		private final List<CustomPacketPayload> sent;
+
+		RecordingListener(TestPlayer player) {
+			super(player.server, new Connection(PacketFlow.SERVERBOUND) {
+				@Override
+				public void setListenerForServerboundHandshake(PacketListener listener) {}
+			}, player, CommonListenerCookie.createInitial(player.getGameProfile(), false));
+			this.sent = player.sent;
+		}
+
+		@Override
+		public void tick() {}
+
+		@Override
+		public void resetPosition() {}
+
+		@Override
+		public void disconnect(Component reason) {}
+
+		@Override
+		public void onDisconnect(DisconnectionDetails details) {}
+
+		@Override
+		public void teleport(double x, double y, double z, float yaw, float pitch) {}
+
+		@Override
+		public void teleport(double x, double y, double z, float yaw, float pitch, Set<RelativeMovement> relative) {}
+
+		@Override
+		public void send(Packet<?> packet) {
+			record(packet);
+		}
+
+		@Override
+		public void send(Packet<?> packet, @Nullable PacketSendListener listener) {
+			record(packet);
+		}
+
+		private void record(Packet<?> packet) {
+			if (packet instanceof ClientboundCustomPayloadPacket custom) {
+				sent.add(custom.payload());
+			}
+			else if (packet instanceof ClientboundBundlePacket bundle) {
+				bundle.subPackets().forEach(this::record);
+			}
 		}
 	}
 }

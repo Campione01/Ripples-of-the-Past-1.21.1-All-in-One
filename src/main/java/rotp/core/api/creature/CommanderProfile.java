@@ -36,6 +36,7 @@ public final class CommanderProfile {
 	private final int birthOrderSlots;
 	private final StaminaPayer stamina;
 	private final FollowerRules followerRules;
+	private final boolean creaturePage;
 	@Nullable private final BiFunction<ServerPlayer, Mob, Collection<ResourceLocation>> orderList;
 
 	private CommanderProfile(Builder builder) {
@@ -47,6 +48,7 @@ public final class CommanderProfile {
 		this.birthOrderSlots = builder.birthOrderSlots;
 		this.stamina = builder.stamina;
 		this.followerRules = builder.followerRules;
+		this.creaturePage = builder.creaturePage;
 		this.orderList = builder.orderList;
 	}
 
@@ -98,6 +100,14 @@ public final class CommanderProfile {
 	/** Which standing settings its followers may have, and their numbers. */
 	public FollowerRules followerRules() {
 		return followerRules;
+	}
+
+	/**
+	 * Whether its creatures have their own page (a follower's panel with their backpack, opened by an opener's click or
+	 * from the overall panel); without it they are managed on the overall panel alone.
+	 */
+	public boolean creaturePage() {
+		return creaturePage;
 	}
 
 	/**
@@ -166,6 +176,7 @@ public final class CommanderProfile {
 		private int birthOrderSlots;
 		private StaminaPayer stamina = StaminaPayer.STAND;
 		private FollowerRules followerRules = FollowerRules.DEFAULT;
+		private boolean creaturePage;
 		@Nullable private BiFunction<ServerPlayer, Mob, Collection<ResourceLocation>> orderList;
 
 		private Builder(ResourceLocation id) {
@@ -215,6 +226,16 @@ public final class CommanderProfile {
 		/** Which standing settings (follow, fight, pick up) its followers may have, and their numbers. */
 		public Builder followerRules(FollowerRules rules) {
 			this.followerRules = Objects.requireNonNull(rules, "rules");
+			return this;
+		}
+
+		/**
+		 * Gives its creatures their own page (the owner: 只有恐龍化有單獨可打開的揹包, a dinosaur's): a follower's panel with
+		 * its backpack (CreatureBackpacks), opened by the click of an opener (CreaturePanels#registerOpener) or from the
+		 * overall panel. Off by default: its creatures are managed on the overall panel alone (Gold Experience's).
+		 */
+		public Builder creaturePage(boolean creaturePage) {
+			this.creaturePage = creaturePage;
 			return this;
 		}
 

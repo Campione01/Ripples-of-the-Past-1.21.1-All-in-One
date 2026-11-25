@@ -1,5 +1,7 @@
 package rotp.core.subsystems.creature;
 
+import java.util.UUID;
+
 import javax.annotation.Nullable;
 
 import org.jetbrains.annotations.ApiStatus;
@@ -31,18 +33,20 @@ public final class FollowerMenu extends AbstractContainerMenu {
 	private final Container backpack;
 	@Nullable private final Mob creature;
 	private final int creatureId;
+	private final UUID creatureUuid;
 	private final int backpackSlots;
 
-	/** The client's copy: the creature by its network id, the slots by their count. */
+	/** The client's copy: the creature by its network id and UUID (it may be too far for the client to have it). */
 	public FollowerMenu(int containerId, Inventory inventory, RegistryFriendlyByteBuf buf) {
-		this(containerId, inventory, buf.readVarInt(), Math.max(0, Math.min(MAX_SLOTS, buf.readVarInt())) / ROW * ROW,
-				null, null);
+		this(containerId, inventory, buf.readVarInt(), buf.readUUID(),
+				Math.max(0, Math.min(MAX_SLOTS, buf.readVarInt())) / ROW * ROW, null, null);
 	}
 
-	FollowerMenu(int containerId, Inventory inventory, int creatureId, int backpackSlots, @Nullable Mob creature,
-			@Nullable Container backpack) {
+	FollowerMenu(int containerId, Inventory inventory, int creatureId, UUID creatureUuid, int backpackSlots,
+			@Nullable Mob creature, @Nullable Container backpack) {
 		super(ModContainers.FOLLOWER.get(), containerId);
 		this.creatureId = creatureId;
+		this.creatureUuid = creatureUuid;
 		this.creature = creature;
 		this.backpackSlots = backpackSlots;
 		this.backpack = backpack != null ? backpack : new SimpleContainer(backpackSlots);
@@ -65,6 +69,10 @@ public final class FollowerMenu extends AbstractContainerMenu {
 
 	public int creatureId() {
 		return creatureId;
+	}
+
+	public UUID creatureUuid() {
+		return creatureUuid;
 	}
 
 	public int backpackSlots() {

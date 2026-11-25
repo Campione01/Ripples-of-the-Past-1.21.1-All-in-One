@@ -30,6 +30,14 @@ public final class CoreBondProviders {
 
 	private CoreBondProviders() {}
 
+	/** How long the bond has held, in ticks, when its kind tells (a Gold Experience lifeform's age); -1 otherwise. */
+	public static long ageOf(Bond bond, long now) {
+		if (GOLD_EXPERIENCE.equals(bond.source()) && bond.until() != Bond.OPEN) {
+			return Math.max(0L, now - (bond.until() - GECreatedLifeformEffect.COUNTED_TICKS));
+		}
+		return -1L;
+	}
+
 	public static void registerAll(BiConsumer<ResourceLocation, BondProvider> register) {
 		register.accept(GOLD_EXPERIENCE, CoreBondProviders::goldExperienceBond);
 		register.accept(OWNED, CoreBondProviders::ownedBond);
