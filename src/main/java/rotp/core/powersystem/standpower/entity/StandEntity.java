@@ -62,6 +62,7 @@ import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.StandStats;
 import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.slots.ClientStandSlots;
+import rotp.core.powersystem.standpower.slots.StandFormation;
 import rotp.core.powersystem.standpower.slots.StandSlotScope;
 import rotp.core.powersystem.standpower.type.StandType;
 import rotp.core.powersystem.standpower.type.SummonedStand;
@@ -225,6 +226,8 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 	protected static final EntityDataAccessor<Float> FINISHER_VALUE = SynchedEntityData.defineId(StandEntity.class, EntityDataSerializers.FLOAT);
 	protected static final EntityDataAccessor<Float> LAST_HEAVY_FINISHER_VALUE = SynchedEntityData.defineId(StandEntity.class, EntityDataSerializers.FLOAT);
 	private static final EntityDataAccessor<Byte> HELD_ITEM_LOCKS = SynchedEntityData.defineId(StandEntity.class, EntityDataSerializers.BYTE);
+	// the lane width of its user's formation, set on a Stand of an extra slot (StandSlotHolder#refreshFormation)
+	private static final EntityDataAccessor<Float> FORMATION_WIDTH = SynchedEntityData.defineId(StandEntity.class, EntityDataSerializers.FLOAT);
 	
 	public double Y_OFFSET = 0.2;
 	public StandOffsetFromUser offsetFromUser;
@@ -359,6 +362,7 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 		builder.define(BARRAGE_CLASH_OPPONENT_ID, -1);
 		builder.define(MANUAL_MOVEMENT_LOCK, (byte) 0);
 		builder.define(HELD_ITEM_LOCKS, (byte) 0);
+		builder.define(FORMATION_WIDTH, 0.0F);
 	}
 	
 	// it joined its level once: a Stand not in it now (hidden in a section nothing loads) is still in its storage
@@ -694,6 +698,19 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 	@Nullable
 	public StandPower getSlotPower() {
 		return standSlot > 0 ? getUserPower() : null;
+	}
+
+	/** Server: the lane width of the user's formation (StandFormation), for a Stand of an extra slot. */
+	@ApiStatus.Internal
+	public void setFormationWidth(float width) {
+		if (standSlot > 0) {
+			entityData.set(FORMATION_WIDTH, width);
+		}
+	}
+
+	/** Where this Stand's lane puts it from its offset, in the frame the offset turns in; zero for slot 0's Stand. */
+	public Vec3 getFormationShift() {
+		return standSlot > 0 ? StandFormation.shift(standSlot, entityData.get(FORMATION_WIDTH)) : Vec3.ZERO;
 	}
 
 	@Override

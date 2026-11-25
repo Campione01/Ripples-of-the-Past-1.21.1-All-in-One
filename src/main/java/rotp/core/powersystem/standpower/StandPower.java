@@ -54,6 +54,7 @@ import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.powersystem.standpower.StandInstance.StandPart;
 import rotp.core.powersystem.standpower.StandAwakening.AwakeningStage;
 import rotp.core.powersystem.standpower.effect.UserStandEffects;
+import rotp.core.powersystem.standpower.slots.StandSlotHolder;
 import rotp.core.powersystem.standpower.entity.EntityStandType;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.entity.StandStatFormulas;
@@ -556,6 +557,8 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 			summonedStand.setUserAndPower(getUser(), this);
 			summonedStand.setSelectedSkin(standInstance.flatMap(StandInstance::getSelectedSkin));
 		}
+		// the lanes of a host with extra Stand slots follow its Stands out (StandFormation)
+		StandSlotHolder.onSummonedStandChanged(user);
 	}
 	
 	

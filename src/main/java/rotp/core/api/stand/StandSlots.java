@@ -176,6 +176,17 @@ public final class StandSlots {
 		return StandSlotScope.call(host, power, work);
 	}
 
+	/**
+	 * Server: the gap between two Stands of the host's formation, in blocks (0.25 to 2, default 0.5): Stands with the same
+	 * offset stand the widest of them plus the gap apart across the host's facing, in alternating lanes.
+	 */
+	public static void setSpacing(LivingEntity host, float gap) {
+		StandSlotHolder holder = holder(host);
+		if (holder != null && !host.level().isClientSide()) {
+			holder.setGap(gap);
+		}
+	}
+
 	/** The host's ordinary Stand power, whatever slot's code is running; null when it has none yet. */
 	@Nullable
 	public static StandPower basePower(@Nullable LivingEntity host) {

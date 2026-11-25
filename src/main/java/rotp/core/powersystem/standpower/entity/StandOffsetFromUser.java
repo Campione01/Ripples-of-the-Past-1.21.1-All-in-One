@@ -243,6 +243,11 @@ public class StandOffsetFromUser {
 	 * yRotForOffset (a BODY offset by the body yaw) and the user's pitch. A client turns by the target the server sent.
 	 */
 	private Vec3 turnForAction(Vec3 relativeVec, Rotations rotations, LivingEntity userEntity) {
+		// a Stand of an extra slot stands in its lane of its user's formation, in the same turned frame (StandFormation)
+		Vec3 lane = standEntity.getFormationShift();
+		if (lane != Vec3.ZERO) {
+			relativeVec = relativeVec.add(lane);
+		}
 		float yRot = rotations == Rotations.BODY ? userEntity.yBodyRot : userEntity.getYRot();
 		float xRot = userEntity.getXRot();
 		EntityActionInstance action = standEntity.getCurStandAction();

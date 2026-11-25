@@ -8,6 +8,7 @@ import org.jetbrains.annotations.ApiStatus;
 
 import rotp.core.entityattachment.SynchronizableEntityData;
 import rotp.core.entityattachment.TickingEntityData;
+import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.network.s2c.TrStandSlotPacket;
 import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandPower;
@@ -117,6 +118,40 @@ public class StandSlotHolder implements INBTSerializable<CompoundTag>, TickingEn
 
 	public void setGap(float gap) {
 		this.gap = Mth.clamp(gap, MIN_GAP, MAX_GAP);
+		refreshFormation();
+	}
+
+	/** Server: a Stand of this host was summoned or put away. */
+	public static void onSummonedStandChanged(LivingEntity host) {
+		if (!host.level().isClientSide()) {
+			host.getExistingData(ModDataAttachmentTypes.STAND_SLOTS.get()).ifPresent(StandSlotHolder::refreshFormation);
+		}
+	}
+
+	/**
+	 * Server: the lane width of the host's formation, the widest of its summoned Stands plus the gap, given to each summoned
+	 * Stand of an extra slot. Run when a Stand of the host is summoned or put away, not per tick.
+	 */
+	public void refreshFormation() {
+		if (host.level().isClientSide()) {
+			return;
+		}
+		StandPower base = host.getExistingData(ModDataAttachmentTypes.STAND_POWER.get()).orElse(null);
+		StandEntity baseStand = base != null ? base.getSummonedStandEntity() : null;
+		float widest = baseStand != null ? baseStand.getBbWidth() : 0;
+		for (int k = 1; k <= capacity(); k++) {
+			StandEntity stand = slots[k - 1].getSummonedStandEntity();
+			if (stand != null) {
+				widest = Math.max(widest, stand.getBbWidth());
+			}
+		}
+		float width = widest + gap;
+		for (int k = 1; k <= capacity(); k++) {
+			StandEntity stand = slots[k - 1].getSummonedStandEntity();
+			if (stand != null) {
+				stand.setFormationWidth(width);
+			}
+		}
 	}
 
 	@Override
