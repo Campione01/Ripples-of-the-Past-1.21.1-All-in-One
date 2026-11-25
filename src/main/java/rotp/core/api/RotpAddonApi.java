@@ -538,6 +538,14 @@ public final class RotpAddonApi {
 	public static final String FEATURE_STAND_PROGRESSION_V1 =
 			"stand_progression_v1";
 
+	/**
+	 * Extra Stand slots on a mob, opt-in per entity by an add-on (rotp.core.api.stand.StandSlots): Stand powers whose user is
+	 * the host, one progression and one Stand identity per host, a Stand entity per slot in alternating lanes, a mob's press
+	 * per slot. Players never have them (v1).
+	 */
+	public static final String FEATURE_STAND_SLOTS_V1 =
+			"stand_slots_v1";
+
 	public static final Set<String> FEATURES = Set.of(
 			FEATURE_ABILITY_RESOURCE_NAMESPACE_V1,
 			FEATURE_STAND_VISUAL_CONTEXT_V1,
@@ -656,7 +664,8 @@ public final class RotpAddonApi {
 			FEATURE_CREATURE_OUTLINES_V1,
 			FEATURE_STAND_SPECIALS_ADDON_V1,
 			FEATURE_BOSS_LIKE_ENTITIES_V1,
-			FEATURE_STAND_PROGRESSION_V1);
+			FEATURE_STAND_PROGRESSION_V1,
+			FEATURE_STAND_SLOTS_V1);
 
 	private RotpAddonApi() {}
 

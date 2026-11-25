@@ -9,7 +9,6 @@ import rotp.core.subsystems.mobcontrol.MobControlTicks;
 
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
@@ -92,14 +91,6 @@ public class SlotStandPower extends StandPower {
 	@Override
 	protected void onMobStandChanged(Mob mob, boolean hasStand) {
 		MobControlTicks.onStandChanged(mob, StandSlots.holdsAnyStand(mob));
-	}
-
-	@Override
-	public void syncToPlayer(ServerPlayer player) {}
-
-	@Override
-	public void syncToTracking(ServerPlayer player) {
-		StandSlotHolder.sendTo(this, player);
 	}
 
 	@Override

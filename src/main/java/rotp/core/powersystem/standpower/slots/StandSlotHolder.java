@@ -10,6 +10,7 @@ import rotp.core.entityattachment.SynchronizableEntityData;
 import rotp.core.entityattachment.TickingEntityData;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.network.s2c.TrStandSlotPacket;
+import rotp.core.powersystem.standpower.StandAwakening;
 import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
@@ -119,6 +120,19 @@ public class StandSlotHolder implements INBTSerializable<CompoundTag>, TickingEn
 	public void setGap(float gap) {
 		this.gap = Mth.clamp(gap, MIN_GAP, MAX_GAP);
 		refreshFormation();
+	}
+
+	/** Whether the awakening state is an extra slot's of the host. Asked when a stage is sent, not per tick. */
+	public static boolean ownsAwakening(LivingEntity host, StandAwakening awakening) {
+		StandSlotHolder holder = host.getExistingData(ModDataAttachmentTypes.STAND_SLOTS.get()).orElse(null);
+		if (holder != null) {
+			for (SlotStandPower power : holder.slots) {
+				if (power.userStandAwakeningState == awakening) {
+					return true;
+				}
+			}
+		}
+		return false;
 	}
 
 	/** Server: a Stand of this host was summoned or put away. */

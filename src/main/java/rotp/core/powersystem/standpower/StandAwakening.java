@@ -8,6 +8,7 @@ import java.util.stream.Collectors;
 import javax.annotation.Nullable;
 
 import rotp.core.network.s2c.TrStandAwakeningStagePacket;
+import rotp.core.powersystem.standpower.slots.StandSlotHolder;
 import rotp.core.subsystems.fate.FateRecorder;
 import rotp.core.util.functions.NBTUtil;
 
@@ -56,7 +57,7 @@ public class StandAwakening {
 			boolean changed = this.stage != stage;
 			this.stage = stage;
 			sync(user);
-			if (changed) {
+			if (changed && !StandSlotHolder.ownsAwakening(user, this)) {
 				// an awakening is a node of an open fate ledger
 				FateRecorder.awakeningChanged(user, stage);
 			}
@@ -79,11 +80,16 @@ public class StandAwakening {
 
 	// the stage gates StandPower.usesResolve, which tracking clients read too (the Life Detector's Resolve line)
 	public void syncStageToTracking(LivingEntity user) {
-		PacketDistributor.sendToPlayersTrackingEntity(user, new TrStandAwakeningStagePacket(user.getId(), stage));
+		// an extra Stand slot's stage is its own; the packet keyed by the host is its ordinary Stand's
+		if (!StandSlotHolder.ownsAwakening(user, this)) {
+			PacketDistributor.sendToPlayersTrackingEntity(user, new TrStandAwakeningStagePacket(user.getId(), stage));
+		}
 	}
 
 	public void syncStageTo(LivingEntity user, ServerPlayer tracking) {
-		PacketDistributor.sendToPlayer(tracking, new TrStandAwakeningStagePacket(user.getId(), stage));
+		if (!StandSlotHolder.ownsAwakening(user, this)) {
+			PacketDistributor.sendToPlayer(tracking, new TrStandAwakeningStagePacket(user.getId(), stage));
+		}
 	}
 
 	public CompoundTag serializeNBT() {

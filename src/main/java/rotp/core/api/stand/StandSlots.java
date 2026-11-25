@@ -9,12 +9,18 @@ import java.util.function.Supplier;
 import javax.annotation.Nullable;
 
 import rotp.core.init.ModDataAttachmentTypes;
+import rotp.core.powersystem.ability.Ability;
+import rotp.core.powersystem.ability.controls.InputMethod;
+import rotp.core.powersystem.ability.input.AbilityInput;
+import rotp.core.powersystem.entityaction.EntityActionInputState.HeldInputEntry;
 import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.powersystem.standpower.entity.StandEntityAbility;
 import rotp.core.powersystem.standpower.slots.ClientStandSlots;
 import rotp.core.powersystem.standpower.slots.StandSlotHolder;
 import rotp.core.powersystem.standpower.slots.StandSlotScope;
 import rotp.core.powersystem.standpower.type.StandType;
 
+import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
@@ -174,6 +180,23 @@ public final class StandSlots {
 			throw new IllegalArgumentException("No Stand slot " + slot + " on " + host);
 		}
 		return StandSlotScope.call(host, power, work);
+	}
+
+	/**
+	 * Server: a mob's press of an ability of that slot's Stand, run in that slot (AbilityInput#keyPressMob), so the ability
+	 * finds the slot's Stand. v1: an extra slot takes only the abilities its Stand entity performs, by a click, because the
+	 * user-side action component and the held keys are the host's, one for all its slots. Null when refused.
+	 */
+	@Nullable
+	public static HeldInputEntry press(LivingEntity host, int slot, Ability ability, FriendlyByteBuf extra,
+			InputMethod method) {
+		if (host.level().isClientSide() || ability == null || power(host, slot) == null) {
+			return null;
+		}
+		if (slot > 0 && (!(ability instanceof StandEntityAbility) || method != InputMethod.CLICK)) {
+			return null;
+		}
+		return inSlot(host, slot, () -> AbilityInput.keyPressMob(ability, host, extra, method));
 	}
 
 	/**
