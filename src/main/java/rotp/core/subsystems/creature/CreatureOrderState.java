@@ -51,7 +51,6 @@ public final class CreatureOrderState implements INBTSerializable<CompoundTag> {
 	private final List<ActiveOrder> orders = new ArrayList<>();
 	private long nextSequence = 1L;
 	private Stance stance = Stance.NATURAL;
-	private boolean disguised;
 
 	public CreatureOrderState(IAttachmentHolder holder) {
 		this.mob = holder instanceof Mob creature ? creature : null;
@@ -68,20 +67,6 @@ public final class CreatureOrderState implements INBTSerializable<CompoundTag> {
 
 	public Stance stance() {
 		return stance;
-	}
-
-	/** Whether the creature hides in a block or an entity (Disguise order) now. */
-	public boolean isDisguised() {
-		return disguised;
-	}
-
-	public void setDisguised(boolean disguised) {
-		if (this.disguised != disguised) {
-			this.disguised = disguised;
-			if (mob != null) {
-				CreatureMarks.requestRefresh(mob);
-			}
-		}
 	}
 
 	public boolean isEmpty() {

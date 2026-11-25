@@ -47,6 +47,7 @@ public final class CreatureEvents {
 			return;
 		}
 		OrderEngine.tick(mob);
+		CreatureHiding.tick(mob);
 		MobControlState state = MobControlState.existing(mob);
 		if (state == null && (mob.tickCount + mob.getId()) % CreatureMarks.REFRESH_INTERVAL != 0) {
 			return;
