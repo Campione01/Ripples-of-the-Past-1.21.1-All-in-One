@@ -10,6 +10,7 @@ import rotp.core.api.creature.CreatureBonds;
 import rotp.core.api.creature.Directive;
 import rotp.core.api.creature.LookDirective;
 import rotp.core.api.creature.MobCombatStyle;
+import rotp.core.api.creature.MobStandAI;
 import rotp.core.api.creature.MoveDirective;
 import rotp.core.api.creature.StandCombatControl;
 import rotp.core.api.creature.StandCombatControl.Decision;
@@ -35,6 +36,11 @@ public final class StandCombatEngine {
 		StandCombatState combat = state.standCombat;
 		int now = mob.tickCount;
 		combat.lastCall = now;
+		// its Stands fight, the mob keeps its own AI (a maid at her job): never moved, turned or sent back
+		if (MobStandAI.standOnly(mob)) {
+			combat.releaseAll();
+			return Decision.NATIVE;
+		}
 		float health = mob.getMaxHealth() > 0.0F ? mob.getHealth() / mob.getMaxHealth() : 0.0F;
 		boolean wanted = combat.engaged ? health >= StandCombatControl.RETREAT_HEALTH
 				: health >= StandCombatControl.ENGAGE_HEALTH;

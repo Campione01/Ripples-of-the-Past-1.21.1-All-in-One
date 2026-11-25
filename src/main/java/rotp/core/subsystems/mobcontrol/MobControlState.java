@@ -57,6 +57,7 @@ public final class MobControlState {
 	private long styleAt = Long.MIN_VALUE;
 
 	final StandCombatState standCombat = new StandCombatState();
+	final MobStandAIState standAI = new MobStandAIState();
 	final BrainDirectiveAdapter.Writes brainWrites = new BrainDirectiveAdapter.Writes();
 
 	public MobControlState(Mob mob) {

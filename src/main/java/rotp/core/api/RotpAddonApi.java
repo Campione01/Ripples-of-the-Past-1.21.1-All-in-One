@@ -540,6 +540,14 @@ public final class RotpAddonApi {
 	public static final String FEATURE_LIFEFORM_TIERS_V1 =
 			"lifeform_tiers_v1";
 
+	/**
+	 * What a mob Stand AI asks at its think (rotp.core.api.creature.MobStandAI): a use policy per mob (DENY over ALLOW
+	 * over PASS), a Stand-only combat policy (the mob is never moved or turned), a target supplier asked before the mob's
+	 * own, and a mob's own combat move that may take the turn.
+	 */
+	public static final String FEATURE_MOB_STAND_AI_V1 =
+			"mob_stand_ai_v1";
+
 	/** An add-on's own server-tunable Stand numbers on the settings screen (StandSpecials#register). */
 	public static final String FEATURE_STAND_SPECIALS_ADDON_V1 =
 			"stand_specials_addon_v1";
@@ -681,6 +689,7 @@ public final class RotpAddonApi {
 			FEATURE_CREATURE_OUTLINES_V1,
 			FEATURE_CREATURE_PANELS_V1,
 			FEATURE_LIFEFORM_TIERS_V1,
+			FEATURE_MOB_STAND_AI_V1,
 			FEATURE_STAND_SPECIALS_ADDON_V1,
 			FEATURE_BOSS_LIKE_ENTITIES_V1,
 			FEATURE_STAND_PROGRESSION_V1,

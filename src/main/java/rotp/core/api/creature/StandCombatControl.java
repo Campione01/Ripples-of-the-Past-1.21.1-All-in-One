@@ -13,7 +13,8 @@ import net.minecraft.world.entity.Mob;
  * only turns it toward the target. It engages at {@link #ENGAGE_HEALTH} of its health or more and lets go below
  * {@link #RETREAT_HEALTH} (a bonded creature then falls back to its owner, any other flees as its kind does), never
  * changing its mind within {@link #DWELL_TICKS} ticks. Call {@link #engage} while the fight lasts (every tick or every
- * few); a mob not asked for {@code 40} ticks is let go.
+ * few); a mob not asked for {@code 40} ticks is let go. A mob under a Stand-only policy (MobStandAI#setCombat) is never
+ * moved or turned: NATIVE.
  */
 public final class StandCombatControl {
 	public static final float ENGAGE_HEALTH = 0.5F;

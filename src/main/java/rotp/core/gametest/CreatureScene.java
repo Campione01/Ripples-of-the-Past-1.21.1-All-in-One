@@ -327,6 +327,18 @@ final class CreatureScene implements GameTestListener, AutoCloseable {
 		return power;
 	}
 
+	/** This Stand given to a mob, not summoned (a mob Stand user's). */
+	StandPower mobStand(Mob mob, ResourceLocation standId) {
+		StandType type = JojoRegistries.DEFAULT_STANDS_REG.get(standId);
+		helper.assertTrue(type != null, "CREATURE premise: missing the Stand " + standId);
+		StandPower power = PowerClass.STAND.attachGet(mob);
+		StandPowerTransitions.Result inserted = StandPowerTransitions.insert(power, new StandInstance(type));
+		helper.assertTrue(inserted.status() == StandPowerTransitions.Status.APPLIED,
+				"CREATURE premise: could not give " + standId + " to " + mob + ": " + inserted.status());
+		powers.add(power);
+		return power;
+	}
+
 	/** A Gold Experience record of the creature, made now (or at the given game time). */
 	GECreatedLifeformEffect lifeform(StandPower power, Mob creature) {
 		GECreatedLifeformEffect effect = ModStandAbilities.EFFECT_GE_CREATED_LIFEFORM.get().create(level);
