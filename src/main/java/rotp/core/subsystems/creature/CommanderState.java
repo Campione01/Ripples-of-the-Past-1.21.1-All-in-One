@@ -2,8 +2,11 @@ package rotp.core.subsystems.creature;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
 
 import org.jetbrains.annotations.ApiStatus;
 
@@ -30,11 +33,18 @@ public final class CommanderState implements INBTSerializable<CompoundTag> {
 	private final Map<ResourceLocation, Long> cooldowns = new HashMap<>();
 	private final Map<ResourceLocation, List<BirthOrder>> presets = new HashMap<>();
 	private static final long NEVER = Long.MIN_VALUE;
+	// not saved: his squad (CreatureSquads), while he is online
+	private final Set<UUID> squad = new LinkedHashSet<>();
 	// not saved: when his follower panel last had its rows built
 	private long lastPanelAsk = NEVER;
 
 	public static CommanderState get(Player player) {
 		return player.getData(ModDataAttachmentTypes.CREATURE_COMMANDER);
+	}
+
+	/** His squad's creatures by UUID, in the order he picked them (not saved). */
+	public Set<UUID> squad() {
+		return squad;
 	}
 
 	/** Whether his follower panel may have rows built now (at most once in {@code interval} ticks); counts the ask. */

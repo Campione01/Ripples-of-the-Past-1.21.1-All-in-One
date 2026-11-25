@@ -52,6 +52,7 @@ import rotp.core.impl.stands.goldexperience.GoldExperienceLifeDetectorAbility;
 import rotp.core.impl.stands.goldexperience.GoldExperienceLifeshotPunchAbility;
 import rotp.core.impl.stands.goldexperience.GoldExperienceMarkItemAbility;
 import rotp.core.impl.stands.goldexperience.GoldExperienceRevertLifeformAbility;
+import rotp.core.impl.stands.goldexperience.GoldExperienceCommandLifeformAbility;
 import rotp.core.impl.stands.goldexperience.GoldExperienceToothLifeformAbility;
 import rotp.core.impl.stands.hierophant.HierophantBarrierAbility;
 import rotp.core.impl.stands.hierophant.HierophantEmeraldSplashAbility;
@@ -303,6 +304,9 @@ public final class ModStandAbilities {
 
 	public static final DeferredHolder<AbilityType<?>, AbilityType<GoldExperienceRevertLifeformAbility>> GE_REVERT_LIFEFORM = ABILITY_TYPES.register(
 			"ge_revert_lifeform", key -> new AbilityType<>(key, GoldExperienceRevertLifeformAbility::new));
+
+	public static final DeferredHolder<AbilityType<?>, AbilityType<GoldExperienceCommandLifeformAbility>> GE_COMMAND_LIFEFORM = ABILITY_TYPES.register(
+			"ge_command_lifeform", key -> new AbilityType<>(key, GoldExperienceCommandLifeformAbility::new));
 
 	public static final DeferredHolder<AbilityType<?>, AbilityType<TheWorldKickAbility>> TW_KICK = ABILITY_TYPES.register(
 			"kick", key -> new AbilityType<>(key, TheWorldKickAbility::new));

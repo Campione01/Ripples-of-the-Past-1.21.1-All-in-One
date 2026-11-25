@@ -322,6 +322,7 @@ public class PacketsRegister {
 		registerPacket(registrar, PayloadRegistrar::playToClient, new rotp.core.network.s2c.PhantomWithdrawPayload.Handler(JojoMod.resLoc("phantomwithdraw")));
 		registerPacket(registrar, PayloadRegistrar::playToClient, new rotp.core.network.s2c.TrStandSlotPacket.Handler(JojoMod.resLoc("standslot")));
 		registerPacket(registrar, PayloadRegistrar::playToClient, new rotp.core.network.s2c.SimpleTagSyncPacket.Handler(JojoMod.resLoc("simpletags")));
+		registerPacket(registrar, PayloadRegistrar::playToClient, new rotp.core.network.s2c.TrCreatureSquadPacket.Handler(JojoMod.resLoc("creature_squad")));
 	}
 
 	

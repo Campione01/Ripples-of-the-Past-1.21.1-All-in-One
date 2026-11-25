@@ -23,6 +23,7 @@ import rotp.core.powersystem.standpower.StandPower;
 
 import net.minecraft.ChatFormatting;
 import net.minecraft.Util;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractWidget;
@@ -78,6 +79,14 @@ public class FollowerRosterScreen extends Screen implements IJojoMenuScreen {
 	public static boolean hasPage(@Nullable StandPower power) {
 		return power != null && power.hasPower() && power.getPowerType() != null
 				&& CreaturePanels.isCommandingStand(power.getPowerType().getId());
+	}
+
+	/** The Order ability aimed at nothing to order: the panel, when no other screen is open. */
+	public static void openOnOrder() {
+		Minecraft minecraft = Minecraft.getInstance();
+		if (minecraft.screen == null && hasPage(JojoMenuTabs.getPowerForMenu(PowerClass.STAND))) {
+			minecraft.setScreen(new FollowerRosterScreen(JojoMenuTabs.STAND_FOLLOWERS));
+		}
 	}
 
 	Font font() {
