@@ -27,6 +27,10 @@ import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.effect.StandEffectsTarget;
 import rotp.core.subsystems.ServerBlockDestroyTracker;
+import rotp.core.subsystems.creature.CommanderState;
+import rotp.core.subsystems.creature.CreatureMark;
+import rotp.core.subsystems.creature.CreatureOrderState;
+import rotp.core.subsystems.mobcontrol.MobControlState;
 import rotp.core.subsystems.rollback.RollbackTransactionManager;
 import rotp.core.subsystems.entity_externalcontainer.PlayerExternalContainers;
 import rotp.core.subsystems.entity_grab.LivingComponentGrab;
@@ -52,6 +56,7 @@ import rotp.core.impl.stands.silverchariot.SilverChariotState;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.level.chunk.LevelChunk;
@@ -178,6 +183,24 @@ public final class ModDataAttachmentTypes {
 	public static final Supplier<AttachmentType<Boolean>> TIME_STOP_PREV_NO_AI = ATTACHMENT_TYPES.register("time_stop_prev_no_ai",
 			() -> AttachmentType.builder(() -> false).serialize(com.mojang.serialization.Codec.BOOL).build());
 
+
+	// creatures: MobControl's requests and caches (never saved), a creature's orders (saved with it), the player's order
+	// cooldowns (kept through death), and what an owner sees of his creature (synced, never saved)
+	@ApiStatus.Internal
+	public static final Supplier<AttachmentType<MobControlState>> MOB_CONTROL = ATTACHMENT_TYPES.register("mob_control",
+			() -> AttachmentType.builder(obj -> obj instanceof Mob mob ? new MobControlState(mob) : null).build());
+
+	@ApiStatus.Internal
+	public static final Supplier<AttachmentType<CreatureOrderState>> CREATURE_ORDERS = ATTACHMENT_TYPES.register("creature_orders",
+			() -> AttachmentType.serializable(CreatureOrderState::new).build());
+
+	@ApiStatus.Internal
+	public static final Supplier<AttachmentType<CommanderState>> CREATURE_COMMANDER = ATTACHMENT_TYPES.register("creature_commander",
+			() -> AttachmentType.serializable(() -> new CommanderState()).copyOnDeath().build());
+
+	@ApiStatus.Internal
+	public static final Supplier<AttachmentType<CreatureMark>> CREATURE_MARK = ATTACHMENT_TYPES.register("creature_mark",
+			() -> AttachmentType.builder(() -> CreatureMark.NONE).sync(CreatureMark.SYNC).build());
 
 	// Level
 	

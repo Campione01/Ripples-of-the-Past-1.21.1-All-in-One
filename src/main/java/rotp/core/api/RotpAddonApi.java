@@ -484,6 +484,53 @@ public final class RotpAddonApi {
 	public static final String FEATURE_FATE_LEDGER_V1 =
 			"fate_ledger_v1";
 
+	/**
+	 * Friend and foe of creatures that belong to someone (rotp.core.api.creature.CreatureBonds, Bond, BondProvider,
+	 * Relation, Stance, OwnerCombatMemory): an add-on registers a bond provider for its creatures, which then never pick
+	 * or hurt their owner, his Stand, his other creatures or the players he may not harm, and are allied to them.
+	 */
+	public static final String FEATURE_CREATURE_BONDS_V1 =
+			"creature_bonds_v1";
+
+	/**
+	 * Creature orders (rotp.core.api.creature.CreatureOrders, CommanderProfile, CreatureOrderType, CoreOrders,
+	 * OrderBehaviour): a profile says who may order which creatures with which orders and numbers; the core's orders
+	 * (follow, stay, go_to, attack, guard, stance, recall, clear, disguise) and an add-on's own run on any creature.
+	 */
+	public static final String FEATURE_CREATURE_ORDERS_V1 =
+			"creature_orders_v1";
+
+	/**
+	 * One controller per slot of a mob (rotp.core.api.creature.MobControl, ControlHandle, Move/Look/TargetDirective,
+	 * StandCombatControl): requests by band, the strongest winning, run through core goals at priority -1 and the
+	 * brain's memories, so that no two pieces of code drive the same mob.
+	 */
+	public static final String FEATURE_MOB_CONTROL_V1 =
+			"mob_control_v1";
+
+	/**
+	 * The shared Disguise order (rotp.core.api.creature.CreatureDisguise, CoreOrders#DISGUISE): a creature smaller than
+	 * medium hides in a block or a non-living entity until a foe comes within a block, its owner reveals it, or its time
+	 * runs out.
+	 */
+	public static final String FEATURE_CREATURE_DISGUISE_V1 =
+			"creature_disguise_v1";
+
+	/**
+	 * The owner's view of his creatures (rotp.core.api.creature.CreatureOutlines): a theme colour per bond source; the
+	 * core draws such a creature's outline through walls for its owner, and its icon over its hiding place.
+	 */
+	public static final String FEATURE_CREATURE_OUTLINES_V1 =
+			"creature_outlines_v1";
+
+	/** An add-on's own server-tunable Stand numbers on the settings screen (StandSpecials#register). */
+	public static final String FEATURE_STAND_SPECIALS_ADDON_V1 =
+			"stand_specials_addon_v1";
+
+	/** One set of boss-like entities (rotp.core.api.entity.BossLikeEntities) for every exclusion that needs it. */
+	public static final String FEATURE_BOSS_LIKE_ENTITIES_V1 =
+			"boss_like_entities_v1";
+
 	public static final Set<String> FEATURES = Set.of(
 			FEATURE_ABILITY_RESOURCE_NAMESPACE_V1,
 			FEATURE_STAND_VISUAL_CONTEXT_V1,
@@ -594,7 +641,14 @@ public final class RotpAddonApi {
 			FEATURE_WORLD_HISTORY_V1,
 			FEATURE_PHANTOM_MOMENTS_V1,
 			FEATURE_HISTORY_CHAIN_V1,
-			FEATURE_FATE_LEDGER_V1);
+			FEATURE_FATE_LEDGER_V1,
+			FEATURE_CREATURE_BONDS_V1,
+			FEATURE_CREATURE_ORDERS_V1,
+			FEATURE_MOB_CONTROL_V1,
+			FEATURE_CREATURE_DISGUISE_V1,
+			FEATURE_CREATURE_OUTLINES_V1,
+			FEATURE_STAND_SPECIALS_ADDON_V1,
+			FEATURE_BOSS_LIKE_ENTITIES_V1);
 
 	private RotpAddonApi() {}
 

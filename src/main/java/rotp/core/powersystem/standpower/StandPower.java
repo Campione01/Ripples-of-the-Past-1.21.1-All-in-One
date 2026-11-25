@@ -62,6 +62,7 @@ import rotp.core.powersystem.standpower.type.StandType;
 import rotp.core.powersystem.standpower.type.StandTypePersistentData;
 import rotp.core.powersystem.standpower.type.SummonedStand;
 import rotp.core.subsystems.fate.FateRecorder;
+import rotp.core.subsystems.mobcontrol.MobControlTicks;
 import rotp.core.subsystems.soul.SoulEntity;
 import rotp.core.subsystems.time.RateStepper;
 import rotp.core.subsystems.uniqueness.StandUniqueness;
@@ -84,6 +85,7 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.GameRules;
@@ -230,6 +232,10 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 		
 		if (user != null && !user.level().isClientSide()) {
 			userStandEffects.onStandChanged(user);
+			if (user instanceof Mob mob) {
+				// every mob Stand user gets the same arbitration of its goals, whoever drives its Stand
+				MobControlTicks.onStandChanged(mob, newStand != null);
+			}
 			if (newStand != null && !userStandAwakeningState.hadStandBefore) {
 				// 1.16 onNewPowerGiven: every Stand given, by any route, marks a past user; only a full clear takes it off
 				userStandAwakeningState.hadStandBefore = true;

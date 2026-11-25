@@ -124,7 +124,7 @@ public class HungryZombieEntity extends Zombie {
 	}
 
 	@Nullable
-	private UUID getOwnerUUID() {
+	public UUID getOwnerUUID() {
 		return entityData.get(OWNER_UUID).orElse(null);
 	}
 

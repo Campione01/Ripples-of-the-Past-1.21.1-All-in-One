@@ -6,23 +6,30 @@ import java.util.stream.Stream;
 
 import org.jetbrains.annotations.ApiStatus;
 
+import rotp.core.api.creature.CreatureBonds;
 import rotp.core.init.ModDataAttachmentTypes;
 
 import net.minecraft.world.entity.LivingEntity;
 import net.neoforged.neoforge.attachment.AttachmentType;
 
 public class StandEffectsTarget {
+	private final LivingEntity entity;
 	private List<StandEffectInstance> standEffectsTargetedBy = new LinkedList<>();
 	
-	public StandEffectsTarget(LivingEntity entity) {}
+	public StandEffectsTarget(LivingEntity entity) {
+		this.entity = entity;
+	}
 
 
 	public void addEffectTargetedBy(StandEffectInstance instance) {
 		this.standEffectsTargetedBy.add(instance);
+		// a Gold Experience record makes its creature its user's
+		CreatureBonds.invalidate(entity);
 	}
 
 	public void removeEffectTargetedBy(StandEffectInstance instance) {
 		this.standEffectsTargetedBy.remove(instance);
+		CreatureBonds.invalidate(entity);
 	}
 
 	

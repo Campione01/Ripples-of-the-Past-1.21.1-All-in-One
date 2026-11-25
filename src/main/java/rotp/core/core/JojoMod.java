@@ -7,6 +7,7 @@ import org.slf4j.Logger;
 
 import rotp.core.JojoModConfig;
 import rotp.core.PacketsRegister;
+import rotp.core.api.creature.CoreOrders;
 import rotp.core.command.argument.ModCommandArguments;
 import rotp.core.init.ModArmorMaterials;
 import rotp.core.init.ModBlockEntities;
@@ -105,6 +106,7 @@ public class JojoMod {
 		ModHamonSkills.HAMON_CHARACTER_TECHNIQUES.register(modEventBus);
 		ModStands.DEFAULT_STANDS.register(modEventBus);
 		ModSpecialActions.ACTIONS.register(modEventBus);
+		CoreOrders.ORDERS.register(modEventBus);
 	}
 	
 	public static ResourceLocation resLoc(String path) {

@@ -136,6 +136,8 @@
 	"aipause.CreeperAiPauseMixin",
 	"aipause.WitherBossAiPauseMixin",
 	"aipause.EnderDragonAiPauseMixin",
+	"creature.TargetingConditionsBondMixin",
+	"creature.EntityIsAlliedToBondMixin",
 	"modcompat.MthInitBeforeLithium",
 	"SusBlocksLoot",
 	"enchantment.EnchantmentHelperBookFilterMixin",

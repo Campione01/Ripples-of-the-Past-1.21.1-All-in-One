@@ -6,6 +6,7 @@ import java.util.function.Predicate;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.creature.CreatureBonds;
 import rotp.core.api.stand.StandDamageAuthorizers;
 import rotp.core.init.ModDamageTypes;
 import rotp.core.init.ModStatusEffects;
@@ -328,6 +329,8 @@ public class DamageUtil {
 //			return false;
 //		}
 		if (attacker instanceof TamableAnimal tameable && tameable.isOwnedBy(target)) return false;
+		// a creature's owner, his Stand and his other creatures are out of its Stand's every blow
+		if (CreatureBonds.isFriendlyFire(attacker, target)) return false;
 
 		PlayerTeam team1 = attacker.getTeam();
 		PlayerTeam team2 = target.getTeam();

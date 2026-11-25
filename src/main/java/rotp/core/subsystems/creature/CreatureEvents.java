@@ -1,0 +1,154 @@
+package rotp.core.subsystems.creature;
+
+import org.jetbrains.annotations.ApiStatus;
+
+import rotp.core.api.creature.Bond;
+import rotp.core.api.creature.CreatureBonds;
+import rotp.core.api.creature.CreatureDisguise;
+import rotp.core.api.creature.OwnerCombatMemory;
+import rotp.core.core.JojoMod;
+import rotp.core.subsystems.mobcontrol.MobControlState;
+import rotp.core.subsystems.mobcontrol.MobControlTicks;
+
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.tags.DamageTypeTags;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.ai.goal.WrappedGoal;
+import net.minecraft.world.entity.player.Player;
+import net.neoforged.bus.api.EventPriority;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
+import net.neoforged.neoforge.event.entity.living.AnimalTameEvent;
+import net.neoforged.neoforge.event.entity.living.LivingChangeTargetEvent;
+import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
+import net.neoforged.neoforge.event.tick.EntityTickEvent;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
+
+/** The server's hooks of the creature layer: the orders' and directives' tick, friendly fire, combat memory. */
+@ApiStatus.Internal
+@EventBusSubscriber(modid = JojoMod.MOD_ID)
+public final class CreatureEvents {
+	private static final int PRUNE_INTERVAL = 1200;
+
+	private CreatureEvents() {}
+
+	@SubscribeEvent
+	public static void onMobTicked(EntityTickEvent.Post event) {
+		if (!(event.getEntity() instanceof Mob mob) || !(mob.level() instanceof ServerLevel) || mob.isRemoved()) {
+			return;
+		}
+		OrderEngine.tick(mob);
+		MobControlState state = MobControlState.existing(mob);
+		if (state == null && (mob.tickCount + mob.getId()) % CreatureMarks.REFRESH_INTERVAL != 0) {
+			return;
+		}
+		if (state == null) {
+			state = MobControlState.get(mob);
+		}
+		MobControlTicks.afterTick(mob, state);
+		CreatureMarks.afterTick(mob, state);
+	}
+
+	@SubscribeEvent
+	public static void onMobJoin(EntityJoinLevelEvent event) {
+		if (event.getEntity() instanceof Mob mob && event.getLevel() instanceof ServerLevel) {
+			MobControlTicks.onJoin(mob);
+		}
+	}
+
+	/**
+	 * The last guard of friend and foe: a bonded creature about to take its owner or a friend as its target keeps the
+	 * target it had (when that one is no friend), or takes none, and its target goals stop (as 1.16's loseTarget did).
+	 */
+	@SubscribeEvent(priority = EventPriority.HIGH)
+	public static void onChangeTarget(LivingChangeTargetEvent event) {
+		if (!(event.getEntity() instanceof Mob mob) || mob.level().isClientSide()) {
+			return;
+		}
+		LivingEntity next = event.getNewAboutToBeSetTarget();
+		if (next == null) {
+			return;
+		}
+		Bond bond = CreatureBonds.bondOf(mob);
+		if (bond == null || !CreatureBonds.relationUnder(bond, mob, next).isFriendly()) {
+			return;
+		}
+		LivingEntity current = mob.getTarget();
+		boolean keepCurrent = current != null && current != next && current.isAlive()
+				&& !CreatureBonds.relationUnder(bond, mob, current).isFriendly();
+		if (keepCurrent || event.getTargetType() == LivingChangeTargetEvent.LivingTargetType.BEHAVIOR_TARGET) {
+			event.setCanceled(true);
+			return;
+		}
+		event.setNewAboutToBeSetTarget(null);
+		for (WrappedGoal goal : mob.targetSelector.getAvailableGoals()) {
+			if (goal.isRunning() && !MobControlState.isCoreGoal(goal.getGoal())) {
+				goal.stop();
+			}
+		}
+	}
+
+	@SubscribeEvent(priority = EventPriority.HIGHEST)
+	public static void guardFriends(LivingIncomingDamageEvent event) {
+		LivingEntity target = event.getEntity();
+		if (target.level().isClientSide()) {
+			return;
+		}
+		if (CreatureDisguise.isDisguised(target) && !event.getSource().is(DamageTypeTags.BYPASSES_INVULNERABILITY)) {
+			event.setCanceled(true);
+			return;
+		}
+		LivingEntity origin = CreatureBonds.attackOrigin(event.getSource());
+		if (origin != null && origin != target && CreatureBonds.isFriendlyFire(origin, target)) {
+			event.setCanceled(true);
+		}
+	}
+
+	@SubscribeEvent(priority = EventPriority.LOWEST)
+	public static void rememberFights(LivingIncomingDamageEvent event) {
+		LivingEntity victim = event.getEntity();
+		if (!(victim.level() instanceof ServerLevel level)) {
+			return;
+		}
+		LivingEntity origin = CreatureBonds.attackOrigin(event.getSource());
+		if (origin == null || origin == victim) {
+			return;
+		}
+		long now = level.getGameTime();
+		if (canOwn(victim)) {
+			OwnerCombatMemory.recordAttack(victim.getUUID(), origin.getUUID(), victim.getUUID(), now);
+		}
+		Bond bond = CreatureBonds.bondOf(victim);
+		if (bond != null) {
+			OwnerCombatMemory.recordAttack(bond.owner(), origin.getUUID(), victim.getUUID(), now);
+		}
+		if (canOwn(origin)) {
+			OwnerCombatMemory.markFight(origin.getUUID(), victim.getUUID(), now);
+		}
+	}
+
+	@SubscribeEvent
+	public static void onTame(AnimalTameEvent event) {
+		CreatureBonds.invalidate(event.getAnimal());
+	}
+
+	@SubscribeEvent
+	public static void onServerTick(ServerTickEvent.Post event) {
+		if (event.getServer().getTickCount() % PRUNE_INTERVAL == 0) {
+			OwnerCombatMemory.prune(event.getServer().overworld().getGameTime());
+		}
+	}
+
+	@SubscribeEvent
+	public static void onServerStopped(ServerStoppedEvent event) {
+		OwnerCombatMemory.clear();
+	}
+
+	// players, and mobs with a Stand, may own creatures
+	private static boolean canOwn(LivingEntity entity) {
+		return entity instanceof Player || entity instanceof Mob mob && MobControlTicks.hasStand(mob);
+	}
+}
