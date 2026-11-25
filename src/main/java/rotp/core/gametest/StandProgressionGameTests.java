@@ -2,7 +2,9 @@ package rotp.core.gametest;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 import com.mojang.authlib.GameProfile;
@@ -39,6 +41,9 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 public final class StandProgressionGameTests {
 	private static final float GROWN_EXP = 37;
 	private static final int GROWN_RESOLVE_LEVEL = 2;
+	// Star Platinum skills locked at Resolve level 0, made hidden with a cost for one test
+	private static final String BOUGHT_SKILL = "uppercut";
+	private static final String OTHER_BOUGHT_SKILL = "inhale";
 
 	private StandProgressionGameTests() {}
 
@@ -189,11 +194,15 @@ public final class StandProgressionGameTests {
 			hers.setAbilityLearningProgressPoints(sharedTraining, 5, 100, maidPower);
 			hers.defeatedStands.add(ModStands.MAGICIANS_RED.getId());
 
+			Set<String> joined = new HashSet<>(unlocked(his));
+			joined.addAll(unlocked(hers));
+			int joinedCost = cost(type, joined);
+			int expectedExp = Math.max(Math.max(total(type, his), total(type, hers)), joinedCost) - joinedCost;
 			CompoundTag hisBefore = StandProgression.peek(ownerPower, id).orElseThrow();
 			helper.assertTrue(StandProgression.raiseTo(maidPower, id, hisBefore), "The raise found nothing to lift");
-			helper.assertTrue(hers.getExp() == 50 && hers.getResolveLevel() == 2 && hers.getHighestResolveLevel() == 3,
-					"The raise did not lift exp and Resolve: exp " + hers.getExp() + ", level " + hers.getResolveLevel()
-							+ ", highest " + hers.getHighestResolveLevel());
+			helper.assertTrue(hers.getExp() == expectedExp && hers.getResolveLevel() == 2 && hers.getHighestResolveLevel() == 3,
+					"The raise did not lift exp and Resolve: exp " + hers.getExp() + " (expected " + expectedExp + "), level "
+							+ hers.getResolveLevel() + ", highest " + hers.getHighestResolveLevel());
 			helper.assertTrue(hers.isSkillUnlocked(onlyHis.skillName) && hers.isSkillUnlocked(onlyHers.skillName)
 					&& hers.isSkillUnlocked(shared.skillName), "The raise did not join the unlocked skills");
 			helper.assertTrue(hers.getAbilityLearningProgressPoints(hisTraining) == 7
@@ -216,7 +225,7 @@ public final class StandProgressionGameTests {
 			his.setAbilityLearningProgressPoints(sharedTraining, 1, 100, ownerPower);
 			helper.assertTrue(!StandProgression.raiseTo(maidPower, id, StandProgression.peek(ownerPower, id).orElseThrow()),
 					"A lower source still changed something");
-			helper.assertTrue(hers.getExp() == 50 && hers.getResolveLevel() == 2 && hers.getHighestResolveLevel() == 3
+			helper.assertTrue(hers.getExp() == expectedExp && hers.getResolveLevel() == 2 && hers.getHighestResolveLevel() == 3
 					&& hers.getAbilityLearningProgressPoints(hisTraining) == 7
 					&& hers.getAbilityLearningProgressPoints(sharedTraining) == 10,
 					"A lower source lowered the target: exp " + hers.getExp() + ", level " + hers.getResolveLevel()
@@ -238,6 +247,115 @@ public final class StandProgressionGameTests {
 			maid.discard();
 			newcomer.discard();
 		}
+	}
+
+	/**
+	 * Exp kept is what is left after the skills bought with it, so a raise weighs totals: an owner with nothing left and a
+	 * skill worth 100 bought, and a maid with 100 left and no skill, give a maid with the skill and nothing left (total 100,
+	 * not 200). Skills each bought that the other did not are worth more together than either total: nothing is left, never
+	 * less (a bounded case: only skill sets that differ reach it).
+	 */
+	@GameTest(template = "empty", timeoutTicks = 20)
+	public static void raiseComparesTotals(GameTestHelper helper) {
+		FakePlayer owner = new FakePlayer(helper.getLevel(), new GameProfile(UUID.randomUUID(), "ProgressionTotals"));
+		Zombie maid = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, 1, 2, 1);
+		Zombie other = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, 3, 2, 1);
+		try {
+			StandType type = ModStands.STAR_PLATINUM.get();
+			ResourceLocation id = type.getId();
+			StandPower ownerPower = PowerClass.STAND.attachGet(owner);
+			StandPower maidPower = PowerClass.STAND.attachGet(maid);
+			StandPower otherPower = PowerClass.STAND.attachGet(other);
+			for (StandPower power : List.of(ownerPower, maidPower, otherPower)) {
+				helper.assertTrue(StandPowerTransitions.insert(power, new StandInstance(type)).applied(),
+						"Could not grant the test Stand");
+			}
+			StandTypePersistentData his = ownerPower.getCurTypeData();
+			StandTypePersistentData hers = maidPower.getCurTypeData();
+			StandTypePersistentData theirs = otherPower.getCurTypeData();
+			StandUnlockableSkill bought = type.getUnlockableSkills().get(BOUGHT_SKILL);
+			StandUnlockableSkill otherBought = type.getUnlockableSkills().get(OTHER_BOUGHT_SKILL);
+			helper.assertTrue(bought != null && otherBought != null, "fixture: Star Platinum lacks the test skills");
+			for (StandTypePersistentData data : List.of(his, hers, theirs)) {
+				helper.assertTrue(!data.isSkillUnlocked(BOUGHT_SKILL) && !data.isSkillUnlocked(OTHER_BOUGHT_SKILL),
+						"fixture: a test skill is unlocked at Resolve level 0");
+			}
+			// skills that exp buys: hidden ones, which no Resolve level gives (the core's own have no cost), for this call only
+			int boughtCost = bought.expToUnlock;
+			int otherCost = otherBought.expToUnlock;
+			boolean boughtHidden = bought.hidden;
+			boolean otherHidden = otherBought.hidden;
+			try {
+				bought.hidden = true;
+				bought.expToUnlock = 100;
+				otherBought.hidden = true;
+				otherBought.expToUnlock = 150;
+				helper.assertTrue(cost(type, unlocked(his)) == 0 && cost(type, unlocked(hers)) == 0
+						&& cost(type, unlocked(theirs)) == 0, "fixture: a user started with a bought skill");
+
+				his.setExp(100, ownerPower);
+				his._setSkillUnlocked(bought, true, true);
+				helper.assertTrue(his.isSkillUnlocked(BOUGHT_SKILL) && his.getExp() == 0,
+						"fixture: buying the skill did not take its 100 exp: " + his.getExp() + " left");
+				hers.setExp(100, maidPower);
+				theirs.setExp(150, otherPower);
+				theirs._setSkillUnlocked(otherBought, true, true);
+				helper.assertTrue(theirs.getExp() == 0, "fixture: buying the other skill did not take its 150 exp");
+				// put away, so that no Resolve unlock of a current Stand adds a skill after the raise
+				helper.assertTrue(StandPowerTransitions.extract(maidPower, id).applied()
+						&& StandPowerTransitions.extract(otherPower, id).applied(), "Could not take the test Stands out");
+
+				CompoundTag hisData = StandProgression.peek(ownerPower, id).orElseThrow();
+				helper.assertTrue(StandProgression.raiseTo(maidPower, id, hisData), "The raise found nothing to change");
+				helper.assertTrue(hers.isSkillUnlocked(BOUGHT_SKILL) && hers.getExp() == 0 && total(type, hers) == 100,
+						"Owner 0 left + a skill worth 100, maid 100 left: expected the skill, 0 left, total 100; got skill "
+								+ hers.isSkillUnlocked(BOUGHT_SKILL) + ", " + hers.getExp() + " left, total " + total(type, hers));
+
+				helper.assertTrue(StandProgression.raiseTo(otherPower, id, hisData), "The divergent raise found nothing to change");
+				helper.assertTrue(theirs.isSkillUnlocked(BOUGHT_SKILL) && theirs.isSkillUnlocked(OTHER_BOUGHT_SKILL)
+						&& theirs.getExp() == 0 && total(type, theirs) == 250,
+						"A skill worth 100 and another worth 150 bought apart: expected both, 0 left, total 250; got "
+								+ theirs.getExp() + " left, total " + total(type, theirs));
+			}
+			finally {
+				bought.hidden = boughtHidden;
+				bought.expToUnlock = boughtCost;
+				otherBought.hidden = otherHidden;
+				otherBought.expToUnlock = otherCost;
+			}
+			helper.succeed();
+		}
+		finally {
+			owner.discard();
+			maid.discard();
+			other.discard();
+		}
+	}
+
+	private static Set<String> unlocked(StandTypePersistentData data) {
+		Set<String> unlocked = new HashSet<>();
+		for (String skillName : data.getAllSkills().keySet()) {
+			if (data.isSkillUnlocked(skillName)) {
+				unlocked.add(skillName);
+			}
+		}
+		return unlocked;
+	}
+
+	// the exp these skills took: a hidden one's StandUnlockableSkill#expToUnlock, as no Resolve level gives it
+	private static int cost(StandType type, Set<String> skills) {
+		int cost = 0;
+		for (String skillName : skills) {
+			StandUnlockableSkill skill = type.getUnlockableSkills().get(skillName);
+			if (skill != null && skill.expToUnlock > 0 && skill.hidden) {
+				cost += skill.expToUnlock;
+			}
+		}
+		return cost;
+	}
+
+	private static int total(StandType type, StandTypePersistentData data) {
+		return data.getExp() + cost(type, unlocked(data));
 	}
 
 	private static void grow(GameTestHelper helper, StandPower power, StandType type) {

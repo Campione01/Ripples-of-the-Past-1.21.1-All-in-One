@@ -30,13 +30,15 @@ public final class StandProgression {
 	}
 
 	/**
-	 * Server: raises what the target keeps for this Stand to the source's (a {@link #peek} of another power) field by field
-	 * and never lowers one: exp, the Resolve level, the highest Resolve level and each ability's training take the higher
-	 * value; unlocked skills and defeated characters and Stands are joined; the time stop's day flags stay the target's.
-	 * With nothing kept yet the target starts from the source. Only the target changes. When the Stand is the target's
-	 * current one, its stats, Resolve unlocks and clients follow at once.
+	 * Server: raises what the target keeps for this Stand to the source's (a {@link #peek} of another power) and never lowers
+	 * it. Exp is weighed as what each earned in all, the exp left plus the cost of its unlocked skills: the skills are
+	 * joined, the target's total becomes the higher of the two (at least what the joined skills cost), and its exp left is
+	 * that total less the joined skills' cost. The Resolve level, the highest Resolve level and each ability's training
+	 * take the higher value; defeated characters and Stands are joined; the time stop's day flags stay the target's. With
+	 * nothing kept yet the target starts from the source. Only the target changes. When the Stand is the target's current
+	 * one, its stats, Resolve unlocks and clients follow at once.
 	 *
-	 * @return whether anything rose; false on a client or for a Stand that is not registered
+	 * @return whether anything changed; false on a client or for a Stand that is not registered
 	 */
 	public static boolean raiseTo(StandPower target, ResourceLocation standId, CompoundTag source) {
 		Objects.requireNonNull(target, "target");
