@@ -65,6 +65,7 @@ import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.type.NoSummonStandType;
+import rotp.core.powersystem.standpower.type.StandAwayMouseButtons;
 import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
@@ -472,19 +473,23 @@ public class InputHandler {
 
 	private ClientControlScheme getActiveControlSchemeForInput(ClientKey key, KeyModifier keyModifier) {
 		ClientControlScheme controlScheme = findControlSchemeForInput(key, keyModifier);
-		return controlScheme != null && NoSummonStandType.rightButtonStaysVanilla(RMB.equals(key),
-				controlScheme.powerClassCosmetic == PowerClass.STAND, isOwnStandOutForRightButton()) ? null : controlScheme;
+		return controlScheme != null && StandAwayMouseButtons.staysVanilla(isMouseButton(key),
+				controlScheme.powerClassCosmetic == PowerClass.STAND, isOwnStandOutForMouseButtons()) ? null : controlScheme;
 	}
 
-	/** Whether a right click now goes to the Stand's moves: its HUD shows no right-button row otherwise. */
-	public boolean standTakesRightButton() {
-		return !NoSummonStandType.rightButtonStaysVanilla(true, true, isOwnStandOutForRightButton());
+	public static boolean isMouseButton(@Nullable ClientKey key) {
+		return StandAwayMouseButtons.isMouseButton(LMB.equals(key), RMB.equals(key));
 	}
 
-	private boolean isOwnStandOutForRightButton() {
+	/** Whether a click now goes to the Stand's moves: its HUD shows no mouse-button rows otherwise. */
+	public boolean standTakesMouseButtons() {
+		return !StandAwayMouseButtons.staysVanilla(true, true, isOwnStandOutForMouseButtons());
+	}
+
+	private boolean isOwnStandOutForMouseButtons() {
 		StandPower standPower = ClientPowerCache.getPower(PowerClass.STAND);
 		boolean hasStand = standPower != null && standPower.hasPower();
-		return NoSummonStandType.standOutForRightButton(hasStand, hasStand && standPower.getPowerType() instanceof NoSummonStandType,
+		return StandAwayMouseButtons.standOut(hasStand, hasStand && standPower.getPowerType() instanceof NoSummonStandType,
 				hasStand && standPower.isSummoned(),
 				ClientGlobals.isPlayerStandFullBodyUnsummoning());
 	}
@@ -549,9 +554,9 @@ public class InputHandler {
 			return false;
 		}
 		ClientControlScheme controls = getActiveControlScheme();
-		// a right-button mapping of a Stand that is away would take the vanilla click (Shift+right click) from the player
-		if (controls != null && NoSummonStandType.rightButtonStaysVanilla(RMB.equals(ClientKey.fromVanillaKeybind(keyMapping)),
-				controls.powerClassCosmetic == PowerClass.STAND, isOwnStandOutForRightButton())) {
+		// a mouse-button mapping of a Stand that is away would take the vanilla click (Shift+right click) from the player
+		if (controls != null && StandAwayMouseButtons.staysVanilla(isMouseButton(ClientKey.fromVanillaKeybind(keyMapping)),
+				controls.powerClassCosmetic == PowerClass.STAND, isOwnStandOutForMouseButtons())) {
 			return false;
 		}
 		return hasActiveGrabChargedHeavyBinding(

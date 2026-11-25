@@ -21,6 +21,7 @@ import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.type.NoSummonStandType;
 import rotp.core.powersystem.standpower.type.NoSummonStandType.StandHud;
+import rotp.core.powersystem.standpower.type.StandAwayMouseButtons;
 import io.netty.buffer.Unpooled;
 
 import net.minecraft.core.BlockPos;
@@ -42,16 +43,17 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
  * arms alone too. Recalled with R, taken away by a skill that leaves its bar (a forced unsummon), or with the bar opened
  * while it is away (the Stand HUD key, "No summon"), a right click is vanilla whatever the hand holds and whatever modifier
  * is down, and nothing brings the Stand out. Pass 4e saw King Crimson, recalled, come out in a guard when the right button
- * was held. The left button keeps the bar's moves (not part of the ruling). The client's routing is read from
- * NoSummonStandType's decisions, which InputHandler calls (checked in its bytecode, as the dedicated server loads no client
- * class); what the server does with a press the client would still send is played on a real Stand user.
+ * was held. The left button follows the same rule since the owner's D5 (LeftButtonStandAwayGameTests). The client's
+ * routing is read from StandAwayMouseButtons' decisions, which InputHandler calls (checked in its bytecode, as the dedicated
+ * server loads no client class); what the server does with a press the client would still send is played on a real Stand
+ * user.
  */
 @GameTestHolder(JojoMod.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class RightButtonStandAwayGameTests {
 	private static final String INPUT = "rotp/core/client/input/InputHandler";
 	private static final String HUD = "rotp/core/client/ui/hud_power/PowerHudControlsElement";
-	private static final String STAND_TYPE = "rotp/core/powersystem/standpower/type/NoSummonStandType";
+	private static final String RULE = "rotp/core/powersystem/standpower/type/StandAwayMouseButtons";
 
 	private RightButtonStandAwayGameTests() {}
 
@@ -93,9 +95,9 @@ public final class RightButtonStandAwayGameTests {
 	/** Where the client sends a right click: the Stand's move only with its bar up and the Stand out. */
 	private static boolean rightClickGoesToStand(State state, Press press, boolean itemInHand) {
 		boolean barUp = NoSummonStandType.standBarUp(state.hud(), state.standOutForControls());
-		boolean out = NoSummonStandType.standOutForRightButton(true, state.neverSummons(), state.summoned(), state.recalling());
+		boolean out = StandAwayMouseButtons.standOut(true, state.neverSummons(), state.summoned(), state.recalling());
 		// neither the press's kind nor the hand is asked: the ruling covers every right click
-		return barUp && !NoSummonStandType.rightButtonStaysVanilla(true, true, out);
+		return barUp && !StandAwayMouseButtons.staysVanilla(StandAwayMouseButtons.isMouseButton(false, true), true, out);
 	}
 
 	@GameTest(template = "empty", timeoutTicks = 20)
@@ -113,17 +115,12 @@ public final class RightButtonStandAwayGameTests {
 					}
 				}
 			}
-			// the left button is not part of the ruling: the bar's moves keep it in every state
-			boolean barUp = NoSummonStandType.standBarUp(state.hud(), state.standOutForControls());
-			helper.assertTrue(!NoSummonStandType.rightButtonStaysVanilla(false, true,
-					NoSummonStandType.standOutForRightButton(true, state.neverSummons(), state.summoned(), state.recalling())) || !barUp,
-					"The left button changed with the Stand " + state.name());
 		}
 		helper.assertTrue(wrong.isEmpty(), "A right click went the wrong way:\n  " + String.join("\n  ", wrong));
 		helper.assertTrue(NoSummonStandType.standBarUp(NoSummonStandType.standHudAfterModeKey(StandHud.NONE, false), false)
 				&& NoSummonStandType.standBarUp(NoSummonStandType.standHudAfterForcedUnsummon(StandHud.NONE, true), false),
 				"Setup: the no-summon bar and a forced unsummon no longer leave the bar up, which the ruling is about");
-		helper.assertTrue(!NoSummonStandType.rightButtonStaysVanilla(true, false, false),
+		helper.assertTrue(!StandAwayMouseButtons.staysVanilla(true, false, false),
 				"Another power's right-button move went with the Stand's ruling");
 		helper.succeed();
 	}
@@ -131,16 +128,17 @@ public final class RightButtonStandAwayGameTests {
 	@GameTest(template = "empty", timeoutTicks = 20)
 	public static void everyRightClickOfTheClientPassesTheRuling(GameTestHelper helper) {
 		helper.assertTrue(calls(INPUT, "getActiveControlSchemeForInput", INPUT, "findControlSchemeForInput")
-				&& calls(INPUT, "getActiveControlSchemeForInput", STAND_TYPE, "rightButtonStaysVanilla")
-				&& calls(INPUT, "isOwnStandOutForRightButton", STAND_TYPE, "standOutForRightButton")
-				&& calls(INPUT, "isOwnStandOutForRightButton", "rotp/core/client/ClientGlobals", "isPlayerStandFullBodyUnsummoning"),
+				&& calls(INPUT, "getActiveControlSchemeForInput", RULE, "staysVanilla")
+				&& calls(INPUT, "getActiveControlSchemeForInput", INPUT, "isMouseButton")
+				&& calls(INPUT, "isOwnStandOutForMouseButtons", RULE, "standOut")
+				&& calls(INPUT, "isOwnStandOutForMouseButtons", "rotp/core/client/ClientGlobals", "isPlayerStandFullBodyUnsummoning"),
 				"A press's control scheme (InputHandler.input, StandVanillaClickInput) no longer passes the right-button ruling");
 		helper.assertTrue(calls(INPUT, "input", INPUT, "getActiveControlSchemeForInput")
 				&& !calls(INPUT, "input", INPUT, "findControlSchemeForInput"),
 				"A press finds its control scheme around the right-button ruling");
-		helper.assertTrue(calls(INPUT, "hasActiveBinding", STAND_TYPE, "rightButtonStaysVanilla"),
+		helper.assertTrue(calls(INPUT, "hasActiveBinding", RULE, "staysVanilla") && calls(INPUT, "hasActiveBinding", INPUT, "isMouseButton"),
 				"A Stand key on the right button (grab, charged heavy) stays active with the Stand away and takes Shift+right click");
-		helper.assertTrue(calls(HUD, "prepare", INPUT, "standTakesRightButton"),
+		helper.assertTrue(calls(HUD, "prepare", INPUT, "standTakesMouseButtons"),
 				"The Stand HUD still shows right-button moves that a right click no longer does with the Stand away");
 		helper.succeed();
 	}
