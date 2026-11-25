@@ -46,10 +46,10 @@ public final class GoldExperienceTierGameTests {
 	private static final ResourceLocation STAND_IN = JojoMod.resLoc("magicians_red");
 	private static final ResourceLocation DEFENDING_STAND_IN = JojoMod.resLoc("hierophant_green");
 	private static final ResourceLocation REFLECTING_STAND_IN = JojoMod.resLoc("crazy_diamond");
-	private static final LifeformTier TIER = new LifeformTier(2, 6.0D, 0.5F, 0.5F, 1.5F, 20.0D, 1, 1.5F);
+	private static final LifeformTier TIER = new LifeformTier(2, 6.0D, 0.5F, 0.5F, 1.5F, 20.0D, 1, 1.5F, 3.0F);
 	// no leash: its lifeform defends from afar
 	private static final LifeformTier DEFENDING_TIER = new LifeformTier(16, LifeformTier.NO_LEASH, 1.0F, 1.0F, 1.0F, 20.0D, 0,
-			1.0F);
+			1.0F, 1.0F);
 
 	private GoldExperienceTierGameTests() {}
 
@@ -62,12 +62,16 @@ public final class GoldExperienceTierGameTests {
 		// without a tier of its own, a Stand's lifeforms are kept as Gold Experience's
 		float geStamina = GoldExperienceCreateLifeformAbility.getStaminaCostTicking(power, probe);
 		int geTicks = GoldExperienceCreateLifeformAbility.getTicksToCreate(owner, power, probe);
+		int geFollow = GoldExperienceOrders.maxTicks(CoreOrders.FOLLOW.getId(), power);
 		helper.assertTrue(GoldExperienceCreateLifeformAbility.maxCounted(power) == 16,
 				"CREATURE premise: a Stand without a tier does not keep Gold Experience's 16");
 		LifeformTier.register(STAND_IN, standPower -> TIER);
 		scene.onClose(() -> LifeformTier.forget(STAND_IN));
 		float stamina = GoldExperienceCreateLifeformAbility.getStaminaCostTicking(power, probe);
 		int ticks = GoldExperienceCreateLifeformAbility.getTicksToCreate(owner, power, probe);
+		int follow = GoldExperienceOrders.maxTicks(CoreOrders.FOLLOW.getId(), power);
+		helper.assertTrue(geFollow > 0 && follow == geFollow * 3,
+				"CREATURE: a tier's automatic and birth orders do not last as long as it says: " + follow + " of " + geFollow);
 		helper.assertTrue(GoldExperienceCreateLifeformAbility.maxCounted(power) == 2 && stamina == geStamina * 0.5F
 				&& Math.abs(ticks - geTicks * 0.5D) <= 1.0D,
 				"CREATURE: a tier's numbers were not used: max " + GoldExperienceCreateLifeformAbility.maxCounted(power)

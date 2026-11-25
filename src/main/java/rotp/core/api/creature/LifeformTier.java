@@ -28,15 +28,16 @@ import net.minecraft.world.entity.LivingEntity;
  * @param defenceRadius      how far it defends him without orders, in blocks (its bond's {@link Bond#defenceRadius})
  * @param effectBoost        added to the strength of its Venom's poison and its Frenzy's strength
  * @param effectTimeFactor   its Venom's poison time, as a multiple of Gold Experience's
+ * @param orderTimeFactor    the time its automatic and birth orders may last, as a multiple of Gold Experience's
  */
 public record LifeformTier(int maxCounted, double leash, float tieStaminaFactor, float creationTimeFactor,
-		float birthHealthFactor, double defenceRadius, int effectBoost, float effectTimeFactor) {
+		float birthHealthFactor, double defenceRadius, int effectBoost, float effectTimeFactor, float orderTimeFactor) {
 	public static final double NO_LEASH = Double.POSITIVE_INFINITY;
 	public static final int MAX_COUNTED = 256;
 	public static final double MAX_DEFENCE_RADIUS = 64.0D;
 	/** Gold Experience's, and any Stand's without a tier of its own. */
 	public static final LifeformTier GOLD_EXPERIENCE = new LifeformTier(16, 128.0D, 1.0F, 1.0F, 1.0F,
-			Bond.DEFAULT_DEFENCE_RADIUS, 0, 1.0F);
+			Bond.DEFAULT_DEFENCE_RADIUS, 0, 1.0F, 1.0F);
 
 	private static final Map<ResourceLocation, Function<StandPower, LifeformTier>> TIERS = new ConcurrentHashMap<>();
 
@@ -44,10 +45,10 @@ public record LifeformTier(int maxCounted, double leash, float tieStaminaFactor,
 		if (maxCounted < 1 || maxCounted > MAX_COUNTED || !(leash > 0.0D) || !finiteAtLeast(tieStaminaFactor, 0.0F)
 				|| !finiteAtLeast(creationTimeFactor, 0.01F) || !finiteAtLeast(birthHealthFactor, 0.1F)
 				|| !(defenceRadius >= 0.0D && defenceRadius <= MAX_DEFENCE_RADIUS) || effectBoost < 0 || effectBoost > 4
-				|| !finiteAtLeast(effectTimeFactor, 0.01F)) {
+				|| !finiteAtLeast(effectTimeFactor, 0.01F) || !finiteAtLeast(orderTimeFactor, 0.01F)) {
 			throw new IllegalArgumentException("Bad lifeform tier: " + maxCounted + ", " + leash + ", " + tieStaminaFactor
 					+ ", " + creationTimeFactor + ", " + birthHealthFactor + ", " + defenceRadius + ", " + effectBoost + ", "
-					+ effectTimeFactor);
+					+ effectTimeFactor + ", " + orderTimeFactor);
 		}
 	}
 
