@@ -2,6 +2,7 @@ package rotp.core.gametest;
 
 import java.util.List;
 
+import rotp.core.api.RotpAddonApi;
 import rotp.core.api.creature.CoreOrders;
 import rotp.core.api.creature.CreatureOrderType;
 import rotp.core.api.creature.CreatureOrders;
@@ -51,6 +52,8 @@ public final class CreatureSquadGameTests {
 	@GameTest(template = "empty", batch = BATCH)
 	public static void theOrderAbilityPicksASquadAndOrdersItWhereItAims(GameTestHelper helper) {
 		CreatureScene scene = CreatureScene.open(helper, 186);
+		helper.assertTrue(RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_CREATURE_PANELS_V1),
+				"CREATURE: the core does not tell add-ons it has follower panels and squads");
 		CreatureScene.TestPlayer owner = scene.player("SquadOwner", scene.at(0, 0));
 		CreatureScene.TestPlayer stranger = scene.player("SquadStranger", scene.at(0, -6));
 		owner.recordPackets();

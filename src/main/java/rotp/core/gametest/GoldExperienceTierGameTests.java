@@ -3,6 +3,7 @@ package rotp.core.gametest;
 import java.util.ArrayList;
 import java.util.List;
 
+import rotp.core.api.RotpAddonApi;
 import rotp.core.api.creature.CoreOrders;
 import rotp.core.api.creature.CreatureBonds;
 import rotp.core.api.creature.CreatureOrders;
@@ -56,6 +57,8 @@ public final class GoldExperienceTierGameTests {
 	@GameTest(template = "empty", batch = BATCH)
 	public static void aLifeformTierSetsHowManyCountHowFarTheyGoAndWhatTheyCost(GameTestHelper helper) {
 		CreatureScene scene = CreatureScene.open(helper, 187);
+		helper.assertTrue(RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_LIFEFORM_TIERS_V1),
+				"CREATURE: the core does not tell add-ons it has lifeform tiers");
 		CreatureScene.TestPlayer owner = scene.player("TierOwner", scene.at(0, 0));
 		StandPower power = scene.stand(owner, STAND_IN, false);
 		Cow probe = scene.mob(EntityType.COW, scene.at(2, 2), false);

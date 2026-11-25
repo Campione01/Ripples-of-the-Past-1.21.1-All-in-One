@@ -523,6 +523,23 @@ public final class RotpAddonApi {
 	public static final String FEATURE_CREATURE_OUTLINES_V1 =
 			"creature_outlines_v1";
 
+	/**
+	 * The follower panels and squads (rotp.core.api.creature.CreaturePanels, FollowerSettings, FollowerRow,
+	 * CreatureBackpacks, CreatureSquads, CreatureOutlines#markFor): a Stand whose users command creatures gets the Followers
+	 * page (CreaturePanels#registerCommandingStand); a profile may give its creatures a page of their own
+	 * (CommanderProfile.Builder#creaturePage), an opener and a backpack; an add-on lists its stored followers.
+	 */
+	public static final String FEATURE_CREATURE_PANELS_V1 =
+			"creature_panels_v1";
+
+	/**
+	 * A life-giving Stand's tier (rotp.core.api.creature.LifeformTier, LifeformReflection#registerReflector,
+	 * Bond#defenceRadius, CommanderProfile.Builder#recallTeleport): how many of its lifeforms count, their leash, cost,
+	 * life, defence and orders, and how hits on them go back, registered per Stand (Requiem's).
+	 */
+	public static final String FEATURE_LIFEFORM_TIERS_V1 =
+			"lifeform_tiers_v1";
+
 	/** An add-on's own server-tunable Stand numbers on the settings screen (StandSpecials#register). */
 	public static final String FEATURE_STAND_SPECIALS_ADDON_V1 =
 			"stand_specials_addon_v1";
@@ -662,6 +679,8 @@ public final class RotpAddonApi {
 			FEATURE_MOB_CONTROL_V1,
 			FEATURE_CREATURE_DISGUISE_V1,
 			FEATURE_CREATURE_OUTLINES_V1,
+			FEATURE_CREATURE_PANELS_V1,
+			FEATURE_LIFEFORM_TIERS_V1,
 			FEATURE_STAND_SPECIALS_ADDON_V1,
 			FEATURE_BOSS_LIKE_ENTITIES_V1,
 			FEATURE_STAND_PROGRESSION_V1,
