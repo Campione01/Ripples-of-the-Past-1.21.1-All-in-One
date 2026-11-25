@@ -226,16 +226,21 @@ final class CreatureScene implements GameTestListener, AutoCloseable {
 
 	/** Gold Experience given to the player, out or not, with stamina that never ends. */
 	StandPower goldExperience(TestPlayer player, boolean summon) {
-		StandType type = JojoRegistries.DEFAULT_STANDS_REG.get(JojoMod.resLoc("gold_experience"));
-		helper.assertTrue(type != null, "CREATURE premise: missing Gold Experience");
+		return stand(player, JojoMod.resLoc("gold_experience"), summon);
+	}
+
+	/** This Stand given to the player, out or not, with stamina that never ends. */
+	StandPower stand(TestPlayer player, ResourceLocation standId, boolean summon) {
+		StandType type = JojoRegistries.DEFAULT_STANDS_REG.get(standId);
+		helper.assertTrue(type != null, "CREATURE premise: missing the Stand " + standId);
 		player.getAbilities().instabuild = true;
 		StandPower power = PowerClass.STAND.attachGet(player);
 		StandPowerTransitions.Result inserted = StandPowerTransitions.insert(power, new StandInstance(type));
 		helper.assertTrue(inserted.status() == StandPowerTransitions.Status.APPLIED,
-				"CREATURE premise: could not give Gold Experience: " + inserted.status());
+				"CREATURE premise: could not give " + standId + ": " + inserted.status());
 		powers.add(power);
 		if (summon) {
-			helper.assertTrue(type.summon(player, power), "CREATURE premise: could not summon Gold Experience");
+			helper.assertTrue(type.summon(player, power), "CREATURE premise: could not summon " + standId);
 		}
 		return power;
 	}
