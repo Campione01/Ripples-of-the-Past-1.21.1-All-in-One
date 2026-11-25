@@ -26,6 +26,7 @@ import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.effect.StandEffectsTarget;
+import rotp.core.powersystem.standpower.slots.StandSlotHolder;
 import rotp.core.subsystems.ServerBlockDestroyTracker;
 import rotp.core.api.creature.FollowerSettings;
 import rotp.core.subsystems.creature.CommanderState;
@@ -88,8 +89,12 @@ public final class ModDataAttachmentTypes {
 	public static final Supplier<AttachmentType<StandPower>> STAND_POWER = ATTACHMENT_TYPES.register("stand_power", 
 			() -> AttachmentType.serializable(entity -> PowerClass._tryAttach(entity, StandPower::new)).build());
 
-	public static final Supplier<AttachmentType<PlayerPower>> PLAYER_POWER = ATTACHMENT_TYPES.register("player_power", 
+	public static final Supplier<AttachmentType<PlayerPower>> PLAYER_POWER = ATTACHMENT_TYPES.register("player_power",
 			() -> AttachmentType.serializable(entity -> PowerClass._tryAttach(entity, PlayerPower::new)).build());
+
+	/** The extra Stand slots an add-on enabled on a mob (StandSlots), saved with it; present only on such a mob. */
+	public static final Supplier<AttachmentType<StandSlotHolder>> STAND_SLOTS = ATTACHMENT_TYPES.register("stand_slots",
+			() -> AttachmentType.serializable(StandSlotHolder::new).build());
 	
 	public static final Supplier<AttachmentType<LivingComponentAction>> LIVING_ACTION = ATTACHMENT_TYPES.register("living_action", 
 			() -> AttachmentType.serializable(LivingComponentAction::create).build());

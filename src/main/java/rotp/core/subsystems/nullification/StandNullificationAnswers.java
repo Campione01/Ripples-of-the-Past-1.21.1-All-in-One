@@ -8,6 +8,7 @@ import java.util.function.Predicate;
 import org.jetbrains.annotations.ApiStatus;
 
 import rotp.core.api.stand.StandNullificationEvent;
+import rotp.core.api.stand.StandSlots;
 import rotp.core.core.JojoMod;
 import rotp.core.customobjects.entity_projectile.DamagingEntity;
 import rotp.core.entityattachment.ComponentUtil;
@@ -100,19 +101,18 @@ public final class StandNullificationAnswers {
 			if (user.isRemoved() || event.isCaster(user)) {
 				continue;
 			}
-			StandPower power = StandPower.get(user);
-			if (power == null) {
-				continue;
-			}
-			List<StandEffectInstance> ending = new ArrayList<>();
-			for (StandEffectInstance effect : power.userStandEffects.getEffects()) {
-				if (!effect.isStopped() && effect.endsOnNullification() && affectsRange(event, effect, user)) {
-					ending.add(effect);
+			// every Stand slot of the user (StandSlots), slot 0 first
+			for (StandPower power : StandSlots.powers(user)) {
+				List<StandEffectInstance> ending = new ArrayList<>();
+				for (StandEffectInstance effect : power.userStandEffects.getEffects()) {
+					if (!effect.isStopped() && effect.endsOnNullification() && affectsRange(event, effect, user)) {
+						ending.add(effect);
+					}
 				}
-			}
-			// at once, by its stop(), so that what it held is let go before the answers below look
-			for (StandEffectInstance effect : ending) {
-				power.userStandEffects.removeEffect(effect);
+				// at once, by its stop(), so that what it held is let go before the answers below look
+				for (StandEffectInstance effect : ending) {
+					power.userStandEffects.removeEffect(effect);
+				}
 			}
 		}
 	}
@@ -196,16 +196,17 @@ public final class StandNullificationAnswers {
 			if (user.isRemoved() || event.isCaster(user)) {
 				continue;
 			}
-			StandPower power = StandPower.get(user);
-			StandEntity stand = power != null ? power.getSummonedStandEntity() : null;
-			if (stand == null || !SILVER_CHARIOT.equals(stand.getStandType()) || !event.isInRange(stand)) {
-				continue;
-			}
-			SilverChariotState state = SilverChariotState.get(user);
-			if (!state.hasArmor()) {
-				state.setHasArmor(true);
-				state.setArmoredStats(null);
-				stand.refreshSilverChariotStateAfterMutation(user);
+			for (StandPower power : StandSlots.powers(user)) {
+				StandEntity stand = power.getSummonedStandEntity();
+				if (stand == null || !SILVER_CHARIOT.equals(stand.getStandType()) || !event.isInRange(stand)) {
+					continue;
+				}
+				SilverChariotState state = SilverChariotState.get(user);
+				if (!state.hasArmor()) {
+					state.setHasArmor(true);
+					state.setArmoredStats(null);
+					stand.refreshSilverChariotStateAfterMutation(user);
+				}
 			}
 		}
 	}
@@ -299,10 +300,6 @@ public final class StandNullificationAnswers {
 	}
 
 	private static boolean isStandOrStandUser(LivingEntity entity) {
-		if (entity instanceof StandEntity) {
-			return true;
-		}
-		StandPower power = StandPower.get(entity);
-		return power != null && power.hasPower();
+		return entity instanceof StandEntity || StandSlots.holdsAnyStand(entity);
 	}
 }

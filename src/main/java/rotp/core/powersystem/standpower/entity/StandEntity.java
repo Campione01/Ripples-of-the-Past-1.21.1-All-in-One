@@ -22,6 +22,7 @@ import rotp.core.JojoModConfig;
 import rotp.core.api.damage.DefencePiercing;
 import rotp.core.api.simulation.EntitySimulations;
 import rotp.core.api.stand.StandDefaultRotationRules;
+import rotp.core.api.stand.StandSlots;
 import rotp.core.api.stand.StandManualMovementObservers;
 import rotp.core.api.stand.StandManualMovementObservers.LogicalSide;
 import rotp.core.api.stand.StandManualMovementObservers.MovePath;
@@ -53,7 +54,6 @@ import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.mechanics.resolve.ResolveCounter;
 import rotp.core.mechanics.resolve.ResolveModeEffect;
 import rotp.core.network.s2c.StandEntitySoundPacket;
-import rotp.core.network.s2c.TrSetStandEntityPacket;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.entityaction.netcode.SyncType;
@@ -61,6 +61,9 @@ import rotp.core.powersystem.entityaction.type.EntityActionType;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.StandStats;
 import rotp.core.powersystem.standpower.StandUtil;
+import rotp.core.powersystem.standpower.slots.ClientStandSlots;
+import rotp.core.powersystem.standpower.slots.StandFormation;
+import rotp.core.powersystem.standpower.slots.StandSlotScope;
 import rotp.core.powersystem.standpower.type.StandType;
 import rotp.core.powersystem.standpower.type.SummonedStand;
 import rotp.core.subsystems.EntityHandItemsAsInventory;
@@ -212,6 +215,10 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 	@Nullable
 	private WeakReference<Entity> simulationMaker;
 	protected StandPower userPower;
+	// the user's Stand slot this Stand is of (StandSlots): 0 for its ordinary Stand power; in the spawn data
+	private int standSlot;
+	// client: between the add packet and the spawn data the slot is not known, so the Stand binds to its power after both
+	private boolean awaitingSpawnData;
 	private Optional<PlayerClientBroadcastedSettings> playerSettings = Optional.empty();
 	protected final LivingComponentAction standAction;
 	private final ManualStandMovementLock manualMovementLocks = new ManualStandMovementLock(this);
@@ -219,6 +226,8 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 	protected static final EntityDataAccessor<Float> FINISHER_VALUE = SynchedEntityData.defineId(StandEntity.class, EntityDataSerializers.FLOAT);
 	protected static final EntityDataAccessor<Float> LAST_HEAVY_FINISHER_VALUE = SynchedEntityData.defineId(StandEntity.class, EntityDataSerializers.FLOAT);
 	private static final EntityDataAccessor<Byte> HELD_ITEM_LOCKS = SynchedEntityData.defineId(StandEntity.class, EntityDataSerializers.BYTE);
+	// the lane width of its user's formation, set on a Stand of an extra slot (StandSlotHolder#refreshFormation)
+	private static final EntityDataAccessor<Float> FORMATION_WIDTH = SynchedEntityData.defineId(StandEntity.class, EntityDataSerializers.FLOAT);
 	
 	public double Y_OFFSET = 0.2;
 	public StandOffsetFromUser offsetFromUser;
@@ -353,6 +362,7 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 		builder.define(BARRAGE_CLASH_OPPONENT_ID, -1);
 		builder.define(MANUAL_MOVEMENT_LOCK, (byte) 0);
 		builder.define(HELD_ITEM_LOCKS, (byte) 0);
+		builder.define(FORMATION_WIDTH, 0.0F);
 	}
 	
 	// it joined its level once: a Stand not in it now (hidden in a section nothing loads) is still in its storage
@@ -388,6 +398,17 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 	private boolean summonPoseEnded;
 	@Override
 	public void tick() {
+		StandPower slotPower = getSlotPower();
+		LivingEntity host = slotPower != null ? slotPower.getUser() : null;
+		if (host != null) {
+			StandSlotScope.run(host, slotPower, this::tickStandEntity);
+		}
+		else {
+			tickStandEntity();
+		}
+	}
+
+	private void tickStandEntity() {
 		fallDistance = 0;
 		modelAlpha.set(1, true);
 		rotO.rememberAngles(this);
@@ -407,8 +428,13 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 			}
 		}
 		
-		updateStandStatAttributes(this, user);
-		
+		if (standSlot > 0) {
+			updateSlotStandStatAttributes();
+		}
+		else {
+			updateStandStatAttributes(this, user);
+		}
+
 		super.tick();
 		if (!level.isClientSide()) {
 			int noBlockingTicks = entityData.get(NO_BLOCKING_TICKS);
@@ -658,8 +684,33 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 						? PlayerClientBroadcastedSettings.getPlayerSettings(player)
 						: Optional.empty();
 			}
+			standSlot = power != null ? power.getSlot() : 0;
 		}
 		this.userPower = power;
+	}
+
+	/** The user's Stand slot this Stand is of (StandSlots): 0 for its ordinary Stand power. */
+	public int getStandSlot() {
+		return standSlot;
+	}
+
+	/** The power of the extra Stand slot this Stand is of; null for an ordinary Stand. */
+	@Nullable
+	public StandPower getSlotPower() {
+		return standSlot > 0 ? getUserPower() : null;
+	}
+
+	/** Server: the lane width of the user's formation (StandFormation), for a Stand of an extra slot. */
+	@ApiStatus.Internal
+	public void setFormationWidth(float width) {
+		if (standSlot > 0) {
+			entityData.set(FORMATION_WIDTH, width);
+		}
+	}
+
+	/** Where this Stand's lane puts it from its offset, in the frame the offset turns in; zero for slot 0's Stand. */
+	public Vec3 getFormationShift() {
+		return standSlot > 0 ? StandFormation.shift(standSlot, entityData.get(FORMATION_WIDTH)) : Vec3.ZERO;
 	}
 
 	@Override
@@ -689,7 +740,7 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 	public void tickStand(LivingEntity user, StandPower userStand) {
 		if (!user.level().isClientSide() && this.isRemoved()) {
 			userStand.setSummonedStand(null);
-			PacketDistributor.sendToPlayersTrackingEntityAndSelf(user, new TrSetStandEntityPacket(user.getId(), 0));
+			userStand.sendStandEntityLink(0);
 		}
 	}
 	
@@ -727,7 +778,7 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 		if (userPower == null && hasUser()) {
 			LivingEntity user = getUser();
 			if (user != null) {
-				userPower = StandPower.get(user);
+				userPower = standSlot > 0 ? StandSlots.power(user, standSlot) : StandPower.get(user);
 			}
 		}
 		return userPower;
@@ -746,7 +797,7 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 		if (user == null || user.isRemoved() || !user.isAlive() || user.level() != level()) {
 			return false;
 		}
-		StandPower power = StandPower.get(user);
+		StandPower power = standSlot > 0 ? getUserPower() : StandPower.get(user);
 		return power != null && power.hasPower() && power.getPowerType().getId().equals(standId);
 	}
 
@@ -764,15 +815,20 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 			else {
 				playerSettings = Optional.empty();
 			}
-			if (level().isClientSide()) {
-				StandPower standPower = StandPower.get(user);
-				if (standPower != null && standPower.getSummonedStand() != this) {
-					standPower.setSummonedStand(this);
-				}
+			if (level().isClientSide() && !awaitingSpawnData) {
+				bindToUserPower(user);
 			}
 		}
 		else {
 			playerSettings = Optional.empty();
+		}
+	}
+
+	// client: the Stand is its user's summoned one, in its slot
+	private void bindToUserPower(LivingEntity user) {
+		StandPower standPower = standSlot > 0 ? ClientStandSlots.getOrCreate(user, standSlot) : StandPower.get(user);
+		if (standPower != null && standPower.getSummonedStand() != this) {
+			standPower.setSummonedStand(this);
 		}
 	}
 
@@ -1554,7 +1610,7 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 		EntityActionInstance action = getCurStandAction();
 		if (action != null && action.ability instanceof StandEntityAbility standAbility) {
 			LivingEntity user = getUser();
-			StandPower standPower = user != null ? StandPower.get(user) : null;
+			StandPower standPower = user == null ? null : standSlot > 0 ? getUserPower() : StandPower.get(user);
 			return standPower == null || !standAbility.lockStandManualMovement(standPower, this);
 		}
 		return true;
@@ -1919,6 +1975,29 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 		getAttribute(ModEntityAttributes.STAND_PRECISION).setBaseValue(stats.precision());
 	}
 	
+	/*
+	 * The Stand of an extra slot takes its stats from its own Stand and development: the user's STAND_* attributes are its
+	 * ordinary Stand's. Server; the values reach the clients as the attributes do.
+	 */
+	private void updateSlotStandStatAttributes() {
+		StandPower power = level().isClientSide() ? null : getUserPower();
+		StandType type = power != null ? power.getPowerType() : null;
+		if (type == null) {
+			return;
+		}
+		StandStats stats = type.getStandStats();
+		float development = power.getStatsDevelopment();
+		AttributeMap attributes = getAttributes();
+		double speed = stats.speed(development);
+		AttributeUtil.setBaseValue(attributes, Attributes.ATTACK_DAMAGE, stats.power(development));
+		AttributeUtil.setBaseValue(attributes, Attributes.ATTACK_SPEED, speed);
+		AttributeUtil.setBaseValue(attributes, Attributes.MOVEMENT_SPEED, StandStatFormulas.getMovementSpeed(speed));
+		AttributeUtil.setBaseValue(attributes, ModEntityAttributes.STAND_EFFECTIVE_RANGE, stats.rangeEffective());
+		AttributeUtil.setBaseValue(attributes, ModEntityAttributes.STAND_MAX_RANGE, stats.rangeMax());
+		AttributeUtil.setBaseValue(attributes, ModEntityAttributes.STAND_DURABILITY, stats.durability(development));
+		AttributeUtil.setBaseValue(attributes, ModEntityAttributes.STAND_PRECISION, stats.precision(development));
+	}
+
 	public static void updateStandStatAttributes(LivingEntity stand, @Nullable LivingEntity user) {
 		if (user != null) {
 			AttributeMap standAttributes = stand.getAttributes();
@@ -2656,6 +2735,15 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 
 	@Override
 	public boolean hurt(DamageSource dmgSource, float dmgAmount) {
+		StandPower slotPower = getSlotPower();
+		LivingEntity host = slotPower != null ? slotPower.getUser() : null;
+		if (host != null) {
+			return StandSlotScope.call(host, slotPower, () -> hurtStand(dmgSource, dmgAmount));
+		}
+		return hurtStand(dmgSource, dmgAmount);
+	}
+
+	private boolean hurtStand(DamageSource dmgSource, float dmgAmount) {
 		if (!level().isClientSide() && dmgSource instanceof DamageSourceModified modified) {
 			dmgAmount = barrageClashParryPunches(dmgSource, modified, dmgAmount);
 			if (dmgAmount <= 0) {
@@ -3649,6 +3737,7 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 	@Override
 	public void recreateFromPacket(ClientboundAddEntityPacket packet) {
 		super.recreateFromPacket(packet);
+		awaitingSpawnData = true;
 		entityData.set(USER_ID, packet.getData());
 	}
 	
@@ -3664,6 +3753,7 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 		buffer.writeFloat(standDimensions.height());
 		buffer.writeFloat(standDimensions.eyeHeight());
 		buffer.writeVarInt(summonPoseRandomByte);
+		buffer.writeVarInt(standSlot);
 	}
 
 	@Override
@@ -3682,6 +3772,12 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 		standDimensions = EntityDimensions.scalable(width, height).withEyeHeight(additionalData.readFloat());
 		this.refreshDimensions();
 		summonPoseRandomByte = additionalData.readVarInt();
+		standSlot = Mth.clamp(additionalData.readVarInt(), 0, StandSlots.MAX_EXTRA_SLOTS);
+		awaitingSpawnData = false;
+		LivingEntity user = getUser();
+		if (user != null) {
+			bindToUserPower(user);
+		}
 	}
 
 	@Override

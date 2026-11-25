@@ -15,6 +15,7 @@ import javax.annotation.Nullable;
 import rotp.core.core.JojoMod;
 import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.powersystem.standpower.slots.StandSlotScope;
 
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
@@ -323,6 +324,9 @@ public final class StandPowerTransitions {
 		if (power.getStandInstance().isPresent()) {
 			return Result.failed(Status.STAND_ALREADY_PRESENT);
 		}
+		if (power.holdsIdentityInAnotherSlot(replacement)) {
+			return Result.failed(Status.INVALID_REPLACEMENT);
+		}
 
 		StandInstance committed = replacement.copy();
 		Status vetoStatus = evaluateMutationVetoes(
@@ -331,7 +335,8 @@ public final class StandPowerTransitions {
 						context,
 						power.getUser(),
 						Optional.empty(),
-						committed));
+						committed,
+						power.slot()));
 		if (vetoStatus != null) {
 			return Result.failed(vetoStatus);
 		}
@@ -370,7 +375,8 @@ public final class StandPowerTransitions {
 						Operation.EXTRACT,
 						LEGACY_CONTEXT,
 						power.getUser(),
-						previousSnapshot));
+						previousSnapshot,
+						power.slot()));
 		if (vetoStatus != null) {
 			return Result.failed(vetoStatus);
 		}
@@ -419,6 +425,9 @@ public final class StandPowerTransitions {
 		if (!previous.getStandId().equals(expectedCurrent)) {
 			return Result.failed(Status.SOURCE_MISMATCH);
 		}
+		if (power.holdsIdentityInAnotherSlot(replacement)) {
+			return Result.failed(Status.INVALID_REPLACEMENT);
+		}
 
 		StandInstance previousSnapshot = previous.copy();
 		StandInstance committed = replacement.copy();
@@ -428,7 +437,8 @@ public final class StandPowerTransitions {
 						context,
 						power.getUser(),
 						Optional.of(previousSnapshot),
-						committed));
+						committed,
+						power.slot()));
 		if (vetoStatus != null) {
 			return Result.failed(vetoStatus);
 		}
@@ -488,6 +498,10 @@ public final class StandPowerTransitions {
 		if (operation == Operation.EXTRACT && expectedCurrent == null) {
 			return Result.failed(Status.INVALID_SOURCE);
 		}
+		// an extra slot shares its host's progression: a full reset would clear every slot's
+		if (operation == Operation.FULL_RESET && power.slot() > 0) {
+			return Result.failed(Status.VETOED);
+		}
 
 		Optional<StandInstance> current = power.getStandInstance();
 		if (current.isEmpty()) {
@@ -503,7 +517,8 @@ public final class StandPowerTransitions {
 				operation,
 				context,
 				power.getUser(),
-				previousSnapshot);
+				previousSnapshot,
+				power.slot());
 		Status vetoStatus = evaluateVetoes(query);
 		if (vetoStatus != null) {
 			return Result.failed(vetoStatus);
@@ -595,16 +610,23 @@ public final class StandPowerTransitions {
 		}
 	}
 
+	/** @param slot the target's Stand slot (StandSlots): 0 for its ordinary Stand power */
 	public record TransitionQuery(
 			Operation operation,
 			TransitionContext context,
 			@Nullable LivingEntity target,
-			StandInstance current) {
+			StandInstance current,
+			int slot) {
 
 		public TransitionQuery {
 			Objects.requireNonNull(operation, "operation");
 			Objects.requireNonNull(context, "context");
 			current = Objects.requireNonNull(current, "current").copy();
+		}
+
+		public TransitionQuery(Operation operation, TransitionContext context, @Nullable LivingEntity target,
+				StandInstance current) {
+			this(operation, context, target, current, 0);
 		}
 
 		@Override
@@ -618,12 +640,14 @@ public final class StandPowerTransitions {
 		boolean vetoes(TransitionQuery query);
 	}
 
+	/** @param slot the target's Stand slot (StandSlots): 0 for its ordinary Stand power */
 	public record MutationQuery(
 			MutationOperation operation,
 			TransitionContext context,
 			@Nullable LivingEntity target,
 			Optional<StandInstance> current,
-			StandInstance replacement) {
+			StandInstance replacement,
+			int slot) {
 
 		public MutationQuery {
 			Objects.requireNonNull(operation, "operation");
@@ -631,6 +655,11 @@ public final class StandPowerTransitions {
 			current = copy(current, "current");
 			replacement = Objects.requireNonNull(
 					replacement, "replacement").copy();
+		}
+
+		public MutationQuery(MutationOperation operation, TransitionContext context, @Nullable LivingEntity target,
+				Optional<StandInstance> current, StandInstance replacement) {
+			this(operation, context, target, current, replacement, 0);
 		}
 
 		@Override
@@ -741,6 +770,14 @@ public final class StandPowerTransitions {
 		default void applyDestructiveTransition(boolean fullReset) {
 			setStandInstance(Optional.empty());
 		}
+		/** The Stand slot of the power (StandSlots), 0 for an ordinary one. */
+		default int slot() {
+			return 0;
+		}
+		/** Whether another Stand slot of the same host holds a Stand of this one's identity. */
+		default boolean holdsIdentityInAnotherSlot(StandInstance stand) {
+			return false;
+		}
 	}
 
 	private record StandPowerAccess(StandPower power) implements PowerAccess {
@@ -781,7 +818,7 @@ public final class StandPowerTransitions {
 
 		@Override
 		public void setStandInstance(Optional<StandInstance> standInstance) {
-			power.setStandInstance(standInstance);
+			inSlot(() -> power.setStandInstance(standInstance));
 		}
 
 		@Override
@@ -796,7 +833,37 @@ public final class StandPowerTransitions {
 
 		@Override
 		public void applyDestructiveTransition(boolean fullReset) {
-			power.applyDestructiveTransition(fullReset);
+			inSlot(() -> power.applyDestructiveTransition(fullReset));
+		}
+
+		@Override
+		public int slot() {
+			return power.getSlot();
+		}
+
+		@Override
+		public boolean holdsIdentityInAnotherSlot(StandInstance stand) {
+			LivingEntity host = power.getUser();
+			if (host == null || StandSlots.extraSlots(host) == 0) {
+				return false;
+			}
+			for (StandPower other : StandSlots.powers(host)) {
+				if (other != power && other.getStandInstance()
+						.filter(held -> StandUniquenessApi.isSameStand(held.getStandId(), stand.getStandId())).isPresent()) {
+					return true;
+				}
+			}
+			return false;
+		}
+
+		// a slot's change runs as its code: what the change sets off asks for the host's Stand and gets this slot's
+		private void inSlot(Runnable change) {
+			if (power.getSlot() > 0) {
+				StandSlotScope.run(power.getUser(), power, change);
+			}
+			else {
+				change.run();
+			}
 		}
 	}
 

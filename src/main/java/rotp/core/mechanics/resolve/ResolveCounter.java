@@ -386,7 +386,8 @@ public class ResolveCounter {
 		send |= resolveLerp.set(resolve, true);
 
 		LivingEntity user = stand.getUser();
-		if (!user.level().isClientSide() && send) {
+		// an extra Stand slot's value is its own: the packet keyed by the host is slot 0's
+		if (!user.level().isClientSide() && send && stand.getSlot() == 0) {
 			PacketDistributor.sendToPlayersTrackingEntityAndSelf(user, new TrResolvePacket(user.getId(), getResolveValue(), noResolveDecayTicks));
 		}
 		if (!user.level().isClientSide()) {
@@ -555,7 +556,7 @@ public class ResolveCounter {
 		resolveModeTimer.reset();
 		
 		LivingEntity user = stand.getUser();
-		if (user != null && !user.level().isClientSide()) {
+		if (user != null && !user.level().isClientSide() && stand.getSlot() == 0) {
 			PacketDistributor.sendToPlayersTrackingEntityAndSelf(user, TrResolvePacket.reset(user.getId()));
 		}
 	}

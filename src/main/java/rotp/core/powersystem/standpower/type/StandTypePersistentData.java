@@ -424,7 +424,73 @@ public class StandTypePersistentData extends PowerData {
 		}
 		return false;
 	}
-	
+
+	/**
+	 * Raises this data to the source's and never lowers it (StandProgression#raiseTo). The exp kept is what is left after
+	 * the skills unlocked with it, so the two are weighed by what each earned in all, that exp plus what its unlocked skills
+	 * cost: the skills are joined, the total is the higher one (and at least what the joined skills cost), and the exp kept
+	 * is the total less the joined skills' cost. The Resolve level, the highest Resolve level and each ability's training
+	 * take the higher value; defeated characters and Stands are joined; the time stop's day flags stay this data's. As on a
+	 * load, no callback runs.
+	 * @return whether anything changed
+	 */
+	@ApiStatus.Internal
+	public boolean raiseTo(StandTypePersistentData source) {
+		boolean changed = false;
+		double ownCost = skillsCost(unlockedSkills);
+		double ownTotal = exp + ownCost;
+		double sourceTotal = source.exp + source.skillsCost(source.unlockedSkills);
+		if (source.getResolveLevel() > getResolveLevel()) {
+			resolveLevel = source.getResolveLevel();
+			changed = true;
+		}
+		if (source.getHighestResolveLevel() > getHighestResolveLevel()) {
+			highestResolveLevel = source.getHighestResolveLevel();
+			changed = true;
+		}
+		for (String skillName : source.unlockedSkills) {
+			if (!isSkillUnlocked(skillName) && _setSkillUnlocked(skillName, true, false)) {
+				changed = true;
+			}
+		}
+		for (Map.Entry<String, Float> entry : source.abilityLearningProgress.entrySet()) {
+			Float points = abilityLearningProgress.get(entry.getKey());
+			if (points == null || points < entry.getValue()) {
+				abilityLearningProgress.put(entry.getKey(), entry.getValue());
+				changed = true;
+			}
+		}
+		changed |= defeatedCharacters.addAll(source.defeatedCharacters);
+		changed |= defeatedStands.addAll(source.defeatedStands);
+		double joinedCost = skillsCost(unlockedSkills);
+		// skills each bought that the other did not can cost more together than either total: then none is left over
+		double total = Math.max(Math.max(ownTotal, sourceTotal), joinedCost);
+		if (total > ownTotal || joinedCost != ownCost) {
+			float newExp = (float) (total - joinedCost);
+			if (newExp != exp) {
+				exp = newExp;
+				changed = true;
+			}
+		}
+		return changed;
+	}
+
+	/*
+	 * The exp these skills took: what an unlock from the skills screen subtracts (_setSkillUnlocked in play). A skill that
+	 * the Resolve level gives (unlockOriginalResolveSkills, every one not hidden) took none, and the screen offers it only
+	 * from that same level, so only a hidden one counts.
+	 */
+	private double skillsCost(Set<String> skills) {
+		double cost = 0;
+		for (String skillName : skills) {
+			if (getAllSkills().get(skillName) instanceof StandUnlockableSkill skill && skill.expToUnlock > 0
+					&& !isUnlockedByResolveOrCreative(skill, false)) {
+				cost += skill.expToUnlock;
+			}
+		}
+		return cost;
+	}
+
 
 	@Override
 	public CompoundTag serializeNBT(Provider provider) {

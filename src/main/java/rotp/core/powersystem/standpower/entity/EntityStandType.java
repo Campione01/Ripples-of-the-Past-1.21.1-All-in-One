@@ -14,7 +14,6 @@ import rotp.core.core.JojoMod;
 import rotp.core.init.ModCriteriaTriggers;
 import rotp.core.init.ModEntityTypes;
 import rotp.core.init.ModSpecialActions;
-import rotp.core.network.s2c.TrSetStandEntityPacket;
 import rotp.core.powersystem.MovesetBuilder;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
@@ -40,7 +39,6 @@ import net.minecraft.world.entity.EntityDimensions;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.Level;
-import net.neoforged.neoforge.network.PacketDistributor;
 
 // TODO stand hitbox size parameter (+the size to stretch the model to)
 public class EntityStandType extends StandType {
@@ -423,7 +421,7 @@ public class EntityStandType extends StandType {
 				standEntity.playStandSummonSound();
 				// action sounds played before the auto-summoned Stand was added (1.16 phase standSound)
 				StandUtil.flushPendingStandEntitySounds(standEntity);
-				PacketDistributor.sendToPlayersTrackingEntityAndSelf(user, new TrSetStandEntityPacket(user.getId(), standEntity.getId()));
+				standPower.sendStandEntityLink(standEntity.getId());
 				triggerFullSummonAdvancement(user, standEntity);
 			}
 			else {
@@ -461,7 +459,7 @@ public class EntityStandType extends StandType {
 				settleStandBeforeForcedUnsummon(standEntity);
 				standPower.setSummonedStand(null);
 				standEntity.remove(Entity.RemovalReason.DISCARDED);
-				PacketDistributor.sendToPlayersTrackingEntityAndSelf(user, new TrSetStandEntityPacket(user.getId(), 0));
+				standPower.sendStandEntityLink(0);
 			}
 		}
 		else if (user.is(ClientProxy.getClientPlayer())) {

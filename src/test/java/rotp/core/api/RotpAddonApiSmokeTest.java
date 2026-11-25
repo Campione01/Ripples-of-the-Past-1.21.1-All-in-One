@@ -472,6 +472,10 @@ public final class RotpAddonApiSmokeTest {
 				"add-on Stand specials feature missing");
 		check(RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_BOSS_LIKE_ENTITIES_V1)
 				&& "boss_like_entities_v1".equals(RotpAddonApi.FEATURE_BOSS_LIKE_ENTITIES_V1), "boss-like entities feature missing");
+		check(RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_STAND_PROGRESSION_V1)
+				&& "stand_progression_v1".equals(RotpAddonApi.FEATURE_STAND_PROGRESSION_V1), "Stand progression feature missing");
+		check(RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_STAND_SLOTS_V1)
+				&& "stand_slots_v1".equals(RotpAddonApi.FEATURE_STAND_SLOTS_V1), "Stand slots feature missing");
 		AbilityType<Ability> addonType = new AbilityType<>(
 				id("rotp_test", "freeze"), Ability::new);
 		Ability addonAbility = addonType.createInstance(new AbilityId(

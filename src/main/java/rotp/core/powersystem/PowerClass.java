@@ -10,6 +10,7 @@ import rotp.core.core.JojoRegistries;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.powersystem.standpower.slots.StandSlotScope;
 import rotp.core.powersystem.standpower.type.StandType;
 
 import io.netty.buffer.ByteBuf;
@@ -53,11 +54,23 @@ public abstract class PowerClass<P extends Power<P>> {
 	
 	@Nullable
 	public P get(LivingEntity entity) {
+		P scoped = slotScoped(entity);
+		if (scoped != null) {
+			return scoped;
+		}
 		return entity != null && entity.hasData(dataAttachment) ? entity.getData(dataAttachment) : null;
 	}
 
 	public P attachGet(LivingEntity entity) {
-		return entity.getData(dataAttachment);
+		P scoped = slotScoped(entity);
+		return scoped != null ? scoped : entity.getData(dataAttachment);
+	}
+
+	// while code of an extra Stand slot runs (StandSlotScope), its host's Stand power is that slot's
+	@SuppressWarnings("unchecked")
+	@Nullable
+	private P slotScoped(@Nullable LivingEntity entity) {
+		return this == STAND ? (P) StandSlotScope.powerFor(entity) : null;
 	}
 	
 	@SuppressWarnings("unchecked")
@@ -67,6 +80,10 @@ public abstract class PowerClass<P extends Power<P>> {
 	}
 	
 	public Optional<P> getOptional(LivingEntity entity) {
+		P scoped = slotScoped(entity);
+		if (scoped != null) {
+			return Optional.of(scoped);
+		}
 		return entity != null ? entity.getExistingData(dataAttachment) : Optional.empty();
 	}
 	

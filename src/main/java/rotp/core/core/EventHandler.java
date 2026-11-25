@@ -30,6 +30,7 @@ import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandInstance.StandPart;
 import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.powersystem.standpower.slots.StandSlotScope;
 import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.effect.UserStandEffects;
 import rotp.core.powersystem.standpower.entity.StandUserGuard;
@@ -927,7 +928,7 @@ public class EventHandler {
 				if (state.interruptTickEarly(entity)) {
 					DataEventListeners data = entityEventListeners(entity);
 					if (data != null) {
-						data.onTick();
+						StandSlotScope.tickData(entity, data);
 					}
 					event.setCanceled(true);
 				}
@@ -944,7 +945,7 @@ public class EventHandler {
 	public static void onEntityTicked(Entity entity) {
 		DataEventListeners data = entityEventListeners(entity);
 		if (data != null) {
-			data.onTick();
+			StandSlotScope.tickData(entity, data);
 		}
 		if (!entity.level().isClientSide() && entity.level() instanceof ServerLevel level) {
 			var attachmentType = ModDataAttachmentTypes.TIME_STOP.get();

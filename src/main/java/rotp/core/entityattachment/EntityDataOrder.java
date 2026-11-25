@@ -20,6 +20,7 @@ import rotp.core.powersystem.entityaction.EntityActionInputState;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.powersystem.standpower.slots.StandSlotHolder;
 import rotp.core.subsystems.entity_externalcontainer.PlayerExternalContainers;
 import rotp.core.subsystems.entity_grab.LivingComponentGrab;
 import rotp.core.subsystems.entity_possessionv2.LivingComponentPossession;
@@ -47,6 +48,8 @@ final class EntityDataOrder {
 			// then INonStandPower.tick and IStandPower.tick; PowerBaseImpl.tick ran tickHeldAction before tickCooldown
 			PlayerPower.class,
 			StandPower.class,
+			// a mob's extra Stand slots (StandSlots), after its ordinary Stand power
+			StandSlotHolder.class,
 			// StandEntity.tick replayed the queued input against the state its user's power tick had left
 			EntityActionInputState.class,
 			// GameplayEventHandler.onLivingTick: LivingUtilCap.tick, then the vanilla effects (the Stand virus)
