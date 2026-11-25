@@ -24,7 +24,7 @@ public final class MobControl {
 	/**
 	 * Asks for a slot.
 	 *
-	 * @param band STAND_COMBAT, ORDER or LEASE
+	 * @param band ROUTINE, STAND_COMBAT, ORDER or LEASE
 	 * @param key  who asks, for {@link #releaseAll}
 	 */
 	public static ControlHandle request(Mob mob, ControlSlot slot, ControlBand band, Directive directive,

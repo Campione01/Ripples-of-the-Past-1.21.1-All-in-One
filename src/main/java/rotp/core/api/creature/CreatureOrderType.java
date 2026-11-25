@@ -22,6 +22,7 @@ public final class CreatureOrderType {
 	private final OrderParamKind param;
 	private final OrderBehaviour behaviour;
 	private final boolean pushesMovement;
+	private final boolean anyDistance;
 	@Nullable private final ResourceLocation icon;
 
 	private CreatureOrderType(Builder builder) {
@@ -32,6 +33,7 @@ public final class CreatureOrderType {
 		this.param = builder.param;
 		this.behaviour = builder.behaviour;
 		this.pushesMovement = builder.pushesMovement;
+		this.anyDistance = builder.anyDistance;
 		this.icon = builder.icon;
 	}
 
@@ -83,6 +85,11 @@ public final class CreatureOrderType {
 		return pushesMovement;
 	}
 
+	/** Its entity may be anywhere in the creature's dimension (Hunt), not only within CreatureOrders#MAX_PARAM_DISTANCE. */
+	public boolean anyDistance() {
+		return anyDistance;
+	}
+
 	@Nullable
 	public ResourceLocation icon() {
 		return icon;
@@ -115,6 +122,7 @@ public final class CreatureOrderType {
 		private long anyTraits;
 		private OrderParamKind param = OrderParamKind.NONE;
 		private boolean pushesMovement;
+		private boolean anyDistance;
 		@Nullable private ResourceLocation icon;
 
 		private Builder(OrderGroup group, OrderBehaviour behaviour) {
@@ -147,6 +155,12 @@ public final class CreatureOrderType {
 				throw new IllegalStateException("Only a MOVEMENT order pushes the movement order down");
 			}
 			this.pushesMovement = true;
+			return this;
+		}
+
+		/** Its entity may be anywhere in the creature's dimension: the order itself keeps to what is loaded. */
+		public Builder anyDistance() {
+			this.anyDistance = true;
 			return this;
 		}
 

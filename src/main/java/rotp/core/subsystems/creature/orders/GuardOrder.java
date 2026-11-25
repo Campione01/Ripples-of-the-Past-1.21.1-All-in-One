@@ -1,8 +1,5 @@
 package rotp.core.subsystems.creature.orders;
 
-import java.util.List;
-import java.util.UUID;
-
 import javax.annotation.Nullable;
 
 import rotp.core.api.creature.ControlHandle;
@@ -14,17 +11,14 @@ import rotp.core.api.creature.OrderBehaviour;
 import rotp.core.api.creature.OrderContext;
 import rotp.core.api.creature.OrderEndReason;
 import rotp.core.api.creature.OrderParam;
-import rotp.core.api.creature.OwnerCombatMemory;
 import rotp.core.api.creature.Relation;
 import rotp.core.api.creature.TargetDirective;
 
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.EntitySelector;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
-import net.minecraft.world.phys.AABB;
 
 /**
  * 護衛: stays near its ward (its issuer, or a friend given) and goes for whoever hurts the ward or has it as its target,
@@ -35,7 +29,6 @@ public final class GuardOrder implements OrderBehaviour {
 	static final double NEAR = 2.0D;
 	static final double FAR = 5.0D;
 	private static final int SCAN_INTERVAL = 5;
-	private static final int HURT_MEMORY_TICKS = 100;
 
 	@Override
 	public void start(OrderContext order, boolean resumed) {
@@ -106,39 +99,6 @@ public final class GuardOrder implements OrderBehaviour {
 
 	@Nullable
 	private static LivingEntity threat(OrderContext order, Mob creature, LivingEntity ward) {
-		LivingEntity hurtBy = ward.getLastHurtByMob();
-		if (hurtBy != null && ward.tickCount - ward.getLastHurtByMobTimestamp() <= HURT_MEMORY_TICKS
-				&& isFoe(creature, hurtBy, ward)) {
-			return hurtBy;
-		}
-		AABB area = ward.getBoundingBox().inflate(GUARD_RADIUS);
-		List<Mob> near = creature.level().getEntitiesOfClass(Mob.class, area,
-				mob -> mob != creature && mob.getTarget() == ward && isFoe(creature, mob, ward));
-		LivingEntity best = null;
-		double bestDistance = Double.MAX_VALUE;
-		for (Mob mob : near) {
-			double distance = mob.distanceToSqr(ward);
-			if (distance < bestDistance) {
-				best = mob;
-				bestDistance = distance;
-			}
-		}
-		if (best != null) {
-			return best;
-		}
-		if (ward.getUUID().equals(order.issuer()) && creature.level() instanceof ServerLevel level) {
-			for (UUID attacker : OwnerCombatMemory.recentAttackers(order.issuer(), level.getGameTime())) {
-				if (level.getEntity(attacker) instanceof LivingEntity living && isFoe(creature, living, ward)
-						&& living.distanceToSqr(ward) <= GUARD_RADIUS * GUARD_RADIUS) {
-					return living;
-				}
-			}
-		}
-		return null;
-	}
-
-	private static boolean isFoe(Mob creature, LivingEntity other, LivingEntity ward) {
-		return other != creature && other != ward && other.isAlive() && EntitySelector.NO_CREATIVE_OR_SPECTATOR.test(other)
-				&& !CreatureBonds.relation(creature, other).isFriendly();
+		return OwnerThreats.nearest(creature, ward, order.issuer(), GUARD_RADIUS);
 	}
 }

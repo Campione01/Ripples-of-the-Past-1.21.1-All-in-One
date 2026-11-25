@@ -27,7 +27,9 @@ import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.effect.StandEffectsTarget;
 import rotp.core.subsystems.ServerBlockDestroyTracker;
+import rotp.core.api.creature.FollowerSettings;
 import rotp.core.subsystems.creature.CommanderState;
+import rotp.core.subsystems.creature.CreatureBackpack;
 import rotp.core.subsystems.creature.CreatureHiding;
 import rotp.core.subsystems.creature.CreatureMark;
 import rotp.core.subsystems.creature.CreatureOrderState;
@@ -200,6 +202,14 @@ public final class ModDataAttachmentTypes {
 			() -> AttachmentType.serializable(() -> new CommanderState()).copyOnDeath().build());
 
 	@ApiStatus.Internal
+	/** A follower's standing settings (follow, mode), saved with it. */
+	public static final Supplier<AttachmentType<FollowerSettings>> FOLLOWER_SETTINGS = ATTACHMENT_TYPES.register("follower_settings",
+			() -> AttachmentType.serializable(() -> new FollowerSettings()).build());
+
+	/** A follower's backpack (CreatureBackpacks), saved with it. */
+	public static final Supplier<AttachmentType<CreatureBackpack>> CREATURE_BACKPACK = ATTACHMENT_TYPES.register("creature_backpack",
+			() -> AttachmentType.serializable(() -> new CreatureBackpack()).build());
+
 	/** A creature held hidden in a block or an entity (CreatureDisguise.hold), saved with it. */
 	public static final Supplier<AttachmentType<CreatureHiding>> CREATURE_HIDING = ATTACHMENT_TYPES.register("creature_hiding",
 			() -> AttachmentType.serializable(() -> new CreatureHiding()).build());

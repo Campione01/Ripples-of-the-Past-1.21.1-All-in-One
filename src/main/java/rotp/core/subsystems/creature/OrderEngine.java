@@ -121,6 +121,10 @@ public final class OrderEngine {
 		if (limits == null) {
 			return CreatureOrders.REFUSED_NOT_IN_PROFILE;
 		}
+		// the profile's list for this creature, by its kind and source
+		if (!profile.ordersFor(issuer, creature).contains(type.id())) {
+			return CreatureOrders.REFUSED_NOT_FOR_KIND;
+		}
 		if (!type.timing().anyTime()) {
 			return CreatureOrders.REFUSED_BIRTH_ONLY;
 		}
@@ -157,7 +161,7 @@ public final class OrderEngine {
 				if (entity == null || !entity.isAlive()) {
 					return CreatureOrders.REFUSED_NO_TARGET;
 				}
-				if (entity.distanceToSqr(creature) > reach * reach) {
+				if (!type.anyDistance() && entity.distanceToSqr(creature) > reach * reach) {
 					return CreatureOrders.REFUSED_TOO_FAR;
 				}
 				if (type.group() == OrderGroup.TARGET) {

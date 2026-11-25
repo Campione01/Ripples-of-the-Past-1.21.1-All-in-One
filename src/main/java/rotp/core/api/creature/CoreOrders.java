@@ -8,6 +8,7 @@ import rotp.core.subsystems.creature.orders.DisguiseOrder;
 import rotp.core.subsystems.creature.orders.FollowOrder;
 import rotp.core.subsystems.creature.orders.GoToOrder;
 import rotp.core.subsystems.creature.orders.GuardOrder;
+import rotp.core.subsystems.creature.orders.HuntOrder;
 import rotp.core.subsystems.creature.orders.RecallOrder;
 import rotp.core.subsystems.creature.orders.StanceOrder;
 import rotp.core.subsystems.creature.orders.StayOrder;
@@ -39,6 +40,13 @@ public final class CoreOrders {
 	public static final DeferredHolder<CreatureOrderType, CreatureOrderType> ATTACK = ORDERS.register("attack",
 			() -> CreatureOrderType.builder(OrderGroup.TARGET, new AttackOrder()).param(OrderParamKind.ENTITY)
 					.requiresAny(CreatureTraits.CAN_ATTACK | CreatureTraits.HAS_STAND).build());
+	/**
+	 * 追獵 (the owner: 自動尋路追蹤某個玩家去攻擊): goes after a player anywhere in its dimension and attacks him near; it
+	 * walks only where entities tick and loads no chunk ({@link HuntOrder}).
+	 */
+	public static final DeferredHolder<CreatureOrderType, CreatureOrderType> HUNT = ORDERS.register("hunt",
+			() -> CreatureOrderType.builder(OrderGroup.TARGET, new HuntOrder()).param(OrderParamKind.ENTITY)
+					.requiresAny(CreatureTraits.CAN_ATTACK | CreatureTraits.HAS_STAND).anyDistance().build());
 	/** 護衛: keeps near its ward (its issuer without a parameter) and fights who threatens it. */
 	public static final DeferredHolder<CreatureOrderType, CreatureOrderType> GUARD = ORDERS.register("guard",
 			() -> CreatureOrderType.builder(OrderGroup.MOVEMENT, new GuardOrder()).param(OrderParamKind.OPTIONAL_ENTITY)

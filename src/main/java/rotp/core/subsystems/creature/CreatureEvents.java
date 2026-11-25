@@ -4,9 +4,11 @@ import org.jetbrains.annotations.ApiStatus;
 
 import rotp.core.api.creature.Bond;
 import rotp.core.api.creature.CommanderProfile;
+import rotp.core.api.creature.CreatureBackpacks;
 import rotp.core.api.creature.CreatureBonds;
 import rotp.core.api.creature.CreatureDisguise;
 import rotp.core.api.creature.CreatureOrders;
+import rotp.core.api.creature.CreaturePanels;
 import rotp.core.api.creature.OrderEndReason;
 import rotp.core.api.creature.OwnerCombatMemory;
 import rotp.core.api.stand.StandNullificationEvent;
@@ -17,6 +19,8 @@ import rotp.core.subsystems.mobcontrol.MobControlTicks;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.DamageTypeTags;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.goal.WrappedGoal;
@@ -27,13 +31,18 @@ import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.entity.living.AnimalTameEvent;
 import net.neoforged.neoforge.event.entity.living.LivingChangeTargetEvent;
+import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.event.tick.EntityTickEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
-/** The server's hooks of the creature layer: the orders' and directives' tick, friendly fire, combat memory. */
+/**
+ * The server's hooks of the creature layer: the orders', directives' and followers' tick, friendly fire, combat memory,
+ * the follower panel's click and the backpack's drop.
+ */
 @ApiStatus.Internal
 @EventBusSubscriber(modid = JojoMod.MOD_ID)
 public final class CreatureEvents {
@@ -48,6 +57,7 @@ public final class CreatureEvents {
 		}
 		OrderEngine.tick(mob);
 		CreatureHiding.tick(mob);
+		FollowerRoutines.tick(mob);
 		MobControlState state = MobControlState.existing(mob);
 		if (state == null && (mob.tickCount + mob.getId()) % CreatureMarks.REFRESH_INTERVAL != 0) {
 			return;
@@ -57,6 +67,28 @@ public final class CreatureEvents {
 		}
 		MobControlTicks.afterTick(mob, state);
 		CreatureMarks.afterTick(mob, state);
+	}
+
+	// its owner's click opens a follower's panel (CreaturePanels: sneak + empty hand, or an add-on's opener)
+	@SubscribeEvent(priority = EventPriority.HIGH)
+	public static void openFollowerPanel(PlayerInteractEvent.EntityInteract event) {
+		if (event.getHand() != InteractionHand.MAIN_HAND || !(event.getEntity() instanceof ServerPlayer player)
+				|| !(event.getTarget() instanceof Mob creature)
+				|| !CreaturePanels.opensOnClick(creature, player.isShiftKeyDown(), player.getMainHandItem().isEmpty())) {
+			return;
+		}
+		if (CreaturePanels.open(player, creature)) {
+			event.setCanceled(true);
+			event.setCancellationResult(InteractionResult.SUCCESS);
+		}
+	}
+
+	// what a follower carries falls where it dies (a death another handler cancels never comes here)
+	@SubscribeEvent(priority = EventPriority.LOWEST)
+	public static void dropBackpack(LivingDeathEvent event) {
+		if (event.getEntity() instanceof Mob mob && !mob.level().isClientSide()) {
+			CreatureBackpacks.dropAll(mob);
+		}
 	}
 
 	@SubscribeEvent

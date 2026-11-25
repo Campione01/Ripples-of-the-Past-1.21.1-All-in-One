@@ -8,6 +8,7 @@ import rotp.core.api.creature.CommanderProfile;
 import rotp.core.api.creature.CoreOrders;
 import rotp.core.api.creature.CreatureOrderType;
 import rotp.core.api.creature.CreatureTraits;
+import rotp.core.api.creature.FollowerRules;
 import rotp.core.api.creature.OrderGroup;
 import rotp.core.api.creature.OrderLimits;
 import rotp.core.api.creature.OrderParamKind;
@@ -94,6 +95,8 @@ public final class GoldExperienceOrders {
                 })
                 .maxCreaturesPerOrder(player -> StandSpecials.GE_ORDERS_PER_ISSUE.getInt(StandPower.get(player)))
                 .birthOrderSlots(BIRTH_SLOTS)
+                // every order of Gold Experience's has a time: no standing settings (the owner's Q5)
+                .followerRules(FollowerRules.NONE)
                 .stamina(CommanderProfile.StaminaPayer.STAND);
         builder.order(CoreOrders.FOLLOW.getId(), limits(StandSpecials.GE_ORDER_FOLLOW_SECONDS, 1, 0));
         builder.order(CoreOrders.STAY.getId(), limits(StandSpecials.GE_ORDER_STAY_SECONDS, 1, 0));

@@ -1,10 +1,14 @@
 package rotp.core.api.creature;
 
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.BiFunction;
 import java.util.function.BiPredicate;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -31,6 +35,8 @@ public final class CommanderProfile {
 	private final Function<ServerPlayer, Integer> maxCreaturesPerOrder;
 	private final int birthOrderSlots;
 	private final StaminaPayer stamina;
+	private final FollowerRules followerRules;
+	@Nullable private final BiFunction<ServerPlayer, Mob, Collection<ResourceLocation>> orderList;
 
 	private CommanderProfile(Builder builder) {
 		this.id = builder.id;
@@ -40,6 +46,8 @@ public final class CommanderProfile {
 		this.maxCreaturesPerOrder = builder.maxCreaturesPerOrder;
 		this.birthOrderSlots = builder.birthOrderSlots;
 		this.stamina = builder.stamina;
+		this.followerRules = builder.followerRules;
+		this.orderList = builder.orderList;
 	}
 
 	public static Builder builder(ResourceLocation id) {
@@ -85,6 +93,30 @@ public final class CommanderProfile {
 
 	public StaminaPayer stamina() {
 		return stamina;
+	}
+
+	/** Which standing settings its followers may have, and their numbers. */
+	public FollowerRules followerRules() {
+		return followerRules;
+	}
+
+	/**
+	 * The orders the player may give this creature under this profile, for its own panel and for the issue check: the
+	 * profile's order list for the creature ({@link Builder#orderList}), else every order of the profile; kept to those
+	 * it offers, in its order.
+	 */
+	public List<ResourceLocation> ordersFor(ServerPlayer player, Mob creature) {
+		if (orderList == null) {
+			return List.copyOf(orders.keySet());
+		}
+		Collection<ResourceLocation> listed = orderList.apply(player, creature);
+		List<ResourceLocation> kept = new ArrayList<>();
+		for (ResourceLocation id : orders.keySet()) {
+			if (listed != null && listed.contains(id)) {
+				kept.add(id);
+			}
+		}
+		return kept;
 	}
 
 	/** Pays an order's stamina. */
@@ -133,6 +165,8 @@ public final class CommanderProfile {
 		private Function<ServerPlayer, Integer> maxCreaturesPerOrder = player -> 4;
 		private int birthOrderSlots;
 		private StaminaPayer stamina = StaminaPayer.STAND;
+		private FollowerRules followerRules = FollowerRules.DEFAULT;
+		@Nullable private BiFunction<ServerPlayer, Mob, Collection<ResourceLocation>> orderList;
 
 		private Builder(ResourceLocation id) {
 			this.id = Objects.requireNonNull(id, "id");
@@ -175,6 +209,22 @@ public final class CommanderProfile {
 
 		public Builder stamina(StaminaPayer stamina) {
 			this.stamina = Objects.requireNonNull(stamina, "stamina");
+			return this;
+		}
+
+		/** Which standing settings (follow, fight, pick up) its followers may have, and their numbers. */
+		public Builder followerRules(FollowerRules rules) {
+			this.followerRules = Objects.requireNonNull(rules, "rules");
+			return this;
+		}
+
+		/**
+		 * The orders of this profile one creature takes, by its kind and source (a dinosaur only its own): its panel shows
+		 * these only, and the others are refused (not_for_kind). Without it, every order of the profile (each still to fit
+		 * the creature's traits).
+		 */
+		public Builder orderList(BiFunction<ServerPlayer, Mob, Collection<ResourceLocation>> orderList) {
+			this.orderList = Objects.requireNonNull(orderList, "orderList");
 			return this;
 		}
 
