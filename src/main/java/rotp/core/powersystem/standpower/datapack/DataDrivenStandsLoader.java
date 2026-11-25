@@ -60,6 +60,15 @@ public class DataDrivenStandsLoader {
 		return stand;
 	}
 	
+	/** A Stand the server knows by this id: a registered one, or one its data packs created at their last load. */
+	public static boolean isKnownStandId(ResourceLocation standId) {
+		if (JojoRegistries.DEFAULT_STANDS_REG.containsKey(standId)) {
+			return true;
+		}
+		StandType stand = serverLoadedStands != null ? serverLoadedStands.datapackStands().get(standId) : null;
+		return stand != null && stand.isEnabled();
+	}
+	
 	@Nullable
 	public static Stream<StandType> getAllDatapackStands() {
 		return standsMap().datapackStands().entrySet().stream()

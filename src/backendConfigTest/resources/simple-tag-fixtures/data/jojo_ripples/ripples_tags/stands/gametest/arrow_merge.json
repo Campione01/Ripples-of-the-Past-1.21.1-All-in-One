@@ -1,0 +1,10 @@
+{
+  "values": [
+    "jojo_ripples:the_world",
+    {
+      "id": "rotp_gametest:missing_optional",
+      "required": false
+    },
+    "rotp_gametest:missing_required"
+  ]
+}
