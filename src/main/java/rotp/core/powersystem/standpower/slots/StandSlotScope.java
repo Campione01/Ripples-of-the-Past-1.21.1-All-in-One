@@ -9,15 +9,18 @@ import javax.annotation.Nullable;
 
 import org.jetbrains.annotations.ApiStatus;
 
+import rotp.core.entityattachment.DataEventListeners;
 import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.powersystem.standpower.entity.StandEntity;
 
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 
 /**
  * While code runs for a Stand in an extra slot, PowerClass.STAND answers that slot's power for its host: the slot power's
- * tick, a transition of the slot, StandSlots#inSlot. Any other entity, and any code outside, sees nothing change. One
- * stack per thread (the server and the client each run their own); the counter lets a lookup that no slot scope
- * surrounds return after one read.
+ * tick, its Stand entity's tick, hurt and render, a transition of the slot, StandSlots#inSlot. Any other entity, and any
+ * code outside, sees nothing change. One stack per thread (the server and the client each run their own); the counter
+ * lets a lookup that no slot scope surrounds return after one read.
  */
 @ApiStatus.Internal
 public final class StandSlotScope {
@@ -61,6 +64,40 @@ public final class StandSlotScope {
 		finally {
 			pop();
 		}
+	}
+
+	/** Runs the work as code of the Stand entity's slot when it is a Stand of an extra slot, plainly otherwise. */
+	public static void runForEntity(Entity entity, Runnable work) {
+		StandPower power = slotPowerOf(entity);
+		LivingEntity host = power != null ? power.getUser() : null;
+		if (host != null) {
+			run(host, power, work);
+		}
+		else {
+			work.run();
+		}
+	}
+
+	/** Ticks an entity's attached data (EventHandler), a Stand of an extra slot's as code of its slot. */
+	public static void tickData(Entity entity, DataEventListeners data) {
+		StandPower power = slotPowerOf(entity);
+		LivingEntity host = power != null ? power.getUser() : null;
+		if (host == null) {
+			data.onTick();
+			return;
+		}
+		push(host, power);
+		try {
+			data.onTick();
+		}
+		finally {
+			pop();
+		}
+	}
+
+	@Nullable
+	private static StandPower slotPowerOf(Entity entity) {
+		return entity instanceof StandEntity stand ? stand.getSlotPower() : null;
 	}
 
 	private static void push(LivingEntity host, StandPower power) {

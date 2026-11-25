@@ -9,6 +9,8 @@ import javax.annotation.Nullable;
 import org.jetbrains.annotations.ApiStatus;
 
 import rotp.core.powersystem.standpower.StandInstance;
+import rotp.core.powersystem.standpower.entity.EntityStandType;
+import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.type.StandType;
 import rotp.core.powersystem.standpower.type.StandTypePersistentData;
 
@@ -45,5 +47,17 @@ public final class ClientStandSlots {
 		if (type != null && power.getPowerTypeData(type) instanceof StandTypePersistentData data) {
 			data.setResolveLevel(power, resolveLevel);
 		}
+		if (standEntityId <= 0) {
+			StandEntity previous = power.getSummonedStandEntity();
+			if (previous != null) {
+				EntityStandType.settleStandBeforeForcedUnsummon(previous);
+			}
+			power.setSummonedStand(null);
+		}
+		else if (host.level().getEntity(standEntityId) instanceof StandEntity standEntity
+				&& standEntity.getStandSlot() == slot && power.getSummonedStand() != standEntity) {
+			power.setSummonedStand(standEntity);
+		}
+		// a Stand entity not here yet binds itself to this slot when its spawn data comes (StandEntity#readSpawnData)
 	}
 }

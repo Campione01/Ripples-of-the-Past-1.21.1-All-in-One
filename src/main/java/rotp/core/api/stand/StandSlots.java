@@ -13,6 +13,7 @@ import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.slots.ClientStandSlots;
 import rotp.core.powersystem.standpower.slots.StandSlotHolder;
 import rotp.core.powersystem.standpower.slots.StandSlotScope;
+import rotp.core.powersystem.standpower.type.StandType;
 
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.LivingEntity;
@@ -129,6 +130,38 @@ public final class StandSlots {
 	public static boolean holdsExtraStand(LivingEntity host) {
 		StandSlotHolder holder = holder(host);
 		return holder != null && holder.holdsAnyStand();
+	}
+
+	/**
+	 * Server: summons the Stand of that slot as its user's summon key does, in that slot. False when the slot holds no Stand
+	 * that exists, its Stand is out already, or the summon was refused.
+	 */
+	public static boolean summon(LivingEntity host, int slot) {
+		StandPower power = host.level().isClientSide() ? null : power(host, slot);
+		StandType type = power != null ? power.getPowerType() : null;
+		if (type == null || !power.hasPower() || power.isSummoned()) {
+			return false;
+		}
+		return inSlot(host, slot, () -> type.onTrySummon(host, power) && type.summon(host, power));
+	}
+
+	/** Server: puts the Stand of that slot away at once, in that slot. */
+	public static void unsummon(LivingEntity host, int slot) {
+		StandPower power = host.level().isClientSide() ? null : power(host, slot);
+		StandType type = power != null ? power.getPowerType() : null;
+		if (type != null && power.isSummoned()) {
+			inSlot(host, slot, () -> {
+				type.forceUnsummon(host, power);
+				return null;
+			});
+		}
+	}
+
+	/** Server: puts away the Stands of every slot, the extra ones first. */
+	public static void unsummonAll(LivingEntity host) {
+		for (int k = extraSlots(host); k >= 0; k--) {
+			unsummon(host, k);
+		}
 	}
 
 	/**

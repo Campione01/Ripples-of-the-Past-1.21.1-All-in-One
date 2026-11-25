@@ -56,7 +56,7 @@ public final class StandSlotsGameTests {
 					"A mob no add-on enabled has extra slots: " + StandSlots.extraSlots(host));
 			helper.assertTrue(PowerClass.STAND.get(host) == base && StandSlots.power(host, 0) == base
 					&& StandSlots.slotOf(base) == 0, "The ordinary Stand power is not slot 0");
-			helper.assertTrue(!StandSlots.disable(host, OWNER) && !StandSlots.holdsExtraStand(host)
+			helper.assertTrue(!StandSlots.summon(host, 1) && !StandSlots.disable(host, OWNER) && !StandSlots.holdsExtraStand(host)
 					&& !host.hasData(ModDataAttachmentTypes.STAND_SLOTS.get()), "The slot API changed a mob never enabled");
 			helper.succeed();
 		}

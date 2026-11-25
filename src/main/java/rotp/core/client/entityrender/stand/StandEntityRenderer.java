@@ -27,6 +27,7 @@ import rotp.core.init.ModSpecialActions;
 import rotp.core.powersystem.entityaction.ActionAnimIdentifier;
 import rotp.core.powersystem.standpower.client_screens.StandInfoScreen;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.powersystem.standpower.slots.StandSlotScope;
 import rotp.core.util.functions.MathUtil;
 import rotp.core.util.objects_java.LazyNullable;
 import rotp.core.client.entityrender.stand.StandEntityRenderState.ObstructionRenderMode;
@@ -436,6 +437,16 @@ public class StandEntityRenderer<
 
 	@Override
 	public void render(T entity, float entityYaw, float partialTicks, PoseStack poseStack, MultiBufferSource bufferSource, int light) {
+		// a Stand of an extra slot renders as that slot's: its user's Stand power is the slot's meanwhile
+		if (entity.getStandSlot() > 0) {
+			StandSlotScope.runForEntity(entity, () -> renderStand(entity, entityYaw, partialTicks, poseStack, bufferSource, light));
+		}
+		else {
+			renderStand(entity, entityYaw, partialTicks, poseStack, bufferSource, light);
+		}
+	}
+
+	private void renderStand(T entity, float entityYaw, float partialTicks, PoseStack poseStack, MultiBufferSource bufferSource, int light) {
 		S renderState = this.createRenderState(entity, partialTicks);
 		boolean displayFire = renderState.displayFireAnimation;
 		if (!EntityMaskPostEffect.isCapturePass()) {
@@ -445,6 +456,17 @@ public class StandEntityRenderer<
 	}
 
 	public void renderAfterimage(T entity, float entityYaw, float partialTicks, PoseStack poseStack,
+			MultiBufferSource bufferSource, int light) {
+		if (entity.getStandSlot() > 0) {
+			StandSlotScope.runForEntity(entity, () -> renderAfterimageInScope(entity, entityYaw, partialTicks, poseStack,
+					bufferSource, light));
+		}
+		else {
+			renderAfterimageInScope(entity, entityYaw, partialTicks, poseStack, bufferSource, light);
+		}
+	}
+
+	private void renderAfterimageInScope(T entity, float entityYaw, float partialTicks, PoseStack poseStack,
 			MultiBufferSource bufferSource, int light) {
 		surfaceDiagnosticAfterimageDepth++;
 		try {
