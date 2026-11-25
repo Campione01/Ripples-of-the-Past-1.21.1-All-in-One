@@ -23,9 +23,10 @@ public final class CoreOrders {
 	public static final DeferredRegister<CreatureOrderType> ORDERS = DeferredRegister.create(
 			JojoRegistries.CREATURE_ORDERS_REG_KEY, JojoMod.MOD_ID);
 
-	/** 跟隨: keeps near its issuer. */
+	/** 跟隨: keeps near its issuer, or near the entity given (an automatic order: the thrower, the addressee). */
 	public static final DeferredHolder<CreatureOrderType, CreatureOrderType> FOLLOW = ORDERS.register("follow",
-			() -> CreatureOrderType.builder(OrderGroup.MOVEMENT, new FollowOrder()).timing(OrderTiming.BOTH).build());
+			() -> CreatureOrderType.builder(OrderGroup.MOVEMENT, new FollowOrder()).param(OrderParamKind.OPTIONAL_ENTITY)
+					.timing(OrderTiming.BOTH).build());
 	/** 待命: holds a point (where it stands without a parameter). */
 	public static final DeferredHolder<CreatureOrderType, CreatureOrderType> STAY = ORDERS.register("stay",
 			() -> CreatureOrderType.builder(OrderGroup.MOVEMENT, new StayOrder())

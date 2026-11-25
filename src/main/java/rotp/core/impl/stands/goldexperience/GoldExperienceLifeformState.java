@@ -1,6 +1,7 @@
 package rotp.core.impl.stands.goldexperience;
 
 import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -9,10 +10,12 @@ import java.util.Set;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.creature.LifeformCaps;
 import rotp.core.entityattachment.SynchronizablePlayerData;
 import rotp.core.entityattachment.TickingEntityData;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.network.s2c.TrGELifeformStatePacket;
+import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.subsystems.timestop.TimeStopState;
 import rotp.core.util.mc.entitysubtype.EntitySubtype;
 
@@ -51,6 +54,8 @@ public final class GoldExperienceLifeformState implements TickingEntityData, Syn
     private final Set<String> metLifeformIds = new LinkedHashSet<>();
     private final Set<String> favoriteLifeformIds = new LinkedHashSet<>();
     private final Set<String> newUnseenLifeformIds = new LinkedHashSet<>();
+    // a client's copy of the recorded kinds its user cannot create now, and why (the server works them out)
+    private final Map<String, LifeformCaps.Excess> lockedFromSync = new LinkedHashMap<>();
     @Nullable private String selectedLifeformId;
     private int animalAgeCooldown;
     private int rosterRevision;
@@ -151,6 +156,61 @@ public final class GoldExperienceLifeformState implements TickingEntityData, Syn
         int step = direction >= 0 ? 1 : -1;
         int nextIndex = Math.floorMod(fromIndex + step, visible.size());
         return visible.get(nextIndex).getId().toString();
+    }
+
+    /**
+     * The recorded kinds the user cannot create now, each with the cap of his Stand it is over: worked out on the server,
+     * as last sent on a client. A locked kind stays recorded, and selected if it was.
+     */
+    public Map<String, LifeformCaps.Excess> lockedLifeforms(Level level) {
+        if (level.isClientSide()) {
+            return new LinkedHashMap<>(lockedFromSync);
+        }
+        Map<String, LifeformCaps.Excess> locked = new LinkedHashMap<>();
+        LifeformCaps caps = LifeformCaps.of(StandPower.get(entity));
+        if (!caps.isUnlimited()) {
+            for (EntitySubtype<?> subtype : visibleLifeforms(level)) {
+                LifeformCaps.Excess excess = GoldExperienceLifeforms.capExcess(subtype, level, caps);
+                if (excess != null) {
+                    locked.put(subtype.getId().toString(), excess);
+                }
+            }
+        }
+        return locked;
+    }
+
+    /** Why the user cannot create this recorded kind now, or null when he can. */
+    @Nullable
+    public LifeformCaps.Excess lockReason(@Nullable String lifeformId, Level level) {
+        String normalized = normalizeLifeformId(lifeformId);
+        if (normalized == null) {
+            return null;
+        }
+        if (level.isClientSide()) {
+            return lockedFromSync.get(normalized);
+        }
+        return GoldExperienceLifeforms.subtypeFromId(normalized)
+                .map(subtype -> GoldExperienceLifeforms.capExcess(subtype, level, entity))
+                .orElse(null);
+    }
+
+    public void setLockedFromSync(Map<String, LifeformCaps.Excess> locked) {
+        lockedFromSync.clear();
+        locked.forEach((id, excess) -> {
+            String normalized = normalizeLifeformId(id);
+            if (normalized != null && GoldExperienceLifeforms.isKnownSubtypeId(normalized)) {
+                lockedFromSync.put(normalized, excess);
+            }
+        });
+    }
+
+    /** The user's Stand or its Resolve level changed: his client is told again which kinds he can create. */
+    public static void onCapsMayHaveChanged(@Nullable LivingEntity user) {
+        // not while a player is loaded before his connection is up: his login sync tells him
+        if (user instanceof ServerPlayer player && player.connection != null
+                && player.hasData(ModDataAttachmentTypes.GE_LIFEFORM_STATE)) {
+            get(player).syncToPlayer(player);
+        }
     }
 
     public boolean hasMetLifeform(String lifeformId) {
@@ -391,7 +451,8 @@ public final class GoldExperienceLifeformState implements TickingEntityData, Syn
         PacketDistributor.sendToPlayer(entityAsPlayer,
                 new TrGELifeformStatePacket(entity.getId(), selectedLifeformIdForSync(), roster,
                         favoriteLifeformIds.stream().filter(eligible::contains).toList(),
-                        newUnseenLifeformIds.stream().filter(eligible::contains).toList()));
+                        newUnseenLifeformIds.stream().filter(eligible::contains).toList(),
+                        lockedLifeforms(entity.level())));
     }
 
     @Override

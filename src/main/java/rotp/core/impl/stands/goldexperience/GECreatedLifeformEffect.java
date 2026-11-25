@@ -1,6 +1,6 @@
 package rotp.core.impl.stands.goldexperience;
 
-import java.util.EnumSet;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -9,6 +9,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.creature.BirthOrder;
 import rotp.core.api.simulation.EntitySimulations;
 import rotp.core.customobjects.ObjectEntity;
 import rotp.core.entityattachment.custom_effect.EntityCustomEffectType;
@@ -34,8 +35,6 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
-import net.minecraft.world.entity.ai.goal.Goal;
-import net.minecraft.world.entity.ai.goal.WrappedGoal;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
@@ -70,6 +69,11 @@ public class GECreatedLifeformEffect extends StandEffectInstance {
     @Nullable private Vec3 lastPos;
     @Nullable private ResourceLocation lifeformType;
     @Nullable private Component lifeformName;
+    // taken off its creator's panel: the record ends and the creature stays as it is
+    private boolean forgotten;
+    // the orders it is born with (GoldExperienceBirthOrders): given once, when the creature first stands there
+    private final List<BirthOrder> birthOrders = new ArrayList<>();
+    private boolean bornOrdersGiven;
 
     public GECreatedLifeformEffect(EntityCustomEffectType<?> effectType) {
         super(effectType);
@@ -109,6 +113,26 @@ public class GECreatedLifeformEffect extends StandEffectInstance {
     public void setFollowTarget(UUID followTarget, GETransformationEntity.FollowTargetMode followTargetMode) {
         this.followTarget = followTarget;
         this.followTargetMode = followTargetMode;
+    }
+
+    /** The birth orders its creator picked (創生後指令), begun when the creature is born. */
+    public void setBirthOrders(List<BirthOrder> orders) {
+        birthOrders.clear();
+        birthOrders.addAll(orders);
+    }
+
+    /**
+     * Its transformation has just put the creature in the world: the record follows the creature from now on (its bond
+     * and its orders with it), before its user's next tick would find it.
+     */
+    static void creatureBorn(GETransformationEntity transformation, Entity creature) {
+        GECreatedLifeformEffect effect = BY_CREATURE.get(transformation.getUUID());
+        if (effect != null && !effect.isStopped() && effect.getTarget() == transformation) {
+            effect.setTargetEntity(creature);
+            effect.applyLifeformSpawnEffects(creature);
+            effect.remember(creature);
+            effect.index();
+        }
     }
 
     public ItemStack getItemView() {
@@ -157,9 +181,20 @@ public class GECreatedLifeformEffect extends StandEffectInstance {
         return super.removedOnUserLogout() && countsTowardLimit(level.getGameTime());
     }
 
+    // its creator's Stand becoming another that reverts lifeforms (Gold Experience to Requiem) keeps it his
     @Override
     public boolean removedOnStandChanged() {
-        return super.removedOnStandChanged() && countsTowardLimit(level.getGameTime());
+        return super.removedOnStandChanged() && countsTowardLimit(level.getGameTime())
+                && GoldExperienceLifeformRoster.revertAbility(getUserPower()) == null;
+    }
+
+    /**
+     * The owner's permanence: a lifeform past its counting time can no longer be turned back, only taken off its
+     * creator's panel, which ends the record and leaves the creature as it is.
+     */
+    public void forget() {
+        forgotten = true;
+        remove();
     }
 
     // owner decision 2 (R773): one free of its creator is reality and stays
@@ -365,26 +400,33 @@ public class GECreatedLifeformEffect extends StandEffectInstance {
             }
             if (target != null && followTarget != null && followTargetMode != null && target.level() instanceof ServerLevel serverLevel) {
                 Entity followTargetEntity = serverLevel.getEntity(followTarget);
+                // the pigeon's letter has arrived: its way there is its automatic Follow of the addressee
                 if (followTargetMode == GETransformationEntity.FollowTargetMode.DELIVERY
                         && followTargetEntity != null && followTargetEntity.distanceToSqr(target) < 4.0) {
                     remove();
                     return;
                 }
-                if (target instanceof Mob mob && followTargetEntity != null && !mob.isAggressive()) {
-                    mob.getNavigation().moveTo(followTargetEntity, 1.0);
-                }
             }
         }
     }
 
+    // its creator is its owner by its bond (api.creature.CreatureBonds), which keeps it off him while it counts
     private void applyLifeformSpawnEffects(@Nullable Entity target) {
         if (target instanceof Mob mob) {
-            LivingEntity standUser = getStandUser();
-            if (standUser != null) {
-                makeMobNeutralTo(mob, standUser);
-            }
+            giveOrdersAtBirth(mob);
         }
         applyProductEffects(target);
+    }
+
+    private void giveOrdersAtBirth(Mob creature) {
+        LivingEntity user = getStandUser();
+        if (bornOrdersGiven || user == null) {
+            return;
+        }
+        bornOrdersGiven = true;
+        if (countsTowardLimit(level.getGameTime())) {
+            GoldExperienceBirthOrders.give(creature, user, getUserPower(), followTarget, followTargetMode, birthOrders);
+        }
     }
 
     private void applyProductEffects(@Nullable Entity target) {
@@ -402,78 +444,12 @@ public class GECreatedLifeformEffect extends StandEffectInstance {
         productEffectsApplied = true;
     }
 
-    private static void makeMobNeutralTo(Mob mob, LivingEntity neutralTo) {
-        UUID neutralUuid = neutralTo.getUUID();
-        if (clearTargetIfNeutral(mob, neutralUuid)) {
-            for (WrappedGoal goal : mob.targetSelector.getAvailableGoals()) {
-                if (goal.isRunning()) {
-                    goal.stop();
-                }
-            }
-        }
-        for (WrappedGoal goal : mob.targetSelector.getAvailableGoals()) {
-            if (goal.getGoal() instanceof NeutralToEntityGoal neutralGoal && neutralGoal.isNeutralTo(neutralUuid)) {
-                return;
-            }
-        }
-        mob.targetSelector.addGoal(0, new NeutralToEntityGoal(mob, neutralUuid));
-    }
-
-    private static boolean clearTargetIfNeutral(Mob mob, UUID neutralUuid) {
-        LivingEntity target = mob.getTarget();
-        if (target != null && neutralUuid.equals(target.getUUID())) {
-            mob.setTarget(null);
-            return true;
-        }
-        return false;
-    }
-
-    private static final class NeutralToEntityGoal extends Goal {
-        private final Mob mob;
-        private final UUID neutralUuid;
-
-        private NeutralToEntityGoal(Mob mob, UUID neutralUuid) {
-            this.mob = mob;
-            this.neutralUuid = neutralUuid;
-            setFlags(EnumSet.of(Goal.Flag.TARGET));
-        }
-
-        private boolean isNeutralTo(UUID uuid) {
-            return neutralUuid.equals(uuid);
-        }
-
-        @Override
-        public boolean canUse() {
-            return hasNeutralTarget();
-        }
-
-        @Override
-        public boolean canContinueToUse() {
-            return hasNeutralTarget();
-        }
-
-        @Override
-        public void start() {
-            clearTargetIfNeutral(mob, neutralUuid);
-        }
-
-        @Override
-        public void tick() {
-            clearTargetIfNeutral(mob, neutralUuid);
-        }
-
-        private boolean hasNeutralTarget() {
-            LivingEntity target = mob.getTarget();
-            return target != null && neutralUuid.equals(target.getUUID());
-        }
-    }
-
     @Override
     protected void stop() {
         if (!level.isClientSide()) {
             unindex();
             Entity target = getTarget();
-            if (target != null) {
+            if (target != null && !forgotten) {
                 GETransformationEntity.restoreEntitySource(target, getStandUser(), sourceItem, sourceBlock,
                         sourceBlockEntityNbt, sourceEntityNbt, sourceEntityItemView);
             }
@@ -528,6 +504,12 @@ public class GECreatedLifeformEffect extends StandEffectInstance {
             nbt.putString("GEFollowMode", followTargetMode.name());
         }
         nbt.putBoolean("GEProductEffectsApplied", productEffectsApplied);
+        nbt.putBoolean("GEBornOrdersGiven", bornOrdersGiven);
+        if (!birthOrders.isEmpty()) {
+            ListTag orders = new ListTag();
+            birthOrders.forEach(order -> orders.add(order.save()));
+            nbt.put("GEBirthOrders", orders);
+        }
         nbt.putBoolean("GEToothSource", toothSource);
         if (createdGameTime >= 0 && !createdTimeGuessed) {
             nbt.putLong("GECreatedTime", createdGameTime);
@@ -577,6 +559,16 @@ public class GECreatedLifeformEffect extends StandEffectInstance {
             }
         }
         productEffectsApplied = nbt.getBoolean("GEProductEffectsApplied");
+        // a record from before the orders was born long ago: none are given to it now
+        bornOrdersGiven = !nbt.contains("GEBornOrdersGiven", Tag.TAG_BYTE) || nbt.getBoolean("GEBornOrdersGiven");
+        birthOrders.clear();
+        ListTag orders = nbt.getList("GEBirthOrders", Tag.TAG_COMPOUND);
+        for (int i = 0; i < orders.size(); i++) {
+            BirthOrder order = BirthOrder.load(orders.getCompound(i));
+            if (order != null) {
+                birthOrders.add(order);
+            }
+        }
         toothSource = nbt.contains("GEToothSource", Tag.TAG_BYTE)
                 ? nbt.getBoolean("GEToothSource")
                 : ObjectEntity.isToothSourceTag(sourceEntityNbt);

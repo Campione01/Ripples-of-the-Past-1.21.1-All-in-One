@@ -1,9 +1,11 @@
 package rotp.core.impl.stands.goldexperience;
 
+import java.util.List;
 import java.util.Optional;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.creature.BirthOrder;
 import rotp.core.customobjects.ObjectEntity;
 import rotp.core.core.JojoMod;
 import rotp.core.init.ModEntityTypes;
@@ -148,7 +150,7 @@ public class GoldExperienceToothLifeformAbility extends GoldExperienceUtilityAbi
         if (GoldExperienceCreateLifeformAbility.selectedLifeformSubtype(user.level(), user, selectedLifeformId).isEmpty()) {
             return ConditionCheck.createNegative("choose_lifeform");
         }
-        return ConditionCheck.POSITIVE;
+        return GoldExperienceCreateLifeformAbility.capsCondition(user, selectedLifeformId);
     }
 
     @Nullable
@@ -239,6 +241,8 @@ public class GoldExperienceToothLifeformAbility extends GoldExperienceUtilityAbi
                 .withDuration(ticks)
                 .withFollowTarget(toothObject.getOwner() != null ? toothObject.getOwner() : hitTarget.getUUID(),
                         GETransformationEntity.FollowTargetMode.AGGRO_TRACK, user);
+        List<BirthOrder> birthOrders = GoldExperienceBirthOrders.presetOf(user);
+        transformation.withDormantTicks(GoldExperienceBirthOrders.delayTicks(birthOrders, standPower));
 
         toothObject.discard();
         // 1.16 left this cooldown commented out: a tooth lifeform costs no Create Lifeform cooldown
@@ -247,6 +251,7 @@ public class GoldExperienceToothLifeformAbility extends GoldExperienceUtilityAbi
         GECreatedLifeformEffect createdLifeform = ModStandAbilities.EFFECT_GE_CREATED_LIFEFORM.get().create(level);
         createdLifeform.setSourceEntity(sourceEntityNbt, ItemStack.EMPTY);
         createdLifeform.setFollowTarget(transformation.getFollowTarget(), transformation.getFollowTargetMode());
+        createdLifeform.setBirthOrders(birthOrders);
         createdLifeform.withTarget(transformation);
         standPower.userStandEffects.addEffect(createdLifeform);
         return true;

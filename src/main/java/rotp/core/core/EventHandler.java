@@ -2,6 +2,7 @@ package rotp.core.core;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.creature.CreatureBonds;
 import rotp.core.api.damage.DefencePiercing;
 import rotp.core.api.fate.FateLedger;
 import rotp.core.api.time.event.RewindAppliedEvent;
@@ -370,9 +371,18 @@ public class EventHandler {
 			return;
 		}
 		if (attacker instanceof LivingEntity attackerLiving) {
+			long gameTime = target.level().getGameTime();
+			// past its counting time a lifeform is free of its creator's power (the owner's permanence): no reflection
 			UserStandEffects.getEffectsTargetedBy(target, ModStandAbilities.EFFECT_GE_CREATED_LIFEFORM.get())
+					.filter(lifeform -> lifeform instanceof GECreatedLifeformEffect counted && !counted.isStopped()
+							&& counted.countsTowardLimit(gameTime))
 					.findAny()
 					.ifPresent(lifeform -> {
+						// its creator's or a friend's hit is cancelled, not turned back (Q1)
+						if (target instanceof Mob creature && CreatureBonds.relation(creature, attackerLiving).isFriendly()) {
+							event.setCanceled(true);
+							return;
+						}
 						if (!UserStandEffects.isTargetedBy(attackerLiving, ModStandAbilities.EFFECT_GE_CREATED_LIFEFORM.get())) {
 							boolean dealtDamage = attackerLiving.hurt(dmgSource, event.getAmount());
 							event.setCanceled(true);

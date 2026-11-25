@@ -16,17 +16,30 @@ import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.neoforge.network.PacketDistributor;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 
-/** The lifeform menu asks the server for its rows, or to revert one of them; the server answers with the rows. */
-public record ClGELifeformRosterPacket(boolean revert, UUID lifeformId) implements CustomPacketPayload {
+/**
+ * The lifeform menu asks the server for its rows, to revert one of them, or to take a permanent one off the panel; the
+ * server answers with the rows.
+ */
+public record ClGELifeformRosterPacket(Action action, UUID lifeformId) implements CustomPacketPayload {
     private static final UUID NONE = new UUID(0L, 0L);
     private static CustomPacketPayload.Type<ClGELifeformRosterPacket> type;
 
+    public enum Action {
+        LIST,
+        REVERT,
+        FORGET
+    }
+
     public static ClGELifeformRosterPacket list() {
-        return new ClGELifeformRosterPacket(false, NONE);
+        return new ClGELifeformRosterPacket(Action.LIST, NONE);
     }
 
     public static ClGELifeformRosterPacket revert(UUID lifeformId) {
-        return new ClGELifeformRosterPacket(true, lifeformId);
+        return new ClGELifeformRosterPacket(Action.REVERT, lifeformId);
+    }
+
+    public static ClGELifeformRosterPacket forget(UUID lifeformId) {
+        return new ClGELifeformRosterPacket(Action.FORGET, lifeformId);
     }
 
     public static class Handler implements PacketsRegister.PacketCodecHandler<ClGELifeformRosterPacket> {
@@ -55,11 +68,13 @@ public record ClGELifeformRosterPacket(boolean revert, UUID lifeformId) implemen
             }
             Answer answer = Answer.NONE;
             Component subject = null;
-            if (payload.revert) {
+            if (payload.action != Action.LIST) {
                 subject = GoldExperienceLifeformRoster.rows(player).stream()
                         .filter(row -> row.id().equals(payload.lifeformId))
                         .findFirst().map(TrGELifeformRosterPacket::rowName).orElse(null);
-                answer = GoldExperienceLifeformRoster.revert(player, payload.lifeformId);
+                answer = payload.action == Action.REVERT
+                        ? GoldExperienceLifeformRoster.revert(player, payload.lifeformId)
+                        : GoldExperienceLifeformRoster.forget(player, payload.lifeformId);
             }
             PacketDistributor.sendToPlayer(player, new TrGELifeformRosterPacket(
                     GoldExperienceLifeformRoster.rows(player), answer, subject));
@@ -67,11 +82,11 @@ public record ClGELifeformRosterPacket(boolean revert, UUID lifeformId) implemen
     }
 
     public ClGELifeformRosterPacket(RegistryFriendlyByteBuf buf) {
-        this(buf.readBoolean(), buf.readUUID());
+        this(buf.readEnum(Action.class), buf.readUUID());
     }
 
     public void write(RegistryFriendlyByteBuf buf) {
-        buf.writeBoolean(revert);
+        buf.writeEnum(action);
         buf.writeUUID(lifeformId);
     }
 

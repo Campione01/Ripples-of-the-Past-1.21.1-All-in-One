@@ -50,8 +50,12 @@ public final class GoldExperienceLifeformRoster {
         GONE,
         /** Not loaded where he is. */
         NOT_HERE,
-        /** His Revert cannot be used right now. */
-        REFUSED
+        /** His Revert cannot be used right now; or, to take it off the panel, it still counts. */
+        REFUSED,
+        /** Past its counting time it is reality: it cannot be turned back (the owner's permanence). */
+        PERMANENT,
+        /** Taken off his panel, the creature left as it is. */
+        FORGOTTEN
     }
 
     public record Row(UUID id, @Nullable ResourceLocation type, @Nullable Component name, Component source,
@@ -111,17 +115,37 @@ public final class GoldExperienceLifeformRoster {
         if (effect == null) {
             return Answer.GONE;
         }
+        if (!effect.countsTowardLimit(user.level().getGameTime())) {
+            return Answer.PERMANENT;
+        }
         Ability revert = revertAbility(standPower);
         if (revert == null || !revert.isAbilityUnlocked(standPower) || !revert.checkConditions(standPower).isPositive()) {
             return Answer.REFUSED;
         }
         Entity target = effect.getTarget();
-        // any distance: one still counting turns back by itself past 128 blocks, and one past 7 minutes is his anywhere
+        // any distance: one still counting turns back by itself past 128 blocks
         if (target == null || !target.isAlive() || target.level() != user.level()) {
             return Answer.NOT_HERE;
         }
         GoldExperienceRevertLifeformAbility.revertLifeform(standPower, effect);
         return Answer.REVERTED;
+    }
+
+    /** The user takes a permanent lifeform off his panel: its record ends and the creature stays as it is, wherever. */
+    public static Answer forget(LivingEntity user, UUID lifeformId) {
+        StandPower standPower = StandPower.get(user);
+        GECreatedLifeformEffect effect = standPower == null ? null : standPower.userStandEffects
+                .getEffectsOfType(ModStandAbilities.EFFECT_GE_CREATED_LIFEFORM.get())
+                .filter(lifeform -> !lifeform.isStopped() && lifeformId.equals(lifeform.getTargetUUID()))
+                .findFirst().orElse(null);
+        if (effect == null) {
+            return Answer.GONE;
+        }
+        if (effect.countsTowardLimit(user.level().getGameTime())) {
+            return Answer.REFUSED;
+        }
+        effect.forget();
+        return Answer.FORGOTTEN;
     }
 
     /** The Revert of this Stand's moveset (Gold Experience's own, or an add-on's that reuses it), if it has one. */

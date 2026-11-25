@@ -195,10 +195,16 @@ final class GoldExperienceChooseLifeformList extends PaperKit.PaperListBase<Gold
                 star(graphics, right - 8, top + 6, PaperKit.PENDING);
                 right -= 12;
             }
+            boolean locked = screen.lockReason(cell.id) != null;
+            if (locked) {
+                PaperKit.glyph(graphics, PaperKit.Glyph.LOCK, right - 9, top + 6, PaperKit.INK_SOFT);
+                right -= 13;
+            }
             int textX = left + LIST_PORTRAIT + 7;
             int room = right - textX - 2;
             String name = PaperKit.oneLine(font, cell.choice.getDescription().getString(), room);
-            PaperKit.text(graphics, font, Component.literal(name), textX, top + 2, chosen ? PaperKit.ACCENT : PaperKit.INK);
+            PaperKit.text(graphics, font, Component.literal(name), textX, top + 2,
+                    chosen ? PaperKit.ACCENT : locked ? PaperKit.INK_SOFT : PaperKit.INK);
             String id = PaperKit.oneLine(font, cell.id, room);
             PaperKit.text(graphics, font, Component.literal(id), textX, top + 12, PaperKit.INK_FAINT);
             if (cell.isFocused()) {
@@ -227,6 +233,9 @@ final class GoldExperienceChooseLifeformList extends PaperKit.PaperListBase<Gold
             }
             if (screen.isNew(cell.id)) {
                 graphics.fill(x + 3, top + 3, x + 7, top + 7, PaperKit.ON);
+            }
+            if (screen.lockReason(cell.id) != null) {
+                PaperKit.glyph(graphics, PaperKit.Glyph.LOCK, x + 2, top + TILE_PORTRAIT - 6, PaperKit.INK_SOFT);
             }
             graphics.pose().popPose();
             if (cell.isFocused()) {

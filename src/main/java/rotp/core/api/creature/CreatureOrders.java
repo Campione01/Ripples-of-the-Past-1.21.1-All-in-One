@@ -9,11 +9,14 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import javax.annotation.Nullable;
 
 import rotp.core.core.JojoRegistries;
+import rotp.core.impl.stands.goldexperience.GoldExperienceOrders;
+import rotp.core.subsystems.creature.CommanderState;
 import rotp.core.subsystems.creature.OrderEngine;
 
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.player.Player;
 
 /**
  * Orders for creatures (指令), on the server. A player orders a creature under the {@link CommanderProfile} that accepts
@@ -39,8 +42,14 @@ public final class CreatureOrders {
 	public static final String REFUSED_TOO_FAR = "too_far";
 	public static final String REFUSED_TOO_MANY = "too_many";
 	public static final String REFUSED_HIDING_PLACE = "hiding_place";
+	public static final String REFUSED_NOT_AT_BIRTH = "not_at_birth";
 
 	private static final List<CommanderProfile> PROFILES = new CopyOnWriteArrayList<>();
+
+	static {
+		// the core's own: Gold Experience's lifeforms
+		registerProfile(GoldExperienceOrders.profile());
+	}
 
 	private CreatureOrders() {}
 
@@ -109,7 +118,7 @@ public final class CreatureOrders {
 
 	/**
 	 * Starts an order without a player's checks: a birth order, an automatic order (implicit), an add-on's own. An
-	 * INSTANT order runs once.
+	 * INSTANT order runs once. Ticks of 0 ({@link OrderLimits#UNLIMITED}) give it no time limit.
 	 *
 	 * @return the order as it began, or null (INSTANT, or it did not begin)
 	 */
@@ -117,6 +126,27 @@ public final class CreatureOrders {
 	public static OrderView impose(Mob creature, CreatureOrderType type, OrderParam param, UUID issuer,
 			ResourceLocation profile, int ticks, boolean birth, boolean implicit) {
 		return OrderEngine.begin(creature, type, param, issuer, profile, ticks, birth, implicit);
+	}
+
+	/**
+	 * Why these birth orders (創生後指令) cannot be the player's under the profile (a reason: CreatureOrders.REFUSED_*), or
+	 * null when they can: at most the profile's birth slots, each an order it offers at birth, its time within the
+	 * order's limit, a stance named, no target or place (those are found at birth).
+	 */
+	@Nullable
+	public static String birthPresetRefusal(ServerPlayer player, ResourceLocation profile, List<BirthOrder> orders) {
+		return OrderEngine.birthRefusal(player, profile, orders);
+	}
+
+	/** Keeps the player's birth orders under the profile (none clears them) and tells his client; the refusal, or null. */
+	@Nullable
+	public static String setBirthPreset(ServerPlayer player, ResourceLocation profile, List<BirthOrder> orders) {
+		return OrderEngine.setBirthPreset(player, profile, orders);
+	}
+
+	/** The birth orders the player keeps under the profile; begin them when his creature is born ({@link #impose}). */
+	public static List<BirthOrder> birthPreset(Player player, ResourceLocation profile) {
+		return CommanderState.get(player).presets(profile);
 	}
 
 	/** The issuer takes back his order of this id from the creature (all of his orders for null). */

@@ -1,0 +1,16 @@
+{
+  "replace": false,
+  "values": [
+    { "id": "#rotp_d4c:saint_corpse_parts", "required": false },
+    { "id": "rotp_d4c:saint_corpse_heart", "required": false },
+    { "id": "rotp_d4c:saint_corpse_ears", "required": false },
+    { "id": "rotp_d4c:saint_corpse_eyes", "required": false },
+    { "id": "rotp_d4c:saint_corpse_head", "required": false },
+    { "id": "rotp_d4c:saint_corpse_left_arm", "required": false },
+    { "id": "rotp_d4c:saint_corpse_right_arm", "required": false },
+    { "id": "rotp_d4c:saint_corpse_legs", "required": false },
+    { "id": "rotp_d4c:saint_corpse_thorax", "required": false },
+    { "id": "rotp_d4c:saint_corpse_spine", "required": false },
+    { "id": "rotp_d4c:complete_saint_corpse", "required": false }
+  ]
+}

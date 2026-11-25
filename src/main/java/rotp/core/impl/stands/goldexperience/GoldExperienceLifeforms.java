@@ -4,6 +4,7 @@ import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
@@ -13,6 +14,8 @@ import java.util.stream.Stream;
 import javax.annotation.Nullable;
 
 import rotp.core.JojoModConfig;
+import rotp.core.api.creature.LifeformCaps;
+import rotp.core.api.entity.BossLikeEntities;
 import rotp.core.core.JojoMod;
 import rotp.core.customobjects.EntityStandVisibility;
 import rotp.core.init.ModEntityTypes;
@@ -184,9 +187,42 @@ public final class GoldExperienceLifeforms {
         return subtypeFromId(id).filter(subtype -> isValidLifeform(subtype, level)).isPresent();
     }
 
+    /**
+     * Whether Gold Experience records the kind: whatever its size, all but its hard exclusions (bosses among them).
+     * Whether the user can create it now is {@link #capExcess} against his Stand's caps (LifeformCaps).
+     */
     public static boolean isValidLifeform(EntitySubtype<?> entitySubtype, Level level) {
         return level instanceof ServerLevel serverLevel
                 && isValidLifeform(entitySubtype, serverLevel, type -> biomeSpawns(serverLevel).contains(type));
+    }
+
+    /**
+     * The cap of the user's Stand that a recorded kind is over (the owner: the larger kinds wait for more Resolve, or for
+     * Requiem), or null when he can create it.
+     */
+    @Nullable
+    public static LifeformCaps.Excess capExcess(EntitySubtype<?> entitySubtype, Level level, LifeformCaps caps) {
+        if (caps.isUnlimited()) {
+            return null;
+        }
+        Entity entity = EntityTypeToInstance.getEntityInstance(entitySubtype, level);
+        return entity instanceof Mob mob ? caps.excess(mob) : null;
+    }
+
+    @Nullable
+    public static LifeformCaps.Excess capExcess(EntitySubtype<?> entitySubtype, Level level, LivingEntity user) {
+        return capExcess(entitySubtype, level, LifeformCaps.of(StandPower.get(user)));
+    }
+
+    /** The cap a kind is over, in words: "width 1.7 > 1.4". */
+    public static Component capText(LifeformCaps.Excess excess) {
+        return Component.translatable("jojo_ripples.lifeform.locked.cap." + excess.cap().name().toLowerCase(Locale.ROOT),
+                shortNumber(excess.value()), shortNumber(excess.limit()));
+    }
+
+    private static String shortNumber(double value) {
+        double rounded = Math.round(value * 10.0D) / 10.0D;
+        return rounded == Math.rint(rounded) ? Long.toString((long) rounded) : Double.toString(rounded);
     }
 
     private static Predicate<EntitySubtype<?>> rosterFilter(Level level) {
@@ -213,6 +249,7 @@ public final class GoldExperienceLifeforms {
         ResourceLocation typeId = EntityType.getKey(entityType);
         List<? extends String> exceptions = JojoModConfig.getCommonConfigInstance(false).goldExperienceLifeformExceptions.get();
         if (entityType.is(EXCLUDED)
+                || BossLikeEntities.is(entityType)
                 || entityType.getCategory() == MobCategory.MISC
                 || exceptions.contains("-" + typeId)
                 || DISABLED_NAMESPACES.contains(typeId.getNamespace())
@@ -249,7 +286,8 @@ public final class GoldExperienceLifeforms {
             return false;
         }
 
-        return getVolume(entity) < 7.5F && mob.getMaxHealth() <= 60.0F;
+        // no size or health line here: a kind too big for the user's Stand is recorded and waits for it (capExcess)
+        return true;
     }
 
     static boolean isStandBodyOrPart(Entity entity) {
@@ -278,7 +316,7 @@ public final class GoldExperienceLifeforms {
 
     @Nullable
     public static Entity createEntity(EntitySubtype<?> type, Level level, LivingEntity user) {
-        if (!isValidLifeform(type, level)) {
+        if (!isValidLifeform(type, level) || capExcess(type, level, user) != null) {
             return null;
         }
 

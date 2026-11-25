@@ -38,6 +38,7 @@ import rotp.core.init.power.ModStandAbilities;
 import rotp.core.init.power.ModStands;
 import rotp.core.mechanics.TempleMapTradeHandler;
 import rotp.core.impl.powers.hamon.ModHamonSkills;
+import rotp.core.impl.stands.goldexperience.GoldExperienceOrders;
 import rotp.core.powersystem.standpower.type.StandType;
 import rotp.core.subsystems.history.HistorySettings;
 import com.mojang.logging.LogUtils;
@@ -107,6 +108,7 @@ public class JojoMod {
 		ModStands.DEFAULT_STANDS.register(modEventBus);
 		ModSpecialActions.ACTIONS.register(modEventBus);
 		CoreOrders.ORDERS.register(modEventBus);
+		GoldExperienceOrders.ORDERS.register(modEventBus);
 	}
 	
 	public static ResourceLocation resLoc(String path) {

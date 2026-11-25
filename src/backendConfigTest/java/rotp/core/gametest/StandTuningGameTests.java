@@ -99,7 +99,23 @@ public final class StandTuningGameTests {
 			Map.entry("crazy_diamond restoreReach", 12.0), Map.entry("crazy_diamond healSpeed", 1.0),
 			Map.entry("crazy_diamond misshapenSeconds", 10.0),
 			Map.entry("gold_experience lifeshotSeconds", 5.0), Map.entry("gold_experience lifeshotReach", 8.0),
-			Map.entry("gold_experience healRegenSeconds", 300.0));
+			Map.entry("gold_experience healRegenSeconds", 300.0),
+			// numbers the creature layer brought (R773 CREATURE-AI P1): no constant before them, their defaults
+			Map.entry("gold_experience lifeformSmallWidth", 1.0), Map.entry("gold_experience lifeformSmallHeight", 1.5),
+			Map.entry("gold_experience lifeformSmallHealth", 30.0), Map.entry("gold_experience lifeformSmallAttack", 10.0),
+			Map.entry("gold_experience lifeformFullWidth", 1.4), Map.entry("gold_experience lifeformFullHeight", 2.0),
+			Map.entry("gold_experience lifeformFullHealth", 60.0), Map.entry("gold_experience lifeformFullAttack", 12.0),
+			Map.entry("gold_experience orderFollowSeconds", 600.0), Map.entry("gold_experience orderStaySeconds", 300.0),
+			Map.entry("gold_experience orderGoToSeconds", 60.0), Map.entry("gold_experience orderAttackSeconds", 30.0),
+			Map.entry("gold_experience orderGuardSeconds", 180.0), Map.entry("gold_experience orderStanceSeconds", 600.0),
+			Map.entry("gold_experience orderDisguiseSeconds", 120.0), Map.entry("gold_experience orderHomingSeconds", 60.0),
+			Map.entry("gold_experience orderDelayedBirthMaxSeconds", 10.0),
+			Map.entry("gold_experience orderTimedReturnMaxSeconds", 120.0),
+			Map.entry("gold_experience orderVenomSeconds", 120.0), Map.entry("gold_experience orderScoutSeconds", 30.0),
+			Map.entry("gold_experience orderRideSeconds", 300.0), Map.entry("gold_experience orderFrenzySeconds", 10.0),
+			Map.entry("gold_experience orderStandAssaultSeconds", 30.0),
+			Map.entry("gold_experience orderCooldownScale", 1.0), Map.entry("gold_experience orderStaminaScale", 1.0),
+			Map.entry("gold_experience ordersPerIssue", 4.0));
 
 	private StandTuningGameTests() {}
 

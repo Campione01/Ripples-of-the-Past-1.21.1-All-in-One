@@ -1,8 +1,13 @@
 package rotp.core.network.s2c;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 import rotp.core.PacketsRegister;
+import rotp.core.api.creature.LifeformCaps;
 import rotp.core.client.ClientProxy;
 import rotp.core.network.NetworkPayloadValidation;
 import rotp.core.util.functions_network.NetworkUtil;
@@ -18,7 +23,8 @@ import net.minecraft.world.entity.LivingEntity;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 
 public record TrGELifeformStatePacket(int entityId, String selectedLifeformId, List<String> metLifeformIds,
-        List<String> favoriteLifeformIds, List<String> newUnseenLifeformIds) implements CustomPacketPayload {
+        List<String> favoriteLifeformIds, List<String> newUnseenLifeformIds,
+        Map<String, LifeformCaps.Excess> lockedLifeforms) implements CustomPacketPayload {
     private static final int MAX_LIFEFORM_IDS = 4096;
     private static final int MAX_LIFEFORM_ID_LENGTH = 256;
     private static CustomPacketPayload.Type<TrGELifeformStatePacket> type;
@@ -29,6 +35,14 @@ public record TrGELifeformStatePacket(int entityId, String selectedLifeformId, L
         metLifeformIds = boundedLifeformIds(metLifeformIds, "met lifeform");
         favoriteLifeformIds = boundedLifeformIds(favoriteLifeformIds, "favorite lifeform");
         newUnseenLifeformIds = boundedLifeformIds(newUnseenLifeformIds, "new lifeform");
+        boundedLifeformIds(List.copyOf(lockedLifeforms.keySet()), "locked lifeform");
+        lockedLifeforms = Collections.unmodifiableMap(new LinkedHashMap<>(lockedLifeforms));
+    }
+
+    /** Without locked kinds: a user whose Stand creates every kind he recorded. */
+    public TrGELifeformStatePacket(int entityId, String selectedLifeformId, List<String> metLifeformIds,
+            List<String> favoriteLifeformIds, List<String> newUnseenLifeformIds) {
+        this(entityId, selectedLifeformId, metLifeformIds, favoriteLifeformIds, newUnseenLifeformIds, Map.of());
     }
 
     public static class Handler implements PacketsRegister.PacketCodecHandler<TrGELifeformStatePacket> {
@@ -58,6 +72,7 @@ public record TrGELifeformStatePacket(int entityId, String selectedLifeformId, L
                 state.setMetLifeformsFromSync(payload.metLifeformIds);
                 state.setFavoriteLifeformsFromSync(payload.favoriteLifeformIds);
                 state.setNewUnseenLifeformsFromSync(payload.newUnseenLifeformIds);
+                state.setLockedFromSync(payload.lockedLifeforms);
                 state.setSelectedFromSync(payload.selectedLifeformId);
             }
         }
@@ -65,7 +80,7 @@ public record TrGELifeformStatePacket(int entityId, String selectedLifeformId, L
 
     public TrGELifeformStatePacket(RegistryFriendlyByteBuf buf) {
         this(buf.readInt(), buf.readUtf(MAX_LIFEFORM_ID_LENGTH),
-                readLifeformIds(buf), readLifeformIds(buf), readLifeformIds(buf));
+                readLifeformIds(buf), readLifeformIds(buf), readLifeformIds(buf), readLocked(buf));
     }
 
     public void write(RegistryFriendlyByteBuf buf) {
@@ -74,6 +89,7 @@ public record TrGELifeformStatePacket(int entityId, String selectedLifeformId, L
         writeLifeformIds(buf, metLifeformIds);
         writeLifeformIds(buf, favoriteLifeformIds);
         writeLifeformIds(buf, newUnseenLifeformIds);
+        writeLocked(buf, lockedLifeforms);
     }
 
     private static List<String> boundedLifeformIds(List<String> ids, String description) {
@@ -94,6 +110,30 @@ public record TrGELifeformStatePacket(int entityId, String selectedLifeformId, L
         NetworkUtil.writeCollection(buf, lifeformIds,
                 (out, id) -> out.writeUtf(id, MAX_LIFEFORM_ID_LENGTH),
                 MAX_LIFEFORM_IDS);
+    }
+
+    private record Locked(String id, LifeformCaps.Excess excess) {}
+
+    private static Map<String, LifeformCaps.Excess> readLocked(FriendlyByteBuf buf) {
+        List<Locked> entries = NetworkUtil.readCollection(buf, in -> new Locked(in.readUtf(MAX_LIFEFORM_ID_LENGTH),
+                new LifeformCaps.Excess(in.readEnum(LifeformCaps.Cap.class),
+                        NetworkPayloadValidation.requireFinite(in.readDouble(), "locked lifeform value"),
+                        NetworkPayloadValidation.requireFinite(in.readDouble(), "locked lifeform cap"))),
+                MAX_LIFEFORM_IDS);
+        Map<String, LifeformCaps.Excess> locked = new LinkedHashMap<>();
+        entries.forEach(entry -> locked.put(entry.id(), entry.excess()));
+        return locked;
+    }
+
+    private static void writeLocked(FriendlyByteBuf buf, Map<String, LifeformCaps.Excess> locked) {
+        List<Locked> entries = new ArrayList<>();
+        locked.forEach((id, excess) -> entries.add(new Locked(id, excess)));
+        NetworkUtil.writeCollection(buf, entries, (out, entry) -> {
+            out.writeUtf(entry.id(), MAX_LIFEFORM_ID_LENGTH);
+            out.writeEnum(entry.excess().cap());
+            out.writeDouble(entry.excess().value());
+            out.writeDouble(entry.excess().limit());
+        }, MAX_LIFEFORM_IDS);
     }
 
     @Override
