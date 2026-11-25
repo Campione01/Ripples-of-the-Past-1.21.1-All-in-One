@@ -14,9 +14,14 @@ import com.mojang.authlib.GameProfile;
 import rotp.core.api.creature.BirthOrder;
 import rotp.core.api.creature.CommanderProfile;
 import rotp.core.api.creature.CoreOrders;
+import rotp.core.api.creature.CreatureBackpacks;
 import rotp.core.api.creature.CreatureBonds;
 import rotp.core.api.creature.CreatureOrderType;
 import rotp.core.api.creature.CreatureOrders;
+import rotp.core.api.creature.CreaturePanels;
+import rotp.core.api.creature.FollowerMode;
+import rotp.core.api.creature.FollowerRow;
+import rotp.core.api.creature.FollowerRules;
 import rotp.core.api.creature.OrderLimits;
 import rotp.core.api.creature.OrderParam;
 import rotp.core.api.creature.OrderView;
@@ -33,6 +38,7 @@ import rotp.core.powersystem.standpower.effect.StandEffectInstance;
 import rotp.core.powersystem.standpower.type.StandType;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestInfo;
 import net.minecraft.gametest.framework.GameTestListener;
@@ -48,6 +54,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.TamableAnimal;
+import net.minecraft.world.entity.animal.Cat;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -75,6 +82,19 @@ final class CreatureScene implements GameTestListener, AutoCloseable {
 	static final ResourceLocation UNLIMITED_PROFILE = JojoMod.resLoc("creature_test_unlimited");
 	static final String UNLIMITED_TAG = "jojo_ripples_creature_test_unlimited";
 	static final String COMMANDER_TAG = "jojo_ripples_creature_test_commander";
+	/** The follower profile: settings at numbers of its own, a cat takes Stay only (its order list). */
+	static final ResourceLocation FOLLOWER_PROFILE = JojoMod.resLoc("creature_test_follower");
+	static final String FOLLOWER_TAG = "jojo_ripples_creature_test_follower";
+	static final FollowerRules FOLLOWER_RULES = new FollowerRules(true, true, true, 2.0D, 4.0D, 10.0D, 6.0D);
+	static final String BACKPACK_TAG = "jojo_ripples_creature_test_backpack";
+	static final String SMALL_BACKPACK_TAG = "jojo_ripples_creature_test_small_backpack";
+	static final int BACKPACK_SLOTS = 18;
+	static final int SMALL_BACKPACK_SLOTS = 9;
+	/** A creature its owner's plain right-click opens (a registered opener). */
+	static final String OPENER_TAG = "jojo_ripples_creature_test_opener";
+	/** A player whose overall panel lists a stored follower of an add-on's (a registered roster source). */
+	static final String ROSTER_SOURCE_TAG = "jojo_ripples_creature_test_roster";
+	static final UUID STORED_FOLLOWER = UUID.fromString("5f0c9a8e-3d1b-4c6e-9a2f-7b8d0e1c2a3b");
 	static final int ATTACK_COOLDOWN = 0;
 	static final int LIMITED_FOLLOW_COOLDOWN = 100;
 	static final float LIMITED_STAY_STAMINA = 5.0F;
@@ -174,6 +194,33 @@ final class CreatureScene implements GameTestListener, AutoCloseable {
 				.order(CoreOrders.ATTACK.getId(), OrderLimits.unlimited(0, 0.0F))
 				.stamina(CommanderProfile.StaminaPayer.FREE)
 				.build());
+		CreatureOrders.registerProfile(CommanderProfile.builder(FOLLOWER_PROFILE)
+				.issuer((player, creature) -> player.getTags().contains(COMMANDER_TAG)
+						&& creature.getTags().contains(FOLLOWER_TAG) && CreatureBonds.isBondedTo(creature, player.getUUID()))
+				.order(CoreOrders.FOLLOW.getId(), OrderLimits.of(600, 0, 0.0F))
+				.order(CoreOrders.STAY.getId(), OrderLimits.unlimited(0, 0.0F))
+				.order(CoreOrders.ATTACK.getId(), OrderLimits.unlimited(0, 0.0F))
+				.order(CoreOrders.HUNT.getId(), OrderLimits.unlimited(0, 0.0F))
+				.maxCreaturesPerOrder(CreatureOrders.MAX_CREATURES_PER_ORDER)
+				.stamina(CommanderProfile.StaminaPayer.FREE)
+				.followerRules(FOLLOWER_RULES)
+				.orderList((player, creature) -> creature instanceof Cat ? List.of(CoreOrders.STAY.getId())
+						: List.of(CoreOrders.FOLLOW.getId(), CoreOrders.STAY.getId(), CoreOrders.ATTACK.getId(),
+								CoreOrders.HUNT.getId()))
+				.build());
+		CreatureBackpacks.register(JojoMod.resLoc("creature_test_backpack"), mob -> mob.getTags().contains(BACKPACK_TAG)
+				? BACKPACK_SLOTS : mob.getTags().contains(SMALL_BACKPACK_TAG) ? SMALL_BACKPACK_SLOTS : 0);
+		CreaturePanels.registerOpener(JojoMod.resLoc("creature_test_opener"), mob -> mob.getTags().contains(OPENER_TAG),
+				false);
+		CreaturePanels.registerRosterSource(JojoMod.resLoc("creature_test_roster"),
+				player -> player.getTags().contains(ROSTER_SOURCE_TAG) ? List.of(storedRow(player)) : List.of());
+	}
+
+	// a follower an add-on keeps stored, far from its owner
+	private static FollowerRow storedRow(ServerPlayer owner) {
+		return new FollowerRow(STORED_FOLLOWER, -1, BuiltInRegistries.ENTITY_TYPE.getKey(EntityType.PIG), null, null, 10.0F,
+				10.0F, owner.level().dimension().location(), owner.position().add(200.0D, 0.0D, 0.0D), false, false,
+				FollowerMode.IDLE, null, List.of(), List.of(), 0);
 	}
 
 	/** A point of the scene's ground, in blocks from its centre. */
@@ -214,6 +261,18 @@ final class CreatureScene implements GameTestListener, AutoCloseable {
 		helper.assertTrue(level.addFreshEntity(entity), "CREATURE premise: could not add " + type);
 		entities.add(entity);
 		return entity;
+	}
+
+	/** A tamed animal of the follower profile's (not the test profile's), with a backpack or not. */
+	<T extends TamableAnimal> T follower(EntityType<T> type, Player owner, Vec3 pos, boolean ai, boolean backpack) {
+		T animal = tamed(type, owner, pos, ai);
+		animal.removeTag(TEST_TAG);
+		animal.addTag(FOLLOWER_TAG);
+		if (backpack) {
+			animal.addTag(BACKPACK_TAG);
+		}
+		CreatureBonds.invalidate(animal);
+		return animal;
 	}
 
 	<T extends TamableAnimal> T tamed(EntityType<T> type, Player owner, Vec3 pos, boolean ai) {
@@ -388,6 +447,9 @@ final class CreatureScene implements GameTestListener, AutoCloseable {
 		boolean pvp = true;
 		/** What his action bar was told, oldest first. */
 		final List<Component> actionBar = new ArrayList<>();
+		/** The client's copy of the last menu opened, made from the data the server would send. */
+		@Nullable net.minecraft.world.inventory.AbstractContainerMenu clientMenu;
+		private int openedMenus;
 
 		TestPlayer(ServerLevel level, String name) {
 			super(level, new GameProfile(UUID.randomUUID(), name));
@@ -417,6 +479,39 @@ final class CreatureScene implements GameTestListener, AutoCloseable {
 		boolean lastToldKey(String key) {
 			return !actionBar.isEmpty() && actionBar.get(actionBar.size() - 1).getContents() instanceof TranslatableContents told
 					&& told.getKey().equals(key);
+		}
+
+		/**
+		 * A fake player opens no menu; the test player keeps the one opened as a server player would (its client data
+		 * written and read back into the client's copy), with no client to tell.
+		 */
+		@Override
+		public java.util.OptionalInt openMenu(@Nullable net.minecraft.world.MenuProvider provider,
+				@Nullable java.util.function.Consumer<net.minecraft.network.RegistryFriendlyByteBuf> extraDataWriter) {
+			if (provider == null) {
+				return java.util.OptionalInt.empty();
+			}
+			if (containerMenu != inventoryMenu) {
+				doCloseContainer();
+			}
+			int id = ++openedMenus;
+			net.minecraft.world.inventory.AbstractContainerMenu menu = provider.createMenu(id, getInventory(), this);
+			if (menu == null) {
+				return java.util.OptionalInt.empty();
+			}
+			if (extraDataWriter != null) {
+				net.minecraft.network.RegistryFriendlyByteBuf buf = new net.minecraft.network.RegistryFriendlyByteBuf(
+						io.netty.buffer.Unpooled.buffer(), registryAccess());
+				try {
+					extraDataWriter.accept(buf);
+					clientMenu = menu.getType().create(id, getInventory(), buf);
+				}
+				finally {
+					buf.release();
+				}
+			}
+			containerMenu = menu;
+			return java.util.OptionalInt.of(id);
 		}
 
 		@Override

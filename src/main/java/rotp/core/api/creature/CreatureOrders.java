@@ -21,7 +21,8 @@ import net.minecraft.world.entity.player.Player;
 /**
  * Orders for creatures (指令), on the server. A player orders a creature under the {@link CommanderProfile} that accepts
  * him and it; the order must be one the profile offers, fit the creature ({@link CreatureTraits}), take a fitting
- * parameter, and its cooldown and stamina must allow it. Every order has a time limit, counted in the creature's ticks.
+ * parameter, and its cooldown and stamina must allow it. An order lasts its time limit, counted in the creature's ticks,
+ * or with a limit of 0 ({@link OrderLimits#UNLIMITED}) until it is replaced, cancelled or otherwise ended.
  */
 public final class CreatureOrders {
 	public static final int MAX_CREATURES_PER_ORDER = 64;

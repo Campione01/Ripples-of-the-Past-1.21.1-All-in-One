@@ -30,6 +30,10 @@ public class ModContainers {
 	public static final DeferredHolder<MenuType<?>, MenuType<StandHandsContainerMenu>> STAND_HANDS = CONTAINERS.register("stand_hands",
 			key -> new MenuType<>(StandHandsContainerMenu.CLIENT_FACTORY, FeatureFlags.DEFAULT_FLAGS));
 
+	public static final DeferredHolder<MenuType<?>, MenuType<rotp.core.subsystems.creature.FollowerMenu>> FOLLOWER = CONTAINERS.register("follower",
+			key -> new MenuType<>((IContainerFactory<rotp.core.subsystems.creature.FollowerMenu>) rotp.core.subsystems.creature.FollowerMenu::new,
+					FeatureFlags.DEFAULT_FLAGS));
+
 	// OFFMENUS: the cartography table's explorer map mode
 	public static final DeferredHolder<MenuType<?>, MenuType<rotp.core.mechanics.explorer_map_creation.ExplorerMapMenu>> EXPLORER_MAP_TABLE =
 			CONTAINERS.register("explorer_map_table",

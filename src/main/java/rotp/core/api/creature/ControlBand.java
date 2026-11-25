@@ -8,6 +8,8 @@ package rotp.core.api.creature;
  */
 public enum ControlBand {
 	NATIVE,
+	/** A follower's standing settings (follow, fight, pick up): under every order and a Stand's fighting. */
+	ROUTINE,
 	/** A Stand's fighting: approach and face the target. */
 	STAND_COMBAT,
 	/** A creature order. */
@@ -22,6 +24,6 @@ public enum ControlBand {
 
 	/** Whether requests may name this band ({@link MobControl#request}). */
 	public boolean isRequestable() {
-		return this == STAND_COMBAT || this == ORDER || this == LEASE;
+		return this == ROUTINE || this == STAND_COMBAT || this == ORDER || this == LEASE;
 	}
 }

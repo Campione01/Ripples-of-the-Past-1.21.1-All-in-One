@@ -531,6 +531,9 @@ public class GETransformationEntity extends Entity implements IEntityWithComplex
         if (entity instanceof CocoJumboTurtleEntity turtle) {
             turtle.dropKey();
         }
+        if (entity instanceof net.minecraft.world.entity.Mob mob) {
+            rotp.core.api.creature.CreatureBackpacks.dropAll(mob);
+        }
     }
 
     private void beginTurningBack() {
