@@ -36,6 +36,7 @@ import rotp.core.powersystem.entityaction.EntityActionInputState;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.powersystem.standpower.slots.StandSlotHolder;
 import rotp.core.subsystems.entity_externalcontainer.PlayerExternalContainers;
 import rotp.core.subsystems.entity_grab.LivingComponentGrab;
 import rotp.core.subsystems.entity_possessionv2.LivingComponentPossession;
@@ -87,6 +88,7 @@ public final class EntityDataOrderGameTests {
 			new Data(LivingComponentAction.class, ModDataAttachmentTypes.LIVING_ACTION),
 			PLAYER_POWER,
 			STAND_POWER,
+			new Data(StandSlotHolder.class, ModDataAttachmentTypes.STAND_SLOTS),
 			new Data(EntityActionInputState.class, ModDataAttachmentTypes.ENTITY_ABILITY_INPUT),
 			new Data(JojoModLivingVariables.class, ModDataAttachmentTypes.LIVING_VARS),
 			new Data(GEStuckObjectsState.class, ModDataAttachmentTypes.GE_STUCK_OBJECTS_STATE),
@@ -223,7 +225,7 @@ public final class EntityDataOrderGameTests {
 			attachReversed(player, playerData);
 			List<Class<?>> tracking = types(playerData).stream().filter(SynchronizableEntityData.class::isAssignableFrom).toList();
 			List<Class<?>> toPlayer = types(playerData).stream().filter(SynchronizablePlayerData.class::isAssignableFrom).toList();
-			helper.assertTrue(tracking.size() == 13 && toPlayer.size() == 9 && tracking.get(0) == PlayerPower.class
+			helper.assertTrue(tracking.size() == 14 && toPlayer.size() == 9 && tracking.get(0) == PlayerPower.class
 					&& tracking.get(1) == StandPower.class && tracking.get(2) == PlayerClientBroadcastedSettings.class,
 					"The synced data is not the expected set: " + names(tracking) + " / " + names(toPlayer));
 			helper.assertTrue(visited(player, "entityDataSync").equals(tracking), "Data syncs to a tracking player as "

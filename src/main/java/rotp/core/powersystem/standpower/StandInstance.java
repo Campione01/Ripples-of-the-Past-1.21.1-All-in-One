@@ -107,6 +107,14 @@ public class StandInstance {
 		}
 		dirty = false;
 	}
+
+	/** Whether a part came or went since the last sync; marks it synced. */
+	@ApiStatus.Internal
+	public boolean clearDirty() {
+		boolean wasDirty = dirty;
+		dirty = false;
+		return wasDirty;
+	}
 	
 	
 	@ApiStatus.Internal

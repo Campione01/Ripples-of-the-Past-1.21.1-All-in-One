@@ -23,6 +23,7 @@ import rotp.core.api.leap.LeapSource;
 import rotp.core.api.stand.StandLeapUnlockProviders;
 import rotp.core.api.stand.StandAbilityFatigue;
 import rotp.core.api.stand.StandStaminaModifiers;
+import rotp.core.api.stand.StandSlots;
 import rotp.core.api.time.EntityTimeRates;
 import rotp.core.command.commands.JojoControlsCommand;
 import rotp.core.config.client.PlayerClientBroadcastedSettings;
@@ -41,6 +42,7 @@ import rotp.core.network.s2c.SkippedStandProgressionPacket;
 import rotp.core.network.s2c.StandFullClearPacket;
 import rotp.core.network.s2c.StandEntitySoundPacket;
 import rotp.core.network.s2c.TrPowerStandInstancePacket;
+import rotp.core.network.s2c.TrSetStandEntityPacket;
 import rotp.core.network.s2c.TrStandSkinPacket;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.PowerClass;
@@ -137,7 +139,7 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 			userStandEffects.tick();
 		}
 		if (hasPower()) {
-			standInstance.ifPresent(stand -> stand.syncIfDirty(user));
+			syncStandInstanceIfDirty();
 		}
 		if (!user.level().isClientSide()) {
 			tickWrongLevelStandEntity();
@@ -228,14 +230,14 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 		
 		LivingEntity user = getUser();
 		if (user != null) {
-			StandStats.updateStandStatAttributes(this, user);
+			applyStandStatsToUser();
 		}
-		
+
 		if (user != null && !user.level().isClientSide()) {
 			userStandEffects.onStandChanged(user);
 			if (user instanceof Mob mob) {
 				// every mob Stand user gets the same arbitration of its goals, whoever drives its Stand
-				MobControlTicks.onStandChanged(mob, newStand != null);
+				onMobStandChanged(mob, newStand != null);
 			}
 			GoldExperienceLifeformState.onCapsMayHaveChanged(user);
 			if (newStand != null && !userStandAwakeningState.hadStandBefore) {
@@ -249,8 +251,8 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 				// 1.16 onNewPowerGiven: no leftover leap cooldown, half stamina
 				applyNewStandDefaults();
 			}
-			PacketDistributor.sendToPlayersTrackingEntityAndSelf(user, new TrPowerStandInstancePacket(user.getId(), this.standInstance));
-			if (change == StandChange.ORDINARY && standChanged) {
+			syncStandInstance();
+			if (change == StandChange.ORDINARY && standChanged && getSlot() == 0) {
 				// a Stand gained, lost or changed is a node of an open fate ledger
 				FateRecorder.standChanged(user, this.standInstance);
 			}
@@ -707,7 +709,7 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 		}
 		if (this.staminaLerp.set(stamina, true)) {
 			if (!clientSide) {
-				PacketDistributor.sendToPlayersTrackingEntityAndSelf(user, new TrStaminaPacket(user.getId(), stamina));
+				sendStaminaToTracking(stamina);
 			}
 		}
 	}
@@ -757,7 +759,7 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 			float stamina = Mth.clamp(staminaLerp.get() + staminaRegen, 0, getMaxStamina());
 			// clients follow regeneration on their own, but most ticking payments are booked on the server only
 			if (staminaLerp.set(stamina, true) && paidTicking != 0 && !user.level().isClientSide()) {
-				PacketDistributor.sendToPlayersTrackingEntityAndSelf(user, new TrStaminaPacket(user.getId(), stamina));
+				sendStaminaToTracking(stamina);
 			}
 		}
 	}
@@ -1151,7 +1153,7 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 		StandTypePersistentData data = getCurTypeData();
 		StandType type = getPowerType();
 		if (data != null && type != null && data.setResolveLevel(this, level) && !user.level().isClientSide()) {
-			StandStats.updateStandStatAttributes(this, user);
+			applyStandStatsToUser();
 			type.onNewResolveLevel(this);
 			// Gold Experience's caps grow with its Resolve: its user's client learns which kinds unlocked
 			GoldExperienceLifeformState.onCapsMayHaveChanged(user);
@@ -1170,7 +1172,7 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 		if (data == null || type == null || user.level().isClientSide()) {
 			return;
 		}
-		StandStats.updateStandStatAttributes(this, user);
+		applyStandStatsToUser();
 		if (resolveLevelRose) {
 			type.onNewResolveLevel(this);
 			GoldExperienceLifeformState.onCapsMayHaveChanged(user);
@@ -1289,7 +1291,7 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 		if (standInstance.isPresent()) {
 			standInstance.get().setCustomSkin(skin);
 			if (!user.level().isClientSide()) {
-				PacketDistributor.sendToPlayersTrackingEntityAndSelf(user, new TrStandSkinPacket(user.getId(), getSelectedSkin()));
+				syncSkin();
 			}
 		}
 		if (summonedStand != null) {
@@ -1306,7 +1308,7 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 	@Override
 	public void afterConfigApply() {
 		super.afterConfigApply();
-		StandStats.updateStandStatAttributes(this, user);
+		applyStandStatsToUser();
 	}
 
 	@Override
@@ -1480,9 +1482,54 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 	 */
 	@Override
 	public void afterNbtRead() {
+		applyStandStatsToUser();
+	}
+
+	// What an extra Stand slot (SlotStandPower) does otherwise: the host's STAND_* attributes and the packets keyed by the
+	// host stay slot 0's.
+
+	/** 0 for the entity's ordinary Stand power, k for its extra slot k (StandSlots). */
+	public int getSlot() {
+		return 0;
+	}
+
+	/** One progression for all slots of a host: the map is slot 0's own. */
+	protected final void shareProgressionWith(StandPower base) {
+		if (powerData != base.powerData) {
+			powerData = base.powerData;
+		}
+	}
+
+	protected void applyStandStatsToUser() {
 		StandStats.updateStandStatAttributes(this, user);
 	}
-	
+
+	protected void syncStandInstance() {
+		PacketDistributor.sendToPlayersTrackingEntityAndSelf(user, new TrPowerStandInstancePacket(user.getId(), this.standInstance));
+	}
+
+	protected void syncStandInstanceIfDirty() {
+		standInstance.ifPresent(stand -> stand.syncIfDirty(user));
+	}
+
+	protected void sendStaminaToTracking(float stamina) {
+		PacketDistributor.sendToPlayersTrackingEntityAndSelf(user, new TrStaminaPacket(user.getId(), stamina));
+	}
+
+	protected void syncSkin() {
+		PacketDistributor.sendToPlayersTrackingEntityAndSelf(user, new TrStandSkinPacket(user.getId(), getSelectedSkin()));
+	}
+
+	/** Server: tells the user and the players tracking it which Stand entity (0 for none) this power has summoned. */
+	@ApiStatus.Internal
+	public void sendStandEntityLink(int standEntityId) {
+		PacketDistributor.sendToPlayersTrackingEntityAndSelf(user, new TrSetStandEntityPacket(user.getId(), standEntityId));
+	}
+
+	protected void onMobStandChanged(Mob mob, boolean hasStand) {
+		MobControlTicks.onStandChanged(mob, hasStand || StandSlots.holdsExtraStand(mob));
+	}
+
 	
 	@Nullable
 	public static StandPower get(LivingEntity entity) {

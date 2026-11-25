@@ -320,6 +320,7 @@ public class PacketsRegister {
 		registerPacket(registrar, PayloadRegistrar::playToClient, new ItemBreakVisualsPacket.Handler(JojoMod.resLoc("itemparticle")));
 		registerPacket(registrar, PayloadRegistrar::playToClient, new rotp.core.network.s2c.PhantomMomentPayload.Handler(JojoMod.resLoc("phantommoment")));
 		registerPacket(registrar, PayloadRegistrar::playToClient, new rotp.core.network.s2c.PhantomWithdrawPayload.Handler(JojoMod.resLoc("phantomwithdraw")));
+		registerPacket(registrar, PayloadRegistrar::playToClient, new rotp.core.network.s2c.TrStandSlotPacket.Handler(JojoMod.resLoc("standslot")));
 	}
 
 	
