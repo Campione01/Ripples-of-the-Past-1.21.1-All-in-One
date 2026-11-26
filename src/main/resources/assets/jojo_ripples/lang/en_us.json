@@ -262,6 +262,7 @@
   "jojo_ripples.config.screen.marked.none": "Default",
   "jojo_ripples.config.screen.marked.invalid": "(invalid)",
   "jojo_ripples.config.screen.marked.total": "%s in all",
+  "jojo_ripples.config.screen.marked.blocked": "This choice cannot be set on this item",
   "jojo_ripples.config.dimension.overworld": "Overworld",
   "jojo_ripples.config.dimension.the_nether": "The Nether",
   "jojo_ripples.config.dimension.the_end": "The End",

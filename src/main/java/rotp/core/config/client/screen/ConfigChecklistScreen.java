@@ -243,7 +243,8 @@ final class ConfigChecklistScreen extends PaperDialog {
 				super.onClose();
 			}
 			else {
-				failure = Component.translatable(TEXT + "status.invalid_value");
+				String reason = store.refusal(key);
+				failure = Component.translatable(reason != null ? reason : TEXT + "status.invalid_value");
 				rebuildWidgets();
 			}
 		}

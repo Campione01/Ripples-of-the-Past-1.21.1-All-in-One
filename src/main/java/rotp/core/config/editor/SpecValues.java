@@ -58,6 +58,9 @@ public final class SpecValues {
 			try {
 				parsed = parse(entry.getValue(), value);
 			}
+			catch (ConfigChoices.BlockedMark blocked) {
+				return ConfigEditResult.error(Status.INVALID_VALUE, key, blocked.reasonKey());
+			}
 			catch (IllegalArgumentException | ArithmeticException invalid) {
 				return ConfigEditResult.error(Status.INVALID_VALUE, key);
 			}
@@ -130,6 +133,8 @@ public final class SpecValues {
 			for (JsonElement item : array) items.add(parsePrimitive(item, element, null));
 			parsed = List.copyOf(items);
 			if (!ConfigChoices.allows(value, items)) throw new IllegalArgumentException("An item the server does not offer");
+			String blocked = ConfigChoices.blockedReason(value, items);
+			if (blocked != null) throw new ConfigChoices.BlockedMark(blocked);
 		}
 		else {
 			parsed = parsePrimitive(input, kind, defaultValue);

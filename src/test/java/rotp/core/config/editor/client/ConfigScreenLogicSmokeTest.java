@@ -65,6 +65,7 @@ public final class ConfigScreenLogicSmokeTest {
 		aChecklistFilterKnowsTheModWord();
 		aMarkedListHoldsOnePrefixPerItem();
 		aVerdictSaysWhichMarksAnItemTakes();
+		aRefusedPrefixSaysWhy();
 		aColorIsAnRgbNumberNamedSoAndReadsAsHex();
 		System.out.println("Config screen logic smoke test passed");
 	}
@@ -308,6 +309,23 @@ public final class ConfigScreenLogicSmokeTest {
 				"a refusal must show, and say why: " + notice);
 		check(RANGE.equals(notice.flashKey()), "the refusal must name the row it is about");
 		check(session.access() == Access.EDITABLE, "a refused value does not take away the right to edit");
+	}
+
+	private static void aRefusedPrefixSaysWhy() {
+		FakeServer server = new FakeServer();
+		ConfigEditSession session = opened(server, true);
+		session.set(RANGE, new JsonPrimitive(4));
+		server.answer(session, true, ConfigEditResult.error(Status.INVALID_VALUE, RANGE, "test.why_not"), List.of());
+		ConfigStore.Notice notice = session.takeNotice();
+		check(notice != null && "test.why_not".equals(notice.textKey()) && "test.why_not".equals(session.refusal(RANGE)),
+				"refusal: the server's reason is shown, not only the status: " + notice);
+		session.set(RANGE, new JsonPrimitive(4));
+		server.answer(session, true, ConfigEditResult.ok(List.of(change(RANGE, 12, 4))), List.of());
+		check(session.refusal(RANGE) == null, "refusal: a write taken since forgets the reason");
+		session.set(RANGE, new JsonPrimitive(-1));
+		server.answer(session, true, ConfigEditResult.error(Status.INVALID_VALUE, null), List.of());
+		check(session.refusal(RANGE) == null && session.takeNotice().textKey().endsWith("status.invalid_value"),
+				"refusal: one without a reason says the status");
 	}
 
 	private static void aForbiddenReplyTurnsThePageReadOnly() {

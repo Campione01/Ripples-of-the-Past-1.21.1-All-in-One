@@ -31,6 +31,14 @@ public interface ConfigStore {
 	/** A request is on its way or waiting its turn. */
 	boolean busy();
 
+	/**
+	 * The translation key the server gave for refusing the last write of this setting (a prefix its source blocks), null when
+	 * it gave none or the setting was written since.
+	 */
+	default @Nullable String refusal(String key) {
+		return null;
+	}
+
 	/** False when this store does not take the edit: nothing was sent or saved. */
 	boolean set(String key, JsonElement value);
 

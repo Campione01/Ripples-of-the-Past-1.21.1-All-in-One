@@ -125,6 +125,8 @@ public final class ConfigEditorPackets {
 			buf.writeBoolean(canEdit);
 			buf.writeEnum(result.status());
 			writeOptionalText(buf, result.key());
+			// a reason the wire cannot carry is left out: half a key names nothing
+			writeOptionalText(buf, result.reasonKey() != null && result.reasonKey().length() <= KEY_LIMIT ? result.reasonKey() : null);
 			writeCount(buf, result.changes().size(), ENTRY_LIMIT);
 			for (Change change : result.changes()) {
 				buf.writeUtf(change.key(), KEY_LIMIT);
@@ -143,6 +145,7 @@ public final class ConfigEditorPackets {
 			boolean canEdit = buf.readBoolean();
 			Status status = buf.readEnum(Status.class);
 			String key = readOptionalText(buf);
+			String reasonKey = readOptionalText(buf);
 			int changed = readCount(buf, ENTRY_LIMIT);
 			var changes = new ArrayList<Change>(changed);
 			for (int i = 0; i < changed; i++) {
@@ -152,7 +155,7 @@ public final class ConfigEditorPackets {
 			var entries = new ArrayList<ConfigEntry>(count);
 			for (int i = 0; i < count; i++) entries.add(readEntry(buf));
 			if (buf.isReadable()) throw new DecoderException("Trailing config reply bytes");
-			return new Reply(id, operation, canEdit, new ConfigEditResult(status, key, changes), entries);
+			return new Reply(id, operation, canEdit, new ConfigEditResult(status, key, changes, reasonKey), entries);
 		}
 	}
 
@@ -215,7 +218,7 @@ public final class ConfigEditorPackets {
 			case READ -> throw new IllegalStateException("Read already handled");
 		};
 		if (result.status() != Status.OK) {
-			refuse(request, context, player, true, result.status());
+			refuse(request, context, player, true, result.status(), result.reasonKey());
 			return;
 		}
 		if (request.operation() != Operation.PREVIEW_PRESET && !result.changes().isEmpty()) {
@@ -249,8 +252,13 @@ public final class ConfigEditorPackets {
 	}
 
 	private static void refuse(Request request, IPayloadContext context, ServerPlayer player, boolean canEdit, Status status) {
+		refuse(request, context, player, canEdit, status, null);
+	}
+
+	private static void refuse(Request request, IPayloadContext context, ServerPlayer player, boolean canEdit, Status status,
+			@Nullable String reasonKey) {
 		logRefusal(request, player, status);
-		context.reply(new Reply(request.id(), request.operation(), canEdit, ConfigEditResult.error(status, request.key()), List.of()));
+		context.reply(new Reply(request.id(), request.operation(), canEdit, ConfigEditResult.error(status, request.key(), reasonKey), List.of()));
 	}
 
 	private static void logRefusal(Request request, ServerPlayer player, Status status) {

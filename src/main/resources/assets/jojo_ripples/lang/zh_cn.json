@@ -263,6 +263,7 @@
   "jojo_ripples.config.screen.marked.none": "默认",
   "jojo_ripples.config.screen.marked.invalid": "（无效）",
   "jojo_ripples.config.screen.marked.total": "共 %s 种",
+  "jojo_ripples.config.screen.marked.blocked": "这个项目不能设成这个选项",
   "jojo_ripples.config.dimension.overworld": "主世界",
   "jojo_ripples.config.dimension.the_nether": "下界",
   "jojo_ripples.config.dimension.the_end": "末地",

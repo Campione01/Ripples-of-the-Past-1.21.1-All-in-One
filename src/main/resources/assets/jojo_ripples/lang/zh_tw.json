@@ -250,6 +250,7 @@
   "jojo_ripples.config.screen.marked.none": "預設",
   "jojo_ripples.config.screen.marked.invalid": "（無效）",
   "jojo_ripples.config.screen.marked.total": "共 %s 種",
+  "jojo_ripples.config.screen.marked.blocked": "這個項目不能設成這個選項",
   "jojo_ripples.config.dimension.overworld": "主世界",
   "jojo_ripples.config.dimension.the_nether": "地獄",
   "jojo_ripples.config.dimension.the_end": "終界",

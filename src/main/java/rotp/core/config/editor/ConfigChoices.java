@@ -3,6 +3,7 @@ package rotp.core.config.editor;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -332,6 +333,64 @@ public final class ConfigChoices {
 			}
 		}
 		return true;
+	}
+
+	/** The reason a refused prefix gives when its source names none. */
+	public static final String BLOCKED_REASON = JojoMod.MOD_ID + ".config.screen.marked.blocked";
+
+	/**
+	 * Why a write of a marked list's items sets a prefix its source's verdict blocks on that item ({@link Detail#usable}),
+	 * a translation key; null when it sets none. An item stored so already may stay, as the screen keeps it pressed: what
+	 * is refused is a prefix newly set. A client changed to send one anyway is refused here, not only on its screen.
+	 */
+	@Nullable
+	static String blockedReason(ModConfigSpec.ConfigValue<?> value, List<?> items) {
+		List<Mark> marks = marks(value);
+		List<Choice> offered = marks != null ? offered(value) : null;
+		if (offered == null) {
+			return null;
+		}
+		Map<String, Detail> details = new HashMap<>();
+		offered.forEach(choice -> {
+			if (choice.detail() != null) {
+				details.put(choice.id(), choice.detail());
+			}
+		});
+		Set<Object> stored = new HashSet<>();
+		try {
+			if (value.getRaw() instanceof List<?> now) {
+				stored.addAll(now);
+			}
+		}
+		catch (IllegalStateException notLoaded) {
+			// nothing is stored yet
+		}
+		for (Object item : items) {
+			if (!(item instanceof String text) || stored.contains(text)) {
+				continue;
+			}
+			Mark mark = markOf(text, marks);
+			Detail detail = mark != null ? details.get(text.substring(mark.prefix().length())) : null;
+			if (detail != null && !detail.usable(mark.prefix())) {
+				String reason = detail.reasonKey(mark.prefix());
+				return reason != null ? reason : BLOCKED_REASON;
+			}
+		}
+		return null;
+	}
+
+	/** A write refused for a prefix its source blocks, with the source's reason. */
+	static final class BlockedMark extends IllegalArgumentException {
+		private final String reasonKey;
+
+		BlockedMark(String reasonKey) {
+			super("A prefix the source blocks: " + reasonKey);
+			this.reasonKey = reasonKey;
+		}
+
+		String reasonKey() {
+			return reasonKey;
+		}
 	}
 
 	private static void addIds(Set<String> into, @Nullable Object list, @Nullable List<Mark> marks) {

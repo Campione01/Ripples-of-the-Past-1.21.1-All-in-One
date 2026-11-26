@@ -330,6 +330,20 @@ public final class ConfigChoicesGameTests {
 			helper.assertTrue(set(player, key, "+test:zzz") == Status.INVALID_VALUE, "an id the server does not offer is refused");
 			helper.assertTrue(set(player, key, "*test:a") == Status.INVALID_VALUE, "an unknown prefix is refused");
 			helper.assertTrue(exceptions.getRaw().equals(List.of("+test:a", "-test:b")), "and a refused write changes nothing: " + exceptions.getRaw());
+
+			// a changed client sends the prefix its screen draws only as an outline: the server refuses it, with the reason
+			var blocked = new StandConfigTestKit.Exchange(player);
+			ConfigEditorPackets.handleRequest(new Request(4, Operation.SET, key, ids("+test:a", "+test:b")), blocked.context);
+			var refusal = blocked.replies.getFirst().result();
+			helper.assertTrue(refusal.status() == Status.INVALID_VALUE && "test.why_not".equals(refusal.reasonKey())
+					&& exceptions.getRaw().equals(List.of("+test:a", "-test:b")),
+					"a prefix its source blocks is refused with its reason, and nothing is written: " + refusal + " stored " + exceptions.getRaw());
+			buf.clear();
+			Reply.CODEC.encode(buf, blocked.replies.getFirst());
+			helper.assertTrue("test.why_not".equals(Reply.CODEC.decode(buf).result().reasonKey()), "the reason arrives as sent");
+			// one stored so before the verdict changed stays, as the screen keeps it pressed
+			exceptions.set(List.of("+test:b"));
+			helper.assertTrue(set(player, key, "+test:b", "-test:a") == Status.OK, "a blocked prefix already stored may stay: " + lastResult);
 		}
 		finally {
 			buf.release();
