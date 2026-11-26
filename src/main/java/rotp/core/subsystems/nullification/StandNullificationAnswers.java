@@ -9,6 +9,7 @@ import org.jetbrains.annotations.ApiStatus;
 
 import rotp.core.api.stand.StandNullificationEvent;
 import rotp.core.api.stand.StandSlots;
+import rotp.core.api.timestop.TimeStopBehaviorPolicies;
 import rotp.core.core.JojoMod;
 import rotp.core.customobjects.entity_projectile.DamagingEntity;
 import rotp.core.entityattachment.ComponentUtil;
@@ -60,7 +61,7 @@ public final class StandNullificationAnswers {
 
 	private StandNullificationAnswers() {}
 
-	/** Every stop of another user whose chunks meet the range ends, without its early-end refund (owner Q5). */
+	/** Interrupts eligible stops of other users whose chunks meet the range, without the early-end refund (owner Q5). */
 	public static int endTimeStops(StandNullificationEvent event) {
 		ServerLevel level = event.getLevel();
 		var type = ModDataAttachmentTypes.TIME_STOP.get();
@@ -68,7 +69,12 @@ public final class StandNullificationAnswers {
 			return 0;
 		}
 		int casterId = event.getCaster().getId();
-		return level.getData(type).interruptWithoutRefund(event.getRegion(), instance -> instance.userId() == casterId);
+		return level.getData(type).interruptWithoutRefund(event.getRegion(),
+				instance -> instance.userId() == casterId || resistsStandNullification(instance));
+	}
+
+	private static boolean resistsStandNullification(TimeStopState.Instance instance) {
+		return TimeStopBehaviorPolicies.resistsStandNullification(instance.standTypeId().orElse(null));
 	}
 
 	/** The generic answers, in this order: each one may let go of what a later one would find. */
@@ -265,13 +271,20 @@ public final class StandNullificationAnswers {
 
 	// owner decision 3: the players' every effect but the caster's; decision 1: the hostile creatures' buffs
 	static void clearStatusEffects(StandNullificationEvent event) {
+		TimeStopState timeStops = ComponentUtil.getExistingDataOrNull(event.getLevel(), ModDataAttachmentTypes.TIME_STOP);
 		for (LivingEntity living : event.getLevel().getEntitiesOfClass(LivingEntity.class, event.getRegion(),
 				entity -> entity.isAlive() && !event.isCaster(entity))) {
-			if (living instanceof Player) {
-				removeEffects(living, effect -> true);
-			}
-			else if (living instanceof Enemy && !event.isCastersOwn(living)) {
-				removeEffects(living, effect -> effect.value().getCategory() == MobEffectCategory.BENEFICIAL);
+			boolean clearAll = living instanceof Player;
+			if (clearAll || (living instanceof Enemy && !event.isCastersOwn(living))) {
+				removeEffects(living, effect -> {
+					if (!clearAll && effect.value().getCategory() != MobEffectCategory.BENEFICIAL) {
+						return false;
+					}
+					// The movement effect belongs to the owner of the protected stop.
+					return !effect.is(ModStatusEffects.TIME_STOP) || timeStops == null
+							|| timeStops.getInstances().stream().noneMatch(instance -> instance.userId() == living.getId()
+									&& resistsStandNullification(instance));
+				});
 			}
 		}
 	}

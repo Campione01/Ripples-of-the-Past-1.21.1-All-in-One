@@ -102,10 +102,15 @@ public final class StandUniqueness {
 	/** Another player whose Stand of this family keeps it from others; null when there is none. */
 	@Nullable
 	public static UUID otherHolder(MinecraftServer server, ResourceLocation standId, @Nullable UUID except) {
+		return otherHolder(server, standId, except, false);
+	}
+
+	@Nullable
+	private static UUID otherHolder(MinecraftServer server, ResourceLocation standId, @Nullable UUID except, boolean exact) {
 		if (StandFamilies.isExempt(standId)) {
 			return null;
 		}
-		ResourceLocation identity = StandFamilies.identityOf(standId);
+		ResourceLocation identity = exact ? standId : StandFamilies.identityOf(standId);
 		Snapshot snapshot = PlayerStandRegistry.get(server).snapshot();
 		boolean reservations = config().reservationsCountAsHeld.get();
 		long now = System.currentTimeMillis();
@@ -114,7 +119,7 @@ public final class StandUniqueness {
 				continue;
 			}
 			if (entry.getValue().heldIds(reservations).anyMatch(id -> !StandFamilies.isExempt(id)
-					&& StandFamilies.identityOf(id).equals(identity))) {
+					&& identity.equals(exact ? id : StandFamilies.identityOf(id)))) {
 				return entry.getKey();
 			}
 		}
@@ -145,14 +150,19 @@ public final class StandUniqueness {
 	/** Rule 2: the player who keeps this Stand from him, or null when he may get it. */
 	@Nullable
 	public static UUID blockingHolder(ServerPlayer player, ResourceLocation standId) {
+		return blockingHolder(player, standId, false);
+	}
+
+	@Nullable
+	private static UUID blockingHolder(ServerPlayer player, ResourceLocation standId, boolean exact) {
 		if (!config().uniquePlayerStands.get() || OVERRIDES.get()[0] > 0 || StandFamilies.isExempt(standId) || !isCounted(player)) {
 			return null;
 		}
 		MinecraftServer server = player.getServer();
-		if (!isMultiplayer(server) || holdsFamily(server, player.getUUID(), standId)) {
+		if (!isMultiplayer(server) || (!exact && holdsFamily(server, player.getUUID(), standId))) {
 			return null;
 		}
-		return otherHolder(server, standId, player.getUUID());
+		return otherHolder(server, standId, player.getUUID(), exact);
 	}
 
 	public static boolean canPlayerGain(ServerPlayer player, ResourceLocation standId) {
@@ -160,7 +170,15 @@ public final class StandUniqueness {
 	}
 
 	public static Optional<Component> refusal(ServerPlayer player, ResourceLocation standId) {
-		UUID holder = blockingHolder(player, standId);
+		return refusal(player, standId, false);
+	}
+
+	public static Optional<Component> exactStandRefusal(ServerPlayer player, ResourceLocation standId) {
+		return refusal(player, standId, true);
+	}
+
+	private static Optional<Component> refusal(ServerPlayer player, ResourceLocation standId, boolean exact) {
+		UUID holder = blockingHolder(player, standId, exact);
 		return holder == null ? Optional.empty()
 				: Optional.of(heldMessage(player.getServer(), standId, holder, revealsHolderTo(player)));
 	}

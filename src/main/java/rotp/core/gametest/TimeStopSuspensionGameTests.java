@@ -33,6 +33,8 @@ import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.EventPriority;
@@ -430,6 +432,57 @@ public final class TimeStopSuspensionGameTests {
 					"A stale Swift reached PreStart after hostile settlement");
 			helper.assertTrue(vetoed.power.getStamina() == vetoedStamina && nullified.power.getStamina() == nullifiedStamina,
 					"A hostile answer refunded part of the original charge");
+			helper.succeed();
+		});
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 100, batch = GameTestBatches.TIME_STOP)
+	public static void protectedTimeStopSurvivesOrdinaryStandNullification(GameTestHelper helper) {
+		Scene protectedStop = new Scene(helper);
+		Scene ordinaryStop = new Scene(helper, 46, "the_world", TRAINED);
+		ordinaryStop.footprint = protectedStop.footprint;
+		var caster = helper.spawn(EntityType.PIG, new Vec3(2.5D, 2.0D, 1.5D));
+		var source = JojoMod.resLoc("time_stop_policy_nullification_gametest");
+		int opening = Math.max(protectedStop.fullCharge().openerTicksRemaining(), ordinaryStop.fullCharge().openerTicksRemaining());
+		protectedStop.after(opening + 2, () -> {
+			Runnable restore = TimeStopBehaviorPolicies.overrideForGameTest(protectedStop.type.getId(), new TimeStopBehaviorPolicy() {
+				@Override
+				public boolean resistsStandNullification() {
+					return true;
+				}
+			});
+			try {
+				var active = protectedStop.requireInstance();
+				var movement = protectedStop.user.getEffect(ModStatusEffects.TIME_STOP);
+				helper.assertTrue(active.isActive() && ordinaryStop.requireInstance().isActive() && movement != null
+						&& ordinaryStop.user.hasEffect(ModStatusEffects.TIME_STOP), "Both stops must be active with their movement effect");
+				protectedStop.user.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SPEED, 100));
+				StandNullificationEvent.post(caster, protectedStop.user.position(), 2.0D, source);
+				helper.assertTrue(protectedStop.user.getEffect(ModStatusEffects.TIME_STOP) == movement
+						&& !protectedStop.user.hasEffect(MobEffects.MOVEMENT_SPEED)
+						&& !ordinaryStop.user.hasEffect(ModStatusEffects.TIME_STOP),
+						"The status clear must preserve only the protected owner's time-stop movement effect");
+
+				ordinaryStop.suspend(ordinaryStop.requireSnapshot());
+				Snapshot ordinaryHold = ordinaryStop.requireSnapshot();
+				helper.assertTrue(ordinaryHold.phase() == Phase.SUSPENDED, "The ordinary stop must be suspended before nullification");
+				Vec3 centre = new Vec3(active.centerPos().getMiddleBlockX() + 0.5D, protectedStop.user.getY(),
+						active.centerPos().getMiddleBlockZ() + 0.5D);
+				StandNullificationEvent.post(caster, centre, 8.0D, source);
+				ordinaryStop.assertCleared(ordinaryHold);
+				helper.assertTrue(protectedStop.instance() == active, "Nullification interrupted the protected active stop");
+
+				protectedStop.suspend(protectedStop.requireSnapshot());
+				Snapshot protectedHold = protectedStop.requireSnapshot();
+				helper.assertTrue(protectedHold.phase() == Phase.SUSPENDED, "The protected stop must be suspended before nullification");
+				StandNullificationEvent.post(caster, centre, 8.0D, source);
+				helper.assertTrue(protectedHold.equals(protectedStop.snapshot()), "Nullification changed the protected suspended stop");
+				protectedStop.swift(protectedHold);
+				helper.assertTrue(protectedStop.requireSnapshot().phase() == Phase.ACTIVE, "Swift could not resume after nullification");
+			}
+			finally {
+				restore.run();
+			}
 			helper.succeed();
 		});
 	}

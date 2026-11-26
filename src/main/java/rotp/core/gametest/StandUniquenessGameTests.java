@@ -391,8 +391,13 @@ public final class StandUniquenessGameTests {
 							&& StandUniqueness.duplicates(f.server).get(StandFamilies.identityOf(x.getId())).size() == 2,
 					"Both duplicate holders keep the Stand and the registry lists them");
 			helper.assertTrue(f.run(b, 2, "stand_registry duplicates") == 1, "The duplicates command must list one family");
+			helper.assertTrue(StandUniquenessApi.exactStandRefusal(b, y.getId()).isEmpty(),
+					"Another holder of the base form must not block an unheld exact destination");
 			helper.assertTrue(StandPowerTransitions.replace(power(b), x.getId(), new StandInstance(y), f.context(b)).applied(),
 					"A grandfathered duplicate must still evolve within its family");
+			helper.assertTrue(StandUniquenessApi.refusal(a, y.getId()).isEmpty()
+							&& StandUniquenessApi.exactStandRefusal(a, y.getId()).isPresent(),
+					"The exact destination check must find the holder without removing the family's normal exemption");
 
 			power(a).setStand(z);
 			helper.assertTrue(power(a).getPowerType() == z, "A could not change to a free Stand");
@@ -405,6 +410,8 @@ public final class StandUniquenessGameTests {
 					"... nor by command");
 
 			power(b).setStand(null);
+			helper.assertTrue(StandUniquenessApi.exactStandRefusal(a, y.getId()).isEmpty(),
+					"Normal loss must release the exact destination");
 			power(a).setStand(x);
 			helper.assertTrue(power(a).getPowerType() == x, "Once B let it go A must get it");
 		}
