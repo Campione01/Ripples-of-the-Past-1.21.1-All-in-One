@@ -453,6 +453,11 @@ public class EventHandler {
 		EntityActionAbility.onUserBlastInWindup(event);
 	}
 
+	@SubscribeEvent
+	public static void breakChargesOnStun(MobEffectEvent.Added event) {
+		EntityActionAbility.onStunnedInWindup(event);
+	}
+
 	@SubscribeEvent(priority = EventPriority.HIGHEST)
 	public static void reduceDamageToFrozenTimeStopTargets(LivingDamageEvent.Pre event) {
 		LivingEntity target = event.getEntity();

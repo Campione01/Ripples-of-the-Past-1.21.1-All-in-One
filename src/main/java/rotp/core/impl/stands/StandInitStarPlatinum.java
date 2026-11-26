@@ -111,7 +111,6 @@ public class StandInitStarPlatinum {
 					ability.resolveLevelToUnlock(2);
 				})
 				.addAbility("time_stop", ModStandAbilities.TIME_STOP, ability -> {
-					ability.setIgnoresPerformerStun();
 					ability.setWindupBreak(TimeStopAbility.STRONG_PUSH_WINDUP_BREAK);
 				})
 				.addAbility("time_stop_blink", ModStandAbilities.TIME_STOP_BLINK)

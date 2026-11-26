@@ -49,7 +49,8 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 /**
  * The owner, 2026-11-26: what breaks a time stop's charge. The World's breaks on one hit of a tenth of its user's max
  * health or on a push his knockback resistance does not cancel; Star Platinum's only on a push of at least
- * timeStopWindupPush; neither on being hit as such or on a stun. Inside the wind-up (the minimum release) a break leaves
+ * timeStopWindupPush; neither on being hit as such. A stun of the user or of his Stand breaks both ("眩暈都會打斷").
+ * Inside the wind-up (the minimum release) a break leaves
  * nothing; after it the stop starts as if let go; between a double press's two presses it leaves the second press no
  * emergency stop. Every stop start is cancelled and counted here, so no test cell is ever frozen.
  */
@@ -126,12 +127,65 @@ public final class TimeStopWindupBreakGameTests {
 	}
 
 	@GameTest(template = "empty", timeoutTicks = 40, batch = GameTestBatches.TIME_STOP)
-	public static void aStunLeavesTheWorldsCharge(GameTestHelper helper) {
-		try (Charger c = new Charger(helper, "the_world", "TwStun")) {
+	public static void aStunInTheWorldsWindupLeavesNothing(GameTestHelper helper) {
+		try (Charger c = new Charger(helper, "the_world", "TheWorldsStunEarly")) {
 			c.chargeInto(2);
-			c.stun();
-			c.releaseAfterWindup();
-			helper.assertTrue(c.starts == 1, "A stun kept The World's charge from stopping time");
+			c.stunUser();
+			c.assertBroken("a stun in the wind-up");
+			c.release();
+			helper.assertTrue(c.starts == 0, "The World's charge stunned in its wind-up still stopped time at the release");
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 40, batch = GameTestBatches.TIME_STOP)
+	public static void aStunAfterTheWorldsWindupStopsTimeAtOnce(GameTestHelper helper) {
+		try (Charger c = new Charger(helper, "the_world", "TheWorldsStunLate")) {
+			c.chargePastWindup();
+			c.stunUser();
+			helper.assertTrue(c.starts == 1 && c.charge() == null,
+					"A stun past The World's wind-up did not stop time at once: starts " + c.starts + ", charge " + c.charge());
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 40, batch = GameTestBatches.TIME_STOP)
+	public static void aStunnedTheWorldsUserCannotBeginItsCharge(GameTestHelper helper) {
+		try (Charger c = new Charger(helper, "the_world", "TheWorldsStunnedPress")) {
+			c.stunUser();
+			helper.assertTrue(!c.tryPress() && c.charge() == null, "A stunned user began The World's charge: " + c.charge());
+			c.release();
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 40, batch = GameTestBatches.TIME_STOP)
+	public static void aStunBetweenTheTwoPressesLeavesTheWorldsNoEmergencyStop(GameTestHelper helper) {
+		try (Charger c = new Charger(helper, "the_world", "TheWorldsStunDouble")) {
+			c.press();
+			c.release();
+			c.stunUser();
+			// worn off before the second press, which is let through and finds no first press left
+			c.cureStun();
+			c.press();
+			helper.assertTrue(c.starts == 0, "The World's second press stopped time after a stun between the two presses");
+			c.release();
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 40, batch = GameTestBatches.TIME_STOP)
+	public static void aStunOfTheStandAloneBreaksTheWorldsChargeAsTheUsersDoes(GameTestHelper helper) {
+		try (Charger c = new Charger(helper, "the_world", "TheWorldsStunStand")) {
+			c.chargeInto(2);
+			c.stunStand();
+			c.assertBroken("a stun of the Stand alone in the wind-up");
+		}
+		try (Charger c = new Charger(helper, "the_world", "TheWorldsStunStandLate")) {
+			c.chargePastWindup();
+			c.stunStand();
+			helper.assertTrue(c.starts == 1 && c.charge() == null, "A stun of the Stand alone past The World's wind-up did not"
+					+ " stop time at once: starts " + c.starts + ", charge " + c.charge());
 		}
 		helper.succeed();
 	}
@@ -264,12 +318,49 @@ public final class TimeStopWindupBreakGameTests {
 	}
 
 	@GameTest(template = "empty", timeoutTicks = 40, batch = GameTestBatches.TIME_STOP)
-	public static void aStunLeavesStarPlatinumsCharge(GameTestHelper helper) {
-		try (Charger c = new Charger(helper, "star_platinum", "SpStun")) {
+	public static void aStunInStarPlatinumsWindupLeavesNothing(GameTestHelper helper) {
+		try (Charger c = new Charger(helper, "star_platinum", "StarPlatinumsStunEarly")) {
 			c.chargeInto(2);
-			c.stun();
-			c.releaseAfterWindup();
-			helper.assertTrue(c.starts == 1, "A stun kept Star Platinum's charge from stopping time");
+			c.stunUser();
+			c.assertBroken("a stun in the wind-up");
+			c.release();
+			helper.assertTrue(c.starts == 0, "Star Platinum's charge stunned in its wind-up still stopped time at the release");
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 40, batch = GameTestBatches.TIME_STOP)
+	public static void aStunAfterStarPlatinumsWindupStopsTimeAtOnce(GameTestHelper helper) {
+		try (Charger c = new Charger(helper, "star_platinum", "StarPlatinumsStunLate")) {
+			c.chargePastWindup();
+			c.stunUser();
+			helper.assertTrue(c.starts == 1 && c.charge() == null,
+					"A stun past Star Platinum's wind-up did not stop time at once: starts " + c.starts + ", charge " + c.charge());
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 40, batch = GameTestBatches.TIME_STOP)
+	public static void aStunnedStarPlatinumsUserCannotBeginItsCharge(GameTestHelper helper) {
+		try (Charger c = new Charger(helper, "star_platinum", "StarPlatinumsStunnedPress")) {
+			c.stunUser();
+			helper.assertTrue(!c.tryPress() && c.charge() == null, "A stunned user began Star Platinum's charge: " + c.charge());
+			c.release();
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 40, batch = GameTestBatches.TIME_STOP)
+	public static void aStunBetweenTheTwoPressesLeavesStarPlatinumsNoEmergencyStop(GameTestHelper helper) {
+		try (Charger c = new Charger(helper, "star_platinum", "StarPlatinumsStunDouble")) {
+			c.press();
+			c.release();
+			c.stunUser();
+			// worn off before the second press, which is let through and finds no first press left
+			c.cureStun();
+			c.press();
+			helper.assertTrue(c.starts == 0, "Star Platinum's second press stopped time after a stun between the two presses");
+			c.release();
 		}
 		helper.succeed();
 	}
@@ -362,6 +453,10 @@ public final class TimeStopWindupBreakGameTests {
 		}
 
 		void press() {
+			helper.assertTrue(tryPress(), "setup: the time stop press was refused");
+		}
+
+		boolean tryPress() {
 			power.setStamina(power.getMaxStamina());
 			BufferingState state = BufferingState.clickCanBuffer();
 			Ability base = power.getAbility("time_stop");
@@ -369,7 +464,7 @@ public final class TimeStopWindupBreakGameTests {
 			if (container != null && AbilityInput.withConditionCheck(container, user, InputMethod.HOLD)) {
 				AbilityInput.keyPress(KEY, container.ability, user, null, InputMethod.HOLD, 0, state, base.getAbilityId());
 			}
-			helper.assertTrue(state.isActionSuccess, "setup: the time stop press was refused");
+			return state.isActionSuccess;
 		}
 
 		void release() {
@@ -457,16 +552,30 @@ public final class TimeStopWindupBreakGameTests {
 		}
 
 		// the push an explosion beside the user hands to its listeners (Explosion.explode), as long as this, posted as the
-		// game posts it; what vanilla makes of a blast's distance and cover is vanilla's
+		// game posts it; what vanilla makes of a blast's distance and cover is vanilla's. A real blast would not move this
+		// user: vanilla pushes a player on his own client (the vector rides in the explode packet), and a mock player has
+		// no client, so posting the event is how a test reaches the rule.
 		void blast(double push) {
 			Explosion explosion = new Explosion(helper.getLevel(), null, user.getX() + 1.0D, user.getY(), user.getZ(), 1.0F,
 					false, Explosion.BlockInteraction.KEEP);
 			NeoForge.EVENT_BUS.post(new ExplosionKnockbackEvent(helper.getLevel(), explosion, user, new Vec3(-push, 0.0D, 0.0D)));
 		}
 
-		void stun() {
+		// the user's stun passes on to his summoned Stand at once (ModStatusEffects.SHARED_EFFECTS_FROM_USER)
+		void stunUser() {
 			user.addEffect(new MobEffectInstance(ModStatusEffects.STUN, 40));
+			helper.assertTrue(ModStatusEffects.isStunned(user) && ModStatusEffects.isStunned(stand), "setup: the stun did not take");
+		}
+
+		void stunStand() {
 			stand.addEffect(new MobEffectInstance(ModStatusEffects.STUN, 40));
+			helper.assertTrue(!ModStatusEffects.isStunned(user) && ModStatusEffects.isStunned(stand),
+					"setup: the Stand's stun did not take, or took the user too");
+		}
+
+		void cureStun() {
+			user.removeEffect(ModStatusEffects.STUN);
+			stand.removeEffect(ModStatusEffects.STUN);
 		}
 
 		void assertBroken(String what) {

@@ -233,8 +233,8 @@ public final class TimeStopPerformPose116GameTests {
 	 * minimum, while an add-on cancels the start (TimeStopLifecycleEvent.PreStart), or with the Stand's body lost in that
 	 * tick (the release's recheck), the server starts no stop: the Stand that client draws shows no pose, and an event
 	 * after the wait (40 ticks) does not take that copy either. Let go at the minimum otherwise, the shorter stop starts
-	 * and that client's Stand takes the pose of its copy from 0 ticks as the event arrives, not before. (The core time
-	 * stops ignore their Stand's stun, as 1.16's did, so a stun refuses nothing.)
+	 * and that client's Stand takes the pose of its copy from 0 ticks as the event arrives, not before. (A stun breaks a
+	 * time stop's charge before any release, TimeStopWindupBreakGameTests, so it is not one of these refusals.)
 	 */
 	@GameTest(template = "empty", timeoutTicks = 100, batch = GameTestBatches.TIME_STOP)
 	public static void theUsersOwnClientTakesAnEarlyReleasesPoseOnlyFromTheServer(GameTestHelper helper) {

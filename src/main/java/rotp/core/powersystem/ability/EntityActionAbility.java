@@ -38,6 +38,7 @@ import rotp.core.powersystem.standpower.entity.StandEntity;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.util.Mth;
 import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -46,6 +47,7 @@ import net.minecraft.world.level.Level;
 import net.neoforged.neoforge.common.damagesource.DamageContainer;
 import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
 import net.neoforged.neoforge.event.entity.living.LivingKnockBackEvent;
+import net.neoforged.neoforge.event.entity.living.MobEffectEvent;
 import net.neoforged.neoforge.event.level.ExplosionKnockbackEvent;
 
 public class EntityActionAbility extends Ability implements EntityActionType {
@@ -329,7 +331,7 @@ public class EntityActionAbility extends Ability implements EntityActionType {
 
 	protected WindupBreak windupBreak = WindupBreak.NONE;
 
-	/** What breaks this ability's held charge: a heavy hit or a push of its user (the owner, 2026-11-26). */
+	/** What breaks this ability's held charge: a heavy hit, a push or a stun of its user (the owner, 2026-11-26). */
 	public EntityActionAbility setWindupBreak(WindupBreak windupBreak) {
 		this.windupBreak = windupBreak;
 		return this;
@@ -791,6 +793,25 @@ public class EntityActionAbility extends Ability implements EntityActionType {
 		}
 		double push = event.getKnockbackVelocity().length();
 		breakHeldCharges(user, rule -> rule.breaksOnPush(push));
+	}
+
+	/**
+	 * A stun of the user, or of his summoned Stand, as it is put on (the owner, 2026-11-26: any stun breaks the charge):
+	 * before it takes hold, so a charge past its wind-up still fires as if let go rather than failing the stunned
+	 * recheck of its hold.
+	 */
+	@ApiStatus.Internal
+	public static void onStunnedInWindup(MobEffectEvent.Added event) {
+		LivingEntity stunned = event.getEntity();
+		MobEffectInstance effect = event.getEffectInstance();
+		if (stunned.level().isClientSide() || effect == null
+				|| !effect.is(ModStatusEffects.STUN) && !effect.is(ModStatusEffects.HAMON_SHOCK)) {
+			return;
+		}
+		LivingEntity user = stunned instanceof StandEntity stand ? stand.getUser() : stunned;
+		if (user != null) {
+			breakHeldCharges(user, WindupBreak::breaksOnStun);
+		}
 	}
 
 	private static double pushBeyondTheHit(LivingKnockBackEvent event) {

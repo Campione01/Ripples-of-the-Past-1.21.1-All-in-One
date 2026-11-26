@@ -299,13 +299,16 @@ public class TimeStopAbility extends StandEntityAbility implements TrainableAbil
 	}
 
 	/**
-	 * The owner, 2026-11-26: The World's charge breaks on one hit of a tenth of its user's max health or on any push his
-	 * knockback resistance leaves, never on being hit as such; a stun never breaks it.
+	 * The owner, 2026-11-26: The World's charge breaks on one hit of a tenth of its user's max health, on any push his
+	 * knockback resistance leaves or on a stun, never on being hit as such.
 	 */
-	public static final WindupBreak THE_WORLD_WINDUP_BREAK = new WindupBreak(0.1F, () -> 0.0D);
-	/** The owner, 2026-11-26: Star Platinum's charge, and King Crimson's Time Erase, break only on a strong push. */
+	public static final WindupBreak THE_WORLD_WINDUP_BREAK = new WindupBreak(0.1F, () -> 0.0D, true);
+	/**
+	 * The owner, 2026-11-26: Star Platinum's charge, and King Crimson's Time Erase, break only on a strong push or on a
+	 * stun.
+	 */
 	public static final WindupBreak STRONG_PUSH_WINDUP_BREAK = new WindupBreak(0.0F,
-			() -> JojoModConfig.getCommonConfigInstance(false).timeStopWindupPush.get());
+			() -> JojoModConfig.getCommonConfigInstance(false).timeStopWindupPush.get(), true);
 
 	// a break inside the minimum release leaves nothing; from it on, the stop starts as if let go
 	@Override

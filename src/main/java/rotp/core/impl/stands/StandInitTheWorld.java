@@ -80,9 +80,8 @@ public class StandInitTheWorld {
 				.addAbility("ts_punch", ModStandAbilities.TW_TS_PUNCH)
 				.addAbility("guard", ModStandAbilities.GUARD)
 				.addAbility("time_stop", ModStandAbilities.TIME_STOP, ability -> {
-					ability.setIgnoresPerformerStun();
-					// 1.16 TheWorldTimeStop dropped the charge at any hit; the owner (2026-11-26) keeps it through being
-					// hit and breaks it only at a heavy hit or a push.
+					// 1.16 TheWorldTimeStop dropped the charge at any hit and ignored a stun; the owner (2026-11-26) keeps
+					// it through being hit and breaks it at a heavy hit, a push or a stun.
 					ability.setWindupBreak(TimeStopAbility.THE_WORLD_WINDUP_BREAK);
 				})
 				.addAbility("time_stop_blink", ModStandAbilities.TIME_STOP_BLINK, ability -> {
