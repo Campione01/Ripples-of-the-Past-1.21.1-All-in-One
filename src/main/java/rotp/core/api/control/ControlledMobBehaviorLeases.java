@@ -392,7 +392,9 @@ public final class ControlledMobBehaviorLeases {
 				invalid.add(state);
 			}
 		}
-		invalid.forEach(ControlledMobBehaviorLeases::removeState);
+		// Target changes during cleanup can reenter lease pruning.
+		invalid.forEach(ControlledMobBehaviorLeases::detachState);
+		invalid.forEach(SubjectState::removeAggressiveBehavior);
 	}
 
 	private static void removeRecord(LeaseRecord record) {
@@ -405,23 +407,32 @@ public final class ControlledMobBehaviorLeases {
 			return;
 		}
 		state.leases.remove(record.key);
-		state.applyEffectiveMode();
 		if (state.leases.isEmpty()) {
-			SUBJECTS.remove(state.key, state);
+			removeState(state);
+		}
+		else {
+			state.applyEffectiveMode();
 		}
 	}
 
 	private static void removeState(SubjectState state) {
-		state.access.removeAggressiveGoals();
-		state.clearCoreTarget();
-		for (LeaseRecord record : List.copyOf(state.leases.values())) {
+		if (detachState(state)) {
+			state.removeAggressiveBehavior();
+		}
+	}
+
+	private static boolean detachState(SubjectState state) {
+		if (!SUBJECTS.remove(state.key, state)) {
+			return false;
+		}
+		for (LeaseRecord record : state.leases.values()) {
 			if (LEASES.remove(record.key, record)) {
 				record.lease.active = false;
 			}
 		}
 		state.leases.clear();
 		state.effectiveMode = null;
-		SUBJECTS.remove(state.key, state);
+		return true;
 	}
 
 	private static synchronized void beginInternalTargetChange(Mob mob) {
@@ -461,22 +472,9 @@ public final class ControlledMobBehaviorLeases {
 	private static synchronized void clearCoreTarget(
 			Mob mob, @Nullable LivingEntity expected) {
 		SubjectState state = stateFor(mob);
-		if (state == null) {
-			return;
+		if (state != null) {
+			state.clearCoreTarget(mob, expected);
 		}
-		LivingEntity claimed = state.coreTarget.get();
-		if (claimed != null
-				&& claimed == expected
-				&& mob.getTarget() == claimed) {
-			beginInternalTargetChange(mob);
-			try {
-				mob.setTarget(null);
-			}
-			finally {
-				endInternalTargetChange(mob);
-			}
-		}
-		state.claimCoreTarget(null);
 	}
 
 	interface SubjectAccess {
@@ -511,8 +509,7 @@ public final class ControlledMobBehaviorLeases {
 			if (effectiveMode == MobBehaviorMode.AGGRESSIVE_NEAREST_8
 					&& next
 							!= MobBehaviorMode.AGGRESSIVE_NEAREST_8) {
-				access.removeAggressiveGoals();
-				clearCoreTarget();
+				removeAggressiveBehavior();
 			}
 			effectiveMode = next;
 			if (next == MobBehaviorMode.PEACEFUL) {
@@ -553,16 +550,36 @@ public final class ControlledMobBehaviorLeases {
 			coreTarget = new WeakReference<>(target);
 		}
 
+		private void removeAggressiveBehavior() {
+			access.removeAggressiveGoals();
+			clearCoreTarget();
+		}
+
 		private void clearCoreTarget() {
 			if (access instanceof MobSubjectAccess mobAccess) {
 				Mob mob = mobAccess.mob.get();
 				if (mob != null) {
-					ControlledMobBehaviorLeases.clearCoreTarget(
-							mob, coreTarget.get());
+					clearCoreTarget(mob, coreTarget.get());
+					return;
 				}
 			}
-			else {
-				claimCoreTarget(null);
+			claimCoreTarget(null);
+		}
+
+		private void clearCoreTarget(
+				Mob mob, @Nullable LivingEntity expected) {
+			LivingEntity claimed = coreTarget.get();
+			claimCoreTarget(null);
+			if (claimed != null
+					&& claimed == expected
+					&& mob.getTarget() == claimed) {
+				beginInternalTargetChange(mob);
+				try {
+					mob.setTarget(null);
+				}
+				finally {
+					endInternalTargetChange(mob);
+				}
 			}
 		}
 	}
