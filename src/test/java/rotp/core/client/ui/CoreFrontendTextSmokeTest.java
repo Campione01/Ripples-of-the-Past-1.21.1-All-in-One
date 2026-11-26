@@ -56,6 +56,11 @@ public final class CoreFrontendTextSmokeTest {
 			}
 			require(text(lang, "jojo_ripples.skill.the_world.time_stop.desc").contains("10%"),
 					"The World's description names the 10% hit that breaks its charge");
+			// the owner, 2026-11-26: a stun breaks every time stop charge
+			String stun = lang == en ? "stun" : lang == tw ? "暈眩" : "晕眩";
+			for (String key : List.of("time_stop", "star_platinum.time_stop", "the_world.time_stop")) {
+				require(text(lang, "jojo_ripples.skill." + key + ".desc").contains(stun), key + "'s description names the stun");
+			}
 		}
 		require("Road Roller only".equals(text(en, "jojo_ripples.config.option.ownerVehicleMode.donor_specials"))
 				&& "僅限壓路機".equals(text(tw, "jojo_ripples.config.option.ownerVehicleMode.donor_specials"))
