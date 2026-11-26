@@ -3,6 +3,7 @@ package rotp.core.init;
 import java.util.UUID;
 import java.util.function.Supplier;
 
+import rotp.core.api.sinner.SinnerSouls;
 import rotp.core.core.JojoMod;
 import rotp.core.item.cassette.CassetteData;
 import rotp.core.item.cassette.WalkmanData;
@@ -25,6 +26,9 @@ import net.neoforged.neoforge.registries.DeferredRegister;
 public class ModItemDataComponents {
 	public static final DeferredRegister.DataComponents DATA_COMPONENT_TYPES = DeferredRegister.createDataComponents(Registries.DATA_COMPONENT_TYPE, JojoMod.MOD_ID);
 	
+	public static final Supplier<DataComponentType<SinnerSouls>> SINNER_SOULS = DATA_COMPONENT_TYPES.registerComponentType(
+			"sinner_souls", builder -> builder.persistent(SinnerSouls.CODEC).networkSynchronized(SinnerSouls.STREAM_CODEC));
+
 	public static final Supplier<DataComponentType<StandWrittenOnDisc>> DISC_STAND = DATA_COMPONENT_TYPES.registerComponentType("disc_stand", 
 			builder -> builder
 			.persistent(StandWrittenOnDisc.CODEC)

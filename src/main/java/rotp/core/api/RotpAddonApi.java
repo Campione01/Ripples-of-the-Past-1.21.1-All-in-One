@@ -485,6 +485,12 @@ public final class RotpAddonApi {
 			"fate_ledger_v1";
 
 	/**
+	 * Shared sinner quotas, item progress and kill dispatch in {@link rotp.core.api.sinner.SinnerQuotas},
+	 * {@link rotp.core.api.sinner.SinnerSoulLedger} and {@link rotp.core.api.sinner.SinnerVessels}.
+	 */
+	public static final String FEATURE_SINNER_SOULS_V1 = "sinner_souls_v1";
+
+	/**
 	 * Friend and foe of creatures that belong to someone (rotp.core.api.creature.CreatureBonds, Bond, BondProvider,
 	 * Relation, Stance, OwnerCombatMemory): an add-on registers a bond provider for its creatures, which then never pick
 	 * or hurt their owner, his Stand, his other creatures or the players he may not harm, and are allied to them.
@@ -682,6 +688,7 @@ public final class RotpAddonApi {
 			FEATURE_HISTORY_CHAIN_V1,
 			FEATURE_FATE_LEDGER_V1,
 			FEATURE_CREATURE_BONDS_V1,
+			FEATURE_SINNER_SOULS_V1,
 			FEATURE_CREATURE_ORDERS_V1,
 			FEATURE_MOB_CONTROL_V1,
 			FEATURE_CREATURE_DISGUISE_V1,
