@@ -23,7 +23,7 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
  * zh_cn must translate every en_us key; the 1.16 zh_cn values of the Stand removal items
- * and the Hamon / time-stop voice subtitles stay as they were in 1.16.
+ * and the Hamon / time-stop voice subtitles stay as they were in 1.16, but for two typo corrections.
  */
 @GameTestHolder(JojoMod.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -42,7 +42,8 @@ public final class ZhCnLangParityGameTests {
 		VALUES_116.put("item.jojo_ripples.stand_full_clear.hint", "清除所有替身及觉悟等级并重置觉醒替身需要的等级经验");
 		VALUES_116.put("item.jojo_ripples.creative_only_tooltip", "仅限创造");
 		VALUES_116.put("jojo_ripples.subtitle.hamon_of_the_sun", "\"太阳的波纹!\"");
-		VALUES_116.put("jojo_ripples.subtitle.this_is_sendo", "\"这就是仙道！!\"");
+		// R773 corrects two 1.16 typos: the doubled '！!' (the other subtitles end in one '!') and 究级 for 究极
+		VALUES_116.put("jojo_ripples.subtitle.this_is_sendo", "\"这就是仙道!\"");
 		VALUES_116.put("jojo_ripples.subtitle.this_is_sendo_power", "\"这是仙道的力量!\"");
 		VALUES_116.put("jojo_ripples.subtitle.hamon_punch", "\"波纹之拳!\"");
 		VALUES_116.put("jojo_ripples.subtitle.hamon_overdrive_beat", "\"波纹疾走的律动!\"");
@@ -51,7 +52,7 @@ public final class ZhCnLangParityGameTests {
 		VALUES_116.put("jojo_ripples.subtitle.hamon_of_flame", "\"火焰波纹疾走!\"");
 		VALUES_116.put("jojo_ripples.subtitle.popow_pow_pow", "啵啵,啵,啵");
 		VALUES_116.put("jojo_ripples.subtitle.run_away", "\"你给陆哒呦!!\"");
-		VALUES_116.put("jojo_ripples.subtitle.secret_hamon_bubble_launcher", "\"究级奥义：泡沫发射!\"");
+		VALUES_116.put("jojo_ripples.subtitle.secret_hamon_bubble_launcher", "\"究极奥义：泡沫发射!\"");
 		VALUES_116.put("jojo_ripples.subtitle.disc_shaped_hamon_cutter", "\"圆盘形泡沫回旋切割!\"");
 		VALUES_116.put("jojo_ripples.subtitle.tomare_toki_yo", "\"时间!停止吧！\"");
 	}

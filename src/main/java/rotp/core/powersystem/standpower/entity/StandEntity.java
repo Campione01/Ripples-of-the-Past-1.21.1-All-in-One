@@ -32,6 +32,7 @@ import rotp.core.config.client.PlayerClientBroadcastedSettings;
 import rotp.core.config.client.StandToggle;
 import rotp.core.core.JojoMod;
 import rotp.core.api.power.PowerAbilityScope;
+import rotp.core.customobjects.AfterimageEntity;
 import rotp.core.customobjects.DamageSourceModified;
 import rotp.core.entityattachment.PlayerOneTimeNotifications;
 import rotp.core.customobjects.EntityStandVisibility;
@@ -2277,6 +2278,10 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 	}
 
 	private void applySilverChariotStateFlagsAndAttributes(boolean hasArmor, boolean hasRapier) {
+		// the armor's removal leaves afterimages for the Stand's whole life; whatever puts the armor back ends them
+		if (hasArmor && !level().isClientSide()) {
+			AfterimageEntity.removeAfterimages(this);
+		}
 		setSilverChariotArmorVisible(hasArmor);
 		setSilverChariotRapierVisible(hasRapier);
 		updateSilverChariotAttributeModifiers(hasArmor, hasRapier);
