@@ -6,6 +6,7 @@ import rotp.core.command.commands.HamonStatCommand;
 import rotp.core.command.commands.JojoEnergyCommand;
 import rotp.core.command.commands.JojoControlsCommand;
 import rotp.core.command.commands.JojoConfigCommand;
+import rotp.core.command.commands.LifeformReportCommand;
 import rotp.core.command.commands.PillarmanModeCommand;
 import rotp.core.command.commands.RockPaperScissorsCommand;
 import rotp.core.command.commands.StandCommand;
@@ -43,6 +44,7 @@ public class ModChatCommands {
 		BoyIIManCommand.register(dispatcher);	// "b2m accept/decline"
 		JojoControlsCommand.register(dispatcher);	// "jojocontrols"
 		JojoConfigCommand.register(dispatcher, context);	// "jojoconfig"
+		LifeformReportCommand.register(dispatcher);
 		StandSkillsCommand.register(dispatcher);	// "stand_skills unlock/unlock_all/reset"
 		JojoCommandsCommand.register(dispatcher);	// "jojocommands" / "commands_list"
 	}

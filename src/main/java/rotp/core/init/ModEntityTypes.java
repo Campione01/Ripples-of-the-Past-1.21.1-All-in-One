@@ -1,6 +1,8 @@
 package rotp.core.init;
 
 import rotp.core.adventure.npc.PowerUserMobEntity;
+import rotp.core.api.creature.LifeformKindRule;
+import rotp.core.api.creature.LifeformKindRules;
 import rotp.core.core.JojoMod;
 import rotp.core.customobjects.AfterimageEntity;
 import rotp.core.customobjects.ObjectEntity;
@@ -98,6 +100,9 @@ public final class ModEntityTypes {
 		event.put(RPS_KID.get(), RockPaperScissorsKidEntity.createAttributes().build());
 		event.put(HUNGRY_ZOMBIE.get(), HungryZombieEntity.createAttributes().build());
 		event.put(HAMON_MASTER.get(), HamonMasterEntity.createAttributes().build());
+		LifeformKindRule crew = new LifeformKindRule() {};
+		LifeformKindRules.register(CHARACTER.get(), crew);
+		LifeformKindRules.register(RPS_KID.get(), crew);
 	}
 
 	/**

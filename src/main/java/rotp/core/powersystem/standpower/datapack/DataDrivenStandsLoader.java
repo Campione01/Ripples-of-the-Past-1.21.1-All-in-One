@@ -74,6 +74,11 @@ public class DataDrivenStandsLoader {
 		return standsMap().datapackStands().entrySet().stream()
 				.filter(entry -> entry.getValue().isEnabled()).map(entry -> entry.getValue());
 	}
+
+	public static Stream<ResourceLocation> serverDatapackStandIds() {
+		return serverLoadedStands == null ? Stream.empty() : serverLoadedStands.datapackStands().entrySet().stream()
+				.filter(entry -> entry.getValue().isEnabled()).map(Map.Entry::getKey);
+	}
 	
 	@Nonnull
 	private static DatapackStandsMap standsMap() {
