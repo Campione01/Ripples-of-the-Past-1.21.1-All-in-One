@@ -31,7 +31,8 @@ import net.minecraft.world.phys.Vec3;
 /**
  * The rows of the overall follower panel, in the server's order (nearest first): its portrait, who it is, how far, its
  * age and how long it still counts (a lifeform turns permanent), its orders with their countdown, its settings. A click
- * picks it; a follower with a page of its own has a button that opens it.
+ * picks it; a follower with a page of its own has a button that opens it. A permanent lifeform's row is view only: its
+ * one button takes it off the panel.
  */
 final class FollowerRosterList extends PaperKit.PaperListBase<FollowerRosterList.Entry> {
 	static final int ROW_HEIGHT = 30;
@@ -83,10 +84,16 @@ final class FollowerRosterList extends PaperKit.PaperListBase<FollowerRosterList
 		private FollowerRow row;
 		private final RowButton button = new RowButton();
 		private final PageButton page = new PageButton();
+		private final ForgetButton forget = new ForgetButton();
 
 		private Entry(FollowerRow row) {
 			this.row = row;
 			page.setTooltip(Tooltip.create(Component.translatable(TEXT + "open_page")));
+			forget.setTooltip(Tooltip.create(Component.translatable(TEXT + "forget.tooltip")));
+		}
+
+		private boolean hasPage() {
+			return row.page() && row.orderable();
 		}
 
 		@Override
@@ -94,17 +101,20 @@ final class FollowerRosterList extends PaperKit.PaperListBase<FollowerRosterList
 				int mouseX, int mouseY, boolean hovering, float partialTick) {
 			Font font = screen.font();
 			boolean picked = screen.isPicked(row);
-			boolean hasPage = row.page() && row.loaded();
+			boolean hasPage = hasPage();
+			boolean side = hasPage || row.permanent();
 			int rowRight = left + width;
-			button.active = row.loaded();
+			button.active = row.orderable();
 			button.setRectangle(width + 4, ROW_HEIGHT - 2, left - 2, top - 2);
 			page.visible = hasPage;
 			page.setRectangle(PAGE_BUTTON, PAGE_BUTTON, rowRight - PAGE_BUTTON - 1, top + 6);
+			forget.visible = row.permanent();
+			forget.setRectangle(PAGE_BUTTON, PAGE_BUTTON, rowRight - PAGE_BUTTON - 1, top + 6);
 			if (picked) {
 				graphics.fill(left - 2, top - 2, rowRight + 2, top + ROW_HEIGHT - 4, PaperKit.ACCENT_FILL);
 				graphics.renderOutline(left - 2, top - 2, width + 4, ROW_HEIGHT - 2, PaperKit.ACCENT);
 			}
-			else if (hovering && row.loaded()) {
+			else if (hovering && row.orderable()) {
 				graphics.fill(left - 2, top - 2, rowRight + 2, top + ROW_HEIGHT - 4, PaperKit.HOVER);
 			}
 			int tileX = left + 1;
@@ -117,7 +127,7 @@ final class FollowerRosterList extends PaperKit.PaperListBase<FollowerRosterList
 			int lineTwo = top + 14;
 			int strong = row.loaded() ? PaperKit.INK : PaperKit.INK_SOFT;
 			int soft = row.loaded() ? PaperKit.INK_SOFT : PaperKit.INK_FAINT;
-			int right = hasPage ? rowRight - PAGE_BUTTON - 5 : rowRight - 3;
+			int right = side ? rowRight - PAGE_BUTTON - 5 : rowRight - 3;
 			long elapsed = screen.elapsedTicks();
 
 			// line one: who, and how far
@@ -145,6 +155,10 @@ final class FollowerRosterList extends PaperKit.PaperListBase<FollowerRosterList
 				x = pill(graphics, font, x, lineTwo, right, Component.translatable(TEXT + "counts",
 						GoldExperienceLifeformText.age(counting)), PaperKit.ACCENT_FILL, PaperKit.ACCENT);
 			}
+			if (row.permanent()) {
+				x = pill(graphics, font, x, lineTwo, right, Component.translatable(TEXT + "permanent"), PaperKit.LINE_SOFT,
+						PaperKit.INK_SOFT);
+			}
 			for (OrderView order : row.orders()) {
 				x = pill(graphics, font, x, lineTwo, right, FollowerControls.orderText(order, elapsed), PaperKit.LINE_SOFT,
 						PaperKit.INK);
@@ -159,6 +173,9 @@ final class FollowerRosterList extends PaperKit.PaperListBase<FollowerRosterList
 			}
 			if (hasPage) {
 				page.render(graphics, mouseX, mouseY, partialTick);
+			}
+			if (row.permanent()) {
+				forget.render(graphics, mouseX, mouseY, partialTick);
 			}
 			if (button.isFocused()) {
 				graphics.renderOutline(left - 2, top - 2, width + 4, ROW_HEIGHT - 2, PaperKit.INK);
@@ -177,12 +194,12 @@ final class FollowerRosterList extends PaperKit.PaperListBase<FollowerRosterList
 
 		@Override
 		public List<? extends GuiEventListener> children() {
-			return row.page() && row.loaded() ? List.of(page, button) : List.of(button);
+			return hasPage() ? List.of(page, button) : row.permanent() ? List.of(forget, button) : List.of(button);
 		}
 
 		@Override
 		public List<? extends NarratableEntry> narratables() {
-			return row.page() && row.loaded() ? List.of(page, button) : List.of(button);
+			return hasPage() ? List.of(page, button) : row.permanent() ? List.of(forget, button) : List.of(button);
 		}
 
 		private final class RowButton extends AbstractButton {
@@ -203,6 +220,33 @@ final class FollowerRosterList extends PaperKit.PaperListBase<FollowerRosterList
 			// the row draws itself; the button only takes the click, the keys and the focus
 			@Override
 			protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+			}
+
+			@Override
+			protected void updateWidgetNarration(NarrationElementOutput output) {
+				defaultButtonNarrationText(output);
+			}
+		}
+
+		// a permanent lifeform's one action: off the panel, the creature left as it is
+		private final class ForgetButton extends AbstractButton {
+			private ForgetButton() {
+				super(0, 0, PAGE_BUTTON, PAGE_BUTTON, Component.translatable(TEXT + "forget"));
+			}
+
+			@Override
+			public void onPress() {
+				screen.forget(row);
+			}
+
+			@Override
+			protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+				int fill = isHoveredOrFocused() ? PaperKit.ACCENT_FILL : PaperKit.PANEL;
+				graphics.fill(getX(), getY(), getRight(), getBottom(), fill);
+				graphics.renderOutline(getX(), getY(), getWidth(), getHeight(), PaperKit.LINE);
+				Component cross = Component.literal("×");
+				PaperKit.text(graphics, screen.font(), cross, getX() + (getWidth() - screen.font().width(cross)) / 2 + 1,
+						getY() + 3, PaperKit.INK);
 			}
 
 			@Override

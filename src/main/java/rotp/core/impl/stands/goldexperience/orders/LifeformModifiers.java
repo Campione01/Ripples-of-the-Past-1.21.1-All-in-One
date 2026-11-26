@@ -3,6 +3,7 @@ package rotp.core.impl.stands.goldexperience.orders;
 import javax.annotation.Nullable;
 
 import rotp.core.api.creature.CreatureOrders;
+import rotp.core.api.creature.LifeformTier;
 import rotp.core.api.creature.OrderBehaviour;
 import rotp.core.api.creature.OrderContext;
 import rotp.core.api.creature.OrderEndReason;
@@ -72,13 +73,13 @@ public final class LifeformModifiers {
         }
     }
 
-    /** 狂暴: Strength I and Speed I for the order's time. */
+    /** 狂暴: Strength I (stronger by its creator's tier) and Speed I for the order's time. */
     public static final class Frenzy implements OrderBehaviour {
         @Override
         public void start(OrderContext order, boolean resumed) {
             Mob creature = order.creature();
             int ticks = Math.max(order.ticksLeft(), 1);
-            creature.addEffect(new MobEffectInstance(MobEffects.DAMAGE_BOOST, ticks, 0));
+            creature.addEffect(new MobEffectInstance(MobEffects.DAMAGE_BOOST, ticks, LifeformTier.ofLifeform(creature).effectBoost()));
             creature.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SPEED, ticks, 0));
         }
 

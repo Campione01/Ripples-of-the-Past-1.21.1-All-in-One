@@ -23,6 +23,7 @@ import rotp.core.powersystem.standpower.StandPower;
 
 import net.minecraft.ChatFormatting;
 import net.minecraft.Util;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractWidget;
@@ -37,7 +38,8 @@ import net.neoforged.neoforge.network.PacketDistributor;
  * The overall follower panel (總的指令面板), a page of the JoJo menu for the users of a commanding Stand
  * (CreaturePanels#registerCommandingStand): all his followers, nearest first; a click picks a row, and the picked take
  * settings and orders inline (orders to all of them at once, from any distance while they are loaded) or have theirs
- * cancelled. A follower with a page of its own (a dinosaur's) opens it from its row. It asks the server for the rows only
+ * cancelled. A follower with a page of its own (a dinosaur's) opens it from its row; a permanent lifeform is shown
+ * for view only and may be taken off the panel. It asks the server for the rows only
  * while it is open; the server checks all it asks.
  */
 public class FollowerRosterScreen extends Screen implements IJojoMenuScreen {
@@ -50,6 +52,8 @@ public class FollowerRosterScreen extends Screen implements IJojoMenuScreen {
 	private static final int FOOTER = 26;
 	private static final int ASK_TICKS = 20;
 	private static final long NOTICE_MILLIS = 4000;
+	// the rows close up after one is taken off: a double click would land on the next one
+	private static final long FORGET_SPACING_MILLIS = 500;
 
 	private final Tab tab;
 	private final FollowerControls controls = new FollowerControls(this::rebuildWidgets);
@@ -64,6 +68,7 @@ public class FollowerRosterScreen extends Screen implements IJojoMenuScreen {
 	private long noticeUntil;
 	private int ticks;
 	private boolean answered;
+	private long forgetAskedAt;
 
 	public FollowerRosterScreen(Tab tab) {
 		super(Component.translatable(TEXT + "title"));
@@ -74,6 +79,14 @@ public class FollowerRosterScreen extends Screen implements IJojoMenuScreen {
 	public static boolean hasPage(@Nullable StandPower power) {
 		return power != null && power.hasPower() && power.getPowerType() != null
 				&& CreaturePanels.isCommandingStand(power.getPowerType().getId());
+	}
+
+	/** The Order ability aimed at nothing to order: the panel, when no other screen is open. */
+	public static void openOnOrder() {
+		Minecraft minecraft = Minecraft.getInstance();
+		if (minecraft.screen == null && hasPage(JojoMenuTabs.getPowerForMenu(PowerClass.STAND))) {
+			minecraft.setScreen(new FollowerRosterScreen(JojoMenuTabs.STAND_FOLLOWERS));
+		}
 	}
 
 	Font font() {
@@ -167,7 +180,7 @@ public class FollowerRosterScreen extends Screen implements IJojoMenuScreen {
 	List<FollowerRow> pickedRows() {
 		List<FollowerRow> rows = new ArrayList<>();
 		for (FollowerRow row : ClientFollowerRoster.rows()) {
-			if (picked.contains(row.id()) && row.loaded()) {
+			if (picked.contains(row.id()) && row.orderable()) {
 				rows.add(row);
 			}
 		}
@@ -179,7 +192,7 @@ public class FollowerRosterScreen extends Screen implements IJojoMenuScreen {
 	}
 
 	void togglePick(FollowerRow row) {
-		if (!row.loaded()) {
+		if (!row.orderable()) {
 			return;
 		}
 		if (!picked.remove(row.id()) && picked.size() < CreatureOrders.MAX_CREATURES_PER_ORDER) {
@@ -191,7 +204,7 @@ public class FollowerRosterScreen extends Screen implements IJojoMenuScreen {
 
 	private void pickAll() {
 		for (FollowerRow row : ClientFollowerRoster.rows()) {
-			if (row.loaded() && picked.size() < CreatureOrders.MAX_CREATURES_PER_ORDER) {
+			if (row.orderable() && picked.size() < CreatureOrders.MAX_CREATURES_PER_ORDER) {
 				picked.add(row.id());
 			}
 		}
@@ -205,8 +218,16 @@ public class FollowerRosterScreen extends Screen implements IJojoMenuScreen {
 	}
 
 	void openPage(FollowerRow row) {
-		if (row.page() && row.loaded()) {
+		if (row.page() && row.orderable()) {
 			PacketDistributor.sendToServer(ClFollowerPanelPacket.open(row.id()));
+		}
+	}
+
+	void forget(FollowerRow row) {
+		long now = Util.getMillis();
+		if (row.permanent() && now - forgetAskedAt >= FORGET_SPACING_MILLIS) {
+			forgetAskedAt = now;
+			PacketDistributor.sendToServer(ClFollowerPanelPacket.forget(row.id()));
 		}
 	}
 
@@ -246,7 +267,7 @@ public class FollowerRosterScreen extends Screen implements IJojoMenuScreen {
 			answered = true;
 			picked.removeIf(id -> {
 				FollowerRow row = ClientFollowerRoster.row(id);
-				return row == null || !row.loaded();
+				return row == null || !row.orderable();
 			});
 			if (list != null) {
 				list.show(ClientFollowerRoster.rows());

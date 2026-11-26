@@ -82,6 +82,7 @@ public class StandInitGoldExperience {
 				})
 				.addAbility("tooth_lifeform", ModStandAbilities.GE_TOOTH_LIFEFORM)
 				.addAbility("revert_lifeform", ModStandAbilities.GE_REVERT_LIFEFORM)
+				.addAbility("command_lifeform", ModStandAbilities.GE_COMMAND_LIFEFORM)
 
 
 				.makeControlScheme("hotbar")
@@ -92,6 +93,7 @@ public class StandInitGoldExperience {
 					.bind("heavy_charged", InputMethod.HOLD, MovesetBuilder.DEFAULT_CHARGED_HEAVY_INPUT)
 					.makeHotbar(0, USE_SPECIAL, SWITCH_SPECIAL)
 					.addToHotbar("choose_lifeform", 0, InputMethod.CLICK)
+					.addHotbarSlotVariation("command_lifeform", "choose_lifeform", InputKey.Modifier.SHIFT, InputMethod.CLICK)
 					.addToHotbar("create_lifeform", 0, InputMethod.CLICK)
 					.addHotbarSlotVariation("revert_lifeform", "create_lifeform", InputKey.Modifier.SHIFT, InputMethod.CLICK)
 					.addToHotbar("mark_item", 0, InputMethod.CLICK)
@@ -116,7 +118,7 @@ public class StandInitGoldExperience {
 				.addSkill(StandUnlockableSkill.startingAbility("heavy_punch").withAbility("tooth_lifeform"))
 				.addSkill(StandUnlockableSkill.startingAbility("heavy_charged").prerequisiteSkill("heavy_punch"))
 				.addSkill(StandUnlockableSkill.startingAbility("choose_lifeform"))
-				.addSkill(StandUnlockableSkill.startingAbility("create_lifeform").withAbility("revert_lifeform"))
+				.addSkill(StandUnlockableSkill.startingAbility("create_lifeform").withAbility("revert_lifeform", "command_lifeform"))
 				.addSkill(StandUnlockableSkill.startingAbility("mark_item"))
 				.addSkill(StandUnlockableSkill.startingAbility("bone_meal"))
 				.addSkill(StandUnlockableSkill.unlockableAbility("life_detector", 200))

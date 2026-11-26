@@ -5,14 +5,17 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.BiPredicate;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
 import javax.annotation.Nullable;
 
 import rotp.core.core.JojoMod;
+import rotp.core.impl.stands.goldexperience.GoldExperienceFollowerRows;
 import rotp.core.subsystems.creature.FollowerMenus;
 import rotp.core.subsystems.creature.FollowerRosters;
 
@@ -40,10 +43,14 @@ public final class CreaturePanels {
 
 	private static final List<Opener> OPENERS = new CopyOnWriteArrayList<>();
 	private static final Map<ResourceLocation, Function<ServerPlayer, List<FollowerRow>>> SOURCES = new ConcurrentHashMap<>();
+	private static final Map<ResourceLocation, BiPredicate<ServerPlayer, UUID>> FORGETTERS = new ConcurrentHashMap<>();
 	private static final Set<ResourceLocation> COMMANDING_STANDS = ConcurrentHashMap.newKeySet();
 
 	static {
 		registerCommandingStand(JojoMod.resLoc("gold_experience"));
+		// Gold Experience's records: those away from him, and the permanent ones (view only, taken off by forget)
+		registerRosterSource(JojoMod.resLoc("gold_experience"), GoldExperienceFollowerRows::rows,
+				GoldExperienceFollowerRows::forget);
 	}
 
 	private CreaturePanels() {}
@@ -146,8 +153,28 @@ public final class CreaturePanels {
 		}
 	}
 
+	/**
+	 * As {@link #registerRosterSource(ResourceLocation, Function)}, with a way to take one of its rows off the owner's
+	 * panel ({@link FollowerRow#permanent}): true when it was his and is gone from the panel, the creature left as it is.
+	 */
+	public static void registerRosterSource(ResourceLocation id, Function<ServerPlayer, List<FollowerRow>> rows,
+			BiPredicate<ServerPlayer, UUID> forget) {
+		registerRosterSource(id, rows);
+		FORGETTERS.put(id, Objects.requireNonNull(forget, "forget"));
+	}
+
 	public static Collection<Function<ServerPlayer, List<FollowerRow>>> rosterSources() {
 		return SOURCES.values();
+	}
+
+	/** Takes the row with this id off the owner's panel, by the source that lists it; false when none would. */
+	public static boolean forget(ServerPlayer owner, UUID id) {
+		for (BiPredicate<ServerPlayer, UUID> forget : FORGETTERS.values()) {
+			if (forget.test(owner, id)) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/** The owner's followers as his overall panel lists them, nearest first (built on request, never pushed). */

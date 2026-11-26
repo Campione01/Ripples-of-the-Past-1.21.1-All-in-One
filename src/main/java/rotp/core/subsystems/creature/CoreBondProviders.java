@@ -7,6 +7,7 @@ import org.jetbrains.annotations.ApiStatus;
 
 import rotp.core.api.creature.Bond;
 import rotp.core.api.creature.BondProvider;
+import rotp.core.api.creature.LifeformTier;
 import rotp.core.core.JojoMod;
 import rotp.core.impl.powers.vampirism.entity.HungryZombieEntity;
 import rotp.core.impl.stands.goldexperience.GECreatedLifeformEffect;
@@ -53,7 +54,8 @@ public final class CoreBondProviders {
 				if (user != null) {
 					long created = lifeform.getCreatedGameTime();
 					long until = created < 0L ? Bond.OPEN : created + GECreatedLifeformEffect.COUNTED_TICKS;
-					return new Bond(user.getUUID(), GOLD_EXPERIENCE, until);
+					return new Bond(user.getUUID(), GOLD_EXPERIENCE, until,
+							LifeformTier.of(lifeform.getUserPower()).defenceRadius());
 				}
 			}
 		}

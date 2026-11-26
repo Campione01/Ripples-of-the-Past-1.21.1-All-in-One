@@ -115,8 +115,11 @@ final class BondTargetGoal extends Goal {
 				&& CreatureBonds.threatClass(bond, mob, target) >= 0;
 	}
 
+	// its bond's (a Requiem lifeform defends wider), never narrower than the Aggressive stance's
 	private double radius() {
-		return CreatureBonds.stanceOf(mob) == Stance.AGGRESSIVE ? AGGRESSIVE_RADIUS : DEFENSIVE_RADIUS;
+		Bond bond = CreatureBonds.bondOf(mob);
+		double defence = bond != null ? bond.defenceRadius() : DEFENSIVE_RADIUS;
+		return CreatureBonds.stanceOf(mob) == Stance.AGGRESSIVE ? Math.max(AGGRESSIVE_RADIUS, defence) : defence;
 	}
 
 	// the most pressing threat in reach, into candidate

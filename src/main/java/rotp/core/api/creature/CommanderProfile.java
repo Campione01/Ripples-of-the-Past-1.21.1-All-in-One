@@ -37,6 +37,7 @@ public final class CommanderProfile {
 	private final StaminaPayer stamina;
 	private final FollowerRules followerRules;
 	private final boolean creaturePage;
+	private final double recallTeleport;
 	@Nullable private final BiFunction<ServerPlayer, Mob, Collection<ResourceLocation>> orderList;
 
 	private CommanderProfile(Builder builder) {
@@ -49,6 +50,7 @@ public final class CommanderProfile {
 		this.stamina = builder.stamina;
 		this.followerRules = builder.followerRules;
 		this.creaturePage = builder.creaturePage;
+		this.recallTeleport = builder.recallTeleport;
 		this.orderList = builder.orderList;
 	}
 
@@ -108,6 +110,11 @@ public final class CommanderProfile {
 	 */
 	public boolean creaturePage() {
 		return creaturePage;
+	}
+
+	/** Past how many blocks from its issuer, in his dimension, Recall brings a creature to his side at once; infinite for never. */
+	public double recallTeleport() {
+		return recallTeleport;
 	}
 
 	/**
@@ -177,6 +184,7 @@ public final class CommanderProfile {
 		private StaminaPayer stamina = StaminaPayer.STAND;
 		private FollowerRules followerRules = FollowerRules.DEFAULT;
 		private boolean creaturePage;
+		private double recallTeleport = Double.POSITIVE_INFINITY;
 		@Nullable private BiFunction<ServerPlayer, Mob, Collection<ResourceLocation>> orderList;
 
 		private Builder(ResourceLocation id) {
@@ -236,6 +244,18 @@ public final class CommanderProfile {
 		 */
 		public Builder creaturePage(boolean creaturePage) {
 			this.creaturePage = creaturePage;
+			return this;
+		}
+
+		/**
+		 * Recall (CoreOrders#RECALL) brings a creature farther than this from its issuer, in his dimension, to his side at
+		 * once (Requiem's: 16); a nearer one walks. Without it, every one walks.
+		 */
+		public Builder recallTeleport(double blocks) {
+			if (!(blocks >= 0.0D)) {
+				throw new IllegalArgumentException("Bad recall teleport distance: " + blocks);
+			}
+			this.recallTeleport = blocks;
 			return this;
 		}
 

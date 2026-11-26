@@ -9,6 +9,7 @@ import rotp.core.api.creature.CoreOrders;
 import rotp.core.api.creature.CreatureOrderType;
 import rotp.core.api.creature.CreatureTraits;
 import rotp.core.api.creature.FollowerRules;
+import rotp.core.api.creature.LifeformTier;
 import rotp.core.api.creature.OrderGroup;
 import rotp.core.api.creature.OrderLimits;
 import rotp.core.api.creature.OrderParamKind;
@@ -129,10 +130,13 @@ public final class GoldExperienceOrders {
                 .anyMatch(record -> !record.isStopped() && record.getStandUser() == player && record.countsTowardLimit(now));
     }
 
-    /** The longest time of an order of this profile for the user's Stand, in ticks. */
+    /**
+     * The longest time of an order of this profile for the user's Stand, in ticks: Gold Experience's, by the user's
+     * lifeform tier (Requiem's are longer). What its automatic and birth orders may last.
+     */
     public static int maxTicks(ResourceLocation orderId, @Nullable StandPower power) {
         Special seconds = secondsOf(orderId);
-        return seconds != null ? seconds.ticks(power) : 0;
+        return seconds != null ? Math.round(seconds.ticks(power) * LifeformTier.of(power).orderTimeFactor()) : 0;
     }
 
     @Nullable

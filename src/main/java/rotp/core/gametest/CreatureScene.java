@@ -94,6 +94,8 @@ final class CreatureScene implements GameTestListener, AutoCloseable {
 	static final String LIMITED_TAG = "jojo_ripples_creature_test_limited";
 	static final ResourceLocation UNLIMITED_PROFILE = JojoMod.resLoc("creature_test_unlimited");
 	static final String UNLIMITED_TAG = "jojo_ripples_creature_test_unlimited";
+	/** Past how many blocks the unlimited profile's Recall brings a creature at once. */
+	static final double RECALL_TELEPORT = 10.0D;
 	static final String COMMANDER_TAG = "jojo_ripples_creature_test_commander";
 	/** The follower profile: settings at numbers of its own, a cat takes Stay only (its order list). */
 	static final ResourceLocation FOLLOWER_PROFILE = JojoMod.resLoc("creature_test_follower");
@@ -207,6 +209,9 @@ final class CreatureScene implements GameTestListener, AutoCloseable {
 						&& creature.getTags().contains(UNLIMITED_TAG) && CreatureBonds.isBondedTo(creature, player.getUUID()))
 				.order(CoreOrders.STAY.getId(), OrderLimits.unlimited(0, 0.0F))
 				.order(CoreOrders.ATTACK.getId(), OrderLimits.unlimited(0, 0.0F))
+				.order(CoreOrders.RECALL.getId(), OrderLimits.unlimited(0, 0.0F))
+				.recallTeleport(RECALL_TELEPORT)
+				.maxCreaturesPerOrder(CreatureOrders.MAX_CREATURES_PER_ORDER)
 				.stamina(CommanderProfile.StaminaPayer.FREE)
 				.build());
 		CreatureOrders.registerProfile(CommanderProfile.builder(FOLLOWER_PROFILE)
@@ -319,6 +324,18 @@ final class CreatureScene implements GameTestListener, AutoCloseable {
 		if (summon) {
 			helper.assertTrue(type.summon(player, power), "CREATURE premise: could not summon " + standId);
 		}
+		return power;
+	}
+
+	/** This Stand given to a mob, not summoned (a mob Stand user's). */
+	StandPower mobStand(Mob mob, ResourceLocation standId) {
+		StandType type = JojoRegistries.DEFAULT_STANDS_REG.get(standId);
+		helper.assertTrue(type != null, "CREATURE premise: missing the Stand " + standId);
+		StandPower power = PowerClass.STAND.attachGet(mob);
+		StandPowerTransitions.Result inserted = StandPowerTransitions.insert(power, new StandInstance(type));
+		helper.assertTrue(inserted.status() == StandPowerTransitions.Status.APPLIED,
+				"CREATURE premise: could not give " + standId + " to " + mob + ": " + inserted.status());
+		powers.add(power);
 		return power;
 	}
 

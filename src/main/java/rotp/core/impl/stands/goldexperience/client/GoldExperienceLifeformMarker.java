@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.Optional;
 
 import rotp.core.client.ClientPowerCache;
+import rotp.core.client.creature.ClientCreatureSquad;
 import rotp.core.client.standskin.StandSkin;
 import rotp.core.client.ui.marker.MarkerRenderer;
 import rotp.core.client.ui.utils.BlitFloat;
@@ -72,12 +73,14 @@ public class GoldExperienceLifeformMarker extends MarkerRenderer {
     static void updateGELifeformMarkers(List<MarkerInstance> list, float partialTick, Minecraft mc, boolean highlightLookedAt) {
         StandPower stand = ClientPowerCache.getPower(PowerClass.STAND);
         if (stand != null && mc.player != null) {
-            // outlined: the one a press of Revert turns back at once; aimed at none, the press opens the menu
+            // outlined: the one a press of Revert turns back at once (aimed at none, the press opens the menu), and the
+            // members of his squad (the Order ability)
             GECreatedLifeformEffect aimed = highlightLookedAt
                     ? GoldExperienceRevertLifeformAbility.findAimedLifeform(stand, mc.player).orElse(null) : null;
             UserStandEffects.getEffectsInRange(stand, ModStandAbilities.EFFECT_GE_CREATED_LIFEFORM.get(),
                     LIFEFORM_MARKER_RANGE, mc.player).forEach(effect -> list.add(new MarkerInstance(
-                            entityMarkerPos(effect.getTarget(), partialTick), effect == aimed, Optional.of(effect))));
+                            entityMarkerPos(effect.getTarget(), partialTick),
+                            effect == aimed || ClientCreatureSquad.contains(effect.getTarget()), Optional.of(effect))));
         }
 
         for (MarkerInstance marker : list) {

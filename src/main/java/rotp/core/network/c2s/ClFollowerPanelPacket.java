@@ -24,7 +24,8 @@ import net.neoforged.neoforge.network.handling.IPayloadContext;
 /**
  * What its player's follower panel asks of the server (FollowerPanelRequests): his rows (LIST), some followers' rows
  * (ROWS), a follower's own panel (OPEN), settings (SETTINGS: follow and/or mode), an order (ORDER) or its cancel
- * (CANCEL, every order he gave with none named) for the followers named. The server checks all of it as for any other
+ * (CANCEL, every order he gave with none named) for the followers named, or takes a permanent row off his panel
+ * (FORGET). The server checks all of it as for any other
  * way of asking and answers with TrFollowerRosterPacket.
  */
 public record ClFollowerPanelPacket(Action action, List<UUID> creatures, @Nullable Boolean follow,
@@ -32,7 +33,7 @@ public record ClFollowerPanelPacket(Action action, List<UUID> creatures, @Nullab
     private static CustomPacketPayload.Type<ClFollowerPanelPacket> type;
 
     public enum Action {
-        LIST, ROWS, OPEN, SETTINGS, ORDER, CANCEL
+        LIST, ROWS, OPEN, SETTINGS, ORDER, CANCEL, FORGET
     }
 
     public ClFollowerPanelPacket {
@@ -63,6 +64,10 @@ public record ClFollowerPanelPacket(Action action, List<UUID> creatures, @Nullab
 
     public static ClFollowerPanelPacket cancel(List<UUID> creatures, @Nullable ResourceLocation order) {
         return new ClFollowerPanelPacket(Action.CANCEL, creatures, null, null, order, OrderParam.NONE);
+    }
+
+    public static ClFollowerPanelPacket forget(UUID creature) {
+        return new ClFollowerPanelPacket(Action.FORGET, List.of(creature), null, null, null, OrderParam.NONE);
     }
 
     public static class Handler implements PacketsRegister.PacketCodecHandler<ClFollowerPanelPacket> {
@@ -108,6 +113,7 @@ public record ClFollowerPanelPacket(Action action, List<UUID> creatures, @Nullab
                 }
             }
             case CANCEL -> FollowerPanelRequests.cancel(player, creatures, order);
+            case FORGET -> FollowerPanelRequests.forget(player, creatures);
         }
     }
 

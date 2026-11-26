@@ -10,6 +10,7 @@ import rotp.core.api.creature.OrderParam;
 
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.phys.Vec3;
 
 /** 召回: a Go to its issuer, with the profile's Go to numbers (a minute when the profile offers no Go to). */
 public final class RecallOrder implements OrderBehaviour {
@@ -23,6 +24,12 @@ public final class RecallOrder implements OrderBehaviour {
 			return;
 		}
 		CommanderProfile profile = CreatureOrders.profile(order.profile());
+		if (profile != null && creature.distanceToSqr(issuer) > profile.recallTeleport() * profile.recallTeleport()) {
+			// a creature far off comes at once, as the profile gives it (Requiem's)
+			creature.teleportTo(issuer.getX(), issuer.getY(), issuer.getZ());
+			creature.getNavigation().stop();
+			creature.setDeltaMovement(Vec3.ZERO);
+		}
 		OrderLimits limits = profile != null ? profile.limits(CoreOrders.GO_TO.getId(), issuer) : null;
 		// a profile's Go to of no time limit gives one: it ends on arrival anyway
 		int ticks = limits != null ? limits.maxTicks() : DEFAULT_TICKS;
