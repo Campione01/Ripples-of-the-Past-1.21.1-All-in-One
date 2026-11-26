@@ -17,6 +17,8 @@ import java.util.stream.Stream;
 
 import javax.annotation.Nullable;
 
+import com.mojang.datafixers.util.Either;
+
 import rotp.core.JojoModConfig;
 import rotp.core.api.simulation.EntitySimulations;
 import rotp.core.api.stand.StandPowerTransitions;
@@ -32,6 +34,7 @@ import rotp.core.init.power.ModStands;
 import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.StandUtil;
+import rotp.core.powersystem.standpower.StandUtil.AwakeningRoll;
 import rotp.core.powersystem.standpower.type.StandType;
 import rotp.core.subsystems.uniqueness.PlayerStandRegistry.Holding;
 import rotp.core.subsystems.uniqueness.PlayerStandRegistry.Reservation;
@@ -216,17 +219,22 @@ public final class StandUniqueness {
 	 */
 	@Nullable
 	public static StandType standAtArrowGrant(LivingEntity entity, StandType chosen) {
-		if (entity instanceof ServerPlayer player) {
-			if (canPlayerGain(player, chosen.getId())) {
-				return chosen;
-			}
-			return StandUtil.randomStandOrError(player, player.getRandom()).left().orElse(null);
+		if (entity instanceof Player player) {
+			return playerStandAtArrowGrant(player, chosen).result().left().orElse(null);
 		}
-		if (entity instanceof Player || entity.getServer() == null) {
+		if (entity.getServer() == null) {
 			return chosen;
 		}
 		return (isFixedStandMob(entity) ? canFixedStandMobGain(entity.getServer(), chosen.getId(), MobStandSource.ARROW)
 				: canMobGain(entity.getServer(), chosen.getId(), MobStandSource.ARROW)) ? chosen : null;
+	}
+
+	/** Keeps the choice unless another player took it. The caller receives the fallback's actual outcome. */
+	public static AwakeningRoll playerStandAtArrowGrant(Player player, @Nullable StandType chosen) {
+		if (chosen != null && (!(player instanceof ServerPlayer serverPlayer) || canPlayerGain(serverPlayer, chosen.getId()))) {
+			return new AwakeningRoll(Either.left(chosen), false, null);
+		}
+		return StandUtil.rollAwakening(player, player.getRandom());
 	}
 
 	/** The owner's ruling (R773 pass 4d): a Coco Jumbo never gets another Stand, a random roll included, on the server. */

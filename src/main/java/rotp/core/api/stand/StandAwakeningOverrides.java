@@ -39,9 +39,15 @@ public final class StandAwakeningOverrides {
 	}
 
 	public static synchronized void register(ResourceLocation owner, AwakeningOverride override) {
+		register(owner, null, override);
+	}
+
+	/** Registers a claim with an optional translation key for its refusal. */
+	public static synchronized void register(ResourceLocation owner, @Nullable String refusalTranslationKey,
+			AwakeningOverride override) {
 		Objects.requireNonNull(owner, "owner");
 		Objects.requireNonNull(override, "override");
-		if (OVERRIDES.putIfAbsent(owner, new Entry(owner, override)) != null) {
+		if (OVERRIDES.putIfAbsent(owner, new Entry(owner, refusalTranslationKey, override)) != null) {
 			throw new IllegalStateException("Duplicate Stand awakening override: " + owner);
 		}
 		ordered = List.copyOf(OVERRIDES.values());
@@ -50,11 +56,23 @@ public final class StandAwakeningOverrides {
 	@ApiStatus.Internal
 	@Nullable
 	public static StandType choose(Player player, @Nullable StandType rolled) {
+		Claim claim = findClaim(player, rolled);
+		return claim != null ? claim.stand() : null;
+	}
+
+	@ApiStatus.Internal
+	public static boolean hasOverrides() {
+		return !ordered.isEmpty();
+	}
+
+	@ApiStatus.Internal
+	@Nullable
+	public static Claim findClaim(Player player, @Nullable StandType rolled) {
 		for (Entry entry : ordered) {
 			try {
 				StandType answer = entry.override().choose(player, rolled);
 				if (answer != null) {
-					return answer;
+					return new Claim(answer, entry.refusalTranslationKey());
 				}
 			}
 			catch (RuntimeException e) {
@@ -70,5 +88,8 @@ public final class StandAwakeningOverrides {
 		ordered = List.copyOf(OVERRIDES.values());
 	}
 
-	private record Entry(ResourceLocation owner, AwakeningOverride override) {}
+	@ApiStatus.Internal
+	public record Claim(StandType stand, @Nullable String refusalTranslationKey) {}
+
+	private record Entry(ResourceLocation owner, @Nullable String refusalTranslationKey, AwakeningOverride override) {}
 }

@@ -11,17 +11,21 @@ import java.util.concurrent.atomic.AtomicInteger;
 import com.mojang.authlib.GameProfile;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.datafixers.util.Either;
+import io.netty.channel.embedded.EmbeddedChannel;
 
 import rotp.core.JojoModConfig;
 import rotp.core.api.stand.StandAwakeningOverrides;
 import rotp.core.api.stand.StandUniquenessApi.MultiplayerMode;
 import rotp.core.command.configpack.PlayerStandAssignmentConfig;
 import rotp.core.core.JojoMod;
+import rotp.core.entityattachment.custom_effect.EntityCustomEffectsClass;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.ModItems;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.init.power.ModStands;
+import rotp.core.mechanics.standarrow.StandArrowEntity;
 import rotp.core.mechanics.standarrow.StandArrowItem;
+import rotp.core.mechanics.standarrow.StandVirusActualEffect;
 import rotp.core.mechanics.standdisc.StandDiscItem;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandInstance;
@@ -37,18 +41,28 @@ import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.Connection;
+import net.minecraft.network.PacketSendListener;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ClientInformation;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.network.CommonListenerCookie;
+import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.server.players.PlayerList;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.phys.EntityHitResult;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.ModConfigSpec;
 import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.gametest.GameTestHolder;
@@ -60,6 +74,7 @@ public final class StandAwakeningOverrideGameTests {
 	private static final ResourceLocation PASS = ResourceLocation.parse("awakening_test_a:pass");
 	private static final ResourceLocation CLAIM = ResourceLocation.parse("awakening_test_b:claim");
 	private static final ResourceLocation LAST = ResourceLocation.parse("awakening_test_c:last");
+	private static final String REFUSAL = "test.awakening_refused";
 
 	private StandAwakeningOverrideGameTests() {}
 
@@ -213,10 +228,72 @@ public final class StandAwakeningOverrideGameTests {
 	}
 
 	@GameTest(template = "empty")
-	public static void forcedAwakeningAndDelayedArrowRetryRefuseAStandAnotherPlayerHolds(GameTestHelper helper) {
+	public static void claimedHandArrowRefusesBeforeCosts(GameTestHelper helper) {
+		ModConfigSpec.ConfigValue<List<? extends String>> bans = standSetting("bannedStands");
+		List<? extends String> previousBans = bans.get();
+		try (ArrowPlayer player = new ArrowPlayer(helper, "AwakeningHand")) {
+			StandType theWorld = ModStands.THE_WORLD.get();
+			bans.set(List.of(theWorld.getId().toString()));
+			StandAwakeningOverrides.register(CLAIM, REFUSAL, (user, rolled) -> theWorld);
+			helper.assertTrue(StandUtil.unadjustedRandomStandOrError(player, RandomSource.create(1)).left().isPresent(),
+					"The fixture needs an eligible ordinary fallback");
+			ItemStack arrow = ModItems.STAND_ARROW.toStack();
+			player.setItemInHand(InteractionHand.MAIN_HAND, arrow);
+			player.experienceLevel = 3;
+			float health = player.getHealth();
+
+			InteractionResult result = arrow.getItem().use(helper.getLevel(), player, InteractionHand.MAIN_HAND).getResult();
+			helper.assertTrue(result == InteractionResult.FAIL && player.getHealth() == health && player.experienceLevel == 3
+					&& !player.hasEffect(ModStatusEffects.STAND_VIRUS) && !PowerClass.STAND.attachGet(player).hasPower()
+					&& !arrow.isEmpty() && arrow.getDamageValue() == 0 && player.messages.equals(List.of(REFUSAL)),
+					"A denied claim must refuse the hand Arrow with its own message before damage, virus, or wear");
+		}
+		finally {
+			StandAwakeningOverrides.unregisterForTests(CLAIM);
+			bans.set(previousBans);
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty")
+	public static void claimedShotArrowRefusesBeforeCosts(GameTestHelper helper) {
+		ModConfigSpec.ConfigValue<List<? extends String>> bans = standSetting("bannedStands");
+		List<? extends String> previousBans = bans.get();
+		try (ArrowPlayer player = new ArrowPlayer(helper, "AwakeningShot");
+				ArrowPlayer shooter = new ArrowPlayer(helper, "AwakeningShooter")) {
+			StandType theWorld = ModStands.THE_WORLD.get();
+			bans.set(List.of(theWorld.getId().toString()));
+			AtomicInteger callbacks = new AtomicInteger();
+			StandAwakeningOverrides.register(CLAIM, REFUSAL, (user, rolled) -> {
+				callbacks.incrementAndGet();
+				return theWorld;
+			});
+			helper.assertTrue(StandUtil.unadjustedRandomStandOrError(player, RandomSource.create(1)).left().isPresent(),
+					"The fixture needs an eligible ordinary fallback");
+			ItemStack ammo = ModItems.STAND_ARROW.toStack();
+			float health = player.getHealth();
+			TestArrow arrow = new TestArrow(shooter, ammo);
+			try {
+				arrow.hit(player);
+				helper.assertTrue(arrow.isRemoved() && player.getHealth() == health && !player.hasEffect(ModStatusEffects.STAND_VIRUS)
+						&& !PowerClass.STAND.attachGet(player).hasPower() && player.messages.equals(List.of(REFUSAL))
+						&& shooter.getInventory().contains(stack -> ItemStack.isSameItemSameComponents(stack, ammo))
+						&& callbacks.get() == 1, "A denied shot must return the unworn Arrow and report its single refused claim");
+			}
+			finally {
+				arrow.discard();
+			}
+		}
+		finally {
+			StandAwakeningOverrides.unregisterForTests(CLAIM);
+			bans.set(previousBans);
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty")
+	public static void claimedArrowVirusRetainsItsStandAndRefusalAcrossSave(GameTestHelper helper) {
 		MinecraftServer server = helper.getLevel().getServer();
-		ServerPlayer player = new ServerPlayer(server, helper.getLevel(),
-				new GameProfile(UUID.randomUUID(), "AwakeningHeld"), ClientInformation.createDefault());
 		StandType theWorld = ModStands.THE_WORLD.get();
 		PlayerStandRegistry registry = PlayerStandRegistry.get(server);
 		CompoundTag registryBefore = registry.save(new CompoundTag(), helper.getLevel().registryAccess());
@@ -224,20 +301,49 @@ public final class StandAwakeningOverrideGameTests {
 		ModConfigSpec.ConfigValue<MultiplayerMode> multiplayer = uniquenessSetting("multiplayerMode");
 		ModConfigSpec.ConfigValue<Boolean> uniqueness = uniquenessSetting("uniquePlayerStands");
 		ModConfigSpec.ConfigValue<Boolean> offline = uniquenessSetting("offlinePlayersHold");
+		ModConfigSpec.ConfigValue<Boolean> refund = uniquenessSetting("refundArrowLevelsOnRefusal");
+		ModConfigSpec.ConfigValue<Integer> xpCost = standSetting("standXpCostInitial");
 		MultiplayerMode previousMode = multiplayer.get();
 		boolean previousUniqueness = uniqueness.get();
 		boolean previousOffline = offline.get();
-		try {
+		boolean previousRefund = refund.get();
+		int previousCost = xpCost.get();
+		ArrowPlayer player = new ArrowPlayer(helper, "AwakeningHeld");
+		try (player) {
 			multiplayer.set(MultiplayerMode.ALWAYS);
 			uniqueness.set(true);
 			offline.set(true);
+			refund.set(true);
+			xpCost.set(2);
 			players.put(player.getUUID(), player);
+			registry.readFrom(new CompoundTag());
+			AtomicInteger callbacks = new AtomicInteger();
+			StandAwakeningOverrides.register(CLAIM, REFUSAL, (user, rolled) -> {
+				callbacks.incrementAndGet();
+				return user.getOffhandItem().is(Items.BOOK) ? theWorld : null;
+			});
+			player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.BOOK));
+			player.experienceLevel = 3;
+			helper.assertTrue(StandArrowItem.onPiercedByArrow(player, ModItems.STAND_ARROW.toStack(),
+					helper.getLevel(), Optional.empty()), "The eligible claim should start the Arrow virus");
+			tick(player, 10);
+			helper.assertTrue(player.experienceLevel == 2 && player.hasEffect(ModStatusEffects.STAND_VIRUS),
+					"The first virus tick must take a level before the grant");
+			float health = player.getHealth();
+			var effects = EntityCustomEffectsClass.getCustomEffects(player, false);
+			CompoundTag savedVirus = effects.serializeNBT(player.registryAccess());
+			effects.getEffects().clear();
+			effects.deserializeNBT(player.registryAccess(), savedVirus);
+			player.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
 			registry.seedFrom(Map.of(UUID.randomUUID(), theWorld.getId()), id -> true, System.currentTimeMillis());
-			StandAwakeningOverrides.register(CLAIM, (user, rolled) -> theWorld);
-			helper.assertTrue(StandUtil.unadjustedRandomStandOrError(player, RandomSource.create(1)).left().isPresent()
-					&& refused(roll(player), StandUtil.ALL_STANDS_HELD), "The override bypassed player uniqueness or fell through");
-			helper.assertTrue(StandUniqueness.standAtArrowGrant(player, theWorld) == null,
-					"The delayed Arrow retry must also refuse the claimed Stand");
+			helper.assertTrue(!StandUniqueness.canPlayerGain(player, theWorld.getId())
+					&& StandUtil.unadjustedRandomStandOrError(player, RandomSource.create(1)).left().isPresent(),
+					"The holder must deny the saved claim while an ordinary alternative remains available");
+			tick(player, 10);
+			helper.assertTrue(!player.hasEffect(ModStatusEffects.STAND_VIRUS) && !PowerClass.STAND.attachGet(player).hasPower()
+					&& player.experienceLevel == 3 && player.getHealth() == health && callbacks.get() == 1
+					&& StandVirusActualEffect.getStandsGotFromArrow(player) == 0 && player.messages.equals(List.of(REFUSAL)),
+					"The restored claim must refuse once, refund levels and end the virus without rerolling or further damage");
 		}
 		finally {
 			StandAwakeningOverrides.unregisterForTests(CLAIM);
@@ -246,7 +352,8 @@ public final class StandAwakeningOverrideGameTests {
 			multiplayer.set(previousMode);
 			uniqueness.set(previousUniqueness);
 			offline.set(previousOffline);
-			player.discard();
+			refund.set(previousRefund);
+			xpCost.set(previousCost);
 		}
 		helper.succeed();
 	}
@@ -263,6 +370,56 @@ public final class StandAwakeningOverrideGameTests {
 
 	private static Either<StandType, Component> roll(ServerPlayer player) {
 		return StandUtil.randomStandOrError(player, RandomSource.create(1));
+	}
+
+	private static void tick(ServerPlayer player, int ticks) {
+		for (int i = 0; i < ticks; i++) {
+			player.getData(ModDataAttachmentTypes.DATA_EVENT_HELPER.get()).onTick();
+		}
+	}
+
+	private static final class ArrowPlayer extends ServerPlayer implements AutoCloseable {
+		private final List<String> messages = new ArrayList<>();
+		private final EmbeddedChannel channel;
+
+		ArrowPlayer(GameTestHelper helper, String name) {
+			super(helper.getLevel().getServer(), helper.getLevel(), new GameProfile(UUID.randomUUID(), name),
+					ClientInformation.createDefault());
+			Connection transport = new Connection(PacketFlow.SERVERBOUND);
+			channel = new EmbeddedChannel(transport);
+			this.connection = new ServerGamePacketListenerImpl(server, transport, this,
+					CommonListenerCookie.createInitial(getGameProfile(), false)) {
+				@Override
+				public void send(Packet<?> packet, PacketSendListener listener) {}
+			};
+			setPos(helper.absoluteVec(new Vec3(1.5, 2.0, 1.5)));
+		}
+
+		@Override
+		public void displayClientMessage(Component message, boolean actionBar) {
+			if (actionBar && message.getContents() instanceof TranslatableContents text) {
+				messages.add(text.getKey());
+			}
+		}
+
+		@Override
+		public void close() {
+			discard();
+			channel.finishAndReleaseAll();
+		}
+	}
+
+	private static final class TestArrow extends StandArrowEntity {
+		TestArrow(ServerPlayer shooter, ItemStack ammo) {
+			super(shooter, shooter.serverLevel(), ammo.copy(), null);
+			pickup = Pickup.ALLOWED;
+			setBaseDamage(4);
+			setDeltaMovement(1, 0, 0);
+		}
+
+		void hit(LivingEntity target) {
+			onHitEntity(new EntityHitResult(target));
+		}
 	}
 
 	private static boolean refused(Either<StandType, Component> result, String key) {
