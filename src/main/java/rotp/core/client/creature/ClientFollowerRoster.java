@@ -7,6 +7,7 @@ import java.util.UUID;
 import javax.annotation.Nullable;
 
 import rotp.core.api.creature.FollowerRow;
+import rotp.core.network.s2c.TrFollowerRosterPacket.Aimed;
 
 import net.minecraft.Util;
 import net.minecraft.network.chat.Component;
@@ -20,6 +21,7 @@ public final class ClientFollowerRoster {
 	private static List<FollowerRow> rows = List.of();
 	private static int version;
 	private static long receivedAt;
+	@Nullable private static Aimed aimed;
 	@Nullable private static Component notice;
 	private static boolean noticeRefused;
 	private static int noticeVersion;
@@ -27,6 +29,12 @@ public final class ClientFollowerRoster {
 	private ClientFollowerRoster() {}
 
 	public static void receive(boolean full, List<FollowerRow> answered, @Nullable Component answer, boolean refused) {
+		receive(full, answered, answer, refused, null);
+	}
+
+	public static void receive(boolean full, List<FollowerRow> answered, @Nullable Component answer, boolean refused,
+			@Nullable Aimed panelAim) {
+		aimed = panelAim;
 		if (full) {
 			rows = List.copyOf(answered);
 		}
@@ -66,6 +74,11 @@ public final class ClientFollowerRoster {
 	}
 
 	@Nullable
+	public static Aimed aimed() {
+		return aimed;
+	}
+
+	@Nullable
 	public static FollowerRow row(UUID id) {
 		int at = indexOf(rows, id);
 		return at >= 0 ? rows.get(at) : null;
@@ -98,6 +111,7 @@ public final class ClientFollowerRoster {
 
 	public static void clear() {
 		rows = List.of();
+		aimed = null;
 		notice = null;
 		version++;
 	}

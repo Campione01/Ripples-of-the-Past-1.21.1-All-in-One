@@ -29,7 +29,9 @@ import net.neoforged.neoforge.network.handling.IPayloadContext;
  * way of asking and answers with TrFollowerRosterPacket.
  */
 public record ClFollowerPanelPacket(Action action, List<UUID> creatures, @Nullable Boolean follow,
-        @Nullable FollowerMode mode, @Nullable ResourceLocation order, OrderParam param) implements CustomPacketPayload {
+        @Nullable FollowerMode mode, @Nullable ResourceLocation order, OrderParam param, int aimedEntityId)
+        implements CustomPacketPayload {
+    public static final int NO_AIM = 0;
     private static CustomPacketPayload.Type<ClFollowerPanelPacket> type;
 
     public enum Action {
@@ -42,8 +44,17 @@ public record ClFollowerPanelPacket(Action action, List<UUID> creatures, @Nullab
                 "follower panel creatures");
     }
 
+    public ClFollowerPanelPacket(Action action, List<UUID> creatures, @Nullable Boolean follow,
+            @Nullable FollowerMode mode, @Nullable ResourceLocation order, OrderParam param) {
+        this(action, creatures, follow, mode, order, param, NO_AIM);
+    }
+
     public static ClFollowerPanelPacket list() {
-        return new ClFollowerPanelPacket(Action.LIST, List.of(), null, null, null, OrderParam.NONE);
+        return list(NO_AIM);
+    }
+
+    public static ClFollowerPanelPacket list(int aimedEntityId) {
+        return new ClFollowerPanelPacket(Action.LIST, List.of(), null, null, null, OrderParam.NONE, aimedEntityId);
     }
 
     public static ClFollowerPanelPacket rows(List<UUID> creatures) {
@@ -99,7 +110,7 @@ public record ClFollowerPanelPacket(Action action, List<UUID> creatures, @Nullab
     /** The server's side, for the player who sent it. */
     public void handle(ServerPlayer player) {
         switch (action) {
-            case LIST -> FollowerPanelRequests.list(player);
+            case LIST -> FollowerPanelRequests.list(player, aimedEntityId);
             case ROWS -> FollowerPanelRequests.rows(player, creatures);
             case OPEN -> FollowerPanelRequests.open(player, creatures);
             case SETTINGS -> FollowerPanelRequests.settings(player, creatures, follow, mode);
@@ -122,7 +133,7 @@ public record ClFollowerPanelPacket(Action action, List<UUID> creatures, @Nullab
                 NetworkUtil.readCollection(buf, in -> in.readUUID(), CreatureOrders.MAX_CREATURES_PER_ORDER),
                 NetworkUtil.readOptional(buf, in -> in.readBoolean()).orElse(null),
                 NetworkUtil.readOptional(buf, in -> in.readEnum(FollowerMode.class)).orElse(null),
-                NetworkUtil.readOptional(buf, in -> in.readResourceLocation()).orElse(null), readParam(buf));
+                NetworkUtil.readOptional(buf, in -> in.readResourceLocation()).orElse(null), readParam(buf), buf.readVarInt());
     }
 
     private static OrderParam readParam(RegistryFriendlyByteBuf buf) {
@@ -140,6 +151,7 @@ public record ClFollowerPanelPacket(Action action, List<UUID> creatures, @Nullab
         NetworkUtil.writeOptionally(mode, buf, (out, value) -> out.writeEnum(value));
         NetworkUtil.writeOptionally(order, buf, (out, value) -> out.writeResourceLocation(value));
         param.write(buf);
+        buf.writeVarInt(aimedEntityId);
     }
 
     @Override

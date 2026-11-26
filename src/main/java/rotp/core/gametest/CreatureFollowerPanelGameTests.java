@@ -7,6 +7,7 @@ import java.util.function.Function;
 
 import rotp.core.api.creature.BirthOrder;
 import rotp.core.api.creature.CoreOrders;
+import rotp.core.api.creature.CreatureAim;
 import rotp.core.api.creature.CreatureOrderType;
 import rotp.core.api.creature.CreatureOrders;
 import rotp.core.api.creature.CreatureOutlines;
@@ -35,6 +36,8 @@ import rotp.core.subsystems.creature.FollowerPanelRequests;
 import io.netty.buffer.Unpooled;
 import io.netty.handler.codec.DecoderException;
 
+import net.minecraft.commands.arguments.EntityAnchorArgument;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.FriendlyByteBuf;
@@ -46,6 +49,11 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.entity.animal.Pig;
 import net.minecraft.world.entity.animal.Wolf;
+import net.minecraft.world.entity.monster.Zombie;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.EntityHitResult;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -114,10 +122,7 @@ public final class CreatureFollowerPanelGameTests {
 		ClFollowerPanelPacket.order(List.of(wolf.getUUID()), NAMED_MODE_ORDER, OrderParam.mode("on_order")).handle(owner);
 		assertMode(helper, CreatureOrders.active(wolf), NAMED_MODE_ORDER, "on_order");
 		ClFollowerPanelPacket.order(List.of(wolf.getUUID()), NAMED_MODE_ORDER, OrderParam.mode("on_sneeze")).handle(owner);
-		helper.assertTrue(last(owner).refused() && last(owner).notice() != null
-				&& last(owner).notice().getContents() instanceof TranslatableContents text
-				&& (OrderResult.REFUSAL_PREFIX + CreatureOrders.REFUSED_BAD_PARAM).equals(text.getKey()),
-				"An undeclared mode did not return bad_param");
+		assertRefused(helper, last(owner), CreatureOrders.REFUSED_BAD_PARAM);
 		assertMode(helper, CreatureOrders.active(wolf), NAMED_MODE_ORDER, "on_order");
 
 		BirthOrder valid = new BirthOrder(NAMED_MODE_ORDER, OrderParam.mode("on_use"));
@@ -153,6 +158,100 @@ public final class CreatureFollowerPanelGameTests {
 		List<OrderView> matching = orders.stream().filter(order -> order.id().equals(type)).toList();
 		helper.assertTrue(matching.size() == 1 && mode.equals(matching.getFirst().param().mode()),
 				"Expected " + type + " with mode " + mode + ", got " + matching);
+	}
+
+	@GameTest(template = "empty", batch = BATCH)
+	public static void theEntityAimedAtWhenThePanelOpensIsOfferedAndTakesTheOrder(GameTestHelper helper) {
+		CreatureScene scene = CreatureScene.open(helper, 194);
+		CreatureScene.TestPlayer owner = scene.player("PanelAimOwner", scene.at(0, 0));
+		Wolf wolf = scene.tamed(EntityType.WOLF, owner, scene.at(0, 2), false);
+		Zombie target = scene.mob(EntityType.ZOMBIE, scene.at(6, 0), false);
+		Zombie next = scene.mob(EntityType.ZOMBIE, scene.at(0, -6), false);
+		target.setCustomName(Component.literal("First panel target"));
+		owner.recordPackets();
+
+		owner.lookAt(EntityAnchorArgument.Anchor.EYES, target.getEyePosition());
+		HitResult hit = CreatureAim.aim(owner);
+		helper.assertTrue(hit instanceof EntityHitResult entity && entity.getEntity() == target,
+				"The owner's look did not hit the panel target");
+		ClFollowerPanelPacket ask = ClFollowerPanelPacket.list(target.getId());
+		ClFollowerPanelPacket received = roundTrip(scene, buf -> ClFollowerPanelPacket.Handler.STREAM_CODEC.encode(buf, ask),
+				ClFollowerPanelPacket.Handler.STREAM_CODEC::decode);
+		received.handle(owner);
+		TrFollowerRosterPacket sent = last(owner);
+		TrFollowerRosterPacket read = roundTrip(scene, buf -> TrFollowerRosterPacket.Handler.STREAM_CODEC.encode(buf, sent),
+				TrFollowerRosterPacket.Handler.STREAM_CODEC::decode);
+		TrFollowerRosterPacket.Aimed expected = new TrFollowerRosterPacket.Aimed(target.getUUID(), target.getId(),
+				BuiltInRegistries.ENTITY_TYPE.getKey(EntityType.ZOMBIE), target.getName());
+		helper.assertTrue(received.aimedEntityId() == target.getId(), "The LIST codec lost the aimed entity ID");
+		helper.assertTrue(read.full() && expected.equals(read.aimed()), "The roster did not offer the entity under the crosshair");
+		assertPanelAttack(scene, owner, wolf, target);
+
+		int answers = owner.sent(TrFollowerRosterPacket.class).size();
+		ClFollowerPanelPacket.list(next.getId()).handle(owner);
+		helper.assertTrue(owner.sent(TrFollowerRosterPacket.class).size() == answers, "The second LIST was not rate limited");
+		ClFollowerPanelPacket.order(List.of(wolf.getUUID()), CoreOrders.ATTACK.getId(), OrderParam.entity(target)).handle(owner);
+		assertRefused(helper, last(owner), CreatureOrders.REFUSED_NO_TARGET);
+		assertPanelAttack(scene, owner, wolf, next);
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", batch = BATCH, timeoutTicks = 100)
+	public static void anAimedEntityOutOfReachOrSightIsNotOfferedNorOrdered(GameTestHelper helper) {
+		CreatureScene scene = CreatureScene.open(helper, 195);
+		CreatureScene.TestPlayer owner = scene.player("PanelAimLimits", scene.at(0, 0));
+		Wolf wolf = scene.tamed(EntityType.WOLF, owner, scene.at(0, -2), false);
+		Zombie blocked = scene.mob(EntityType.ZOMBIE, scene.at(6, 0), false);
+		Zombie visible = scene.mob(EntityType.ZOMBIE, scene.at(0, 6), false);
+		new GameTestChunkTickets(helper).holdChunk(new ChunkPos(scene.blockAt(-80, 0)));
+		Zombie far = scene.mob(EntityType.ZOMBIE, scene.at(-80, 0), false);
+		scene.block(scene.blockAt(3, 0), Blocks.STONE.defaultBlockState());
+		scene.block(scene.blockAt(3, 0).above(), Blocks.STONE.defaultBlockState());
+		helper.assertTrue(scene.level.getEntity(far.getId()) == far && owner.hasLineOfSight(far),
+				"The distant target must be loaded and visible");
+		helper.assertTrue(!owner.hasLineOfSight(blocked) && owner.hasLineOfSight(visible),
+				"The wall must block only the intended target");
+		owner.recordPackets();
+
+		ClFollowerPanelPacket.list(far.getId()).handle(owner);
+		helper.assertTrue(last(owner).full() && last(owner).aimed() == null, "The roster offered an out-of-reach target");
+		int interval = FollowerPanelRequests.ASK_INTERVAL + 1;
+		helper.runAfterDelay(interval, () -> {
+			ClFollowerPanelPacket.list(blocked.getId()).handle(owner);
+			helper.assertTrue(last(owner).full() && last(owner).aimed() == null, "The roster offered a target through the wall");
+			for (Zombie refused : List.of(blocked, visible)) {
+				ClFollowerPanelPacket.order(List.of(wolf.getUUID()), CoreOrders.ATTACK.getId(), OrderParam.entity(refused))
+						.handle(owner);
+				assertRefused(helper, last(owner), CreatureOrders.REFUSED_NO_TARGET);
+			}
+			helper.assertTrue(CreatureOrders.active(wolf).isEmpty(), "An unauthorized entity order reached the follower");
+		});
+		helper.runAfterDelay(2 * interval, () -> {
+			ClFollowerPanelPacket.list(visible.getId()).handle(owner);
+			helper.assertTrue(last(owner).aimed() != null, "A clear nearby aim was not offered");
+		});
+		helper.runAfterDelay(3 * interval, () -> {
+			ClFollowerPanelPacket.list().handle(owner);
+			helper.assertTrue(last(owner).full() && last(owner).aimed() == null, "A plain LIST retained the previous aim");
+			ClFollowerPanelPacket.order(List.of(wolf.getUUID()), CoreOrders.ATTACK.getId(), OrderParam.entity(visible))
+					.handle(owner);
+			assertRefused(helper, last(owner), CreatureOrders.REFUSED_NO_TARGET);
+			helper.succeed();
+		});
+	}
+
+	private static void assertPanelAttack(CreatureScene scene, CreatureScene.TestPlayer owner, Wolf wolf, Zombie target) {
+		ClFollowerPanelPacket.order(List.of(wolf.getUUID()), CoreOrders.ATTACK.getId(), OrderParam.entity(target)).handle(owner);
+		scene.helper.assertTrue(!last(owner).refused() && CreatureOrders.active(wolf).stream().anyMatch(
+				order -> order.id().equals(CoreOrders.ATTACK.getId()) && target.getUUID().equals(order.param().entityId())),
+				"The follower did not take the order with the aimed entity");
+	}
+
+	private static void assertRefused(GameTestHelper helper, TrFollowerRosterPacket answer, String reason) {
+		helper.assertTrue(answer.refused() && answer.notice() != null
+				&& answer.notice().getContents() instanceof TranslatableContents text
+				&& (OrderResult.REFUSAL_PREFIX + reason).equals(text.getKey()),
+				"Expected " + reason + ", got " + answer.notice());
 	}
 
 	@GameTest(template = "empty", batch = BATCH)
