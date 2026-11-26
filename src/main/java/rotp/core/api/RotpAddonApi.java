@@ -576,6 +576,15 @@ public final class RotpAddonApi {
 	public static final String FEATURE_STAND_SLOTS_V1 =
 			"stand_slots_v1";
 
+	/**
+	 * What breaks a held charge, and the first press of a double press, by a heavy hit or a push
+	 * ({@link rotp.core.powersystem.ability.EntityActionAbility#setWindupBreak},
+	 * {@link rotp.core.powersystem.ability.EntityActionAbility#addPendingPressBreak},
+	 * {@link rotp.core.impl.stands.theworld.TimeStopAbility#STRONG_PUSH_WINDUP_BREAK}).
+	 */
+	public static final String FEATURE_WINDUP_BREAK_V1 =
+			"windup_break_v1";
+
 	public static final Set<String> FEATURES = Set.of(
 			FEATURE_ABILITY_RESOURCE_NAMESPACE_V1,
 			FEATURE_STAND_VISUAL_CONTEXT_V1,
@@ -699,7 +708,8 @@ public final class RotpAddonApi {
 			FEATURE_STAND_SPECIALS_ADDON_V1,
 			FEATURE_BOSS_LIKE_ENTITIES_V1,
 			FEATURE_STAND_PROGRESSION_V1,
-			FEATURE_STAND_SLOTS_V1);
+			FEATURE_STAND_SLOTS_V1,
+			FEATURE_WINDUP_BREAK_V1);
 
 	private RotpAddonApi() {}
 

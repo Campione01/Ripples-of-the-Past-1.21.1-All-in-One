@@ -2260,6 +2260,8 @@
   "jojo.config.timeStopDamageMultiplier.tooltip": "Multiplicador de dano para entidades congeladas no tempo.",
   "jojo.config.timeStopChargeSeconds": "Tempo de carga da parada de tempo (segundos)",
   "jojo.config.timeStopChargeSeconds.tooltip": "Quanto tempo a parada de tempo de Star Platinum e The World leva para carregar, de 0,5 a 5 segundos. The World só precisa de dois terços a partir do nível de Determinação 4.",
+  "jojo.config.timeStopWindupPush": "Empurrão que interrompe a carga da parada de tempo",
+  "jojo.config.timeStopWindupPush.tooltip": "Força do empurrão necessária para interromper a carga da parada de tempo de Star Platinum (e as cargas de addons que seguem a mesma regra), em blocos por tick após a resistência a repulsão. O empurrão que todo golpe traz não conta. Interrompida antes da liberação mínima, nada acontece; depois, o tempo para na hora. O golpe pesado de um Stand a interrompe; um golpe comum, não.",
   "jojo.config.frozenPlayersCanSee": "Jogadores congelados podem ver",
   "jojo.config.timeStopMaxSuspensions": "Máximo de cancelamentos temporários",
   "jojo.config.timeStopTempCancelOpenerTicks": "Espera inicial para o cancelamento temporário (ticks)",

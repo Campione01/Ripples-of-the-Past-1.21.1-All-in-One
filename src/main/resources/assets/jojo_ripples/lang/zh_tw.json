@@ -2337,6 +2337,8 @@
   "jojo.config.timeStopDamageMultiplier.tooltip": "時間停止時生物的受傷的倍數.",
   "jojo.config.timeStopChargeSeconds": "時間停止蓄力時間（秒）",
   "jojo.config.timeStopChargeSeconds.tooltip": "『白金之星』和『世界』的時間停止蓄力所需的時間，可設為 0.5 到 5 秒。覺悟等級 4 起，『世界』只需其中的三分之二。",
+  "jojo.config.timeStopWindupPush": "打斷時停蓄力的擊退量",
+  "jojo.config.timeStopWindupPush.tooltip": "擊退要多強才能打斷『白金之星』的時間停止蓄力（以及沿用此規則的附屬能力），單位為每刻方塊數，已扣除擊退抗性；每次受擊本身帶的擊退不算。在最短放開之前被打斷什麼都不會發生；之後被打斷則立刻停止時間。替身的重拳會打斷，一般攻擊不會。",
   "jojo.config.frozenPlayersCanSee": "凍結期間可視",
   "jojo.config.frozenPlayersCanSee.tooltip": "開啟後，玩家在時停期間可照常觀看。關閉後，沒有可視豁免的凍結玩家會看到灰階定格畫面。",
   "jojo.config.timeStopMaxSuspensions": "最多臨時取消次數",

@@ -2260,6 +2260,8 @@
   "jojo.config.timeStopDamageMultiplier.tooltip": "時間内に凍結されたエンティティのダメージ倍率",
   "jojo.config.timeStopChargeSeconds": "時間停止のチャージ時間（秒）",
   "jojo.config.timeStopChargeSeconds.tooltip": "スタープラチナとザ・ワールドの時間停止のチャージにかかる時間です。0.5〜5秒で設定できます。覚悟レベル4以上のザ・ワールドは、その3分の2で済みます。",
+  "jojo.config.timeStopWindupPush": "時間停止のチャージを中断するノックバック",
+  "jojo.config.timeStopWindupPush.tooltip": "スタープラチナの時間停止のチャージ（同じ規則を使うアドオンのチャージも）を中断するのに必要なノックバックの強さ。単位はノックバック耐性を引いた後の1tickあたりのブロック数で、攻撃を受けたこと自体のノックバックは数えない。最短の解放より前に中断されると何も起きず、それ以降なら即座に時間が止まる。スタンドの強攻撃は中断し、通常の攻撃はしない。",
   "jojo.config.frozenPlayersCanSee": "時間停止で凍結したプレイヤーに視界を許可",
   "jojo.config.timeStopMaxSuspensions": "一時解除の最大回数",
   "jojo.config.timeStopTempCancelOpenerTicks": "一時解除までの待機時間（ティック）",

@@ -103,7 +103,7 @@ public final class ConfigWidgetRules {
 			section("uniqueness", "uniquePlayerStands", "mobsAvoidPlayerStands", "multiplayerMode", "standIdentity",
 					"offlinePlayersHold", "offlineHoldExpiryDays", "reservationsCountAsHeld", "mobRuleScope",
 					"fixedStandMobsWhenBlocked", "revealHolderToPlayers", "operatorOverride", "refundArrowLevelsOnRefusal"),
-			section("time_stop", "timeStopRangeChunks", "timeStopChargeSeconds", "timeStopDamageMultiplier",
+			section("time_stop", "timeStopRangeChunks", "timeStopChargeSeconds", "timeStopWindupPush", "timeStopDamageMultiplier",
 					"ownerMovementMode", "ownerVehicleMode", "frozenEntityContact",
 					"frozenPlayersCanSee", "endermenBeyondTimeSpace", "maxSuspensions", "tempCancelOpenerTicks",
 					"holdWindowSeconds", "extraCooldownSeconds"),

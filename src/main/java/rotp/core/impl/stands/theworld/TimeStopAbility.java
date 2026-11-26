@@ -2,6 +2,7 @@ package rotp.core.impl.stands.theworld;
 
 import java.util.Locale;
 import java.util.Optional;
+import java.util.function.Predicate;
 
 import javax.annotation.Nullable;
 
@@ -33,6 +34,7 @@ import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
 import rotp.core.powersystem.ability.EntityActionAbility;
 import rotp.core.powersystem.ability.TrainableAbility;
+import rotp.core.powersystem.ability.WindupBreak;
 import rotp.core.powersystem.ability.condition.ConditionCheck;
 import rotp.core.powersystem.ability.controls.InputMethod;
 import rotp.core.powersystem.ability.input.AbilityInput;
@@ -294,6 +296,41 @@ public class TimeStopAbility extends StandEntityAbility implements TrainableAbil
 	/** The ticks a charge of this length must be held for its release to start a stop. */
 	public static int getMinReleaseChargeTicks(float chargeLength) {
 		return Mth.ceil(chargeLength * MIN_RELEASE_CHARGE_SHARE);
+	}
+
+	/**
+	 * The owner, 2026-11-26: The World's charge breaks on one hit of a tenth of its user's max health or on any push his
+	 * knockback resistance leaves, never on being hit as such; a stun never breaks it.
+	 */
+	public static final WindupBreak THE_WORLD_WINDUP_BREAK = new WindupBreak(0.1F, () -> 0.0D);
+	/** The owner, 2026-11-26: Star Platinum's charge, and King Crimson's Time Erase, break only on a strong push. */
+	public static final WindupBreak STRONG_PUSH_WINDUP_BREAK = new WindupBreak(0.0F,
+			() -> JojoModConfig.getCommonConfigInstance(false).timeStopWindupPush.get());
+
+	// a break inside the minimum release leaves nothing; from it on, the stop starts as if let go
+	@Override
+	public int windupTicks(EntityActionInstance action) {
+		return getMinReleaseChargeTicks(action.getCurPhaseLength());
+	}
+
+	/** A break between a double press's two presses: the second press starts no emergency stop. */
+	public static void breakPendingDoublePress(LivingEntity user, Predicate<WindupBreak> breaks) {
+		EntityActionInputState input = user.getExistingData(ModDataAttachmentTypes.ENTITY_ABILITY_INPUT).orElse(null);
+		if (input == null || input.timeStopFirstPressTime == EntityActionInputState.NO_PRESS
+				&& input.timeStopHeldBackPressTime == EntityActionInputState.NO_PRESS) {
+			return;
+		}
+		StandPower power = PowerClass.STAND.get(user);
+		if (power == null || power.getMoveset() == null) {
+			return;
+		}
+		for (Ability ability : power.getMoveset().abilities.values()) {
+			if (ability instanceof TimeStopAbility timeStop && breaks.test(timeStop.getWindupBreak())) {
+				input.timeStopFirstPressTime = EntityActionInputState.NO_PRESS;
+				input.timeStopHeldBackPressTime = EntityActionInputState.NO_PRESS;
+				return;
+			}
+		}
 	}
 
 	private void clearCurrentStandAction(StandPower power) {

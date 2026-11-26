@@ -2336,6 +2336,8 @@
   "jojo.config.timeStopDamageMultiplier.tooltip": "Damage multiplier for entities frozen in time.",
   "jojo.config.timeStopChargeSeconds": "Time Stop charge time (seconds)",
   "jojo.config.timeStopChargeSeconds.tooltip": "How long Star Platinum's and The World's Time Stop take to charge, from 0.5 to 5 seconds. The World takes two thirds of this from Resolve level 4.",
+  "jojo.config.timeStopWindupPush": "Push that breaks a Time Stop charge",
+  "jojo.config.timeStopWindupPush.tooltip": "How hard a push must be to break Star Platinum's Time Stop charge, and add-on charges that follow the same rule, in blocks per tick after knockback resistance. The knockback every hit carries does not count. Broken before the minimum release, nothing happens; later, time stops at once. A Stand's heavy punch breaks it; a plain hit does not.",
   "jojo.config.frozenPlayersCanSee": "Frozen players can see",
   "jojo.config.frozenPlayersCanSee.tooltip": "Enable the usual view during Time Stop. When disabled, affected players without an exemption see a greyscale still frame.",
   "jojo.config.timeStopMaxSuspensions": "Maximum temporary cancellations",

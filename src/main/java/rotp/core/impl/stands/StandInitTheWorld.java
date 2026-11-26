@@ -8,6 +8,7 @@ import org.jetbrains.annotations.ApiStatus;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.init.power.ModStandAbilities;
 import rotp.core.powersystem.MovesetBuilder;
+import rotp.core.impl.stands.theworld.TimeStopAbility;
 import rotp.core.powersystem.ability.controls.InputKey;
 import rotp.core.powersystem.ability.controls.InputMethod;
 import rotp.core.powersystem.standpower.StandStats;
@@ -80,8 +81,9 @@ public class StandInitTheWorld {
 				.addAbility("guard", ModStandAbilities.GUARD)
 				.addAbility("time_stop", ModStandAbilities.TIME_STOP, ability -> {
 					ability.setIgnoresPerformerStun();
-					// 1.16 TheWorldTimeStop: a hit during the charge stops it (Star Platinum's does not).
-					ability.setCancelHeldOnGettingAttacked();
+					// 1.16 TheWorldTimeStop dropped the charge at any hit; the owner (2026-11-26) keeps it through being
+					// hit and breaks it only at a heavy hit or a push.
+					ability.setWindupBreak(TimeStopAbility.THE_WORLD_WINDUP_BREAK);
 				})
 				.addAbility("time_stop_blink", ModStandAbilities.TIME_STOP_BLINK, ability -> {
 					ability.setTeleportBehindEntity();

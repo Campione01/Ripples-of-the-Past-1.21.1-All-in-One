@@ -2252,6 +2252,8 @@
   "jojo.config.timeStopDamageMultiplier.tooltip": "Множник пошкодження для усіх істот в замершому часі.",
   "jojo.config.timeStopChargeSeconds": "Час заряду Зупинення Часу (сек.)",
   "jojo.config.timeStopChargeSeconds.tooltip": "Скільки заряджається Зупинення Часу Star Platinum і The World: від 0,5 до 5 секунд. The World з 4 рівня рішучості потрібно дві третини цього часу.",
+  "jojo.config.timeStopWindupPush": "Поштовх, що перериває заряд Зупинення Часу",
+  "jojo.config.timeStopWindupPush.tooltip": "Наскільки сильним має бути поштовх, щоб перервати заряд Зупинення Часу Star Platinum (і заряди доповнень з тим самим правилом), у блоках за тік після опору відкиданню. Відкидання, яке несе будь-який удар, не рахується. Перерваний до мінімального відпускання заряд нічого не дає; пізніше час зупиняється одразу. Важкий удар стенда перериває його, звичайний удар — ні.",
   "jojo.config.frozenPlayersCanSee": "Заморожені гравці можуть бачити",
   "jojo.config.timeStopMaxSuspensions": "Максимум тимчасових скасувань",
   "jojo.config.timeStopTempCancelOpenerTicks": "Затримка перед тимчасовим скасуванням (тіки)",

@@ -50,6 +50,7 @@ public class JojoModConfig {
 	public static final double TIME_STOP_CHARGE_SECONDS_DEFAULT = 1.5D;
 	public static final double TIME_STOP_CHARGE_SECONDS_MIN = 0.5D;
 	public static final double TIME_STOP_CHARGE_SECONDS_MAX = 5.0D;
+	public static final double TIME_STOP_WINDUP_PUSH_DEFAULT = 0.6D;
 	private static final int DEFAULT_MAX_TIME_STOP_SUSPENSIONS = 2;
 	private static final int MAX_TIME_STOP_SUSPENSIONS = 64;
 	private static final int DEFAULT_TIME_STOP_OPENER_TICKS = 35;
@@ -134,6 +135,8 @@ public class JojoModConfig {
 		public final ConfigValue<FrozenEntityContact> frozenEntityContact;
 		public final ConfigValue<Double> timeStopDamageMultiplier;
 		public final ConfigValue<Double> timeStopChargeSeconds;
+		// server-side only
+		public final ConfigValue<Double> timeStopWindupPush;
 		public final ConfigValue<Boolean> frozenPlayersCanSee;
 		public final ConfigValue<Integer> maxSuspensions;
 		public final ConfigValue<Integer> tempCancelOpenerTicks;
@@ -381,6 +384,13 @@ public class JojoModConfig {
 					.translation("jojo.config.timeStopChargeSeconds")
 					.defineInRange("timeStopChargeSeconds", TIME_STOP_CHARGE_SECONDS_DEFAULT,
 							TIME_STOP_CHARGE_SECONDS_MIN, TIME_STOP_CHARGE_SECONDS_MAX), TIME_STOP_CHARGE_SECONDS_DEFAULT);
+			timeStopWindupPush = ConfigValue.fromSpec(
+					builder.comment("How hard a push must be to break Star Platinum's Time Stop charge (and King Crimson's Time Erase charge),",
+							"in blocks per tick after the user's knockback resistance; the knockback every hit carries does not count.",
+							"Broken before the minimum release, nothing happens; later, the stop starts as if let go.",
+							"Defaults to 0.6: a Stand's heavy punch, a Knockback II hit or a close explosion breaks it; a plain, sprinting or Knockback I hit does not.")
+					.translation("jojo.config.timeStopWindupPush")
+					.defineInRange("timeStopWindupPush", TIME_STOP_WINDUP_PUSH_DEFAULT, 0.0D, 10.0D), TIME_STOP_WINDUP_PUSH_DEFAULT);
 			frozenPlayersCanSee = ConfigValue.fromSpec(
 					builder.comment("When enabled, frozen players keep their usual view during Time Stop.",
 							"When disabled, players without Time Stop awareness or a special exemption see a greyscale still frame.")
@@ -578,6 +588,7 @@ public class JojoModConfig {
 			frozenEntityContact = ConfigValue.synced(FrozenEntityContact.NO_SOFT_PUSHBACK);
 			timeStopDamageMultiplier = ConfigValue.synced(1.0D);
 			timeStopChargeSeconds = ConfigValue.synced(TIME_STOP_CHARGE_SECONDS_DEFAULT);
+			timeStopWindupPush = ConfigValue.synced(TIME_STOP_WINDUP_PUSH_DEFAULT);
 			frozenPlayersCanSee = ConfigValue.synced(false);
 			maxSuspensions = ConfigValue.synced(DEFAULT_MAX_TIME_STOP_SUSPENSIONS);
 			tempCancelOpenerTicks = ConfigValue.synced(DEFAULT_TIME_STOP_OPENER_TICKS);

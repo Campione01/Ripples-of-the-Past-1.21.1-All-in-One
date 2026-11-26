@@ -8,6 +8,7 @@ import org.jetbrains.annotations.ApiStatus;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.init.power.ModStandAbilities;
 import rotp.core.powersystem.MovesetBuilder;
+import rotp.core.impl.stands.theworld.TimeStopAbility;
 import rotp.core.powersystem.ability.controls.InputKey;
 import rotp.core.powersystem.ability.controls.InputMethod;
 import rotp.core.powersystem.entityaction.ActionPhase;
@@ -111,6 +112,7 @@ public class StandInitStarPlatinum {
 				})
 				.addAbility("time_stop", ModStandAbilities.TIME_STOP, ability -> {
 					ability.setIgnoresPerformerStun();
+					ability.setWindupBreak(TimeStopAbility.STRONG_PUSH_WINDUP_BREAK);
 				})
 				.addAbility("time_stop_blink", ModStandAbilities.TIME_STOP_BLINK)
 

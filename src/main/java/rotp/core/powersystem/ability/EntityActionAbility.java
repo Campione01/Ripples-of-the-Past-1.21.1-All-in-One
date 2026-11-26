@@ -1,6 +1,9 @@
 package rotp.core.powersystem.ability;
 
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Function;
+import java.util.function.Predicate;
 
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
@@ -12,6 +15,7 @@ import rotp.core.client.ui.hud_power.WindupIndicator;
 import rotp.core.customobjects.DamageSourceModified;
 import rotp.core.config.MolangValue;
 import rotp.core.config.client.PlayerClientBroadcastedSettings;
+import rotp.core.impl.stands.theworld.TimeStopAbility;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.PowerClass;
@@ -32,13 +36,17 @@ import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
 import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.util.Mth;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.neoforged.neoforge.common.damagesource.DamageContainer;
 import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
+import net.neoforged.neoforge.event.entity.living.LivingKnockBackEvent;
+import net.neoforged.neoforge.event.level.ExplosionKnockbackEvent;
 
 public class EntityActionAbility extends Ability implements EntityActionType {
 	protected Function<EntityActionType, ? extends EntityActionInstance> createActionObj;
@@ -318,7 +326,27 @@ public class EntityActionAbility extends Ability implements EntityActionType {
 	public boolean cancelHeldOnGettingAttacked(EntityActionInstance action, DamageSource dmgSource, float dmgAmount) {
 		return cancelHeldOnGettingAttacked;
 	}
-	
+
+	protected WindupBreak windupBreak = WindupBreak.NONE;
+
+	/** What breaks this ability's held charge: a heavy hit or a push of its user (the owner, 2026-11-26). */
+	public EntityActionAbility setWindupBreak(WindupBreak windupBreak) {
+		this.windupBreak = windupBreak;
+		return this;
+	}
+
+	public WindupBreak getWindupBreak() {
+		return windupBreak;
+	}
+
+	/**
+	 * The charge ticks a break leaves nothing of: inside them it ends the charge, from them on the charge fires as if let
+	 * go. The whole charge unless the ability has a shorter wind-up (a time stop's minimum release).
+	 */
+	public int windupTicks(EntityActionInstance action) {
+		return Mth.ceil(action.getCurPhaseLength());
+	}
+
 	/**
 	 * Whether the action is still held the way a 1.16 held action was:
 	 * charging before it fires, or in its button-holding phase.
@@ -720,6 +748,115 @@ public class EntityActionAbility extends Ability implements EntityActionType {
 				+ event.getReduction(DamageContainer.Reduction.ENCHANTMENTS)
 				+ event.getReduction(DamageContainer.Reduction.MOB_EFFECTS)
 				+ event.getReduction(DamageContainer.Reduction.ABSORPTION);
+	}
+
+	/** Vanilla's knockback of every hit (LivingEntity.hurt): being hit, which never breaks a charge by itself. */
+	public static final float PLAIN_HIT_KNOCKBACK = 0.4F;
+
+	/**
+	 * One hit's damage against {@link WindupBreak#damageShare}: what it took from health and absorption, after armor,
+	 * enchantments and effects, from any source.
+	 */
+	@ApiStatus.Internal
+	public static void onUserHurtInWindup(LivingDamageEvent.Post event) {
+		LivingEntity user = event.getEntity();
+		if (user.level().isClientSide()) {
+			return;
+		}
+		float taken = event.getNewDamage() + event.getReduction(DamageContainer.Reduction.ABSORPTION);
+		float maxHealth = user.getMaxHealth();
+		breakHeldCharges(user, rule -> rule.breaksOnDamage(taken, maxHealth));
+	}
+
+	/**
+	 * A knockback against {@link WindupBreak#push}: what moves the user after his knockback resistance, less what any hit
+	 * carries ({@link #PLAIN_HIT_KNOCKBACK}). Of a hit's knockback, on him or on a Stand that passes it to him, only what the
+	 * hit adds counts; a knockback with no hit behind it (a sprint's, an enchantment's, an ability's) counts whole.
+	 */
+	@ApiStatus.Internal
+	public static void onUserPushedInWindup(LivingKnockBackEvent event) {
+		LivingEntity user = event.getEntity();
+		if (user.level().isClientSide()) {
+			return;
+		}
+		double push = pushBeyondTheHit(event) * (1.0D - user.getAttributeValue(Attributes.KNOCKBACK_RESISTANCE));
+		breakHeldCharges(user, rule -> rule.breaksOnPush(push));
+	}
+
+	/** An explosion's push, which its explosion knockback resistance has already reduced. */
+	@ApiStatus.Internal
+	public static void onUserBlastInWindup(ExplosionKnockbackEvent event) {
+		if (!(event.getAffectedEntity() instanceof LivingEntity user) || user.level().isClientSide()) {
+			return;
+		}
+		double push = event.getKnockbackVelocity().length();
+		breakHeldCharges(user, rule -> rule.breaksOnPush(push));
+	}
+
+	private static double pushBeyondTheHit(LivingKnockBackEvent event) {
+		LivingEntity user = event.getEntity();
+		double strength = event.getStrength();
+		DamageSource hit = event.getOriginalStrength() == PLAIN_HIT_KNOCKBACK
+				? DamageSourceModified.currentKnockbackSource(user) : null;
+		if (hit == null) {
+			StandPower power = StandPower.get(user);
+			StandEntity stand = power != null ? power.getSummonedStandEntity() : null;
+			hit = stand != null && stand != user ? DamageSourceModified.currentKnockbackSource(stand) : null;
+		}
+		if (hit == null) {
+			return Math.max(strength, 0.0D);
+		}
+		float added = hit instanceof DamageSourceModified modified ? Math.max(modified.jojo_ripples$addKnockback(), 0.0F) : 0.0F;
+		return Math.max(strength, 0.0D) * added / (PLAIN_HIT_KNOCKBACK + added);
+	}
+
+	/**
+	 * The first press of a double press that a second press would fire at once (a time stop's emergency stop): a break
+	 * between the two presses leaves the second press nothing to fire, as a break in the wind-up does (the owner,
+	 * 2026-11-26). Each keeper forgets the user's first press when the rule of its ability says the event breaks it.
+	 */
+	@FunctionalInterface
+	public interface PendingPressBreak {
+		void breakPendingPress(LivingEntity user, Predicate<WindupBreak> breaks);
+	}
+
+	private static final List<PendingPressBreak> PENDING_PRESS_BREAKS = new CopyOnWriteArrayList<>();
+
+	/** For an add-on that keeps its own first press of a double press. */
+	public static void addPendingPressBreak(PendingPressBreak keeper) {
+		PENDING_PRESS_BREAKS.add(keeper);
+	}
+
+	private static void breakHeldCharges(LivingEntity user, Predicate<WindupBreak> breaks) {
+		TimeStopAbility.breakPendingDoublePress(user, breaks);
+		for (PendingPressBreak keeper : PENDING_PRESS_BREAKS) {
+			keeper.breakPendingPress(user, breaks);
+		}
+		breakHeldCharge(LivingComponentAction.getCurEntityAction(user), user, breaks);
+		breakHeldCharge(LivingComponentAction.getCurEntityAction(user, PowerClass.STAND), user, breaks);
+		StandPower standPower = StandPower.get(user);
+		StandEntity standEntity = standPower != null ? standPower.getSummonedStandEntity() : null;
+		if (standEntity != null && standEntity != user) {
+			breakHeldCharge(LivingComponentAction.getCurEntityAction(standEntity), user, breaks);
+		}
+	}
+
+	private static void breakHeldCharge(@Nullable EntityActionInstance action, LivingEntity user,
+			Predicate<WindupBreak> breaks) {
+		if (action == null || action.isOver() || action.getPowerUser() != user || action.getPhase() != ActionPhase.BUTTON_CHARGE
+				|| !(action.ability instanceof EntityActionAbility ability) || ability.windupBreak.isNone()
+				|| !AbilityInput.isHeldByKey(user, action) || !ability.isHeldSincePress(action)
+				|| !breaks.test(ability.windupBreak)) {
+			return;
+		}
+		if (action.getPhaseTick() < ability.windupTicks(action)) {
+			action.forceStop();
+			action.syncPhaseChanges();
+		}
+		else {
+			action.onKeyRelease(user);
+		}
+		ability.endHoldLeftHeld(action);
 	}
 	
 

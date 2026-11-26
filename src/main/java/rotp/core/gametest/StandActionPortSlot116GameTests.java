@@ -371,13 +371,14 @@ public final class StandActionPortSlot116GameTests {
 	}
 
 	/*
-	 * 1.16 TheWorldTimeStop.cancelHeldOnGettingAttacked (:49-51): PowerBaseImpl.onUserGettingAttacked (:470-478) stopped
-	 * the power's held time stop on a hit, and stopHeldAction(false) fired nothing. The World at Resolve 4, out: its time
-	 * stop charges in its user's Stand-power slot, whose hit check (EntityActionAbility.onUserGettingAttacked) is now the
-	 * only one that reaches it. A pig's hit on the user 3 ticks into the charge drops it, and no stop starts by its length.
+	 * 1.16 TheWorldTimeStop.cancelHeldOnGettingAttacked (:49-51) stopped The World's held time stop on any hit, and
+	 * stopHeldAction(false) fired nothing. The owner (2026-11-26) keeps the charge through being hit: only a hit of a tenth
+	 * of the user's max health or a push breaks it (TimeStopWindupBreakGameTests). The World at Resolve 4, out: its time
+	 * stop charges in its user's Stand-power slot. A pig's hit of a twentieth of his health, 3 ticks into the charge, goes
+	 * through both hit checks and leaves the charge, which starts its stop by its length.
 	 */
 	@GameTest(template = "empty", timeoutTicks = 100, batch = GameTestBatches.TIME_STOP)
-	public static void aHitOnTheWorldsUserDropsItsTimeStopChargeWithTheWorldOutAsIn116(GameTestHelper helper) {
+	public static void aSmallHitOnTheWorldsUserNoLongerDropsItsTimeStopCharge(GameTestHelper helper) {
 		boolean[] started = { false };
 		int[] userId = { Integer.MIN_VALUE };
 		java.util.function.Consumer<TimeStopLifecycleEvent.PreStart> noStop = event -> {
@@ -401,17 +402,18 @@ public final class StandActionPortSlot116GameTests {
 			}
 			Pig pig = EntityType.PIG.create(helper.getLevel());
 			helper.assertTrue(pig != null && !stop.isOver(), "setup: no pig, or the charge ended before the hit");
-			EntityActionAbility.onUserGettingAttacked(new LivingDamageEvent.Post(s.user,
-					new DamageContainer(s.user.damageSources().mobAttack(pig), 2.0F)));
-			boolean droppedAtTheHit = stop.isOver();
-			for (int tick = 0; tick < 30; tick++) {
+			LivingDamageEvent.Post hit = new LivingDamageEvent.Post(s.user,
+					new DamageContainer(s.user.damageSources().mobAttack(pig), s.user.getMaxHealth() / 20.0F));
+			EntityActionAbility.onUserGettingAttacked(hit);
+			EntityActionAbility.onUserHurtInWindup(hit);
+			boolean keptAtTheHit = !stop.isOver();
+			for (int tick = 0; tick < 40 && !started[0]; tick++) {
 				s.userSlot().tick();
 				s.standSlot().tick();
 			}
-			helper.assertTrue(droppedAtTheHit && !started[0] && s.userSlot().getAction() == null,
-					"1.16 stopped The World's held time stop on a hit to its user (cancelHeldOnGettingAttacked) and fired"
-							+ " nothing: the charge dropped at the hit " + droppedAtTheHit + ", a stop started by its length "
-							+ started[0] + ", the user's Stand-power action " + s.userSlot().getAction());
+			helper.assertTrue(keptAtTheHit && started[0],
+					"The World's time stop charge must go on through a small hit (owner 2026-11-26): kept at the hit "
+							+ keptAtTheHit + ", its stop started by its length " + started[0]);
 		}
 		finally {
 			NeoForge.EVENT_BUS.unregister(noStop);
