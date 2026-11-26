@@ -1,12 +1,17 @@
 package rotp.core.gametest;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 
+import rotp.core.api.stand.StandNullificationEvent;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.core.JojoMod;
 import rotp.core.core.JojoRegistries;
+import rotp.core.customobjects.AfterimageEntity;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.Ability;
+import rotp.core.powersystem.ability.EntityActionAbility;
 import rotp.core.powersystem.ability.condition.AvailableAbilities;
 import rotp.core.powersystem.ability.input.AbilityInput;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
@@ -25,6 +30,12 @@ import com.mojang.authlib.GameProfile;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.gametest.framework.GameTestInfo;
+import net.minecraft.gametest.framework.GameTestListener;
+import net.minecraft.gametest.framework.GameTestRunner;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.monster.Zombie;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.util.FakePlayerFactory;
@@ -115,6 +126,129 @@ public final class SilverChariotEquipmentLifecycleGameTests {
 			}
 			user.discard();
 		}
+	}
+
+	/*
+	 * R773 (in-game check 2026-11-19): the afterimages the armor's removal leaves last as long as their Stand (lifespan -1).
+	 * The armor back on, by whatever path, ends that Chariot's afterimages: the Disabler's answer at once; the state put
+	 * back without a refresh (a rewind, another add-on) or reset as a summon resets it, by the Stand's next tick. A Chariot
+	 * whose armor stays off keeps its own.
+	 */
+	@GameTest(template = "empty", timeoutTicks = 60, batch = "silver_chariot_afterimages")
+	public static void armorBackOnTakesItsChariotsAfterimagesAwayOnEveryPath(GameTestHelper helper) {
+		ChariotAfterimages scene = new ChariotAfterimages(helper);
+		helper.testInfo.addListener(scene);
+		Player disabled = scene.armorOff(new BlockPos(1, 3, 1), "ChariotAfterimageDisabler");
+		Player putBack = scene.armorOff(new BlockPos(1, 3, 7), "ChariotAfterimagePutBack");
+		Player reset = scene.armorOff(new BlockPos(7, 3, 1), "ChariotAfterimageReset");
+		Player stillOff = scene.armorOff(new BlockPos(7, 3, 7), "ChariotAfterimageStillOff");
+		int[] count = new int[1];
+		helper.startSequence()
+				.thenExecute(() -> {
+					count[0] = scene.afterimages(stillOff).size();
+					for (Player user : List.of(disabled, putBack, reset, stillOff)) {
+						helper.assertTrue(count[0] > 0 && scene.afterimages(user).size() == count[0],
+								"Premise: the armor's removal left " + scene.afterimages(user).size() + " afterimages, the"
+										+ " control " + count[0]);
+					}
+					SilverChariotState.get(putBack).setHasArmor(true);
+					SilverChariotState.get(reset).resetEquipmentForSummon();
+					StandEntity disabledStand = StandPower.get(disabled).getSummonedStandEntity();
+					Zombie caster = EntityType.ZOMBIE.create(helper.getLevel());
+					caster.moveTo(disabledStand.getX(), disabledStand.getY(), disabledStand.getZ(), 0.0F, 0.0F);
+					StandNullificationEvent.post(caster, disabledStand.position(), 1.5D,
+							ResourceLocation.fromNamespaceAndPath("geraddon", "disabler"));
+					helper.assertTrue(SilverChariotState.get(disabled).hasArmor()
+									&& disabledStand.isSilverChariotArmorVisible(),
+							"Premise: the Disabler put the armor back on");
+					helper.assertTrue(scene.afterimages(disabled).isEmpty(), "The Disabler put the armor back on, but "
+							+ scene.afterimages(disabled).size() + " afterimages of that Chariot stayed");
+				})
+				.thenIdle(2)
+				.thenExecute(() -> {
+					helper.assertTrue(scene.afterimages(putBack).isEmpty(), "The armor put back on without a refresh left "
+							+ scene.afterimages(putBack).size() + " afterimages after the Stand's tick");
+					helper.assertTrue(scene.afterimages(reset).isEmpty(), "The armor reset as a summon resets it left "
+							+ scene.afterimages(reset).size() + " afterimages after the Stand's tick");
+					helper.assertTrue(scene.afterimages(stillOff).size() == count[0]
+									&& !SilverChariotState.get(stillOff).hasArmor(),
+							"A Chariot whose armor stays off lost its afterimages: " + scene.afterimages(stillOff).size()
+									+ " of " + count[0]);
+					scene.close();
+				})
+				.thenSucceed();
+	}
+
+	private static final class ChariotAfterimages implements GameTestListener {
+		private final GameTestHelper helper;
+		private final StandType standType = JojoRegistries.DEFAULT_STANDS_REG.get(JojoMod.resLoc("silver_chariot"));
+		private final List<Player> users = new ArrayList<>();
+		private boolean closed;
+
+		private ChariotAfterimages(GameTestHelper helper) {
+			this.helper = helper;
+		}
+
+		// Silver Chariot summoned, its armor taken off through its own action (whose perform adds the afterimages)
+		private Player armorOff(BlockPos relative, String name) {
+			helper.assertTrue(standType != null, "Missing Silver Chariot Stand type");
+			Player user = FakePlayerFactory.get(helper.getLevel(), new GameProfile(UUID.randomUUID(), name));
+			user.getAbilities().instabuild = false;
+			Vec3 pos = Vec3.atCenterOf(helper.absolutePos(relative));
+			user.moveTo(pos.x, pos.y, pos.z);
+			helper.assertTrue(helper.getLevel().addFreshEntity(user), "Could not add " + name);
+			users.add(user);
+			StandPower power = PowerClass.STAND.attachGet(user);
+			helper.assertTrue(StandPowerTransitions.insert(power, new StandInstance(standType)).status()
+					== StandPowerTransitions.Status.APPLIED && standType.summon(user, power),
+					"Could not summon Silver Chariot for " + name);
+			power.setResolveLevel(power.getMaxResolveLevel());
+			StandEntity stand = power.getSummonedStandEntity();
+			stand.summonLockTicks = 0;
+			stand.gradualSummonWeaknessTicks = 0;
+			Ability takeOff = power.getAbility("take_off_armor");
+			helper.assertTrue(takeOff instanceof EntityActionAbility, "Silver Chariot has no take_off_armor");
+			EntityActionInstance action = ((EntityActionAbility) takeOff)
+					.initActionOnAbilityUse(helper.getLevel(), user, stand, null);
+			LivingComponentAction slot = LivingComponentAction.getComponent(stand);
+			slot.setAction(action, user, SyncType.NO_SYNC);
+			for (int tick = 0; tick < 40 && stand.isSilverChariotArmorVisible() && !action.isOver(); tick++) {
+				slot.tick();
+			}
+			slot.setAction(null, SyncType.NO_SYNC);
+			helper.assertTrue(!SilverChariotState.get(user).hasArmor() && !stand.isSilverChariotArmorVisible(),
+					"take_off_armor did not take the armor off for " + name);
+			return user;
+		}
+
+		private List<AfterimageEntity> afterimages(Player user) {
+			StandEntity stand = StandPower.get(user).getSummonedStandEntity();
+			return stand == null ? List.of() : helper.getLevel().getEntitiesOfClass(AfterimageEntity.class,
+					stand.getBoundingBox().inflate(8.0D), afterimage -> afterimage.getOriginEntity() == stand
+							&& !afterimage.isRemoved());
+		}
+
+		private void close() {
+			if (closed) {
+				return;
+			}
+			closed = true;
+			for (Player user : users) {
+				StandPower power = StandPower.get(user);
+				for (AfterimageEntity afterimage : afterimages(user)) {
+					afterimage.discard();
+				}
+				if (power != null && power.isSummoned()) {
+					standType.forceUnsummon(user, power);
+				}
+				user.discard();
+			}
+		}
+
+		@Override public void testStructureLoaded(GameTestInfo info) {}
+		@Override public void testPassed(GameTestInfo info, GameTestRunner runner) { close(); }
+		@Override public void testFailed(GameTestInfo info, GameTestRunner runner) { close(); }
+		@Override public void testAddedForRerun(GameTestInfo oldInfo, GameTestInfo newInfo, GameTestRunner runner) { close(); }
 	}
 
 	private static void assertLightAttackSelection(GameTestHelper helper, StandPower power, Ability expected) {

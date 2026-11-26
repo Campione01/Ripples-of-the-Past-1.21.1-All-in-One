@@ -112,6 +112,19 @@ public class AfterimageEntity extends Entity implements IEntityWithComplexSpawn 
 		}
 	}
 
+	/** Ends at once the afterimages that follow the entity, on the server. */
+	public static void removeAfterimages(LivingEntity entity) {
+		if (entity.level().isClientSide()) {
+			return;
+		}
+		List<AfterimageEntity> afterimages = AFTERIMAGES.remove(entity);
+		if (afterimages != null) {
+			for (AfterimageEntity afterimage : afterimages) {
+				afterimage.discard();
+			}
+		}
+	}
+
 	@Override
 	public void tick() {
 		super.tick();
