@@ -90,18 +90,30 @@ public class StandUtil {
 
 	/** Selects a Stand for a random player awakening, including registered overrides. */
 	public static Either<StandType, Component> randomStandOrError(Player player, RandomSource random) {
-		Either<StandType, Component> roll = unadjustedRandomStandOrError(player, random);
-		StandType rolled = roll.left().orElse(null);
-		StandType override = StandAwakeningOverrides.choose(player, rolled);
-		if (override == null) {
-			return roll;
-		}
-		return checkAwakeningOverride(player, override);
+		return rollAwakening(player, random).result();
 	}
 
-	private static Either<StandType, Component> checkAwakeningOverride(Player player, StandType override) {
-		ResourceLocation id = override.getId();
-		StandType registered = StandType.fromId(id);
+	public record AwakeningRoll(Either<StandType, Component> result, boolean claimed, @Nullable String refusalTranslationKey) {}
+
+	public static AwakeningRoll rollAwakening(Player player, RandomSource random) {
+		Either<StandType, Component> roll = unadjustedRandomStandOrError(player, random);
+		StandAwakeningOverrides.Claim claim = StandAwakeningOverrides.findClaim(player, roll.left().orElse(null));
+		if (claim == null) {
+			return new AwakeningRoll(roll, false, null);
+		}
+		Either<StandType, Component> result = validateAwakeningClaim(player, claim.stand(), claim.refusalTranslationKey());
+		return new AwakeningRoll(result, true, claim.refusalTranslationKey());
+	}
+
+	public static Either<StandType, Component> validateAwakeningClaim(Player player, @Nullable StandType override,
+			@Nullable String refusalTranslationKey) {
+		Either<StandType, Component> result = checkAwakeningOverride(player, override);
+		return refusalTranslationKey == null ? result : result.mapRight(error -> Component.translatable(refusalTranslationKey));
+	}
+
+	private static Either<StandType, Component> checkAwakeningOverride(Player player, @Nullable StandType override) {
+		ResourceLocation id = override != null ? override.getId() : null;
+		StandType registered = id != null ? StandType.fromId(id) : null;
 		if (registered == null || !override.isEnabled() || isStandBanned(registered, false)) {
 			return Either.right(Component.translatable("jojo.arrow.no_stand_weights"));
 		}

@@ -4,10 +4,12 @@ import javax.annotation.Nullable;
 
 import java.util.Optional;
 
+import rotp.core.api.stand.StandAwakeningOverrides;
 import rotp.core.init.ModEntityTypes;
 import rotp.core.init.ModItems;
 import rotp.core.mrpresident.CocoJumboTurtleEntity;
 import rotp.core.powersystem.standpower.StandUtil;
+import rotp.core.powersystem.standpower.StandUtil.AwakeningRoll;
 
 import it.unimi.dsi.fastutil.doubles.DoubleDoubleImmutablePair;
 import net.minecraft.nbt.CompoundTag;
@@ -104,6 +106,16 @@ public class StandArrowEntity extends AbstractArrow {
             returnRefusedArrow(shooter);
             return;
         }
+        // An awakening claim can refuse this hit before the projectile deals damage or wears the Arrow.
+        AwakeningRoll awakening = null;
+        if (level instanceof ServerLevel && target instanceof Player player && StandAwakeningOverrides.hasOverrides()) {
+            awakening = StandArrowItem.preparePlayerAwakening(player);
+            if (awakening != null && awakening.claimed() && awakening.result().right().isPresent()) {
+                player.displayClientMessage(awakening.result().right().orElseThrow(), true);
+                returnRefusedArrow(shooter);
+                return;
+            }
+        }
 
         double baseDamage = getBaseDamage();
     	LivingEntity shooterLiving = shooter instanceof LivingEntity __ ? __ : null;
@@ -179,7 +191,12 @@ public class StandArrowEntity extends AbstractArrow {
     				EnchantmentHelper.doPostAttackEffectsWithItemSource(serverLevel, targetLiving, damageSource, this.getWeaponItem());
     			}
 
-    			doPostHurtEffects(targetLiving);
+                if (awakening == null) {
+                    doPostHurtEffects(targetLiving);
+                }
+                else {
+                    doPostHurtEffects(targetLiving, awakening);
+                }
     			if (targetLiving != shooter && targetLiving instanceof Player && shooter instanceof ServerPlayer shooterPlayer && !this.isSilent()) {
     				shooterPlayer.connection.send(new ClientboundGameEventPacket(ClientboundGameEventPacket.ARROW_HIT_PLAYER, 0.0F));
     			}
@@ -240,6 +257,10 @@ public class StandArrowEntity extends AbstractArrow {
 
     @Override
     protected void doPostHurtEffects(LivingEntity target) {
+		doPostHurtEffects(target, null);
+	}
+
+    private void doPostHurtEffects(LivingEntity target, @Nullable AwakeningRoll awakening) {
     	super.doPostHurtEffects(target);
     	Level level = level();
         if (!(level instanceof ServerLevel serverLevel)) {
@@ -253,7 +274,7 @@ public class StandArrowEntity extends AbstractArrow {
             }
             return;
         }
-        StandArrowItem.onPiercedByArrow(target, getPickupItem(), level, Optional.ofNullable(shooter));
+        StandArrowItem.onPiercedByArrow(target, getPickupItem(), level, Optional.ofNullable(shooter), awakening);
         // 1.16: a surviving target wears it once more; skipped once the arrow broke
         if (!isRemoved()) {
             wearArrow(serverLevel, shooter instanceof LivingEntity shooterLiving ? shooterLiving : null);

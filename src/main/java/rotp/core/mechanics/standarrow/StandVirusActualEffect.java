@@ -24,7 +24,9 @@ import rotp.core.init.power.ModStands;
 import rotp.core.mrpresident.CocoJumboTurtleEntity;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.StandUtil;
+import rotp.core.powersystem.standpower.StandUtil.AwakeningRoll;
 import rotp.core.powersystem.standpower.type.StandType;
+import rotp.core.subsystems.uniqueness.StandUniqueness;
 import rotp.core.util.functions.DamageUtil;
 
 import net.minecraft.core.Holder;
@@ -58,6 +60,9 @@ public class StandVirusActualEffect extends EntityCustomEffect implements Synced
 	@Nullable protected ResourceLocation mobGiverOwner;
 	protected int mobGiverAmplifier;
 	protected boolean mobGiverResolutionHandled;
+	private boolean awakeningClaimed;
+	@Nullable private String awakeningRefusalTranslationKey;
+	private boolean awakeningClaimRefused;
 
 	public StandVirusActualEffect() {
 		this(ModEntityCustomEffects.STAND_VIRUS.get());
@@ -203,7 +208,15 @@ public class StandVirusActualEffect extends EntityCustomEffect implements Synced
 		this.mobGiverOwner = mobGiverOwner;
 		this.mobGiverAmplifier = Math.max(0, amplifier);
 		this.mobGiverResolutionHandled = false;
+		this.awakeningClaimed = false;
+		this.awakeningRefusalTranslationKey = null;
+		this.awakeningClaimRefused = false;
 		return this;
+	}
+
+	void withAwakeningClaim(@Nullable String refusalTranslationKey) {
+		awakeningClaimed = true;
+		awakeningRefusalTranslationKey = refusalTranslationKey;
 	}
 
 	@Override
@@ -228,6 +241,16 @@ public class StandVirusActualEffect extends EntityCustomEffect implements Synced
 				entity.removeEffect(vanillaEffect);
 				remove();
 				return;
+			}
+			if (awakeningClaimed && entity instanceof Player player) {
+				Component error = StandUtil.validateAwakeningClaim(player, standToGive, awakeningRefusalTranslationKey)
+						.right().orElse(null);
+				if (error != null) {
+					refusePlayerAwakening(player, error, true);
+					entity.removeEffect(vanillaEffect);
+					remove();
+					return;
+				}
 			}
 			int amplifier = Math.max(0, visibleEffect.getAmplifier());
 			mobGiverAmplifier = amplifier;
@@ -373,7 +396,7 @@ public class StandVirusActualEffect extends EntityCustomEffect implements Synced
 	protected boolean stopEffectOnGaveStand;
 	@Override
 	protected void stop() {
-		if (stopEffectOnGaveStand || mobGiverResolutionHandled
+		if (stopEffectOnGaveStand || mobGiverResolutionHandled || awakeningClaimRefused
 				|| level.isClientSide()
 				|| !entity.isAlive()) {
 			return;
@@ -593,14 +616,26 @@ public class StandVirusActualEffect extends EntityCustomEffect implements Synced
 	}
 
 	protected boolean giveStandFromVirus(LivingEntity entity) {
-		boolean gaveStand = standToGive != null
-				? StandArrowItem.giveStand(level, entity, standToGive)
-				: StandArrowItem.giveStand(level, entity);
+		boolean gaveStand;
+		if (entity instanceof Player player) {
+			AwakeningRoll roll = awakeningClaimed
+					? new AwakeningRoll(StandUtil.validateAwakeningClaim(player, standToGive, awakeningRefusalTranslationKey),
+							true, awakeningRefusalTranslationKey)
+					: StandUniqueness.playerStandAtArrowGrant(player, standToGive);
+			gaveStand = roll.result().map(
+					stand -> StandArrowItem.giveResolvedStand(player, stand),
+					error -> {
+						refusePlayerAwakening(player, error, roll.claimed());
+						return false;
+					});
+		}
+		else {
+			gaveStand = standToGive != null
+					? StandArrowItem.giveStand(level, entity, standToGive)
+					: StandArrowItem.giveStand(level, entity);
+		}
 		if (gaveStand) {
 			onStandGivenByArrow(entity);
-		}
-		else if (entity instanceof ServerPlayer player) {
-			refuseHeldStand(player);
 		}
 		if (gaveStand && standArrowShooterUUID != null && level instanceof ServerLevel serverLevel) {
 			Player shooterPlayer = serverLevel.getPlayerByUUID(standArrowShooterUUID);
@@ -612,16 +647,15 @@ public class StandVirusActualEffect extends EntityCustomEffect implements Synced
 	}
 
 	/**
-	 * The Stand chosen at the pierce went to another player during the virus and none is left to give: the levels the
-	 * virus took come back. In the tick path the level of this tick is taken right after, so it is in the count.
+	 * A denied claim or an ordinary roll with every remaining Stand held can refund levels already counted by the virus.
 	 */
-	private void refuseHeldStand(ServerPlayer player) {
+	private void refusePlayerAwakening(Player player, Component error, boolean claimed) {
+		awakeningClaimRefused = claimed;
 		StandPower power = StandPower.get(player);
+		boolean allStandsHeld = error.getContents() instanceof TranslatableContents text
+				&& StandUtil.ALL_STANDS_HELD.equals(text.getKey());
 		if (power == null || power.hasPower() || power.temporaryLoanId() != null
-				|| !StandUtil.randomStandOrError(player, player.getRandom()).right()
-						.map(error -> error.getContents() instanceof TranslatableContents text
-								&& StandUtil.ALL_STANDS_HELD.equals(text.getKey()))
-						.orElse(false)) {
+				|| !claimed && !allStandsHeld) {
 			return;
 		}
 		int levels = getXpLevelsTakenByArrow();
@@ -630,8 +664,9 @@ public class StandVirusActualEffect extends EntityCustomEffect implements Synced
 			player.giveExperienceLevels(levels);
 			synchedData.set(CONSUMED_LEVELS, 0);
 		}
-		player.displayClientMessage(Component.translatable(refund ? "jojo.uniqueness.arrow_refunded" : "jojo.uniqueness.arrow_refused",
-				levels), true);
+		player.displayClientMessage(allStandsHeld
+				? Component.translatable(refund ? "jojo.uniqueness.arrow_refunded" : "jojo.uniqueness.arrow_refused", levels)
+				: error, true);
 	}
 
 	private record MobGiverLookup(
@@ -644,6 +679,12 @@ public class StandVirusActualEffect extends EntityCustomEffect implements Synced
 		nbt.putInt("LevelsConsumed", synchedData.get(CONSUMED_LEVELS));
 		if (standToGive != null) {
 			nbt.putString("StandToGive", standToGive.getId().toString());
+		}
+		if (awakeningClaimed) {
+			nbt.putBoolean("AwakeningClaimed", true);
+			if (awakeningRefusalTranslationKey != null) {
+				nbt.putString("AwakeningRefusalTranslationKey", awakeningRefusalTranslationKey);
+			}
 		}
 		if (!standArrowItem.isEmpty() && level != null) {
 			nbt.put("StandArrowItem", standArrowItem.save(level.registryAccess()));
@@ -666,6 +707,9 @@ public class StandVirusActualEffect extends EntityCustomEffect implements Synced
 		if (nbt.contains("StandToGive", Tag.TAG_STRING)) {
 			standToGive = StandType.fromId(ResourceLocation.parse(nbt.getString("StandToGive")));
 		}
+		awakeningClaimed = nbt.getBoolean("AwakeningClaimed");
+		awakeningRefusalTranslationKey = nbt.contains("AwakeningRefusalTranslationKey", Tag.TAG_STRING)
+				? nbt.getString("AwakeningRefusalTranslationKey") : null;
 		if (level != null && nbt.contains("StandArrowItem", Tag.TAG_COMPOUND)) {
 			standArrowItem = ItemStack.parseOptional(level.registryAccess(), nbt.getCompound("StandArrowItem"));
 		}

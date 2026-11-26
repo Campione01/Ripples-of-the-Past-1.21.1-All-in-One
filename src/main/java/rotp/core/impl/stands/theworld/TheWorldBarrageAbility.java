@@ -25,10 +25,17 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.Level;
 
 public class TheWorldBarrageAbility extends StandEntityBarrageAbility {
+	@Nullable private Holder<SoundEvent> characterShout;
 	@Nullable private Holder<SoundEvent> shoutForNextAction;
 
 	public TheWorldBarrageAbility(AbilityType<?> abilityType, AbilityId abilityId) {
 		super(abilityType, abilityId, TheWorldBarrage::new);
+	}
+
+	/** Overrides the user's shout on barrage start. The Stand's barrage cry is configured separately. */
+	public TheWorldBarrageAbility characterShout(Holder<SoundEvent> sound) {
+		this.characterShout = sound;
+		return this;
 	}
 
 	@Override
@@ -40,6 +47,9 @@ public class TheWorldBarrageAbility extends StandEntityBarrageAbility {
 		Holder<SoundEvent> shout = null;
 		if (!level.isClientSide() && !skipsShoutWhileSneaking(user)) {
 			shout = standAlreadySummoned && isHighBloodVampire(user) ? ModSoundEvents.DIO_WRY : ModSoundEvents.DIO_MUDA_MUDA;
+		}
+		if (shout != null && characterShout != null) {
+			shout = characterShout;
 		}
 		shoutForNextAction = shout;
 		try {

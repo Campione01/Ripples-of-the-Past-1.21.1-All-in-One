@@ -32,6 +32,7 @@ import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandAwakening.AwakeningStage;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.StandUtil;
+import rotp.core.powersystem.standpower.StandUtil.AwakeningRoll;
 import rotp.core.powersystem.standpower.StandUtil.StandRandomPoolFilter;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.type.StandType;
@@ -148,32 +149,45 @@ public class StandArrowItem extends ArrowItem implements ProjectileItem {
 
     
     public static boolean giveStand(Level level, LivingEntity entity) {
-        if (!level.isClientSide()) {
-        	StandType standToGive = pickStandToGive(entity);
-        	return giveStand(level, entity, standToGive);
+        if (level.isClientSide()) {
+            return false;
+        }
+        if (entity instanceof Player player) {
+            AwakeningRoll roll = StandUtil.rollAwakening(player, player.getRandom());
+            if (roll.claimed()) {
+                roll.result().right().ifPresent(error -> player.displayClientMessage(error, true));
+                return giveResolvedStand(player, roll.result().left().orElse(null));
+            }
+            return giveStand(level, player, roll.result().left().orElse(null));
+        }
+        return giveStand(level, entity, pickStandToGive(entity));
+    }
+
+    public static boolean giveStand(Level level, LivingEntity entity, @Nullable StandType standToGive) {
+        if (!level.isClientSide() && standToGive != null && !PowerClass.STAND.attachGet(entity).hasPower()) {
+            return giveResolvedStand(entity, StandUniqueness.standAtArrowGrant(entity, standToGive));
         }
         return false;
     }
 
-    public static boolean giveStand(Level level, LivingEntity entity, @Nullable StandType standToGive) {
-        if (!level.isClientSide() && standToGive != null) {
-    		StandPower stand = PowerClass.STAND.attachGet(entity);
-    		if (!stand.hasPower()) {
-    			// chosen at the pierce: someone may have taken it during the virus
-    			standToGive = StandUniqueness.standAtArrowGrant(entity, standToGive);
-    			if (standToGive == null) {
-    				return false;
-    			}
-    			// asked before the grant, which marks him a past user
-    			boolean firstStand = !stand.userStandAwakeningState.hadStandBefore;
-    			stand.setStand(standToGive);
-    			stand.healingDamageFromArrow = true;
-    			stand.getStandInstance().ifPresent(standInstance ->
-    					stand.userStandAwakeningState.onGivenStandInSurvival(entity, standInstance, AwakeningStage.FULL_CONTROL, firstStand));
-    			return true;
-    		}
+    static boolean giveResolvedStand(LivingEntity entity, @Nullable StandType standToGive) {
+        if (standToGive == null) {
+            return false;
         }
-        return false;
+        StandPower stand = PowerClass.STAND.attachGet(entity);
+        if (stand.hasPower()) {
+            return false;
+        }
+        // The grant records the user as having had a Stand.
+        boolean firstStand = !stand.userStandAwakeningState.hadStandBefore;
+        stand.setStand(standToGive);
+        var applied = stand.getStandInstance().filter(instance -> standToGive.getId().equals(instance.getStandId()));
+        if (applied.isEmpty()) {
+            return false;
+        }
+        stand.healingDamageFromArrow = true;
+        stand.userStandAwakeningState.onGivenStandInSurvival(entity, applied.orElseThrow(), AwakeningStage.FULL_CONTROL, firstStand);
+        return true;
     }
 
     public static Stream<StandType> getStandsForPlayer() {
@@ -239,6 +253,25 @@ public class StandArrowItem extends ArrowItem implements ProjectileItem {
     }
 
     public static boolean onPiercedByArrow(Entity target, ItemStack arrowItem, Level level, Optional<Entity> arrowShooter) {
+        return onPiercedByArrow(target, arrowItem, level, arrowShooter, null);
+    }
+
+    @Nullable
+    static AwakeningRoll preparePlayerAwakening(Player player) {
+        if (player.hasEffect(ModStatusEffects.STAND_VIRUS) || playerHasStandOrLoan(player)) {
+            return null;
+        }
+        return StandUtil.rollAwakening(player, player.getRandom());
+    }
+
+    private static boolean playerHasStandOrLoan(Player player) {
+        StandPower stand = PowerClass.STAND.attachGet(player);
+        // A Stand reserved during a temporary loan is still theirs.
+        return stand.hasPower() || stand.temporaryLoanId() != null;
+    }
+
+    static boolean onPiercedByArrow(Entity target, ItemStack arrowItem, Level level, Optional<Entity> arrowShooter,
+            @Nullable AwakeningRoll prepared) {
     	if (level.isClientSide() || !(target instanceof LivingEntity livingEntity)
     			|| livingEntity instanceof StandEntity) {
     		return false;
@@ -255,34 +288,39 @@ public class StandArrowItem extends ArrowItem implements ProjectileItem {
             return false;
         }
 
-    	if (livingEntity instanceof Player player) {
-    		StandPower stand = PowerClass.STAND.attachGet(player);
-    		// a Stand reserved during a temporary loan is theirs, and would end whatever the Arrow gave at the restore
-    		if (stand.hasPower() || stand.temporaryLoanId() != null) {
-    			player.displayClientMessage(Component.translatable("jojo.chat.message.already_have_stand"), true);
-    			return false;
-    		}
+        if (livingEntity instanceof Player player) {
+            if (playerHasStandOrLoan(player)) {
+                player.displayClientMessage(Component.translatable("jojo.chat.message.already_have_stand"), true);
+                return false;
+            }
 
-    		Either<StandType, Component> standOrError = StandUtil.randomStandOrError(player, player.getRandom());
-    		if (standOrError.right().isPresent()) {
-    			player.displayClientMessage(standOrError.right().get(), true);
-    			return false;
-    		}
+            AwakeningRoll roll = prepared != null ? prepared : StandUtil.rollAwakening(player, player.getRandom());
+            Either<StandType, Component> standOrError = roll.result();
+            if (prepared != null && roll.claimed() && standOrError.left().isPresent()) {
+                standOrError = StandUtil.validateAwakeningClaim(player, standOrError.left().orElseThrow(),
+                        roll.refusalTranslationKey());
+            }
+            Component refusal = standOrError.right().orElse(null);
+            if (refusal != null) {
+                player.displayClientMessage(refusal, true);
+                return false;
+            }
 
-    		StandType standToGive = standOrError.left().orElse(null);
-    		if (player.getAbilities().instabuild) {
-    			boolean gaveStand = StandArrowItem.giveStand(level, livingEntity, standToGive);
-    			if (gaveStand) {
-    				// 1.16 giveStandFromArrow: creative Arrow Stands raise the cost too
-    				StandVirusActualEffect.onStandGivenByArrow(livingEntity);
-    			}
-    			triggerArrowHitCriteria(arrowShooter, livingEntity, gaveStand);
-    			return gaveStand;
-    		}
-    		return applyStandVirusFromArrow(livingEntity, arrowItem, arrowShooter, standToGive,
-    				// 1.16: sized by this player's rising cost, not the initial one
-    				StandVirusActualEffect.getEffectDurationToApply(player), arrowVirusLevel(level, arrowItem));
-    	}
+            StandType standToGive = standOrError.left().orElseThrow();
+            if (player.getAbilities().instabuild) {
+                boolean gaveStand = roll.claimed() ? giveResolvedStand(player, standToGive)
+                        : giveStand(level, player, standToGive);
+                if (gaveStand) {
+                    // 1.16 giveStandFromArrow: creative Arrow Stands raise the cost too
+                    StandVirusActualEffect.onStandGivenByArrow(livingEntity);
+                }
+                triggerArrowHitCriteria(arrowShooter, livingEntity, gaveStand);
+                return gaveStand;
+            }
+            return applyStandVirusFromArrow(livingEntity, arrowItem, arrowShooter, standToGive,
+                    // 1.16: sized by this player's rising cost, not the initial one
+                    StandVirusActualEffect.getEffectDurationToApply(player), arrowVirusLevel(level, arrowItem), null, roll);
+        }
 
         if (coco) {
             StandType standToGive = pickStandToGive(livingEntity);
@@ -291,7 +329,7 @@ public class StandArrowItem extends ArrowItem implements ProjectileItem {
                 return false;
             }
             int amplifier = arrowVirusLevel(level, arrowItem);
-            boolean pierced = applyStandVirusFromArrow(livingEntity, arrowItem, arrowShooter, standToGive, 600, amplifier);
+            boolean pierced = applyStandVirusFromArrow(livingEntity, arrowItem, arrowShooter, standToGive, 600, amplifier, null, null);
             if (pierced && amplifier < StandVirusActualEffect.MAX_VIRUS_INHIBITION) {
                 tellCocoArrowOutcome(arrowShooter.orElse(null), livingEntity, "inhibited");
             }
@@ -305,7 +343,8 @@ public class StandArrowItem extends ArrowItem implements ProjectileItem {
                         null,
                         600,
                         arrowVirusLevel(level, arrowItem),
-                        match.owner()))
+                        match.owner(),
+                        null))
                 .orElse(false);
     }
 
@@ -315,18 +354,6 @@ public class StandArrowItem extends ArrowItem implements ProjectileItem {
     			level, arrowItem, StandVirusActualEffect.VIRUS_INHIBITION));
     }
 
-    private static boolean applyStandVirusFromArrow(LivingEntity entity, ItemStack arrowItem, Optional<Entity> arrowShooter,
-    		@Nullable StandType standToGive, int duration, int amplifier) {
-        return applyStandVirusFromArrow(
-                entity,
-                arrowItem,
-                arrowShooter,
-                standToGive,
-                duration,
-                amplifier,
-                null);
-    }
-
     private static boolean applyStandVirusFromArrow(
             LivingEntity entity,
             ItemStack arrowItem,
@@ -334,12 +361,14 @@ public class StandArrowItem extends ArrowItem implements ProjectileItem {
             @Nullable StandType standToGive,
             int duration,
             int amplifier,
-            @Nullable ResourceLocation mobGiverOwner) {
-    	if (duration <= 0) {
-    		boolean gaveStand = giveStand(entity.level(), entity, standToGive);
-    		triggerArrowHitCriteria(arrowShooter, entity, gaveStand);
-    		return gaveStand;
-    	}
+            @Nullable ResourceLocation mobGiverOwner,
+            @Nullable AwakeningRoll playerRoll) {
+        if (duration <= 0) {
+            boolean gaveStand = playerRoll != null && playerRoll.claimed() ? giveResolvedStand(entity, standToGive)
+                    : giveStand(entity.level(), entity, standToGive);
+            triggerArrowHitCriteria(arrowShooter, entity, gaveStand);
+            return gaveStand;
+        }
 
     	boolean added = entity.addEffect(new MobEffectInstance(ModStatusEffects.STAND_VIRUS,
     			duration, amplifier, false, false, true));
@@ -352,6 +381,9 @@ public class StandArrowItem extends ArrowItem implements ProjectileItem {
                         arrowShooter.orElse(null),
                         mobGiverOwner,
                         amplifier);
+                if (playerRoll != null && playerRoll.claimed()) {
+                    effect.withAwakeningClaim(playerRoll.refusalTranslationKey());
+                }
     		}
     	}
     	return added;
