@@ -2,7 +2,6 @@ package rotp.core.impl.stands.goldexperience;
 
 import java.util.Collection;
 import java.util.Comparator;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -25,6 +24,7 @@ import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.type.SummonedStand;
 import rotp.core.powersystem.standpower.effect.UserStandEffects;
+import rotp.core.subsystems.creature.LifeClassification;
 import rotp.core.util.functions.AttributeUtil;
 import rotp.core.util.mc.entitysubtype.EntitySubtype;
 import rotp.core.util.mc.entitysubtype.EntityTypeToInstance;
@@ -80,8 +80,6 @@ public final class GoldExperienceLifeforms {
     private static final String COCO_JUMBO_STAND_SUBTYPE = "stand";
     private static final TagKey<EntityType<?>> EXCLUDED = TagKey.create(
             Registries.ENTITY_TYPE, JojoMod.resLoc("gold_experience_excluded"));
-    private static final TagKey<EntityType<?>> ORDINARY_SPAWN = TagKey.create(
-            Registries.ENTITY_TYPE, JojoMod.resLoc("gold_experience_ordinary_spawn"));
     private static boolean extraSubtypesRegistered;
 
     private static final Set<String> DISABLED_NAMESPACES = Set.of("rotp_zbc", "rotp_harvest");
@@ -193,7 +191,7 @@ public final class GoldExperienceLifeforms {
      */
     public static boolean isValidLifeform(EntitySubtype<?> entitySubtype, Level level) {
         return level instanceof ServerLevel serverLevel
-                && isValidLifeform(entitySubtype, serverLevel, type -> biomeSpawns(serverLevel).contains(type));
+                && isValidLifeform(entitySubtype, serverLevel, type -> LifeClassification.biomeSpawns(serverLevel).contains(type));
     }
 
     /**
@@ -229,18 +227,8 @@ public final class GoldExperienceLifeforms {
         if (!(level instanceof ServerLevel serverLevel)) {
             return subtype -> false;
         }
-        Set<EntityType<?>> naturalSpawns = biomeSpawns(serverLevel);
+        Set<EntityType<?>> naturalSpawns = LifeClassification.biomeSpawns(serverLevel);
         return subtype -> isValidLifeform(subtype, serverLevel, naturalSpawns::contains);
-    }
-
-    private static Set<EntityType<?>> biomeSpawns(ServerLevel level) {
-        Set<EntityType<?>> types = new HashSet<>();
-        level.registryAccess().registryOrThrow(Registries.BIOME).forEach(biome -> {
-            for (MobCategory category : MobCategory.values()) {
-                biome.getMobSettings().getMobs(category).unwrap().forEach(spawn -> types.add(spawn.type));
-            }
-        });
-        return types;
     }
 
     private static boolean isValidLifeform(EntitySubtype<?> entitySubtype, ServerLevel level,
@@ -261,7 +249,7 @@ public final class GoldExperienceLifeforms {
                         && COCO_JUMBO_STAND_SUBTYPE.equals(entitySubtype.getId().getSubtypeId())) {
             return false;
         }
-        if (!"minecraft".equals(typeId.getNamespace()) && !entityType.is(ORDINARY_SPAWN)
+        if (!"minecraft".equals(typeId.getNamespace()) && !entityType.is(LifeClassification.ORDINARY_SPAWN)
                 && !exceptions.contains("+" + typeId) && !hasBiomeSpawn.test(entityType)) {
             return false;
         }

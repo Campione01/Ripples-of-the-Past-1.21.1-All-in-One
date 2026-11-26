@@ -485,6 +485,7 @@
   "jojo.config.pillarManTempleSpawn": "Geração do Templo dos Homens do Pilar",
   "jojo.config.pillarManTempleSpawn.tooltip": "Se Templos dos Homens do Pilar surgem nos chunks novos.",
   "jojo.config.goldExperienceLifeformExceptions": "Exceções às formas de vida de Gold Experience",
+  "jojo.config.lifeClassifierExceptions": "Exceções à classificação dos seres vivos",
   "jojo.config.spawnCocoJumboTurtle": "Surgimento de Coco Jumbo",
   "jojo.config.spawnCocoJumboTurtle.tooltip": "Se a tartaruga que pode obter o Stand Mr. President surge naturalmente.",
   "jojo.config.standArrowMode": "Modo do grupo de Stands",

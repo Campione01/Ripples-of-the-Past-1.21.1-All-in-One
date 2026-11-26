@@ -114,7 +114,7 @@ public final class ConfigWidgetRules {
 					"vampiresAggroMobs", "undeadMobsSunDamage", "vampirismCuringDuration"),
 			new SectionRule("lifeform_return", List.of(), LifeformReturnConfig.SECTION + "."),
 			section("world", "hamonTempleSpawn", "meteoriteSpawn", "pillarManTempleSpawn", "spawnCocoJumboTurtle",
-					"goldExperienceLifeformExceptions",
+					"goldExperienceLifeformExceptions", "lifeClassifierExceptions",
 					"saveDestroyedBlocks"));
 
 	// One value per difficulty, in the order the game reads them: VampirismUtil.difficultyValue.

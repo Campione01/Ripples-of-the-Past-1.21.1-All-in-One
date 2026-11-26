@@ -21,6 +21,7 @@ import rotp.core.network.s2c.CommonConfigPacket;
 import rotp.core.network.s2c.ResetSyncedCommonConfigPacket;
 import rotp.core.powersystem.standpower.AbilityFatigueOverrides;
 import rotp.core.powersystem.standpower.StandUtil;
+import rotp.core.subsystems.creature.LifeClassification;
 
 import javax.annotation.Nullable;
 
@@ -90,6 +91,7 @@ public class JojoModConfig {
 		if (event.getConfig().getSpec() != COMMON_SPEC) {
 			return;
 		}
+		LifeClassification.invalidate();
 		MinecraftServer server = ServerLifecycleHooks.getCurrentServer();
 		if (server != null) {
 			server.execute(() -> syncWithClients(server));
@@ -152,6 +154,7 @@ public class JojoModConfig {
 		public final ConfigValue<List<? extends Integer>> techniqueSkillRequirements;
 		public final ConfigValue<Boolean> spawnCocoJumboTurtle;
 		public final ConfigValue<List<? extends String>> goldExperienceLifeformExceptions;
+		public final ConfigValue<List<? extends String>> lifeClassifierExceptions;
 		@Nullable
 		public final LifeformReturnConfig lifeformReturn;
 		public final ConfigValue<List<? extends Double>> maxBloodMultiplier;
@@ -547,6 +550,12 @@ public class JojoModConfig {
 					.translation("jojo.config.goldExperienceLifeformExceptions")
 					.defineListAllowEmpty("goldExperienceLifeformExceptions", List.<String>of(),
 							() -> "+example:creature", Common::validLifeformException), List.of());
+			lifeClassifierExceptions = ConfigValue.fromSpec(
+					builder.comment("Creature classification exceptions by entity type ID or tag.",
+							"Use +id, -id, +#tag or -#tag. A matching + takes priority over -.")
+					.translation("jojo.config.lifeClassifierExceptions")
+					.defineListAllowEmpty("lifeClassifierExceptions", List.<String>of(),
+							() -> "+example:creature", LifeClassification::validException), List.of());
 			endermenBeyondTimeSpace = ConfigValue.fromSpec(
 					builder.comment("Disable this to make endermen also be frozen in stopped time.",
 							"But what if there is an in-mod lore reason for this...")
@@ -596,6 +605,7 @@ public class JojoModConfig {
 			techniqueSkillRequirements = ConfigValue.synced(defaultTechniqueSkillRequirements());
 			spawnCocoJumboTurtle = ConfigValue.synced(true);
 			goldExperienceLifeformExceptions = ConfigValue.synced(List.<String>of());
+			lifeClassifierExceptions = ConfigValue.synced(List.<String>of());
 			lifeformReturn = null;
 			maxBloodMultiplier = ConfigValue.synced(defaultMaxBloodMultiplier());
 			bloodDrainMultiplier = ConfigValue.synced(defaultBloodDrainMultiplier());

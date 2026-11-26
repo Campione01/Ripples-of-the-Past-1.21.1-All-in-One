@@ -486,6 +486,7 @@
   "jojo.config.pillarManTempleSpawn": "柱男之廟生否",
   "jojo.config.pillarManTempleSpawn.tooltip": "新區是否生柱男之廟。",
   "jojo.config.goldExperienceLifeformExceptions": "黃金體驗生命形態之例外",
+  "jojo.config.lifeClassifierExceptions": "生類判別之例外",
   "jojo.config.spawnCocoJumboTurtle": "椰子龜自生",
   "jojo.config.spawnCocoJumboTurtle.tooltip": "可得總統先生之龜是否自生。",
   "jojo.config.standArrowMode": "替身之池",

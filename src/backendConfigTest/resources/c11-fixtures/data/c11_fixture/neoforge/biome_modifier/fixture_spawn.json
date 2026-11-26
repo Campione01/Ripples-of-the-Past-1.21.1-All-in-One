@@ -1,0 +1,8 @@
+{
+  "type": "neoforge:add_spawns",
+  "biomes": "minecraft:plains",
+  "spawners": [
+    {"type": "c11_stand_fixture:biome", "weight": 1, "minCount": 1, "maxCount": 1},
+    {"type": "c11_fixture:mod_summon", "weight": 1, "minCount": 1, "maxCount": 1}
+  ]
+}

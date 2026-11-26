@@ -479,6 +479,7 @@
   "jojo.config.pillarManTempleSpawn": "Generazione Tempio degli Uomini del Pilastro",
   "jojo.config.pillarManTempleSpawn.tooltip": "Se i Templi degli Uomini del Pilastro compaiono nei nuovi chunk.",
   "jojo.config.goldExperienceLifeformExceptions": "Eccezioni alle forme di vita di Gold Experience",
+  "jojo.config.lifeClassifierExceptions": "Eccezioni alla classificazione degli esseri viventi",
   "jojo.config.spawnCocoJumboTurtle": "Comparsa di Coco Jumbo",
   "jojo.config.spawnCocoJumboTurtle.tooltip": "Se la tartaruga che può ottenere lo Stand Mr. President compare da sola.",
   "jojo.config.standArrowMode": "Modalità del gruppo di Stand",

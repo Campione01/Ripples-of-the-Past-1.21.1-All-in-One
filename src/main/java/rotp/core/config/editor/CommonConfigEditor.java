@@ -18,6 +18,7 @@ import rotp.core.config.editor.ConfigEditResult.Status;
 import rotp.core.config.editor.ConfigEntry.Bounds;
 import rotp.core.config.editor.ConfigEntry.Kind;
 import rotp.core.config.editor.ConfigEntry.Side;
+import rotp.core.subsystems.creature.LifeClassification;
 
 /** Edits the core's existing COMMON config, and what add-ons give the server to own, on the logical server thread. */
 public final class CommonConfigEditor {
@@ -127,6 +128,9 @@ public final class CommonConfigEditor {
 		if (saved.status() != Status.OK) {
 			StandConfigCatalog.restoreFiles(previous);
 			return saved;
+		}
+		if (spec.containsKey("lifeClassifierExceptions")) {
+			LifeClassification.invalidate();
 		}
 		StandConfigCatalog.applyLive(staged);
 		var changes = new ArrayList<>(saved.changes());
