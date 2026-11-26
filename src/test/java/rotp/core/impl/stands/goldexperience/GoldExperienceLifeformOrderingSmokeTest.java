@@ -137,8 +137,30 @@ public final class GoldExperienceLifeformOrderingSmokeTest {
                 check(!layout.twoFooterRows() || layout.buttonsY() + control + gap <= layout.lastButtonsY(),
                         "footer rows overlap" + size);
                 check(GoldExperienceChooseLifeformLayout.columns(layout.width() - 16) >= 3, "grid narrower than three tiles" + size);
+                check(!layout.birthRow(), "a picker without birth orders has a birth row" + size);
+                // with birth orders: their row between the search and the filters, or the search row when it would cost
+                // the second row of choices
+                GoldExperienceChooseLifeformLayout birth = GoldExperienceChooseLifeformLayout.forScreen(width, height, true);
+                if (birth.birthRow()) {
+                    check(birth.birthY() >= birth.searchY() + control + gap && birth.birthY() + control + gap <= birth.filterY(),
+                            "the birth row overlaps the search or the filters" + size);
+                    check(birth.filterY() + control < birth.listTop(), "filters under the birth row overlap the choices" + size);
+                    check(birth.listBottom() - birth.listTop() >= 2 * GoldExperienceChooseLifeformLayout.LIST_ROW,
+                            "the birth row leaves fewer than two rows of choices" + size);
+                }
+                else {
+                    check(birth.equals(layout), "a picker too short for the birth row is not the plain layout" + size);
+                }
             }
         }
+        check(GoldExperienceChooseLifeformLayout.forScreen(640, 360, true).birthRow()
+                && GoldExperienceChooseLifeformLayout.forScreen(320, 180, true).birthRow(),
+                "the birth orders lost their row on a screen with room for it");
+        check(!GoldExperienceChooseLifeformLayout.forScreen(200, 180, true).birthRow(),
+                "a narrow, short picker keeps the birth row and drops its second row of choices");
+        // a slot alone in its row says "Birth:"; Requiem's two half slots show the order alone (their tooltip says it)
+        check(GoldExperienceChooseLifeformLayout.slotSaysBirth(1) && !GoldExperienceChooseLifeformLayout.slotSaysBirth(2),
+                "the birth slots' label prefix: alone with it, two half slots without");
         GoldExperienceChooseLifeformLayout normal = GoldExperienceChooseLifeformLayout.forScreen(640, 360);
         check(normal.width() == 340 && normal.height() == 300 && normal.summaryLine() && !normal.twoFooterRows()
                 && GoldExperienceChooseLifeformLayout.columns(normal.width() - 16) == 6, "normal-size picker layout changed");

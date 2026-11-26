@@ -2337,12 +2337,12 @@
   "jojo.config.vampiresAggroMobs.tooltip": "Si los mobs hostiles son agresivos o no hacia los jugadores vampiros.",
   "jojo.config.vampirismCuringDuration": "Duración de la curación del vampirismo",
   "jojo.config.vampirismCuringDuration.tooltip": "Duración del proceso de curación del vampirismo en tic.",
-  "jojo.config.lifeformReturn.fluids": "Pour fluids",
-  "jojo.config.lifeformReturn.explosives": "Detonate explosives",
-  "jojo.config.lifeformReturn.igniters": "Light fires",
-  "jojo.config.lifeformReturn.potions": "Use potions",
-  "jojo.config.lifeformReturn.fireworks": "Launch fireworks",
-  "jojo.config.lifeformReturn.spawn_eggs": "Hatch spawn eggs",
-  "jojo.config.lifeformReturn.projectiles": "Launch projectiles",
-  "jojo.config.lifeformReturn.spells": "Cast scroll spells"
+  "jojo.config.lifeformReturn.fluids": "Fluids",
+  "jojo.config.lifeformReturn.explosives": "Explosives",
+  "jojo.config.lifeformReturn.igniters": "Fire",
+  "jojo.config.lifeformReturn.potions": "Potions",
+  "jojo.config.lifeformReturn.fireworks": "Fireworks",
+  "jojo.config.lifeformReturn.spawn_eggs": "Spawn eggs",
+  "jojo.config.lifeformReturn.projectiles": "Projectiles",
+  "jojo.config.lifeformReturn.spells": "Spell scrolls"
 }

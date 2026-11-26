@@ -136,8 +136,7 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
         super.init();
         StandPower power = minecraft.player != null ? StandPower.get(minecraft.player) : null;
         CommanderProfile profile = CreatureOrders.profile(GoldExperienceBirthOrders.profileIdOf(power));
-        boolean birthRow = profile != null && profile.birthOrderSlots() > 1;
-        layout = GoldExperienceChooseLifeformLayout.forScreen(width, height, birthRow);
+        layout = GoldExperienceChooseLifeformLayout.forScreen(width, height, profile != null && profile.birthOrderSlots() > 0);
         GoldExperienceLifeformState state = playerState();
         if (!selectionDirty) {
             selectedLifeformId = state != null && Minecraft.getInstance().level != null
@@ -145,9 +144,8 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
         }
 
         addSearchRow(profile, power);
-        if (birthRow) {
-            int birthY = layout.searchY() + PaperKit.CONTROL_HEIGHT + GoldExperienceChooseLifeformLayout.GAP;
-            addBirthSlots(profile, power, layout.left(), birthY, layout.inner());
+        if (layout.birthRow()) {
+            addBirthSlots(profile, power, layout.left(), layout.birthY(), layout.inner());
         }
         addFilterRow();
         double scroll = list != null ? list.getScrollAmount() : 0;
@@ -166,9 +164,12 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
         int unlockWidth = Math.min(Math.max(48, font.width(unlockLabel) + 14), layout.inner() / 3);
         // only a creative player has it, as before; the search takes its room otherwise
         boolean unlockShown = creative();
-        // the birth order its next lifeform is born with (創生後指令), between the search and Unlock all
-        boolean birthShown = profile != null && profile.birthOrderSlots() == 1;
-        int birthWidth = birthShown ? Math.min(Math.max(70, font.width(BirthOrderSlot.widest()) + 14), layout.inner() / 3) : 0;
+        // the birth orders its next lifeform is born with (創生後指令): a row of their own, or between the search and
+        // Unlock all when the window is too short for that row
+        boolean birthShown = profile != null && profile.birthOrderSlots() > 0 && !layout.birthRow();
+        int slots = birthShown ? profile.birthOrderSlots() : 0;
+        int birthWidth = birthShown ? Math.min(slots * Math.max(70, font.width(BirthOrderSlot.widest()) + 14),
+                layout.inner() * slots / (slots + 2)) : 0;
         int clearRight = (unlockShown ? right - unlockWidth - GoldExperienceChooseLifeformLayout.GAP : right)
                 - (birthShown ? birthWidth + GoldExperienceChooseLifeformLayout.GAP : 0);
         int fieldRight = clearRight - PaperKit.CONTROL_HEIGHT - GoldExperienceChooseLifeformLayout.GAP;
