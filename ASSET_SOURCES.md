@@ -146,3 +146,37 @@ assets directly:
 | `assets/jojo_ripples/textures/gui/sprites/widget/pose_slot.png`, `pose_slot_selection.png` | official pose list slot sprites, unchanged |
 | `jojo_ripples.key.jojo_pose(.desc)`, `jojo_ripples.screen.jojo_poses(.none)` (en_us, zh_cn, zh_tw) | written for this port |
 <!-- end OFFPOSES -->
+
+<!-- lane ICONS (R773) -->
+## Boy II Man and Mr. President icons (R773 redraw)
+
+The player Boy II Man and Mr. President follow the 1.16.5 add-ons
+`rotp_boyiiman` 1.0.0 (MIT) and RotP-MrPresident 1.0 (GPL-3.0) by Gocimenya
+and inkegg. The icons first taken over from them were painted or rendered
+art: Mr. President's seven were 128 x 128 grey 3D renders, its two effect
+icons were those renders shrunk to 18 x 18 in this port, and Boy II Man's
+were paintings shrunk to 32 x 32 with half-transparent edges. Under the
+owner's rule that the interface keeps ROTP's own pixel art, they were
+replaced as follows. "1.16" is the 1.16.5 Ripples of the Past
+(`assets/jojo/textures/`); Minecraft's own textures appear in them as in
+1.16's action icons.
+
+| Path under `src/main/resources/assets/jojo_ripples/` | Source |
+| --- | --- |
+| `stand_skins/mr_president/assets/jojo_ripples/textures/stand_icon.png` | 1.16's `power/mr_president.png`, unchanged |
+| `stand_skins/mr_president/assets/jojo_ripples/textures/ability/mr_president_key.png` | 1.16's `item/mr_president_key.png` at twice its size, otherwise unchanged |
+| `stand_skins/mr_president/assets/jojo_ripples/textures/ability/mr_president_shake_key.png` | the same doubled key, with afterimage edges drawn for this port |
+| `stand_skins/mr_president/assets/jojo_ripples/textures/ability/mr_president_turtle_form.png` | drawn for this port: Coco Jumbo in the colours of 1.16's `item/turtle_model.png`, with the head of 1.16's key in its shell |
+| `stand_skins/mr_president/assets/jojo_ripples/textures/ability/mr_president_{enter_room,kidnap,empty_room,restock}.png` | drawn for this port: the room in 1.16's `block/coco_jumbo_shell.png` (a step lighter or darker per wall) with its gem window in the colours of 1.16's `block/mr_president_exit*.png`, and arrows in the yellows of 1.16's action icons; Minecraft's zombie face (kidnap) and bread (restock) |
+| `textures/mob_effect/mr_president_turtle_form.png` | drawn for this port: a small Coco Jumbo |
+| `textures/mob_effect/mr_president_key_removed.png` | 1.16's `item/mr_president_key.png`, unchanged, on an 18 x 18 canvas |
+| `stand_skins/boy_ii_man/assets/jojo_ripples/textures/stand_icon.png` and `textures/ability/manual_control.png` | drawn for this port after the add-on's model and the colours of its texture; one image, as for the other Stands |
+| `stand_skins/boy_ii_man/assets/jojo_ripples/textures/ability/punch.png` | drawn for this port on the outline of the core Stands' punch icons, in the model's colours |
+| `stand_skins/boy_ii_man/assets/jojo_ripples/textures/ability/guard.png` | 1.16's `action/stand_entity_block.png`, unchanged: the guard icon of every core Stand |
+| `stand_skins/boy_ii_man/assets/jojo_ripples/textures/ability/rps_{challenge,forced_challenge}.png` | 1.16's `particle/rps_{rock,paper,scissors}.png` hands, unchanged, on one icon with a question mark or an exclamation mark drawn for this port |
+| `stand_skins/boy_ii_man/assets/jojo_ripples/textures/ability/stolen_ability{,_second,_third}.png` | drawn for this port |
+
+Boy II Man's model and its texture (`geo/boy_ii_man.geo.json`,
+`textures/entity/boy_ii_man.png`) remain the add-on's, by inkegg and
+Gocimenya, unchanged.
+<!-- end lane ICONS -->

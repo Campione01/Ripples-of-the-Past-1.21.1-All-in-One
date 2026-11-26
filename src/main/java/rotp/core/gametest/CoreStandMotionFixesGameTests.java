@@ -48,7 +48,7 @@ public final class CoreStandMotionFixesGameTests {
 	private static final String CD_ANIMS = "stand_skins/crazy_diamond/assets/jojo_ripples/animations/crazy_diamond.animation.json";
 	/** Star Platinum's hair is not symmetric in 1.16's icon or in the official's. */
 	private static final List<String> SYMMETRIC_ICONS = List.of("the_world", "crazy_diamond", "gold_experience", "magicians_red",
-			"silver_chariot", "hierophant_green");
+			"silver_chariot", "hierophant_green", "boy_ii_man");
 
 	private CoreStandMotionFixesGameTests() {}
 
@@ -172,10 +172,12 @@ public final class CoreStandMotionFixesGameTests {
 	}
 
 	// G12, G21: the 16 x 16 reductions lost a column of the head; 32 x 32 is the size of 1.16's and of the official's, and the
-	// official's icon of 2026-11-12 for Gold Experience is drawn at 64 x 64 (R772.1, the owner's pick)
+	// official's icon of 2026-11-12 for Gold Experience is drawn at 64 x 64 (R772.1, the owner's pick); Boy II Man's head
+	// is the R773 pixel redraw of the donor's painted icon
 	@GameTest(template = "empty", timeoutTicks = 20)
 	public static void theCoreStandsIconsAreWholeHeads(GameTestHelper helper) {
-		for (String stand : List.of("star_platinum", "the_world", "crazy_diamond", "gold_experience", "magicians_red", "silver_chariot", "hierophant_green")) {
+		for (String stand : List.of("star_platinum", "the_world", "crazy_diamond", "gold_experience", "magicians_red", "silver_chariot", "hierophant_green",
+				"boy_ii_man")) {
 			String root = "/assets/jojo_ripples/stand_skins/" + stand + "/assets/jojo_ripples/textures/";
 			byte[] manual = bytes(helper, root + "ability/manual_control.png");
 			helper.assertTrue(Arrays.equals(manual, bytes(helper, root + "stand_icon.png")), stand + ": the O icon and the Stand icon differ");
