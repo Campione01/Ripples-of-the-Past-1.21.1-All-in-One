@@ -11,6 +11,8 @@ import javax.annotation.Nullable;
 import org.jetbrains.annotations.ApiStatus;
 
 import rotp.core.core.JojoMod;
+import rotp.core.api.power.PowerAbilityScope;
+import rotp.core.subsystems.powerimmunity.PowerAbilitySources;
 import rotp.core.event.ModEventHooks;
 import rotp.core.event.RipplesAbilityKeyPressEvent;
 import rotp.core.init.ModDataAttachmentTypes;
@@ -161,7 +163,8 @@ public class AbilityInput {
 			}
 			else {
 				try (var stand = StandDamageContext.enter(StandDamageContext.of(ability.abilityId.powerClass(), user));
-						var use = StandAbilityFatigue.enterUse(user, ability)) {
+						var use = StandAbilityFatigue.enterUse(user, ability);
+						var scope = PowerAbilitySources.open(user, ability, user)) {
 					action = ability.onKeyPress(
 							level, user, extraClientInput, inputMethod,
 							clickHoldResolveTime, bufferingState);
@@ -197,6 +200,7 @@ public class AbilityInput {
 				heldInput = new HeldInputEntry(
 						keyId, inputGeneration,
 						ability.abilityId.powerClass(), action);
+				heldInput.abilitySource = PowerAbilitySources.id(ability.abilityId);
 				transaction.inputState.heldKeys.put(keyId, heldInput);
 			}
 
@@ -351,7 +355,8 @@ public class AbilityInput {
 		try {
 			if (heldAction != null && heldAction.action != null) {
 				try (var stand = StandDamageContext.enter(StandDamageContext.of(heldAction.powerClass, user));
-						var use = StandAbilityFatigue.enterUse(user, heldAction.action)) {
+						var use = StandAbilityFatigue.enterUse(user, heldAction.action);
+						var scope = PowerAbilityScope.open(user, heldAction.powerClass, heldAction.abilitySource, user)) {
 					heldAction.action.onKeyRelease(user);
 				}
 			}

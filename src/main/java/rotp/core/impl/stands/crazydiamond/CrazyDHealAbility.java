@@ -712,7 +712,7 @@ public class CrazyDHealAbility extends StandEntityAbility {
 				result.synched.deathTime = toHeal.deathTime;
 				
 				if (!level.isClientSide() && toHeal.deathTime <= 0 && toHeal.getHealth() <= 0) {
-					toHeal.setHealth(0.001F);
+					rotp.core.subsystems.powerimmunity.PowerAbilityGuards.heal(toHeal, () -> toHeal.setHealth(0.001F));
 					JojoModUtil.onLivingResurrect(toHeal);
 				}
 				result.synched.isHealing = true;
@@ -728,7 +728,7 @@ public class CrazyDHealAbility extends StandEntityAbility {
 					result.synched.barrageVisuals |= useOriginalBarrageVisuals(entity);
 					if (!level.isClientSide()) {
 						float hpToHeal = 0.5F * healingSpeed;
-						toHeal.setHealth(health + hpToHeal);
+						rotp.core.subsystems.powerimmunity.PowerAbilityGuards.heal(toHeal, () -> toHeal.setHealth(health + hpToHeal));
 						result.hpForExp = hpToHeal;
 					}
 				}

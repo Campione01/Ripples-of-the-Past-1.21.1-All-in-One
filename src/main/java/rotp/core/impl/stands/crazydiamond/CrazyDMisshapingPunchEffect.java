@@ -1,5 +1,8 @@
 package rotp.core.impl.stands.crazydiamond;
 
+import rotp.core.api.power.PowerEffectImmunity;
+import rotp.core.api.power.PowerEffectImmunity.Kind;
+import rotp.core.powersystem.PowerClass;
 import rotp.core.client.ClientGlobals;
 import rotp.core.client.sound.ClientsideSoundsHelper;
 import rotp.core.entityattachment.custom_effect.EntityCustomEffectType;
@@ -57,6 +60,16 @@ public class CrazyDMisshapingPunchEffect extends StandEffectInstance {
 	protected void stop() {}
 
 	private void applyMisshaping(LivingEntity target, CrazyDTargetHitPart hitPart) {
+		if (!PowerEffectImmunity.isProtected(target)) {
+			applyMisshapingState(target, hitPart);
+			return;
+		}
+		if (!PowerEffectImmunity.isImmune(target, getStandUser(), PowerClass.STAND, effectType.registryKey, Kind.STATE)) {
+			PowerEffectImmunity.runAfterPass(target, Kind.STATE, () -> applyMisshapingState(target, hitPart));
+		}
+	}
+
+	private void applyMisshapingState(LivingEntity target, CrazyDTargetHitPart hitPart) {
 		int misshapen = StandSpecials.CD_MISSHAPEN_SECONDS.ticks(userPower);
 		switch (hitPart) {
 		case HEAD -> {

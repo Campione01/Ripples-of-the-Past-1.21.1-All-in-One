@@ -15,6 +15,8 @@ import java.util.function.BooleanSupplier;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.power.PowerEffectImmunity;
+import rotp.core.api.power.PowerEffectImmunity.Kind;
 import rotp.core.core.JojoMod;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
@@ -137,6 +139,10 @@ public final class ControlledEntityCombatLeases {
 			if (endpoints == null) {
 				return AcquireResult.rejected(
 						AcquireStatus.INVALID_SERVER_STATE);
+			}
+			if (PowerEffectImmunity.isProtected(subject) && endpoints.isActive()
+					&& PowerEffectImmunity.isImmune(subject, issuer, Kind.CONTROL)) {
+				return AcquireResult.rejected(AcquireStatus.INVALID_SERVER_STATE);
 			}
 			return acquire(this, endpoints, leaseId, scope);
 		}

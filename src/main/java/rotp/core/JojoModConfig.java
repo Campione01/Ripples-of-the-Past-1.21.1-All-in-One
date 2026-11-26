@@ -170,6 +170,7 @@ public class JojoModConfig {
 		public final ConfigValue<Boolean> soulAscension;
 		public final ConfigValue<Boolean> saveDestroyedBlocks;
 		public final ConfigValue<Boolean> endermenBeyondTimeSpace;
+		public final ConfigValue<Boolean> powerAbilityGuards;
 		public final ConfigValue<List<? extends String>> bannedStands;
 		public final ConfigValue<List<? extends String>> standAbilityFatigueOverrides;
 		public final ConfigValue<StandUtil.StandRandomPoolFilter> standArrowMode;
@@ -569,6 +570,8 @@ public class JojoModConfig {
 					.translation("jojo.config.lifeClassifierExceptions")
 					.defineListAllowEmpty("lifeClassifierExceptions", List.<String>of(),
 							() -> "+example:creature", LifeClassification::validException), List.of());
+			powerAbilityGuards = ConfigValue.fromSpec(
+					builder.translation("jojo.config.powerAbilityGuards").define("powerAbilityGuards", true), true);
 			endermenBeyondTimeSpace = ConfigValue.fromSpec(
 					builder.comment("Disable this to make endermen also be frozen in stopped time.",
 							"But what if there is an in-mod lore reason for this...")
@@ -632,6 +635,7 @@ public class JojoModConfig {
 			soulAscension = ConfigValue.synced(true);
 			saveDestroyedBlocks = ConfigValue.synced(false);
 			endermenBeyondTimeSpace = ConfigValue.synced(true);
+			powerAbilityGuards = ConfigValue.synced(true);
 			bannedStands = ConfigValue.synced(List.<String>of());
 			standAbilityFatigueOverrides = ConfigValue.synced(AbilityFatigueOverrides.DEFAULTS);
 			standArrowMode = ConfigValue.synced(StandUtil.StandRandomPoolFilter.NONE);

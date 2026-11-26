@@ -2,15 +2,22 @@ package rotp.core.impl.powers.hamon.entity;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.power.PowerEffectImmunity;
+import rotp.core.api.power.PowerEffectImmunity.Intent;
+import rotp.core.api.power.PowerEffectImmunity.Kind;
+import rotp.core.api.power.PowerEffectImmunity.Query;
+import rotp.core.api.power.PowerEffectImmunity.Verdict;
 import rotp.core.client.particle.CustomParticlesHelper;
 import rotp.core.customobjects.entity_projectile.ModdedProjectileEntity;
 import rotp.core.init.ModEntityTypes;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.init.power.ModPlayerPowers;
+import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.impl.powers.hamon.ModHamonSkills;
+import rotp.core.impl.powers.hamon.HamonPowerType;
 import rotp.core.subsystems.target.ActionTarget.TargetType;
 import rotp.core.impl.powers.hamon.abilities.HamonAbilityHelpers;
 import rotp.core.impl.powers.hamon.abilities.HamonBubbleBarrierAbility;
@@ -133,14 +140,26 @@ public class HamonBubbleBarrierEntity extends ModdedProjectileEntity {
 	protected void afterEntityHit(EntityHitResult entityRayTraceResult, boolean entityHurt) {
 		if (entityHurt) {
 			Entity target = entityRayTraceResult.getEntity();
-			if (target instanceof LivingEntity living && target.startRiding(this)) {
-				barrier = true;
-				// 1.16: the captive is stunned for the whole trap.
-				living.addEffect(new MobEffectInstance(ModStatusEffects.STUN, barrierMaxTicks));
-				setDeltaMovement(new Vec3(0.0D, 0.05D, 0.0D));
+			LivingEntity owner = getOwner();
+			if (target instanceof LivingEntity living && !refusesTrapEffect(living, owner, Kind.DISPLACEMENT)
+					&& !refusesTrapEffect(living, owner, Kind.STATE)) {
+				PowerEffectImmunity.runAfterPass(living, Kind.DISPLACEMENT, () -> {
+					if (living.startRiding(this)) {
+						barrier = true;
+						// 1.16: the captive is stunned for the whole trap.
+						PowerEffectImmunity.runAfterPass(living, Kind.STATE,
+								() -> living.addEffect(new MobEffectInstance(ModStatusEffects.STUN, barrierMaxTicks)));
+						setDeltaMovement(new Vec3(0.0D, 0.05D, 0.0D));
+					}
+				});
 			}
-			HamonBubbleEntity.giveStrengthPointsForHit(getOwner());
+			HamonBubbleEntity.giveStrengthPointsForHit(owner);
 		}
+	}
+
+	private boolean refusesTrapEffect(LivingEntity target, @Nullable LivingEntity user, Kind kind) {
+		return PowerEffectImmunity.resolve(new Query(target, user, PowerClass.PLAYER_POWER,
+				HamonPowerType.HAMON_BUBBLE_BARRIER.getId(), kind, Intent.HARMFUL, false, this)) != Verdict.PASS;
 	}
 
 	@Override

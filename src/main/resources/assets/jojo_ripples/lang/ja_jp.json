@@ -1,4 +1,5 @@
 {
+  "jojo.config.powerAbilityGuards": "能力の効果を防ぐ",
   "enchantment.jojo_ripples.gloves_damage": "乱闘",
   "enchantment.jojo_ripples.gloves_damage.desc": "グローブが与えるダメージを増加させる。",
   "enchantment.jojo_ripples.gloves_speed": "クイックストライク",

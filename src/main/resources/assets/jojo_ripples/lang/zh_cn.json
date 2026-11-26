@@ -1,4 +1,8 @@
 {
+  "jojo.config.powerAbilityGuards": "能力效果防护",
+  "message.jojo_ripples.power_effect.void": "对方不受这个能力影响。",
+  "message.jojo_ripples.power_effect.returned": "这个效果被归零了。",
+  "jojo_ripples.boy_ii_man.rps.nothing_at_stake": "这场猜拳对你没有赌注。",
   "jojo_ripples.sinner.robber.name": "掠夺者",
   "jojo_ripples.sinner.robber.crime": "强盗",
   "jojo_ripples.sinner.robber.where": "掠夺者前哨站、灾厄巡逻队、每一波袭击",

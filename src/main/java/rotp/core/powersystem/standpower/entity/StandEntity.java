@@ -31,6 +31,7 @@ import rotp.core.client.ClientProxy;
 import rotp.core.config.client.PlayerClientBroadcastedSettings;
 import rotp.core.config.client.StandToggle;
 import rotp.core.core.JojoMod;
+import rotp.core.api.power.PowerAbilityScope;
 import rotp.core.customobjects.DamageSourceModified;
 import rotp.core.entityattachment.PlayerOneTimeNotifications;
 import rotp.core.customobjects.EntityStandVisibility;
@@ -409,6 +410,12 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 	}
 
 	private void tickStandEntity() {
+		try (var scope = PowerAbilityScope.open(getUser(), PowerClass.STAND, getStandType(), this)) {
+			tickPowerStand();
+		}
+	}
+
+	private void tickPowerStand() {
 		fallDistance = 0;
 		modelAlpha.set(1, true);
 		rotO.rememberAngles(this);

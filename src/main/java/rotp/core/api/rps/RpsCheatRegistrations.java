@@ -9,16 +9,20 @@ import java.util.Optional;
 import java.util.function.Supplier;
 
 import rotp.core.core.JojoMod;
+import rotp.core.powersystem.Power;
+import rotp.core.powersystem.PowerType;
+import rotp.core.powersystem.playerpower.PlayerPower;
+import rotp.core.powersystem.playerpower.PlayerPowerType;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.type.StandType;
 
 import net.minecraft.resources.ResourceLocation;
 
 /**
- * Declarative stand registrations for core-owned RPS cheat behavior.
+ * Declarative registrations for core-owned RPS cheat behavior.
  *
  * <p>This API intentionally exposes no executor callback and no game state.
- * The server re-resolves the player's active Stand before executing a closed
+ * The server re-resolves the player's power before executing a closed
  * cheat kind.</p>
  */
 public final class RpsCheatRegistrations {
@@ -28,15 +32,20 @@ public final class RpsCheatRegistrations {
 
 	private RpsCheatRegistrations() {}
 
-	public static synchronized void registerStand(
-			ResourceLocation owner,
-			Supplier<? extends StandType> standType,
-			RpsCheatSpec spec) {
+	public static void registerStand(ResourceLocation owner, Supplier<? extends StandType> standType, RpsCheatSpec spec) {
+		register(owner, PowerKind.STAND, standType, spec);
+	}
+
+	public static void registerPlayerPower(ResourceLocation owner, Supplier<? extends PlayerPowerType<?>> powerType, RpsCheatSpec spec) {
+		register(owner, PowerKind.PLAYER_POWER, powerType, spec);
+	}
+
+	private static synchronized void register(ResourceLocation owner, PowerKind powerKind,
+			Supplier<? extends PowerType> powerType, RpsCheatSpec spec) {
 		Objects.requireNonNull(owner, "owner");
-		Objects.requireNonNull(standType, "standType");
+		Objects.requireNonNull(powerType, "powerType");
 		Objects.requireNonNull(spec, "spec");
-		Registration registration =
-				new Registration(owner, standType, spec);
+		Registration registration = new Registration(owner, powerKind, powerType, spec);
 		if (REGISTRATIONS.putIfAbsent(owner, registration) != null) {
 			throw new IllegalStateException(
 					"Duplicate RPS cheat registration owner: " + owner);
@@ -45,28 +54,31 @@ public final class RpsCheatRegistrations {
 				new ArrayList<>(REGISTRATIONS.values()));
 	}
 
-	public static Optional<RpsCheatRegistration> find(
-			StandPower power) {
+	public static Optional<RpsCheatRegistration> find(StandPower power) {
+		return findPower(power, PowerKind.STAND);
+	}
+
+	public static Optional<RpsCheatRegistration> findPlayerPower(PlayerPower power) {
+		return findPower(power, PowerKind.PLAYER_POWER);
+	}
+
+	private static Optional<RpsCheatRegistration> findPower(Power<?> power, PowerKind powerKind) {
 		if (power == null || !power.hasPower()) {
 			return Optional.empty();
 		}
-		return find(power.getPowerType());
-	}
-
-	private static Optional<RpsCheatRegistration> find(
-			StandType actualType) {
-		if (actualType == null) {
-			return Optional.empty();
-		}
+		PowerType actualType = power.getPowerType();
 		RpsCheatRegistration match = null;
 		for (Registration registration : snapshot) {
-			StandType registeredType;
+			if (powerKind != registration.powerKind()) {
+				continue;
+			}
+			PowerType registeredType;
 			try {
-				registeredType = registration.standType().get();
+				registeredType = registration.powerType().get();
 			}
 			catch (RuntimeException error) {
 				JojoMod.getLogger().error(
-						"RPS cheat Stand supplier {} failed.",
+						"RPS cheat power type supplier {} failed.",
 						registration.owner(),
 						error);
 				continue;
@@ -76,7 +88,7 @@ public final class RpsCheatRegistrations {
 			}
 			if (match != null) {
 				JojoMod.getLogger().error(
-						"RPS cheat Stand {} is registered by both {} and {}; "
+						"RPS cheat power type {} is registered by both {} and {}; "
 								+ "the duplicate is rejected.",
 						actualType,
 						match.owner(),
@@ -98,8 +110,11 @@ public final class RpsCheatRegistrations {
 		snapshot = List.of();
 	}
 
+	private enum PowerKind { STAND, PLAYER_POWER }
+
 	private record Registration(
 			ResourceLocation owner,
-			Supplier<? extends StandType> standType,
+			PowerKind powerKind,
+			Supplier<? extends PowerType> powerType,
 			RpsCheatSpec spec) {}
 }

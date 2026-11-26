@@ -2,13 +2,19 @@ package rotp.core.impl.powers.pillarman.abilities;
 
 import rotp.core.client.sound.ClientsideSoundsHelper;
 import rotp.core.JojoModConfig;
+import rotp.core.api.power.PowerEffectImmunity;
+import rotp.core.api.power.PowerEffectImmunity.Kind;
 import rotp.core.init.ModDamageTypes;
 import rotp.core.init.ModSoundEvents;
+import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
 import rotp.core.powersystem.ability.condition.ConditionCheck;
+import rotp.core.powersystem.ability.controls.InputMethod;
+import rotp.core.powersystem.ability.input.ActionInputBuffer.BufferingState;
 import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
+import rotp.core.powersystem.entityaction.HeldInput;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.entityaction.type.EntityActionType;
 import rotp.core.powersystem.playerpower.PlayerPower;
@@ -22,6 +28,7 @@ import rotp.core.impl.powers.pillarman.PillarmanMode;
 import rotp.core.impl.powers.pillarman.PillarmanPowerType;
 
 import net.minecraft.core.Holder;
+import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.damagesource.DamageSource;
@@ -86,9 +93,26 @@ public class PillarmanAbsorptionAbility extends PillarmanActionAbility {
 		return checkSpecificConditions(context);
 	}
 
+	@Override
+	public HeldInput onKeyPress(Level level, LivingEntity user, FriendlyByteBuf extraClientInput,
+			InputMethod inputMethod, float clickHoldResolveTime, BufferingState bufferingState) {
+		if (!level.isClientSide() && user != null) {
+			LivingEntity target = findAbsorptionTarget(user, level);
+			if (target != null && !wouldBufferInput(user) && refusesAbsorption(user, target)) {
+				return null;
+			}
+		}
+		return super.onKeyPress(level, user, extraClientInput, inputMethod, clickHoldResolveTime, bufferingState);
+	}
+
+	private static boolean refusesAbsorption(LivingEntity user, LivingEntity target) {
+		return PowerEffectImmunity.isImmune(target, user, PowerClass.PLAYER_POWER,
+				PillarmanPowerType.PILLAR_MAN_ABSORPTION.getId(), Kind.VITALS);
+	}
+
 	public static boolean absorb(LivingEntity attacker, LivingEntity target, float absorbDamage) {
 		Level level = attacker.level();
-		if (level.isClientSide()) {
+		if (level.isClientSide() || refusesAbsorption(attacker, target)) {
 			return false;
 		}
 		// 1.16 names the absorber only for the Hamon check and deals the damage itself without an attacker

@@ -15,6 +15,11 @@ import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandInstance.StandPart;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.effect.UserStandEffects;
+import rotp.core.api.power.PowerEffectImmunity;
+import rotp.core.api.power.PowerEffectImmunity.Intent;
+import rotp.core.api.power.PowerEffectImmunity.Kind;
+import rotp.core.api.power.PowerEffectImmunity.Query;
+import rotp.core.api.power.PowerEffectImmunity.Verdict;
 import rotp.core.impl.stands.boyiiman.BoyIIManStandPartTakenEffect;
 import rotp.core.subsystems.uniqueness.StandUniqueness;
 
@@ -286,6 +291,9 @@ public class RockPaperScissorsGame {
         }
         // a player's Boy II Man steals as its own Stand does (BoyIIManMatches); this is the kid's route
         if (loserStand.hasPower() && winnerStand.getPowerType() == ModStands.BOY_II_MAN.get() && !(roundWinner instanceof Player)) {
+            if (PowerEffectImmunity.resolve(partTheft(roundLoser, roundWinner)) != Verdict.PASS) {
+                return;
+            }
             if (winnerScore < WINS_NEEDED) {
                 StandPart limbs = winnerScore == 1 ? StandPart.ARMS : winnerScore == 2 ? StandPart.LEGS : null;
                 if (limbs != null) {
@@ -317,6 +325,11 @@ public class RockPaperScissorsGame {
                 }
             }
         }
+    }
+
+    static Query partTheft(LivingEntity loser, LivingEntity kid) {
+        return new Query(loser, kid, PowerClass.STAND, ModStandAbilities.EFFECT_BIIM_STAND_PART_TAKE.getId(),
+                Kind.POWER, Intent.HARMFUL, false, null);
     }
 
     private void returnPartsIfBoyIIManLostFinal(LivingEntity roundWinner, LivingEntity roundLoser, int winnerScore) {

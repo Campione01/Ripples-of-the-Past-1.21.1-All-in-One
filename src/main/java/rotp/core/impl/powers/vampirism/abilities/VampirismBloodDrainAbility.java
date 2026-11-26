@@ -2,6 +2,8 @@ package rotp.core.impl.powers.vampirism.abilities;
 
 import rotp.core.client.sound.ClientsideSoundsHelper;
 import rotp.core.JojoModConfig;
+import rotp.core.api.power.PowerEffectImmunity;
+import rotp.core.api.power.PowerEffectImmunity.Kind;
 import rotp.core.init.ModDamageTypes;
 import rotp.core.init.ModCriteriaTriggers;
 import rotp.core.init.ModCustomStats;
@@ -11,11 +13,15 @@ import rotp.core.init.ModEntityTypeTags;
 import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.mechanics.JojoDefinitions;
 import rotp.core.powersystem.Power;
+import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
 import rotp.core.powersystem.ability.condition.ConditionCheck;
+import rotp.core.powersystem.ability.controls.InputMethod;
+import rotp.core.powersystem.ability.input.ActionInputBuffer.BufferingState;
 import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
+import rotp.core.powersystem.entityaction.HeldInput;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.entityaction.type.EntityActionType;
 import rotp.core.powersystem.playerpower.PlayerPower;
@@ -24,8 +30,10 @@ import rotp.core.subsystems.target.ActionTarget.TargetType;
 import rotp.core.subsystems.target.ActionTargetRange;
 import rotp.core.util.functions.DamageUtil;
 import rotp.core.impl.powers.vampirism.VampirismData;
+import rotp.core.impl.powers.vampirism.VampirismPowerType;
 import rotp.core.impl.powers.vampirism.entity.HungryZombieEntity;
 
+import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.stats.Stats;
@@ -72,6 +80,23 @@ public class VampirismBloodDrainAbility extends VampirismActionAbility {
 			return ConditionCheck.createNegative("blood");
 		}
 		return ConditionCheck.POSITIVE;
+	}
+
+	@Override
+	public HeldInput onKeyPress(Level level, LivingEntity user, FriendlyByteBuf extraClientInput,
+			InputMethod inputMethod, float clickHoldResolveTime, BufferingState bufferingState) {
+		if (!level.isClientSide() && user != null) {
+			LivingEntity target = getDrainTarget(user);
+			if (target != null && canDrainBloodFrom(target) && !wouldBufferInput(user) && refusesDrain(user, target)) {
+				return null;
+			}
+		}
+		return super.onKeyPress(level, user, extraClientInput, inputMethod, clickHoldResolveTime, bufferingState);
+	}
+
+	private static boolean refusesDrain(LivingEntity user, LivingEntity target) {
+		return PowerEffectImmunity.isImmune(target, user, PowerClass.PLAYER_POWER,
+				VampirismPowerType.VAMPIRE_BLOOD_DRAIN.getId(), Kind.VITALS);
 	}
 
 	private ConditionCheck checkUserConditions(Power<?> context) {
@@ -195,7 +220,7 @@ public class VampirismBloodDrainAbility extends VampirismActionAbility {
 	}
 
 	private static void drainPerform(Level level, LivingEntity user, LivingEntity target) {
-		if (target.isDeadOrDying()) {
+		if (target.isDeadOrDying() || refusesDrain(user, target)) {
 			return;
 		}
 		if (drainBlood(user, target, 2.0F)) {

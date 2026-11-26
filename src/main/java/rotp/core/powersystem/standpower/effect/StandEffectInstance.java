@@ -14,6 +14,9 @@ import rotp.core.entityattachment.custom_effect.TrEntityCustomEffectsPacket;
 import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
+import rotp.core.api.power.PowerAbilityScope;
+import rotp.core.api.power.PowerEffectImmunity;
+import rotp.core.api.power.PowerEffectImmunity.Kind;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
@@ -161,8 +164,21 @@ public abstract class StandEffectInstance extends EntityCustomEffect {
 		return targetUUID;
 	}
 
+	private boolean deniedBeforeStart;
+
 	@Override
 	public void onStart() {
+		if (targetDenied(target)) {
+			deniedBeforeStart = true;
+			remove();
+			return;
+		}
+		try (var scope = effectScope()) {
+			startScoped();
+		}
+	}
+
+	private void startScoped() {
 		if (targetLiving != null) {
 			StandEffectsTarget targetEffects = StandEffectsTarget.getList(targetLiving);
 			if (targetEffects != null) {
@@ -174,6 +190,12 @@ public abstract class StandEffectInstance extends EntityCustomEffect {
 
 	@Override
 	public void onTick() {
+		try (var scope = effectScope()) {
+			tickScoped();
+		}
+	}
+
+	private void tickScoped() {
 		if (!toBeRemoved) {
 			updateTarget(level);
 			if (targetUUID == null && needsTarget) {
@@ -215,7 +237,7 @@ public abstract class StandEffectInstance extends EntityCustomEffect {
 	}
 
 	public void setTargetEntity(Entity target) {
-		if (this.target != target) {
+		if (this.target != target && !targetDenied(target)) {
 			if (this.targetLiving != null) {
 				StandEffectsTarget oldTargetEffects = StandEffectsTarget.getList(this.targetLiving);
 				if (oldTargetEffects != null) {
@@ -249,6 +271,25 @@ public abstract class StandEffectInstance extends EntityCustomEffect {
 
 	@Override
 	public void onStop() {
+		if (deniedBeforeStart) {
+			return;
+		}
+		try (var scope = effectScope()) {
+			stopScoped();
+		}
+	}
+
+	private boolean targetDenied(@Nullable Entity candidate) {
+		return candidate != null && PowerEffectImmunity.isImmune(candidate, getStandUser(),
+				PowerClass.STAND, effectType.registryKey, Kind.STATE);
+	}
+
+	@Nullable
+	private PowerAbilityScope.Scope effectScope() {
+		return PowerAbilityScope.open(getStandUser(), PowerClass.STAND, effectType.registryKey, null);
+	}
+
+	private void stopScoped() {
 		if (targetLiving != null) {
 			StandEffectsTarget targetEffects = StandEffectsTarget.getList(targetLiving);
 			if (targetEffects != null) {

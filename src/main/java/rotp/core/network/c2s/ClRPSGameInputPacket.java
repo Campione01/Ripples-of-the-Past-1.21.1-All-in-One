@@ -6,6 +6,11 @@ import javax.annotation.Nullable;
 
 import rotp.core.PacketsRegister;
 import rotp.core.ServerSavedData;
+import rotp.core.api.power.PowerEffectImmunity;
+import rotp.core.api.power.PowerEffectImmunity.Intent;
+import rotp.core.api.power.PowerEffectImmunity.Kind;
+import rotp.core.api.power.PowerEffectImmunity.Query;
+import rotp.core.api.power.PowerEffectImmunity.Verdict;
 import rotp.core.api.rps.RpsCheatKind;
 import rotp.core.api.rps.RpsCheatRegistration;
 import rotp.core.api.rps.RpsCheatRegistrations;
@@ -119,34 +124,8 @@ public class ClRPSGameInputPacket implements CustomPacketPayload {
     private static void handleCheat(ServerPlayer player, ServerSavedData data, RockPaperScissorsGame game,
             @Nullable PowerClass<?> cheatPower, long sessionEpoch) {
         if (cheatPower == PowerClass.STAND) {
-            StandPower standPower = StandPower.get(player);
-            RpsCheatRegistration registration =
-                    RpsCheatRegistrations.find(standPower).orElse(null);
-            if (registration == null
-                    || registration.spec().kind()
-                            != RpsCheatKind.MIND_READ) {
-                return;
-            }
-            SoundEvent firstUseSound;
-            try {
-                firstUseSound =
-                        registration.spec().firstUseSound().get();
-            }
-            catch (RuntimeException error) {
-                JojoMod.getLogger().error(
-                        "RPS cheat sound supplier {} failed.",
-                        registration.owner(),
-                        error);
-                return;
-            }
-            if (firstUseSound == null) {
-                JojoMod.getLogger().error(
-                        "RPS cheat sound supplier {} returned null.",
-                        registration.owner());
-                return;
-            }
-            handleMindReadCheat(
-                    player, data, game, sessionEpoch, firstUseSound);
+            RpsCheatRegistrations.find(StandPower.get(player)).ifPresent(registration ->
+                    handleRegisteredCheat(player, data, game, sessionEpoch, PowerClass.STAND, registration));
             return;
         }
 
@@ -157,22 +136,41 @@ public class ClRPSGameInputPacket implements CustomPacketPayload {
         if (playerPower == null || !playerPower.hasPower()) {
             return;
         }
-        if (playerPower.getPowerType() == ModPlayerPowers.HAMON.get()) {
-            handleMindReadCheat(player, data, game, sessionEpoch,
-                    ModSoundEvents.HAMON_CONCENTRATION.get());
+        RpsCheatRegistration registration = RpsCheatRegistrations.findPlayerPower(playerPower).orElse(null);
+        if (registration != null) {
+            handleRegisteredCheat(player, data, game, sessionEpoch, PowerClass.PLAYER_POWER, registration);
+        }
+        else if (playerPower.getPowerType() == ModPlayerPowers.HAMON.get()) {
+            handleMindReadCheat(player, data, game, sessionEpoch, PowerClass.PLAYER_POWER,
+                    ModPlayerPowers.HAMON.get().getId(), ModSoundEvents.HAMON_CONCENTRATION.get());
         }
         else if (playerPower.getPowerType() == ModPlayerPowers.VAMPIRISM.get()) {
-            handleVampirismCheat(
-                    player, data, game, sessionEpoch);
+            handleVampirismCheat(player, data, game, sessionEpoch);
         }
     }
 
-    private static void handleMindReadCheat(
-            ServerPlayer player,
-            ServerSavedData data,
-            RockPaperScissorsGame game,
-            long sessionEpoch,
-            SoundEvent firstUseSound) {
+    private static void handleRegisteredCheat(ServerPlayer player, ServerSavedData data, RockPaperScissorsGame game,
+            long sessionEpoch, PowerClass<?> powerClass, RpsCheatRegistration registration) {
+        if (registration.spec().kind() != RpsCheatKind.MIND_READ) {
+            return;
+        }
+        SoundEvent firstUseSound;
+        try {
+            firstUseSound = registration.spec().firstUseSound().get();
+        }
+        catch (RuntimeException error) {
+            JojoMod.getLogger().error("RPS cheat sound supplier {} failed.", registration.owner(), error);
+            return;
+        }
+        if (firstUseSound == null) {
+            JojoMod.getLogger().error("RPS cheat sound supplier {} returned null.", registration.owner());
+            return;
+        }
+        handleMindReadCheat(player, data, game, sessionEpoch, powerClass, registration.owner(), firstUseSound);
+    }
+
+    private static void handleMindReadCheat(ServerPlayer player, ServerSavedData data, RockPaperScissorsGame game,
+            long sessionEpoch, PowerClass<?> powerClass, ResourceLocation source, SoundEvent firstUseSound) {
         LivingEntity opponent = getOpponentEntity(player, game);
         if (opponent == null) {
             handleQuit(player, data, game);
@@ -194,6 +192,11 @@ public class ClRPSGameInputPacket implements CustomPacketPayload {
             }
         }
         if (!game.tryUseCheat(sessionEpoch)) {
+            return;
+        }
+        data.setDirty();
+        if (PowerEffectImmunity.resolve(new Query(opponent, player, powerClass, source,
+                Kind.PERCEPTION, Intent.HARMFUL, false, null)) != Verdict.PASS) {
             return;
         }
         boolean firstUse = game.markCheatedBefore();
@@ -219,7 +222,6 @@ public class ClRPSGameInputPacket implements CustomPacketPayload {
                     null, player, firstUseSound,
                     player.getSoundSource(), 1.0F, 1.0F);
         }
-        data.setDirty();
     }
 
     private static void handleVampirismCheat(
@@ -247,6 +249,11 @@ public class ClRPSGameInputPacket implements CustomPacketPayload {
         if (!game.tryUseCheat(sessionEpoch)) {
             return;
         }
+        data.setDirty();
+        if (PowerEffectImmunity.resolve(new Query(opponent, player, PowerClass.PLAYER_POWER, ModPlayerPowers.VAMPIRISM.get().getId(),
+                Kind.CONTROL, Intent.HARMFUL, false, null)) != Verdict.PASS) {
+            return;
+        }
         boolean firstUse = game.markCheatedBefore();
 
         game.submitOpponent(Pick.ROCK);
@@ -269,7 +276,6 @@ public class ClRPSGameInputPacket implements CustomPacketPayload {
         if (game.isResolved()) {
             resolveRound(data, player, game, opponent, opponentPlayer, opponentGame);
         }
-        data.setDirty();
     }
 
     private static boolean isReciprocalGame(

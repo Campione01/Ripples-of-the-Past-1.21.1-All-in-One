@@ -1,0 +1,15 @@
+{
+  "values": [
+    "jojo_ripples:freeze",
+    "jojo_ripples:stun",
+    "jojo_ripples:hamon_shock",
+    "jojo_ripples:immobilize",
+    "jojo_ripples:bleeding",
+    "jojo_ripples:hamon_spread",
+    "jojo_ripples:hypnosis",
+    "jojo_ripples:misshapen_face",
+    "jojo_ripples:misshapen_arms",
+    "jojo_ripples:misshapen_legs",
+    "jojo_ripples:sensory_overload"
+  ]
+}

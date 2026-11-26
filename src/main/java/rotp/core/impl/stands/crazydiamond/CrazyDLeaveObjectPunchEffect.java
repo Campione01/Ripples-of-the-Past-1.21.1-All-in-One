@@ -1,5 +1,9 @@
 package rotp.core.impl.stands.crazydiamond;
 
+import rotp.core.api.power.PowerEffectImmunity;
+import rotp.core.api.power.PowerEffectImmunity.Kind;
+import rotp.core.powersystem.PowerClass;
+import rotp.core.init.power.ModStandAbilities;
 import rotp.core.client.ClientGlobals;
 import rotp.core.client.sound.ClientsideSoundsHelper;
 import rotp.core.entityattachment.custom_effect.EntityCustomEffectType;
@@ -154,22 +158,22 @@ public class CrazyDLeaveObjectPunchEffect extends StandEffectInstance {
 			fireworkFlight(target, item);
 		}
 		else if (item.is(Items.SNOWBALL)) {
-			target.addEffect(new MobEffectInstance(ModStatusEffects.FREEZE, 40, 0, false, false, true));
+			return applyEmbeddedState(target, user, new MobEffectInstance(ModStatusEffects.FREEZE, 40, 0, false, false, true));
 		}
 		else if (item.is(Items.SNOW)) {
-			target.addEffect(new MobEffectInstance(ModStatusEffects.FREEZE, 80, 0, false, false, true));
+			return applyEmbeddedState(target, user, new MobEffectInstance(ModStatusEffects.FREEZE, 80, 0, false, false, true));
 		}
 		else if (item.is(Items.SNOW_BLOCK)) {
-			target.addEffect(new MobEffectInstance(ModStatusEffects.FREEZE, 120, 1, false, false, true));
+			return applyEmbeddedState(target, user, new MobEffectInstance(ModStatusEffects.FREEZE, 120, 1, false, false, true));
 		}
 		else if (item.is(Items.ICE)) {
-			target.addEffect(new MobEffectInstance(ModStatusEffects.FREEZE, LONG_DURATION, 1, false, false, true));
+			return applyEmbeddedState(target, user, new MobEffectInstance(ModStatusEffects.FREEZE, LONG_DURATION, 1, false, false, true));
 		}
 		else if (item.is(Items.PACKED_ICE)) {
-			target.addEffect(new MobEffectInstance(ModStatusEffects.FREEZE, LONG_DURATION, 2, false, false, true));
+			return applyEmbeddedState(target, user, new MobEffectInstance(ModStatusEffects.FREEZE, LONG_DURATION, 2, false, false, true));
 		}
 		else if (item.is(Items.BLUE_ICE)) {
-			target.addEffect(new MobEffectInstance(ModStatusEffects.FREEZE, LONG_DURATION, 3, false, false, true));
+			return applyEmbeddedState(target, user, new MobEffectInstance(ModStatusEffects.FREEZE, LONG_DURATION, 3, false, false, true));
 		}
 		else if (item.is(Items.FIRE_CHARGE)) {
 			DamageUtil.setOnFire(target, 5 * 20, false);
@@ -181,13 +185,13 @@ public class CrazyDLeaveObjectPunchEffect extends StandEffectInstance {
 			DamageUtil.setOnFire(target, 20 * 20, false);
 		}
 		else if (item.is(Items.GLOWSTONE_DUST)) {
-			target.addEffect(new MobEffectInstance(MobEffects.GLOWING, SHORT_DURATION, 0, false, false, true));
+			return applyEmbeddedState(target, user, new MobEffectInstance(MobEffects.GLOWING, SHORT_DURATION, 0, false, false, true));
 		}
 		else if (item.is(Items.SPECTRAL_ARROW)) {
-			target.addEffect(new MobEffectInstance(MobEffects.GLOWING, LONG_DURATION, 0, false, false, true));
+			return applyEmbeddedState(target, user, new MobEffectInstance(MobEffects.GLOWING, LONG_DURATION, 0, false, false, true));
 		}
 		else if (item.is(Items.GLOWSTONE)) {
-			target.addEffect(new MobEffectInstance(MobEffects.GLOWING, LONGER_DURATION, 0, false, false, true));
+			return applyEmbeddedState(target, user, new MobEffectInstance(MobEffects.GLOWING, LONGER_DURATION, 0, false, false, true));
 		}
 		else if (item.is(Items.EXPERIENCE_BOTTLE)) {
 			giveXp(target);
@@ -213,6 +217,19 @@ public class CrazyDLeaveObjectPunchEffect extends StandEffectInstance {
 				return false;
 			}
 		}
+		return true;
+	}
+
+	private static boolean applyEmbeddedState(LivingEntity target, LivingEntity user, MobEffectInstance effect) {
+		if (!PowerEffectImmunity.isProtected(target)) {
+			target.addEffect(effect);
+			return true;
+		}
+		if (PowerEffectImmunity.isImmune(target, user, PowerClass.STAND,
+				ModStandAbilities.EFFECT_CD_PUNCH_LEAVE_OBJECT.getId(), Kind.STATE)) {
+			return false;
+		}
+		PowerEffectImmunity.runAfterPass(target, Kind.STATE, () -> target.addEffect(effect));
 		return true;
 	}
 

@@ -4,6 +4,7 @@ import static net.neoforged.neoforge.event.entity.living.MobEffectEvent.Applicab
 import static net.neoforged.neoforge.event.entity.living.MobEffectEvent.Applicable.Result.DO_NOT_APPLY;
 
 import rotp.core.JojoModLivingVariables;
+import rotp.core.api.power.PowerEffectImmunity;
 import rotp.core.core.JojoMod;
 import rotp.core.mechanics.JojoDefinitions;
 
@@ -24,6 +25,9 @@ public interface StatusEffectApplicable {
 		
 		@SubscribeEvent(priority = EventPriority.LOWEST)
 		public static void onPotionApply(MobEffectEvent.Applicable event) {
+			if (event.getResult() == DO_NOT_APPLY && PowerEffectImmunity.isProtected(event.getEntity())) {
+				return;
+			}
 			LivingEntity entity = event.getEntity();
 			MobEffectInstance effect = event.getEffectInstance();
 			if (JojoModLivingVariables.get(entity).isDyingBody()) {

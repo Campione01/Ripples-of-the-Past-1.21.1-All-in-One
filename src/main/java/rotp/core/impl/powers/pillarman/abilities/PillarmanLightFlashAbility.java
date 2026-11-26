@@ -1,10 +1,13 @@
 package rotp.core.impl.powers.pillarman.abilities;
 
+import rotp.core.api.power.PowerEffectImmunity;
+import rotp.core.api.power.PowerEffectImmunity.Kind;
 import rotp.core.client.particle.CustomParticlesHelper;
 import rotp.core.init.ModParticles;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.powersystem.Power;
+import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
 import rotp.core.powersystem.entityaction.ActionPhase;
@@ -12,6 +15,7 @@ import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.type.EntityActionType;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.impl.powers.pillarman.PillarmanMode;
+import rotp.core.impl.powers.pillarman.PillarmanPowerType;
 
 import net.minecraft.core.particles.ParticleOptions;
 import net.minecraft.world.effect.MobEffectInstance;
@@ -100,11 +104,17 @@ public class PillarmanLightFlashAbility extends PillarmanActionAbility {
 				for (LivingEntity entity : level.getEntitiesOfClass(LivingEntity.class, area,
 						entity -> entity != user && entity.isAlive() && entity.hasLineOfSight(user)
 								&& !(entity instanceof StandEntity stand && user.is(stand.getUser())))) {
-					int blindnessTicks = entity.distanceToSqr(user) < 25.0D ? 200 : 80;
-					entity.addEffect(new MobEffectInstance(MobEffects.BLINDNESS, blindnessTicks, 0, true, true, false));
-					if (!(entity instanceof Player) && !(entity instanceof StandEntity)) {
-						entity.addEffect(new MobEffectInstance(ModStatusEffects.STUN, 60, 0, true, true, false));
+					if (PowerEffectImmunity.isImmune(entity, user, PowerClass.PLAYER_POWER,
+							PillarmanPowerType.PILLAR_MAN_LIGHT_FLASH.getId(), Kind.STATE)) {
+						continue;
 					}
+					int blindnessTicks = entity.distanceToSqr(user) < 25.0D ? 200 : 80;
+					PowerEffectImmunity.runAfterPass(entity, Kind.STATE, () -> {
+						entity.addEffect(new MobEffectInstance(MobEffects.BLINDNESS, blindnessTicks, 0, true, true, false));
+						if (!(entity instanceof Player) && !(entity instanceof StandEntity)) {
+							entity.addEffect(new MobEffectInstance(ModStatusEffects.STUN, 60, 0, true, true, false));
+						}
+					});
 				}
 				flashAbility.setPillarmanFixedCooldown(context, 80);
 				if (context != null

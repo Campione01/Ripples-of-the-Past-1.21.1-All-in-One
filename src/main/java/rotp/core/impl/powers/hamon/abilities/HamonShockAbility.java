@@ -1,10 +1,13 @@
 package rotp.core.impl.powers.hamon.abilities;
 
+import rotp.core.api.power.PowerEffectImmunity;
+import rotp.core.api.power.PowerEffectImmunity.Kind;
 import rotp.core.client.sound.HamonSparksLoopSound;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.mechanics.JojoDefinitions;
 import rotp.core.powersystem.Power;
+import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.PowerData;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
@@ -17,6 +20,7 @@ import rotp.core.powersystem.entityaction.type.EntityActionType;
 import rotp.core.subsystems.target.ActionTarget;
 import rotp.core.subsystems.target.ActionTarget.TargetType;
 import rotp.core.impl.powers.hamon.HamonData;
+import rotp.core.impl.powers.hamon.HamonPowerType;
 import rotp.core.impl.powers.hamon.HamonUtil;
 import rotp.core.impl.powers.hamon.ModHamonSkills;
 
@@ -129,7 +133,8 @@ public class HamonShockAbility extends EntityActionAbility {
 			Power<?> context = ability instanceof HamonShockAbility shockAbility
 					? shockAbility.getUserPower(user) : null;
 			HamonData hamon = getHamonData(context);
-			if (hamon == null) {
+			if (hamon == null || PowerEffectImmunity.isImmune(targetEntity, user, PowerClass.PLAYER_POWER,
+					HamonPowerType.HAMON_SHOCK.getId(), Kind.STATE)) {
 				return;
 			}
 			user.swing(InteractionHand.MAIN_HAND, true);
@@ -144,8 +149,9 @@ public class HamonShockAbility extends EntityActionAbility {
 			hamon.setEnergy(0.0F);
 			hamon.syncOnUpdate(user);
 			shockedTarget = targetEntity;
-			targetEntity.addEffect(new MobEffectInstance(ModStatusEffects.HAMON_SHOCK,
-					duration, amplifier, false, false, true));
+			PowerEffectImmunity.runAfterPass(targetEntity, Kind.STATE,
+					() -> targetEntity.addEffect(new MobEffectInstance(ModStatusEffects.HAMON_SHOCK,
+							duration, amplifier, false, false, true)));
 			HamonUtil.emitHamonSparkParticles(level, user instanceof Player player ? player : null,
 					targetEntity.getBoundingBox().getCenter(), 1.0F);
 		}

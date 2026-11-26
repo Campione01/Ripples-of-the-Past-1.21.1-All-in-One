@@ -145,6 +145,16 @@
 	"EntityMixinSuperclass",
 	
 	"gametest.GameTestRegistryMixin",
+	"power.PowerImmunityEntityMixin",
+	"powerimmunity.EntityAbilityGuardMixin",
+	"powerimmunity.LivingEntityAbilityGuardMixin",
+	"powerimmunity.MobAbilityGuardMixin",
+	"powerimmunity.PlayerAbilityGuardMixin",
+	"powerimmunity.ServerPlayerAbilityGuardMixin",
+	"powerimmunity.ServerGamePacketListenerAbilityGuardMixin",
+	"powerimmunity.InventoryAbilityGuardMixin",
+	"powerimmunity.ArmorStandAbilityGuardMixin",
+	"powerimmunity.StandEntityAbilityGuardMixin",
 	"gametest.GameTestRunnerMixin",
 	"gametest.GameTestInfoMixin",
 	

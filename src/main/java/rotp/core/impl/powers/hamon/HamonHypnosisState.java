@@ -4,9 +4,12 @@ import java.util.UUID;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.power.PowerEffectImmunity;
+import rotp.core.api.power.PowerEffectImmunity.Kind;
 import rotp.core.entityattachment.TickingEntityData;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.ModStatusEffects;
+import rotp.core.powersystem.PowerClass;
 import rotp.core.subsystems.timestop.TimeStopState;
 
 import net.minecraft.core.HolderLookup;
@@ -57,21 +60,25 @@ public class HamonHypnosisState implements TickingEntityData, INBTSerializable<C
 		if (entity.level().isClientSide() || !(hypnotizer instanceof Player player)) {
 			return;
 		}
-		boolean giveEffect = false;
+		if (!(entity instanceof TamableAnimal) && !(entity instanceof AbstractHorse)) {
+			return;
+		}
+		var source = HamonPowerType.HAMON_HYPNOSIS.getId();
+		if (PowerEffectImmunity.isImmune(entity, hypnotizer, PowerClass.PLAYER_POWER, source, Kind.CONTROL)
+				|| PowerEffectImmunity.isImmune(entity, hypnotizer, PowerClass.PLAYER_POWER, source, Kind.STATE)) {
+			return;
+		}
 		if (entity instanceof TamableAnimal tameable) {
 			preHypnosisOwner = tameable.getOwnerUUID();
 			tameable.tame(player);
-			giveEffect = true;
 		}
 		else if (entity instanceof AbstractHorse horse) {
 			preHypnosisOwner = horse.getOwnerUUID();
 			horse.tameWithName(player);
-			giveEffect = true;
 		}
-		if (giveEffect) {
-			entity.level().broadcastEntityEvent(entity, (byte) 7);
-			entity.addEffect(new MobEffectInstance(ModStatusEffects.HYPNOSIS, duration, 0, false, false, true));
-		}
+		entity.level().broadcastEntityEvent(entity, (byte) 7);
+		PowerEffectImmunity.runAfterPass(entity, Kind.STATE,
+				() -> entity.addEffect(new MobEffectInstance(ModStatusEffects.HYPNOSIS, duration, 0, false, false, true)));
 	}
 
 	public void relieveHypnosis() {

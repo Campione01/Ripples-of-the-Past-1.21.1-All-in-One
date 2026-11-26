@@ -1,9 +1,16 @@
 package rotp.core.impl.powers.vampirism.abilities;
 
+import rotp.core.api.power.PowerEffectImmunity;
+import rotp.core.api.power.PowerEffectImmunity.Intent;
+import rotp.core.api.power.PowerEffectImmunity.Kind;
+import rotp.core.api.power.PowerEffectImmunity.Query;
+import rotp.core.api.power.PowerEffectImmunity.Verdict;
+import rotp.core.impl.powers.vampirism.VampirismPowerType;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.mechanics.JojoDefinitions;
 import rotp.core.powersystem.Power;
+import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
 import rotp.core.powersystem.ability.condition.ConditionCheck;
@@ -79,24 +86,31 @@ public class VampirismDarkAuraAbility extends VampirismActionAbility {
 				if (target instanceof StandEntity stand && stand.getUser() == user) {
 					continue;
 				}
-				if (JojoDefinitions.isUndeadOrVampiric(target)) {
+				if (JojoDefinitions.isUndeadOrVampiric(target) || refusesAura(user, target, Intent.HARMFUL)) {
 					continue;
 				}
 				boolean passive = target instanceof AgeableMob;
 				int duration = passive ? 600 : 200;
-				target.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, duration, amplifier, false, true));
-				target.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, duration, amplifier, false, true));
-				target.addEffect(new MobEffectInstance(MobEffects.DIG_SLOWDOWN, duration, amplifier, false, true));
-				if (passive) {
-					target.addEffect(new MobEffectInstance(ModStatusEffects.STUN, duration, 0, false, true));
-				}
+				PowerEffectImmunity.runAfterPass(target, Kind.STATE, () -> {
+					target.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, duration, amplifier, false, true));
+					target.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, duration, amplifier, false, true));
+					target.addEffect(new MobEffectInstance(MobEffects.DIG_SLOWDOWN, duration, amplifier, false, true));
+					if (passive) {
+						target.addEffect(new MobEffectInstance(ModStatusEffects.STUN, duration, 0, false, true));
+					}
+				});
 			}
 			if (level.getDifficulty() == Difficulty.HARD) {
 				for (HungryZombieEntity zombie : level.getEntitiesOfClass(HungryZombieEntity.class, area,
 						zombie -> zombie.isAlive() && zombie.isEntityOwner(user))) {
-					zombie.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SPEED, 300, 1, false, true));
-					zombie.addEffect(new MobEffectInstance(MobEffects.DAMAGE_BOOST, 300, 0, false, true));
-					zombie.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE, 300, 0, false, true));
+					if (refusesAura(user, zombie, Intent.BENEFICIAL)) {
+						continue;
+					}
+					PowerEffectImmunity.runAfterPass(zombie, Kind.STATE, () -> {
+						zombie.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SPEED, 300, 1, false, true));
+						zombie.addEffect(new MobEffectInstance(MobEffects.DAMAGE_BOOST, 300, 0, false, true));
+						zombie.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE, 300, 0, false, true));
+					});
 				}
 			}
 			for (InteractionHand hand : InteractionHand.values()) {
@@ -107,6 +121,11 @@ public class VampirismDarkAuraAbility extends VampirismActionAbility {
 			}
 			level.playSound(null, user, ModSoundEvents.VAMPIRE_EVIL_ATMOSPHERE.get(),
 					user.getSoundSource(), (range + 16.0F) / 16.0F, 1.0F);
+		}
+
+		private static boolean refusesAura(LivingEntity user, LivingEntity target, Intent intent) {
+			return PowerEffectImmunity.resolve(new Query(target, user, PowerClass.PLAYER_POWER,
+					VampirismPowerType.VAMPIRE_DARK_AURA.getId(), Kind.STATE, intent, false, user)) != Verdict.PASS;
 		}
 	}
 }

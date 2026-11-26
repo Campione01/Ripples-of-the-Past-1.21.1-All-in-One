@@ -186,7 +186,8 @@ public final class CreatureEvents {
 	 */
 	@SubscribeEvent
 	public static void onStandNullified(StandNullificationEvent.Others event) {
-		for (Mob mob : event.getLevel().getEntitiesOfClass(Mob.class, event.getRegion())) {
+		for (Mob mob : event.getLevel().getEntitiesOfClass(Mob.class, event.getRegion(),
+				mob -> !event.isContact() || event.getContactBodies().contains(mob))) {
 			CreatureOrderState orders = CreatureOrderState.existing(mob);
 			if (orders != null && !orders.isEmpty()) {
 				orders.stopAll(OrderEndReason.NULLIFIED,
