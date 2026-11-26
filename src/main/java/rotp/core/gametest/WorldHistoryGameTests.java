@@ -428,6 +428,77 @@ public final class WorldHistoryGameTests {
 		});
 	}
 
+	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "block_immunity")
+	public static void exemptBlocksAndContainerDataSurviveRewindAndInverse(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		ServerLevel level = scene.level;
+		BlockPos replaced = scene.at(1, 2, 1);
+		BlockPos contents = scene.at(2, 2, 1);
+		BlockPos ordinary = scene.at(3, 2, 1);
+		level.setBlockAndUpdate(replaced, Blocks.CHEST.defaultBlockState());
+		level.setBlockAndUpdate(contents, Blocks.BARREL.defaultBlockState());
+		level.setBlockAndUpdate(ordinary, Blocks.STONE.defaultBlockState());
+		((ChestBlockEntity) level.getBlockEntity(replaced)).setItem(0, new ItemStack(Items.DIAMOND, 5));
+		BarrelBlockEntity keptContents = (BarrelBlockEntity) level.getBlockEntity(contents);
+		WholeWorldSession session = scene.open("block_immunity");
+		scene.exemptBlocksAtMark(session, replaced, contents);
+		RewindRequest request = RewindRequest.EVERYTHING.respectingTimeImmunities();
+
+		helper.runAfterDelay(1, () -> {
+			((ChestBlockEntity) level.getBlockEntity(replaced)).clearContent();
+			level.setBlockAndUpdate(replaced, Blocks.BARREL.defaultBlockState());
+			BarrelBlockEntity replacement = (BarrelBlockEntity) level.getBlockEntity(replaced);
+			replacement.setItem(0, new ItemStack(Items.COPPER_INGOT, 7));
+			keptContents.setItem(0, new ItemStack(Items.IRON_INGOT, 3));
+			level.setBlockAndUpdate(ordinary, Blocks.GOLD_BLOCK.defaultBlockState());
+			AtomicRollbackJournal.Outcome[] failed = new AtomicRollbackJournal.Outcome[1];
+			boolean[] duringApply = new boolean[3];
+			WorldHistory.runAtSafePoint(scene.server, () -> {
+				RewindTransaction rewind = session.prepareRewind(request);
+				failed[0] = AtomicRollbackJournal.apply(List.of(rewind.asJournalEntry("gametest.immunity_rewind"),
+						AtomicRollbackJournal.entry("gametest.immunity_fails", () -> {
+							duringApply[0] = level.getBlockEntity(replaced) == replacement;
+							duringApply[1] = level.getBlockEntity(contents) == keptContents;
+							duringApply[2] = level.getBlockState(ordinary).is(Blocks.STONE);
+							throw new IllegalStateException("later step fails after the rewind");
+						}, () -> {})));
+			});
+			helper.runAfterDelay(1, () -> {
+				helper.assertTrue(failed[0] != null && failed[0].fullyRestored() && duringApply[2]
+								&& level.getBlockState(ordinary).is(Blocks.GOLD_BLOCK),
+						"the ordinary block rewound and the inverse took it back");
+				helper.assertTrue(duringApply[0], "the rewind wrote an exempt replacement block");
+				helper.assertTrue(duringApply[1], "the rewind replaced the block entity at an exempt position");
+				assertExemptContainers(helper, level, replaced, contents, replacement, keptContents);
+				scene.rewind(session, request);
+			});
+			helper.runAfterDelay(2, () -> {
+				scene.rewound();
+				helper.assertTrue(level.getBlockState(ordinary).is(Blocks.STONE), "the ordinary block returned to the mark");
+				assertExemptContainers(helper, level, replaced, contents, replacement, keptContents);
+				scene.rewind(session, RewindRequest.EVERYTHING);
+			});
+			helper.runAfterDelay(3, () -> {
+				scene.rewound();
+				helper.assertTrue(level.getBlockEntity(replaced) instanceof ChestBlockEntity chest
+								&& chest.getItem(0).is(Items.DIAMOND),
+						"the next rewind could restore the skipped block and data");
+				helper.assertTrue(level.getBlockEntity(contents) instanceof BarrelBlockEntity barrel && barrel.isEmpty(),
+						"a request that did not opt in restored the marked inventory");
+				helper.succeed();
+			});
+		});
+	}
+
+	private static void assertExemptContainers(GameTestHelper helper, ServerLevel level, BlockPos replaced,
+			BlockPos contents, BarrelBlockEntity replacement, BarrelBlockEntity keptContents) {
+		helper.assertTrue(level.getBlockState(replaced).is(Blocks.BARREL) && level.getBlockEntity(replaced) == replacement
+						&& replacement.getItem(0).is(Items.COPPER_INGOT) && replacement.getItem(0).getCount() == 7,
+				"the exempt replacement must keep its block entity and contents");
+		helper.assertTrue(level.getBlockEntity(contents) == keptContents && keptContents.getItem(0).is(Items.IRON_INGOT)
+						&& keptContents.getItem(0).getCount() == 3, "the exempt barrel must keep its changed data");
+	}
+
 	// When a session opens, is refused, may rewind, and closes; and who is told.
 	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "sessions")
 	public static void sessionsOpenAreRefusedAndClose(GameTestHelper helper) {

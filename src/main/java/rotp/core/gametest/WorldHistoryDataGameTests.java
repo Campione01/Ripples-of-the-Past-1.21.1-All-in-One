@@ -350,10 +350,14 @@ public final class WorldHistoryDataGameTests {
 		int y = helper.absolutePos(BlockPos.ZERO).getY() + 2;
 		BlockPos stone = chunk.getBlockAt(4, y, 4);
 		BlockPos chest = chunk.getBlockAt(6, y, 4);
-		scene.afterTest(() -> clearFarPlace(level, chunk, stone, chest));
+		BlockPos exemptReplacement = chunk.getBlockAt(8, y, 4);
+		BlockPos exemptContents = chunk.getBlockAt(10, y, 4);
+		scene.afterTest(() -> clearFarPlace(level, chunk, stone, chest, exemptReplacement, exemptContents));
 		level.setBlockAndUpdate(stone, Blocks.STONE.defaultBlockState());
 		level.setBlockAndUpdate(chest, Blocks.CHEST.defaultBlockState());
 		((ChestBlockEntity) level.getBlockEntity(chest)).setItem(0, new ItemStack(Items.DIAMOND, 5));
+		level.setBlockAndUpdate(exemptReplacement, Blocks.CHEST.defaultBlockState());
+		level.setBlockAndUpdate(exemptContents, Blocks.BARREL.defaultBlockState());
 		// a marker never ticks, so it is stored with its chunk exactly as it was at the mark
 		Marker kept = EntityType.MARKER.create(level);
 		kept.setPos(chunk.getBlockAt(4, y + 2, 8).getBottomCenter());
@@ -368,24 +372,29 @@ public final class WorldHistoryDataGameTests {
 		UUID keptId = kept.getUUID();
 		UUID[] lateId = new UUID[1];
 		WholeWorldSession session = scene.open("unloaded");
+		scene.exemptBlocksAtMark(session, exemptReplacement, exemptContents);
 
 		helper.runAfterDelay(1, () -> {
 			level.setBlockAndUpdate(stone, Blocks.AIR.defaultBlockState());
 			((ChestBlockEntity) level.getBlockEntity(chest)).removeItem(0, 5);
+			level.setBlockAndUpdate(exemptReplacement, Blocks.BARREL.defaultBlockState());
+			((BarrelBlockEntity) level.getBlockEntity(exemptReplacement)).setItem(0, new ItemStack(Items.COPPER_INGOT, 7));
+			((BarrelBlockEntity) level.getBlockEntity(exemptContents)).setItem(0, new ItemStack(Items.IRON_INGOT, 3));
 			pig.setCustomName(Component.literal("after"));
 			lateId[0] = stand(level, chunk.getBlockAt(10, y + 2, 8)).getUUID();
 			tickets.release();
 			scene.when(() -> LoadedChunks.find(level, chunk.toLong()) == null && !inMemory(level, pigId), 300,
 					"the far chunk and its entities unload", () -> {
-						scene.rewind(session, RewindRequest.EVERYTHING);
+						scene.rewind(session, RewindRequest.EVERYTHING.respectingTimeImmunities());
 						helper.runAfterDelay(1, () -> afterRewindOfUnloadedChunk(scene, tickets, chunk, stone, chest, pigId,
-								keptId, lateId[0]));
+								keptId, lateId[0], exemptReplacement, exemptContents));
 					});
 		});
 	}
 
 	private static void afterRewindOfUnloadedChunk(WorldHistoryScene scene, GameTestChunkTickets tickets, ChunkPos chunk,
-			BlockPos stone, BlockPos chest, UUID pigId, UUID keptId, UUID lateId) {
+			BlockPos stone, BlockPos chest, UUID pigId, UUID keptId, UUID lateId,
+			BlockPos exemptReplacement, BlockPos exemptContents) {
 		GameTestHelper helper = scene.helper;
 		ServerLevel level = scene.level;
 		RewindSummary summary = scene.rewound();
@@ -393,7 +402,7 @@ public final class WorldHistoryDataGameTests {
 		PendingStore store = PendingStore.existing(level);
 		helper.assertTrue(store != null && store.patch(chunk.toLong()) != null && PendingStore.anyPatch,
 				"which waits in the level's pending store");
-		helper.assertTrue(store.patch(chunk.toLong()).blocks() == 1, "with the one block that changed");
+		helper.assertTrue(store.patch(chunk.toLong()).blocks() == 1, "only the ordinary block belongs in the pending patch");
 		helper.assertTrue(summary.entitiesReturned() >= 1, "the pig stored as it became is created from the mark");
 		PendingStore global = PendingStore.existingGlobal(scene.server);
 		helper.assertTrue(global != null && global.hasTombstone(pigId) && global.hasTombstone(lateId)
@@ -405,6 +414,12 @@ public final class WorldHistoryDataGameTests {
 		helper.assertTrue(level.getBlockState(stone).is(Blocks.STONE), "the patch was applied as the chunk loaded: the stone");
 		ItemStack diamonds = ((ChestBlockEntity) level.getBlockEntity(chest)).getItem(0);
 		helper.assertTrue(diamonds.is(Items.DIAMOND) && diamonds.getCount() == 5, "and the chest's contents: " + diamonds);
+		helper.assertTrue(level.getBlockEntity(exemptReplacement) instanceof BarrelBlockEntity barrel
+						&& barrel.getItem(0).is(Items.COPPER_INGOT) && barrel.getItem(0).getCount() == 7,
+				"the patch did not replace the exempt block or its data");
+		helper.assertTrue(level.getBlockEntity(exemptContents) instanceof BarrelBlockEntity barrel
+						&& barrel.getItem(0).is(Items.IRON_INGOT) && barrel.getItem(0).getCount() == 3,
+				"the patch did not replace the data at an exempt position");
 		LevelChunk loaded = level.getChunk(chunk.x, chunk.z);
 		helper.assertTrue(loaded.getData(ModDataAttachmentTypes.HISTORY_PATCH_SEQ) >= store.patch(chunk.toLong()).sequence,
 				"the chunk carries the patch's number, so it is not applied to it twice");
