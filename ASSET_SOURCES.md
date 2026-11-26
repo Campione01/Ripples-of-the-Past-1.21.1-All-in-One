@@ -36,6 +36,16 @@ the grab icon of the GPLv3 RotP Echoes add-on for 1.21.1 by Grasshopper and
 Day_GeE: its zombie is kept, and the gripping arm is redrawn with each Stand's
 arm from its own punch icon.
 
+Their release icons
+(`stand_skins/<stand>/assets/jojo_ripples/textures/ability/stand_grab_release.png`)
+are pixel art drawn for this port on the same grab icon: the same forearm,
+pulled back, ends in an open hand drawn in the colours of the Stand's own
+punch icon, and the same zombie drops below it under three fall lines. The
+parts of the zombie that the gripping hand hides in the grab icon (its collar
+and hanging arm) are taken from the release icon of the same Echoes add-on by
+Day_GeE. They replace earlier release icons that were not pixel art. The
+shared fallback `textures/ability/stand_grab_release.png` is unchanged.
+
 ## Deliberately excluded assets
 
 The Git snapshot excludes:
