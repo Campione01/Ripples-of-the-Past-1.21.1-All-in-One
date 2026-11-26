@@ -116,6 +116,7 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 	// 1.16 skippedProgression: saved as "Skipped", re-applied when a new non-Stand power is gained
 	private boolean skippedProgression = false;
 	@Nullable private TemporaryStandLoan temporaryStandLoan;
+	private final StandOxygenTank standOxygenTank = new StandOxygenTank();
 
 	public StandPower(LivingEntity user) {
 		super(user);
@@ -527,6 +528,11 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 	
 	public SummonedStand getSummonedStand() {
 		return summonedStand;
+	}
+
+	/** The user's oxygen reserve from his Stand (StandOxygenTanks): not saved, on his own client the server's last value. */
+	public StandOxygenTank getStandOxygenTank() {
+		return standOxygenTank;
 	}
 	
 	@Nullable

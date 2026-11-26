@@ -97,7 +97,7 @@ public final class ConfigWidgetRules {
 			section("keep_on_death", "keepStandOnDeath", "keepVampirismOnDeath", "keepHamonOnDeath", "dropStandDisc"),
 			section("stand", "skipStandProgression", "standExpMultiplier", "resolveLvlPoints", "standPowerMultiplier",
 					"standResistanceMultiplier", "standStamina", "standBodyThroughWalls", "soulAscension",
-					"standAbilityFatigueOverrides"),
+					"standAbilityFatigueOverrides", "standOxygenTankTicks"),
 			section("arrows", "standArrowMode", "bannedStands", "standXpCostInitial", "standXpCostIncrease",
 					"arrowDurability", "arrowDurabilityBeetle"),
 			section("uniqueness", "uniquePlayerStands", "mobsAvoidPlayerStands", "multiplayerMode", "standIdentity",

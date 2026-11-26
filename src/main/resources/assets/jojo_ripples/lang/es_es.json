@@ -493,6 +493,8 @@
   "jojo.config.standArrowMode.tooltip": "Regla que limita el grupo de Stands aleatorios en servidores multijugador. NONE: cualquier Stand disponible. LEAST_TAKEN: solo los que menos jugadores tienen. NOT_TAKEN: solo uno que nadie más tenga.",
   "jojo.config.standBodyThroughWalls": "Cuerpo del Stand a través de bloques",
   "jojo.config.standBodyThroughWalls.tooltip": "standard: como en 1.16, el Stand atraviesa bloques solo mientras sigue a su usuario sin actuar; choca mientras actúa, bajo control manual o en una posición fija. phasing: bajo control manual también los atraviesa mientras no actúa.",
+  "jojo.config.standOxygenTankTicks": "Reserva de oxígeno del Stand (ticks)",
+  "jojo.config.standOxygenTankTicks.tooltip": "Mientras un Stand con reserva de oxígeno (The World) está invocado, bajo el agua su usuario respira de esta reserva antes que de su propio aire, y la reserva repone su aire cuando no está lleno. Se recarga fuera del agua con el aire lleno. 0 la desactiva. Por defecto, 300 (15 segundos).",
   "jojo.config.standXpCostIncrease": "Aumento del coste de XP de Stand",
   "jojo.config.standXpCostIncrease.tooltip": "Cuánto sube el coste de obtener un Stand por cada uno obtenido antes.",
   "jojo.config.standXpCostInitial": "Coste inicial de XP de Stand",

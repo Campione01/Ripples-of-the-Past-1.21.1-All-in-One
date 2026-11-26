@@ -2521,6 +2521,8 @@
   "jojo.config.vampiresAggroMobs.tooltip": "敌对生物是否对吸血鬼玩家有攻击性",
   "jojo.config.standBodyThroughWalls": "替身本体穿墙",
   "jojo.config.standBodyThroughWalls.tooltip": "standard：与1.16版相同，替身只在跟随使用者且没有出招时穿过方块；出招、手动操控或停在固定位置时会被方块挡住。phasing：手动操控的替身在没有出招时也能穿过方块。",
+  "jojo.config.standOxygenTankTicks": "替身氧气储备（tick）",
+  "jojo.config.standOxygenTankTicks.tooltip": "召唤有氧气储备的替身（例如『世界』）时，使用者在水下会先用这份储备，用完才用自己的氧气；自己的氧气不满时，也会从储备补回来。出水并且氧气满了才会回充。设为 0 即关闭。默认 300（15 秒）。",
   "jojo.config.vampirismCuringDuration": "吸血鬼治疗持续时间",
   "jojo.config.vampirismCuringDuration.tooltip": "吸血鬼治疗过程的所需时间",
   "jojo.config.history.wholeWorldEnabled": "整个世界回溯",

@@ -109,6 +109,10 @@ For this combined work the GPL version 3 option is used; its text is in
 - Local use: the idea of which values of each Stand a server can tune (its damage, cooldowns, stamina costs, block
   breaking and its own special values) informed the settings screen's Stands page (2026-11-10). Design only: no
   Roundabout code, text or asset is used; the names, code and text are this project's own.
+- Local use: the design of The World's oxygen tank (a reserve used under water before the user's own air, that gives
+  his air back and refills out of the water while the Stand is out, shown above the air bar) informed the Stand oxygen
+  reserve (`StandOxygenTanks`, `StandOxygenTank`, 2026-11-26). Design reference to Roundabout (Hydraheads/RoundaboutMod,
+  Roundabout License v1.2); the code is written for this project, and no Roundabout code, text or asset is used.
 
 ## Independently rewritten prior-art path
 

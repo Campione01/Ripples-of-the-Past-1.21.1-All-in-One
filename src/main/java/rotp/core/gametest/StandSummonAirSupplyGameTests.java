@@ -5,6 +5,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import rotp.core.api.stand.StandOxygenTanks;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.core.JojoMod;
 import rotp.core.core.JojoRegistries;
@@ -30,8 +31,9 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
  * 1.16 changed nothing of a Stand user's breath when his Stand came out: his air under water ran out one a tick as
- * vanilla's, Stand or not. Each core Stand is summoned by a user whose eyes are in a sealed cell of water, and the user
- * and his Stand tick 60 times within one game tick.
+ * vanilla's, Stand or not. So it stays for every core Stand without an oxygen reserve (StandOxygenTanks; The World has
+ * one, StandOxygenTankGameTests): each is summoned by a user whose eyes are in a sealed cell of water, and the user and
+ * his Stand tick 60 times within one game tick.
  */
 @GameTestHolder(JojoMod.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -41,11 +43,12 @@ public final class StandSummonAirSupplyGameTests {
 	private StandSummonAirSupplyGameTests() {}
 
 	@GameTest(template = "empty", timeoutTicks = 20)
-	public static void aSummonedCoreStandLeavesItsUsersBreathUnderWaterAsIn116(GameTestHelper helper) {
+	public static void aCoreStandWithoutAnOxygenReserveLeavesItsUsersBreathAsIn116(GameTestHelper helper) {
 		ServerLevel level = helper.getLevel();
 		BlockPos feet = helper.absolutePos(new BlockPos(2, 4, 2));
 		Map<BlockPos, BlockState> original = new LinkedHashMap<>();
 		List<String> wrong = new ArrayList<>();
+		List<String> withReserve = new ArrayList<>();
 		int stands = 0;
 		try {
 			for (int dx = -1; dx <= 1; dx++) for (int dy = -1; dy <= 2; dy++) for (int dz = -1; dz <= 1; dz++) {
@@ -61,6 +64,10 @@ public final class StandSummonAirSupplyGameTests {
 				if (!(type instanceof EntityStandType)) {
 					continue;
 				}
+				if (StandOxygenTanks.has(type.getId())) {
+					withReserve.add(type.getId().toString());
+					continue;
+				}
 				stands++;
 				Breath with = breathe(helper, feet, type);
 				helper.assertTrue(with.summoned && with.eyesInWater, "Fixture: " + type.getId()
@@ -73,7 +80,8 @@ public final class StandSummonAirSupplyGameTests {
 		finally {
 			original.forEach((pos, state) -> level.setBlock(pos, state, 2));
 		}
-		helper.assertTrue(stands >= 7, "Fixture: only " + stands + " core Stands with an entity are registered");
+		helper.assertTrue(stands >= 6 && withReserve.equals(List.of("jojo_ripples:the_world")), "Fixture: " + stands
+				+ " core Stands with an entity and no oxygen reserve, and these with one: " + withReserve);
 		helper.assertTrue(wrong.isEmpty(), "1.16 left a Stand user's breath under water as vanilla's, " + TICKS
 				+ " air in " + TICKS + " ticks with 300 at most and no oxygen bonus; with these Stands out: "
 				+ String.join("; ", wrong));

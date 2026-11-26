@@ -51,6 +51,7 @@ public class JojoModConfig {
 	public static final double TIME_STOP_CHARGE_SECONDS_DEFAULT = 1.5D;
 	public static final double TIME_STOP_CHARGE_SECONDS_MIN = 0.5D;
 	public static final double TIME_STOP_CHARGE_SECONDS_MAX = 5.0D;
+	public static final int STAND_OXYGEN_TANK_TICKS_DEFAULT = 300;
 	private static final int DEFAULT_MAX_TIME_STOP_SUSPENSIONS = 2;
 	private static final int MAX_TIME_STOP_SUSPENSIONS = 64;
 	private static final int DEFAULT_TIME_STOP_OPENER_TICKS = 35;
@@ -144,6 +145,7 @@ public class JojoModConfig {
 		public final ConfigValue<Double> standDamageMultiplier;
 		public final ConfigValue<Double> standResistanceMultiplier;
 		public final ConfigValue<String> standBodyThroughWalls;
+		public final ConfigValue<Integer> standOxygenTankTicks;
 		public final ConfigValue<Double> hamonPointsMultiplier;
 		public final ConfigValue<Double> breathingTrainingMultiplier;
 		public final ConfigValue<Boolean> breathingTrainingDeterioration;
@@ -440,6 +442,15 @@ public class JojoModConfig {
 					.defineInList("standBodyThroughWalls", BODY_MODE_STANDARD,
 							Arrays.asList(BODY_MODE_STANDARD, BODY_MODE_PHASING, LEGACY_BODY_MODE_1_16, LEGACY_BODY_MODE_MANGA)),
 					BODY_MODE_STANDARD);
+			// server-side only: the reserve's size reaches its user's client with its value
+			standOxygenTankTicks = ConfigValue.fromSpec(
+					builder.comment("Ticks of air a Stand with an oxygen reserve (The World; add-ons may give one to theirs) holds",
+							"for its user while it is out: under water he breathes from it before his own air, and it tops his",
+							"own air up when that is not full. It refills while he is out of the water with full air.",
+							"0 turns it off. Defaults to 300 (15 seconds).")
+					.translation("jojo.config.standOxygenTankTicks")
+					.defineInRange("standOxygenTankTicks", STAND_OXYGEN_TANK_TICKS_DEFAULT, 0, 72000),
+					STAND_OXYGEN_TANK_TICKS_DEFAULT);
 
 			builder.push("Hamon settings");
 			hamonPointsMultiplier = ConfigValue.fromSpec(
@@ -595,6 +606,7 @@ public class JojoModConfig {
 			standDamageMultiplier = ConfigValue.synced(1.0D);
 			standResistanceMultiplier = ConfigValue.synced(1.0D);
 			standBodyThroughWalls = ConfigValue.synced(BODY_MODE_STANDARD);
+			standOxygenTankTicks = ConfigValue.synced(STAND_OXYGEN_TANK_TICKS_DEFAULT);
 			hamonPointsMultiplier = ConfigValue.synced(1.0D);
 			breathingTrainingMultiplier = ConfigValue.synced(1.0D);
 			breathingTrainingDeterioration = ConfigValue.synced(true);
