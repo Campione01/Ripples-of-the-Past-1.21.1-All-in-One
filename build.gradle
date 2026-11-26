@@ -771,6 +771,15 @@ tasks.register('listPagingSmokeTest', JavaExec) {
     workingDir projectDir
 }
 
+tasks.register('choiceIconFallbackSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Verifies that an offered item, Stand or creature with no icon shows the question mark, and that it can be seen.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.config.client.screen.ChoiceIconFallbackSmokeTest'
+    workingDir projectDir
+}
+
 // check starts every smoke test at once, each in a JVM of its own. By default a JVM commits 1/64 of the machine's
 // memory as its first heap, and on a busy machine some of them could not start at all ("The paging file is too
 // small for this operation to complete").
@@ -850,6 +859,7 @@ tasks.named('check').configure {
     dependsOn tasks.named('guiDepthRuleSmokeTest')
     dependsOn tasks.named('standSurfaceDiagnosticSmokeTest')
     dependsOn tasks.named('listPagingSmokeTest')
+    dependsOn tasks.named('choiceIconFallbackSmokeTest')
 }
 
 // IDEA no longer automatically downloads sources/javadoc jars for dependencies, so we need to explicitly enable the behavior.

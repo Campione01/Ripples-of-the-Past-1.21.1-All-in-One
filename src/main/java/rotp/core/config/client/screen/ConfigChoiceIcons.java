@@ -3,6 +3,8 @@ package rotp.core.config.client.screen;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
+import javax.annotation.Nullable;
+
 import com.mojang.blaze3d.systems.RenderSystem;
 
 import net.minecraft.client.gui.GuiGraphics;
@@ -27,9 +29,13 @@ public final class ConfigChoiceIcons {
 		boolean render(GuiGraphics graphics, String id, int x, int y, int size);
 	}
 
-	private static final ResourceLocation UNKNOWN = ResourceLocation.withDefaultNamespace("textures/entity_icon/unknown.png");
+	static final ResourceLocation UNKNOWN = ResourceLocation.withDefaultNamespace("textures/entity_icon/unknown.png");
 	private static final Map<IconKind, Renderer> RENDERERS = new ConcurrentHashMap<>();
-	private static final StandViews STAND_VIEWS = new StandViews();
+
+	// made on the first Stand drawn, so this class loads without the Stand registry and story parts
+	private static final class Views {
+		static final StandViews STAND_VIEWS = new StandViews();
+	}
 
 	static {
 		RENDERERS.put(IconKind.STAND, ConfigChoiceIcons::stand);
@@ -56,18 +62,29 @@ public final class ConfigChoiceIcons {
 		if (kind == IconKind.NONE) {
 			return;
 		}
-		Renderer renderer = RENDERERS.get(kind);
-		boolean drawn;
+		if (!drawn(RENDERERS.get(kind), graphics, id, x, y, size)) {
+			RenderSystem.enableBlend();
+			graphics.blit(UNKNOWN, x, y, size, size, 0, 0, 16, 16, 16, 16);
+		}
+	}
+
+	/** The renderer this kind has now, null when none is registered (ENTITY until a creature lane registers one). */
+	@Nullable
+	static Renderer renderer(IconKind kind) {
+		return RENDERERS.get(kind);
+	}
+
+	/** Whether the renderer drew the item; false, and so the question mark, when there is none, it has nothing or it fails. */
+	static boolean drawn(@Nullable Renderer renderer, GuiGraphics graphics, String id, int x, int y, int size) {
+		if (renderer == null) {
+			return false;
+		}
 		try {
-			drawn = renderer != null && renderer.render(graphics, id, x, y, size);
+			return renderer.render(graphics, id, x, y, size);
 		}
 		// an add-on's renderer that fails costs its icon, never the list
 		catch (RuntimeException broken) {
-			drawn = false;
-		}
-		if (!drawn) {
-			RenderSystem.enableBlend();
-			graphics.blit(UNKNOWN, x, y, size, size, 0, 0, 16, 16, 16, 16);
+			return false;
 		}
 	}
 
@@ -76,7 +93,7 @@ public final class ConfigChoiceIcons {
 		if (location == null || !JojoRegistries.DEFAULT_STANDS_REG.containsKey(location)) {
 			return false;
 		}
-		StandViews.View view = STAND_VIEWS.view(location);
+		StandViews.View view = Views.STAND_VIEWS.view(location);
 		if (view.icon() == null) {
 			return false;
 		}
