@@ -1,0 +1,11 @@
+{
+  "ripples_hud.key_ability": "%s：%s",
+  "key.keyboard.left.control.shortened": "左Ctrl",
+  "key.keyboard.right.control.shortened": "右Ctrl",
+  "key.keyboard.left.shift.shortened": "左Shift",
+  "key.keyboard.right.shift.shortened": "右Shift",
+  "key.keyboard.left.alt.shortened": "左Alt",
+  "key.keyboard.right.alt.shortened": "右Alt",
+  "key.keyboard.left.win.shortened": "左Win",
+  "key.keyboard.right.win.shortened": "右Win"
+}

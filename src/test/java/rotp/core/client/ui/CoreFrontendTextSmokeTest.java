@@ -1,0 +1,100 @@
+package rotp.core.client.ui;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+
+/**
+ * R773 FE redo of the core's earlier draft text: the Chinese key-and-skill separator, the Time Stop names agreed with the
+ * King Crimson lane, the hotbar lines of a fully charged session, the time-stop settings in player words, and the time stop's
+ * own description of its charge, its interruptions and Temporary Cancel.
+ */
+public final class CoreFrontendTextSmokeTest {
+	private static final List<String> LOCALES = List.of("en_pt", "en_us", "es_es", "es_ve", "it_it", "ja_jp", "lzh", "pt_br",
+			"ru_ru", "uk_ua", "zh_cn", "zh_tw");
+	private static final String B8 = "jojo_ripples.config.client.Stand settings.Time Stop.";
+
+	private CoreFrontendTextSmokeTest() {}
+
+	public static void main(String[] args) {
+		run();
+	}
+
+	public static void run() {
+		for (String locale : List.of("zh_tw", "zh_cn")) {
+			JsonObject technical = read("assets/technical/lang/" + locale + ".json");
+			require("%s：%s".equals(text(technical, "ripples_hud.key_ability")),
+					locale + ": a key and its skill are joined by a full-width colon");
+			require(text(technical, "key.keyboard.left.control.shortened").startsWith("左"), locale + ": short key names are Chinese");
+		}
+
+		JsonObject en = lang("en_us");
+		JsonObject tw = lang("zh_tw");
+		JsonObject cn = lang("zh_cn");
+		require("『臨時取消時停』".equals(text(tw, "jojo_ripples.ability.time_stop_temporary_cancel"))
+				&& "『迅捷時停』".equals(text(tw, "jojo_ripples.ability.time_stop_swift")), "zh_tw Time Stop names, as King Crimson's 臨時取消時刪/迅捷時刪");
+		require("『临时取消时停』".equals(text(cn, "jojo_ripples.ability.time_stop_temporary_cancel"))
+				&& "『迅捷时停』".equals(text(cn, "jojo_ripples.ability.time_stop_swift")), "zh_cn Time Stop names");
+		require(!text(tw, "jojo_ripples.ability.time_resume").matches(".*[A-Za-z].*"), "zh_tw names its Cancel in Chinese");
+
+		for (JsonObject lang : List.of(en, tw, cn)) {
+			for (String key : List.of("ripples_hud.temporal.cancels_left", "ripples_hud.temporal.stored")) {
+				String value = text(lang, key);
+				require(value.contains("%1$s") && value.contains("%2$s") && value.contains("%3$s"), key + " takes key, name and value: " + value);
+			}
+			for (String setting : List.of("ownerMovementMode", "ownerVehicleMode", "frozenEntityContact")) {
+				require(!text(lang, B8 + setting + ".tooltip").isBlank(), setting + " has a tooltip");
+			}
+			for (String stand : List.of("star_platinum", "the_world")) {
+				String description = text(lang, "jojo_ripples.skill." + stand + ".time_stop.desc");
+				require(description.split("\n").length == 3 && description.contains("%s"),
+						stand + ": charge, interruptions and Temporary Cancel, naming the variation key: " + description);
+			}
+			require(text(lang, "jojo_ripples.skill.the_world.time_stop.desc").contains("10%"),
+					"The World's description names the 10% hit that breaks its charge");
+		}
+		require("Road Roller only".equals(text(en, "jojo_ripples.config.option.ownerVehicleMode.donor_specials"))
+				&& "僅限壓路機".equals(text(tw, "jojo_ripples.config.option.ownerVehicleMode.donor_specials"))
+				&& "仅限压路机".equals(text(cn, "jojo_ripples.config.option.ownerVehicleMode.donor_specials")),
+				"the default vehicle mode says what it is");
+		for (String locale : LOCALES) {
+			String value = text(lang(locale), "jojo_ripples.config.option.ownerVehicleMode.donor_specials");
+			require(!value.toLowerCase().contains("donor") && !value.contains("原版模組") && !value.contains("original")
+					&& !value.contains("исходного") && !value.contains("оригінального"), locale + " still names the donor mod: " + value);
+		}
+		require(text(tw, "jojo_ripples.skill.time_stop.desc").contains("『臨時取消時停』"), "the description uses the agreed name");
+		require("Your Stand won't let go of what it's holding".equals(text(en, "jojo.message.action_condition.stand_hand_locked")),
+				"the locked hand message says what is held");
+		require(!text(cn, "coco_jumbo.arrow.inhibited").contains("『"), "an enchantment is no named move: no 『』");
+		require(text(tw, "hamonSkill.liquid_walking.desc").contains("%s 可停用"), "a key name keeps its spaces in Chinese");
+	}
+
+	private static JsonObject lang(String locale) {
+		return read("assets/jojo_ripples/lang/" + locale + ".json");
+	}
+
+	private static JsonObject read(String file) {
+		Path path = Path.of(System.getProperty("user.dir")).resolve("src/main/resources").resolve(file);
+		try {
+			return JsonParser.parseString(Files.readString(path)).getAsJsonObject();
+		}
+		catch (IOException e) {
+			throw new IllegalStateException("CoreFrontendTextSmokeTest: cannot read " + path, e);
+		}
+	}
+
+	private static String text(JsonObject lang, String key) {
+		require(lang.has(key), "missing " + key);
+		return lang.get(key).getAsString();
+	}
+
+	private static void require(boolean condition, String message) {
+		if (!condition) {
+			throw new IllegalStateException("CoreFrontendTextSmokeTest: " + message);
+		}
+	}
+}

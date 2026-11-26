@@ -78,10 +78,12 @@ public class WindupAtCrosshair {
 			}
 
 			float fillHeight = WindupIndicator.fillHeight(heldActionRatio, height);
-			BlitFloat.blit(guiGraphics.pose(), mc, WINDUP_CROSSHAIR.file,
+			// under the minimum a release starts nothing: the white cross tinted red instead of the green fill
+			boolean belowMinimum = _renderWindup.belowMinimum(heldActionRatio);
+			BlitFloat.blit(guiGraphics.pose(), mc, belowMinimum ? WINDUP_CROSSHAIR_FILLED.file : WINDUP_CROSSHAIR.file,
 					x, y + height - fillHeight, width, fillHeight, 0,
 					0, height - fillHeight, width, fillHeight, width, height,
-					BlitFloat.NO_TINT);
+					belowMinimum ? WindupIndicator.BELOW_MINIMUM_TINT : BlitFloat.NO_TINT);
 			// the minimum charge: two dashes beside the crosshair at the height the fill must reach for a release to work
 			float markRatio = _renderWindup.markRatio();
 			if (markRatio > 0 && heldActionRatio < 1) {
@@ -102,9 +104,9 @@ public class WindupAtCrosshair {
 				RenderSystem.defaultBlendFunc();
 				float scale = 1 + alpha * 0.25f;
 				poseStack.scale(scale, scale, 1);
-				BlitFloat.blit(guiGraphics.pose(), mc, WINDUP_CROSSHAIR_FILLED.file, 
-						x, y, width, height, 0, 
-						ARGB.white(alpha));
+				BlitFloat.blit(guiGraphics.pose(), mc, WINDUP_CROSSHAIR_FILLED.file,
+						x, y, width, height, 0,
+						ARGB.color(alpha, _renderWindup.flashRgb()));
 			}
 		}
 

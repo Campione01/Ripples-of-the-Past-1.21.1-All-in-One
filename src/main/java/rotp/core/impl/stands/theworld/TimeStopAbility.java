@@ -69,6 +69,7 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 
@@ -369,6 +370,9 @@ public class TimeStopAbility extends StandEntityAbility implements TrainableAbil
 		}
 
 		EntityActionInstance curAction = getClientTimeStopAction(clientPlayer);
+		// a full charge earns Temporary Cancel when suspensions are on: its flash says so (D01)
+		indicator.fullUnlocksTemporaryCancel = clientPlayer instanceof Player
+				&& JojoModConfig.getCommonConfigInstance(true).timeStopSuspensionSettings().maxSuspensions() > 0;
 		if (curAction != null) {
 			if (curAction.getPhase() == ActionPhase.BUTTON_CHARGE) {
 				indicator.maxValue = curAction.getAnimPhaseLength();

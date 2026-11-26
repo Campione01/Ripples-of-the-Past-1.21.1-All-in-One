@@ -1,6 +1,6 @@
 {
   "jojo_ripples.skill.time_stop": "『白金之星・世界』",
-  "jojo_ripples.skill.time_stop.desc": "『白金之星』短暫停止時間流動，使只有你能在凍結的時間中自由行動。\n長按蓄力，蓄力不到一半就放開不會發動。情況緊急時快速連按兩次，可以立刻停止時間，但只能停很短一瞬。",
+  "jojo_ripples.skill.time_stop.desc": "『白金之星』短暫停止時間流動，使只有你能在凍結的時間中自由行動。\n長按蓄力，蓄力越久，時停越長；不到一半就放開不會發動，只有較大幅度的擊退會打斷蓄力。情況緊急時快速連按兩次，可以立刻停止時間，但只能停很短一瞬；兩下之間被同樣打斷也放不出來。\n滿蓄力時，開場播完後解鎖『臨時取消時停』：按住 %s 再按此技能，可暫停時停並保留剩餘時間。",
   "jojo_ripples.ability.time_stop": "『白金之星・世界』(上限%s秒)",
   "jojo_ripples.ability.time_resume": "『時間恢復』",
   "jojo_ripples.ability.time_stop_blink": "『時停瞬移』"

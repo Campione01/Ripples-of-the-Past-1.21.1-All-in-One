@@ -74,7 +74,7 @@ public final class WorldLeftReleaseClientGameTests {
 	@GameTest(template = "empty", batch = WorldLeftReleaseGameTests.BATCH, timeoutTicks = 20)
 	public static void theVoiceLinesAreLetGoWhenTheClientLeavesTheWorld(GameTestHelper helper) {
 		assertLoggingOutRelease(helper, "client/sound/ClientVoiceLineManager.java", "publicfinalclassClientVoiceLineManager{",
-				"CURRENT_VOICE_LINES.clear();", "each voice line's sound keeps its entity and level until the same entity id"
+				"SLOTS.clear();", "each voice line's sound keeps its entity and level until the same entity id"
 				+ " speaks again");
 	}
 
