@@ -2,6 +2,9 @@ package rotp.core.api.entity;
 
 import org.jetbrains.annotations.ApiStatus;
 
+import rotp.core.api.power.PowerAbilityScope;
+import rotp.core.api.power.PowerEffectImmunity;
+import rotp.core.api.power.PowerEffectImmunity.Kind;
 import rotp.core.init.ModEntityTypeTags;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
@@ -48,6 +51,9 @@ public final class MobAiPause {
 		}
 		Holder holder = (Holder) mob;
 		if (ticks > holder.jojo_ripples$aiPauseTicks()) {
+			if (refusesScopedPause(mob)) {
+				return false;
+			}
 			start(mob, ticks);
 		}
 		return holder.jojo_ripples$aiPauseTicks() > 0;
@@ -59,11 +65,15 @@ public final class MobAiPause {
 	 * @return whether the mob is paused now
 	 */
 	public static boolean restart(Mob mob, int ticks) {
-		if (!canPause(mob)) {
+		if (!canPause(mob) || ticks > 0 && refusesScopedPause(mob)) {
 			return false;
 		}
 		start(mob, Math.max(ticks, 0));
 		return ticks > 0;
+	}
+
+	private static boolean refusesScopedPause(Mob mob) {
+		return PowerAbilityScope.current() != null && PowerEffectImmunity.isImmune(mob, null, Kind.CONTROL);
 	}
 
 	/** The mob's ticks of pause left, 0 when it thinks. */

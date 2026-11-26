@@ -1,13 +1,22 @@
 package rotp.core.impl.powers.vampirism.abilities;
 
+import rotp.core.api.power.PowerEffectImmunity;
+import rotp.core.api.power.PowerEffectImmunity.Intent;
+import rotp.core.api.power.PowerEffectImmunity.Kind;
+import rotp.core.api.power.PowerEffectImmunity.Query;
+import rotp.core.api.power.PowerEffectImmunity.Verdict;
 import rotp.core.init.ModDamageTypes;
 import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.powersystem.Power;
+import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
 import rotp.core.powersystem.ability.condition.ConditionCheck;
+import rotp.core.powersystem.ability.controls.InputMethod;
+import rotp.core.powersystem.ability.input.ActionInputBuffer.BufferingState;
 import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
+import rotp.core.powersystem.entityaction.HeldInput;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.entityaction.type.EntityActionType;
 import rotp.core.powersystem.playerpower.PlayerPower;
@@ -17,7 +26,9 @@ import rotp.core.subsystems.target.ActionTargetRange;
 import rotp.core.util.functions.DamageUtil;
 import rotp.core.util.functions.JojoModUtil;
 import rotp.core.impl.powers.vampirism.VampirismData;
+import rotp.core.impl.powers.vampirism.VampirismPowerType;
 
+import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.world.Difficulty;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
@@ -51,6 +62,23 @@ public class VampirismBloodGiftAbility extends VampirismActionAbility {
 	@Override
 	public ConditionCheck checkSpecificConditions(Power<?> context) {
 		return checkGiftConditions(context, 0);
+	}
+
+	@Override
+	public HeldInput onKeyPress(Level level, LivingEntity user, FriendlyByteBuf extraClientInput,
+			InputMethod inputMethod, float clickHoldResolveTime, BufferingState bufferingState) {
+		if (!level.isClientSide() && user != null) {
+			Player target = getGiftTarget(user);
+			if (target != null && canReceiveGift(target) && !wouldBufferInput(user) && refusesGift(user, target)) {
+				return null;
+			}
+		}
+		return super.onKeyPress(level, user, extraClientInput, inputMethod, clickHoldResolveTime, bufferingState);
+	}
+
+	private static boolean refusesGift(LivingEntity user, Player target) {
+		return PowerEffectImmunity.resolve(new Query(target, user, PowerClass.PLAYER_POWER,
+				VampirismPowerType.VAMPIRE_BLOOD_GIFT.getId(), Kind.POWER, Intent.BENEFICIAL, false, user)) != Verdict.PASS;
 	}
 
 	// heldTicks: the ticks of the charge already held, which the blood still needed for the rest of it counts down
@@ -166,10 +194,11 @@ public class VampirismBloodGiftAbility extends VampirismActionAbility {
 				return;
 			}
 			PlayerPower targetPower = PlayerPower.get(target);
-			if (targetPower == null || targetPower.hasPower() || target.getHealth() > 6.0F) {
+			if (targetPower == null || targetPower.hasPower() || target.getHealth() > 6.0F || refusesGift(user, target)) {
 				return;
 			}
-			targetPower.setPowerType(ModPlayerPowers.VAMPIRISM.get());
+			PowerEffectImmunity.runAfterPass(target, Kind.POWER,
+					() -> targetPower.setPowerType(ModPlayerPowers.VAMPIRISM.get()));
 			VampirismData targetData = PlayerPower.getPowerData(target, ModPlayerPowers.VAMPIRISM).orElse(null);
 			if (targetData != null) {
 				targetData.setVampireFullPower(false, target);
@@ -197,12 +226,12 @@ public class VampirismBloodGiftAbility extends VampirismActionAbility {
 				|| user.getHealth() <= 10.0F) {
 			return false;
 		}
-		return hasGiftableTarget(user);
+		Player target = getGiftTarget(user);
+		return target != null && canReceiveGift(target);
 	}
 
-	private static boolean hasGiftableTarget(LivingEntity user) {
-		Player target = getGiftTarget(user);
-		if (target == null || target.getHealth() > 6.0F) {
+	private static boolean canReceiveGift(Player target) {
+		if (target.getHealth() > 6.0F) {
 			return false;
 		}
 		PlayerPower targetPower = PlayerPower.get(target);

@@ -8,13 +8,17 @@ import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
 import rotp.core.powersystem.ability.condition.ConditionCheck;
+import rotp.core.powersystem.ability.controls.InputMethod;
+import rotp.core.powersystem.ability.input.ActionInputBuffer.BufferingState;
 import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
+import rotp.core.powersystem.entityaction.HeldInput;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.entityaction.type.EntityActionType;
 import rotp.core.powersystem.standpower.entity.StandEntityAbility;
 import rotp.core.subsystems.target.ActionTarget;
 
+import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.Level;
@@ -52,6 +56,18 @@ public class BoyIIManChallengeAbility extends StandEntityAbility {
 			return ConditionCheck.NEGATIVE;
 		}
 		return super.checkSpecificConditions(context);
+	}
+
+	@Override
+	public HeldInput onKeyPress(Level level, LivingEntity user, FriendlyByteBuf extraClientInput, InputMethod inputMethod,
+			float clickHoldResolveTime, BufferingState bufferingState) {
+		if (!level.isClientSide() && user instanceof ServerPlayer challenger) {
+			LivingEntity target = aimedLiving(user);
+			if (target != null && BoyIIManMatches.refusesChallengePress(challenger, target, forced)) {
+				return null;
+			}
+		}
+		return super.onKeyPress(level, user, extraClientInput, inputMethod, clickHoldResolveTime, bufferingState);
 	}
 
 	@Nullable

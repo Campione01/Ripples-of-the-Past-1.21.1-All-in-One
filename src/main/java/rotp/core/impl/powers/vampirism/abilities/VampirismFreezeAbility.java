@@ -1,5 +1,9 @@
 package rotp.core.impl.powers.vampirism.abilities;
 
+import rotp.core.api.power.PowerEffectImmunity;
+import rotp.core.api.power.PowerEffectImmunity.Kind;
+import rotp.core.impl.powers.vampirism.VampirismPowerType;
+import rotp.core.powersystem.PowerClass;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.powersystem.Power;
@@ -186,22 +190,31 @@ public class VampirismFreezeAbility extends VampirismActionAbility {
 		int difficulty = level.getDifficulty().getId();
 		float damage = (float) Math.pow(2, difficulty) * 0.5F;
 		if (targetLiving.getType() == EntityType.SKELETON && targetLiving.isAlive() && targetLiving.getHealth() <= damage) {
-			turnSkeletonIntoStray(targetLiving);
+			if (!refusesFreezeEffect(user, targetLiving, Kind.TRANSFORM)) {
+				turnSkeletonIntoStray(targetLiving);
+			}
 		}
-		else if (DamageUtil.dealColdDamage(targetLiving, damage, user, null)) {
+		else if (DamageUtil.dealColdDamage(targetLiving, damage, user, null)
+				&& !refusesFreezeEffect(user, targetLiving, Kind.STATE)) {
 			MobEffectInstance freezeInstance = targetLiving.getEffect(ModStatusEffects.FREEZE);
+			MobEffectInstance effect;
 			if (freezeInstance == null) {
 				level.playSound(null, targetLiving, ModSoundEvents.VAMPIRE_FREEZE.get(),
 						targetLiving.getSoundSource(), 1.0F, 1.0F);
-				targetLiving.addEffect(new MobEffectInstance(ModStatusEffects.FREEZE, (difficulty + 1) * 50, 0));
+				effect = new MobEffectInstance(ModStatusEffects.FREEZE, (difficulty + 1) * 50, 0);
 			}
 			else {
 				int additionalDuration = (difficulty - 1) * 5 + 1;
 				int duration = freezeInstance.getDuration() + additionalDuration;
-				int lvl = duration / 100;
-				targetLiving.addEffect(new MobEffectInstance(ModStatusEffects.FREEZE, duration, lvl));
+				effect = new MobEffectInstance(ModStatusEffects.FREEZE, duration, duration / 100);
 			}
+			PowerEffectImmunity.runAfterPass(targetLiving, Kind.STATE, () -> targetLiving.addEffect(effect));
 		}
+	}
+
+	private static boolean refusesFreezeEffect(LivingEntity user, LivingEntity target, Kind kind) {
+		return PowerEffectImmunity.isImmune(target, user, PowerClass.PLAYER_POWER,
+				VampirismPowerType.VAMPIRE_FREEZE.getId(), kind);
 	}
 
 	public static boolean turnSkeletonIntoStray(LivingEntity skeleton) {
@@ -275,11 +288,14 @@ public class VampirismFreezeAbility extends VampirismActionAbility {
 		if (action != null && action.ability instanceof VampirismFreezeAbility freezeAbility
 				&& action.getPhase() == ActionPhase.PERFORM
 				&& freezeAbility.canApplyFreeze(targetLiving)) {
-			Level level = attacker.level();
-			int difficulty = level.getDifficulty().getId();
-			attackerLiving.addEffect(new MobEffectInstance(ModStatusEffects.FREEZE, difficulty * 100, difficulty));
-			level.playSound(null, attackerLiving, ModSoundEvents.VAMPIRE_FREEZE.get(),
-					attackerLiving.getSoundSource(), 1.0F, 1.0F);
+			if (!refusesFreezeEffect(targetLiving, attackerLiving, Kind.STATE)) {
+				Level level = attacker.level();
+				int difficulty = level.getDifficulty().getId();
+				PowerEffectImmunity.runAfterPass(attackerLiving, Kind.STATE,
+						() -> attackerLiving.addEffect(new MobEffectInstance(ModStatusEffects.FREEZE, difficulty * 100, difficulty)));
+				level.playSound(null, attackerLiving, ModSoundEvents.VAMPIRE_FREEZE.get(),
+						attackerLiving.getSoundSource(), 1.0F, 1.0F);
+			}
 			return true;
 		}
 		return false;

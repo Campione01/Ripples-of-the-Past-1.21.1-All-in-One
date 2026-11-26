@@ -1,7 +1,9 @@
 package rotp.core.api.stand;
 
+import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
@@ -15,8 +17,11 @@ import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.subsystems.nullification.StandNullificationAnswers;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.tags.TagKey;
+import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.TraceableEntity;
@@ -71,14 +76,19 @@ import net.neoforged.neoforge.common.NeoForge;
  * giving it Slow Falling itself.</p>
  */
 public abstract class StandNullificationEvent extends Event {
+	public static final TagKey<MobEffect> CONTACT_STAND_CONTROL = TagKey.create(Registries.MOB_EFFECT,
+			JojoMod.resLoc("stand_inflicted_control"));
+
 	private final LivingEntity caster;
 	private final ServerLevel level;
 	private final Vec3 centre;
 	private final double radius;
 	private final AABB region;
 	private final ResourceLocation source;
-	// one set for both phases of a nullification, which the core's last step reads
+	@Nullable private final Contact contact;
 	private final Set<LivingEntity> landings;
+
+	private record Contact(List<LivingEntity> bodies, List<AABB> regions, AABB bounds) {}
 
 	protected StandNullificationEvent(LivingEntity caster, ServerLevel level, Vec3 centre, double radius,
 			ResourceLocation source) {
@@ -87,7 +97,19 @@ public abstract class StandNullificationEvent extends Event {
 
 	private StandNullificationEvent(LivingEntity caster, ServerLevel level, Vec3 centre, double radius,
 			ResourceLocation source, Set<LivingEntity> landings) {
+		this(caster, level, centre, radius, source, landings, null);
+	}
+
+	private StandNullificationEvent(LivingEntity caster, ServerLevel level, ResourceLocation source,
+			Set<LivingEntity> landings, Contact contact) {
+		this(caster, level, contact.bounds().getCenter(), Math.max(contact.bounds().getXsize(),
+				Math.max(contact.bounds().getYsize(), contact.bounds().getZsize())) / 2.0D, source, landings, contact);
+	}
+
+	private StandNullificationEvent(LivingEntity caster, ServerLevel level, Vec3 centre, double radius,
+			ResourceLocation source, Set<LivingEntity> landings, @Nullable Contact contact) {
 		this.landings = landings;
+		this.contact = contact;
 		this.caster = Objects.requireNonNull(caster, "caster");
 		this.level = Objects.requireNonNull(level, "level");
 		this.centre = Objects.requireNonNull(centre, "centre");
@@ -95,7 +117,7 @@ public abstract class StandNullificationEvent extends Event {
 			throw new IllegalArgumentException("A Stand nullification's radius must be finite and not negative: " + radius);
 		}
 		this.radius = radius;
-		this.region = new AABB(centre.x - radius, centre.y - radius, centre.z - radius,
+		this.region = contact != null ? contact.bounds() : new AABB(centre.x - radius, centre.y - radius, centre.z - radius,
 				centre.x + radius, centre.y + radius, centre.z + radius);
 		this.source = Objects.requireNonNull(source, "source");
 	}
@@ -121,7 +143,34 @@ public abstract class StandNullificationEvent extends Event {
 		StandNullificationAnswers.answerOthers(others);
 	}
 
-	// a press is paid for: one broken answer must not leave the rest undone
+	/**
+	 * Posts contact negation for the holder and the supplied live bodies in the same level. Posts {@link Others}
+	 * followed by {@link PlayerPowers}, then clears core effects on those bodies.
+	 */
+	public static void postContact(LivingEntity holder, Collection<? extends LivingEntity> bodies, ResourceLocation source) {
+		if (!(holder.level() instanceof ServerLevel level)) {
+			throw new IllegalArgumentException("Stand contact nullification runs on the server: " + holder);
+		}
+		if (!holder.isAlive()) {
+			return;
+		}
+		Set<LivingEntity> included = new LinkedHashSet<>();
+		included.add(holder);
+		for (LivingEntity body : bodies) {
+			if (body.level() == level && body.isAlive()) {
+				included.add(body);
+			}
+		}
+		List<AABB> regions = included.stream().map(Entity::getBoundingBox).toList();
+		Contact contact = new Contact(List.copyOf(included), regions, regions.stream().reduce(AABB::minmax).orElseThrow());
+		Set<LivingEntity> landings = new LinkedHashSet<>();
+		Others others = new Others(holder, level, source, landings, contact);
+		postGuarded(others);
+		postGuarded(new PlayerPowers(holder, level, source, landings, contact));
+		StandNullificationAnswers.answerContact(others);
+	}
+
+	// A failed listener must not prevent the later phases and the core's answers.
 	private static void postGuarded(StandNullificationEvent event) {
 		try {
 			NeoForge.EVENT_BUS.post(event);
@@ -141,19 +190,33 @@ public abstract class StandNullificationEvent extends Event {
 		return level;
 	}
 
-	/** The centre of the range: where the caster stood at the press. */
+	/** The centre of the ordinary range or of the contact bounds. */
 	public Vec3 getCentre() {
 		return centre;
 	}
 
-	/** The half-size of the range's box, in blocks. */
+	/** The half-size of the ordinary range or the largest half-size of the contact bounds, in blocks. */
 	public double getRadius() {
 		return radius;
 	}
 
-	/** The range: the box of half-size {@link #getRadius} around {@link #getCentre}. */
+	/** The ordinary range or the broad-phase contact bounds. For contact, use {@link #isInRange(Entity)} to filter. */
 	public AABB getRegion() {
 		return region;
+	}
+
+	/** The exact range boxes, captured when the nullification was posted. */
+	public List<AABB> getRegions() {
+		return contact != null ? contact.regions() : List.of(region);
+	}
+
+	public boolean isContact() {
+		return contact != null;
+	}
+
+	/** The holder and any other protected body for contact negation, empty for ordinary nullification. */
+	public List<LivingEntity> getContactBodies() {
+		return contact != null ? contact.bodies() : List.of();
 	}
 
 	/** The ability that nullifies, e.g. geraddon:disabler. */
@@ -163,17 +226,21 @@ public abstract class StandNullificationEvent extends Event {
 
 	/** Whether the entity is in this level and its box meets the range, as Level#getEntitiesOfClass over the region. */
 	public boolean isInRange(@Nullable Entity entity) {
-		return entity != null && entity.level() == level && entity.getBoundingBox().intersects(region);
+		if (entity == null || entity.level() != level) {
+			return false;
+		}
+		AABB entityBox = entity.getBoundingBox();
+		return contact != null ? contact.regions().stream().anyMatch(entityBox::intersects) : entityBox.intersects(region);
 	}
 
 	/** Whether a position of this level is in the range. */
 	public boolean isInRange(Vec3 position) {
-		return region.contains(position);
+		return contact != null ? contact.regions().stream().anyMatch(box -> box.contains(position)) : region.contains(position);
 	}
 
 	/** Whether a block of this level is in the range, by its centre. */
 	public boolean isInRange(BlockPos pos) {
-		return region.contains(Vec3.atCenterOf(pos));
+		return isInRange(Vec3.atCenterOf(pos));
 	}
 
 	/** Whether the entity is the caster. */
@@ -237,7 +304,7 @@ public abstract class StandNullificationEvent extends Event {
 		}
 	}
 
-	/** Every other answer, posted after {@link Time}; the core's generic answers come after it. */
+	/** Every other Stand answer, posted after {@link Time} for an ordinary nullification and first for contact. */
 	public static final class Others extends StandNullificationEvent {
 		public Others(LivingEntity caster, ServerLevel level, Vec3 centre, double radius, ResourceLocation source) {
 			super(caster, level, centre, radius, source);
@@ -246,6 +313,17 @@ public abstract class StandNullificationEvent extends Event {
 		private Others(LivingEntity caster, ServerLevel level, Vec3 centre, double radius, ResourceLocation source,
 				Set<LivingEntity> landings) {
 			super(caster, level, centre, radius, source, landings);
+		}
+
+		private Others(LivingEntity caster, ServerLevel level, ResourceLocation source, Set<LivingEntity> landings, Contact contact) {
+			super(caster, level, source, landings, contact);
+		}
+	}
+
+	/** Non-Stand powers' answers on contact, after {@link Others}. */
+	public static final class PlayerPowers extends StandNullificationEvent {
+		private PlayerPowers(LivingEntity caster, ServerLevel level, ResourceLocation source, Set<LivingEntity> landings, Contact contact) {
+			super(caster, level, source, landings, contact);
 		}
 	}
 }

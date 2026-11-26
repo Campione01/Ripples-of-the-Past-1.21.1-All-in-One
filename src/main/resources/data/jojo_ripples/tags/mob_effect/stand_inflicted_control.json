@@ -1,0 +1,10 @@
+{
+  "replace": false,
+  "values": [
+    "jojo_ripples:immobilize",
+    "jojo_ripples:misshapen_arms",
+    "jojo_ripples:misshapen_face",
+    "jojo_ripples:misshapen_legs",
+    "jojo_ripples:sensory_overload"
+  ]
+}

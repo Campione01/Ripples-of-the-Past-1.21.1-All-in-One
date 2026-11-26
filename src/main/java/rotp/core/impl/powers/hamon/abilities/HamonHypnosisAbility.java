@@ -2,11 +2,14 @@ package rotp.core.impl.powers.hamon.abilities;
 
 import java.util.Optional;
 
+import rotp.core.api.power.PowerEffectImmunity;
+import rotp.core.api.power.PowerEffectImmunity.Kind;
 import rotp.core.client.input.ClientsideAim;
 import rotp.core.client.particle.CustomParticlesHelper;
 import rotp.core.client.sound.HamonSparksLoopSound;
 import rotp.core.mechanics.HypnosisEffect;
 import rotp.core.powersystem.Power;
+import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
 import rotp.core.powersystem.ability.condition.ConditionCheck;
@@ -18,6 +21,7 @@ import rotp.core.subsystems.target.ActionTargetRange;
 import rotp.core.impl.powers.hamon.HamonData;
 import rotp.core.impl.powers.hamon.HamonHypnosisState;
 import rotp.core.impl.powers.hamon.HamonHypnosisState.HypnosisTargetCheck;
+import rotp.core.impl.powers.hamon.HamonPowerType;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.util.Mth;
@@ -64,7 +68,13 @@ public class HamonHypnosisAbility extends HamonActionRuntimeAbility {
 	protected ConditionCheck checkHeldTickConditions(HamonHeldActionInstance action, LivingEntity user, Power<?> context) {
 		ConditionCheck check = checkConditions(context);
 		if (check.isPositive() && action instanceof HypnosisInstance hypnosis) {
-			hypnosis.setHypnosisTarget(HamonAbilityHelpers.getAimTarget(user, user.level()));
+			ActionTarget target = HamonAbilityHelpers.getAimTarget(user, user.level());
+			if (target.getMainEntity() instanceof LivingEntity livingTarget
+					&& PowerEffectImmunity.isImmune(livingTarget, user, PowerClass.PLAYER_POWER,
+					HamonPowerType.HAMON_HYPNOSIS.getId(), Kind.CONTROL)) {
+				return ConditionCheck.NEGATIVE;
+			}
+			hypnosis.setHypnosisTarget(target);
 		}
 		return check;
 	}

@@ -1,4 +1,5 @@
 {
+  "jojo.config.powerAbilityGuards": "Power ability safeguards",
   "enchantment.jojo_ripples.gloves_damage": "Brawler",
   "enchantment.jojo_ripples.gloves_damage.desc": "Increases melee damage dealt by gloves.",
   "enchantment.jojo_ripples.gloves_speed": "Quick Strike",

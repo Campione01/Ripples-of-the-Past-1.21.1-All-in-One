@@ -2,8 +2,14 @@ package rotp.core.impl.powers.pillarman;
 
 import java.util.Arrays;
 
+import rotp.core.api.power.PowerEffectImmunity;
+import rotp.core.api.power.PowerEffectImmunity.Intent;
+import rotp.core.api.power.PowerEffectImmunity.Kind;
+import rotp.core.api.power.PowerEffectImmunity.Query;
+import rotp.core.api.power.PowerEffectImmunity.Verdict;
 import rotp.core.init.ModEntityTypes;
 import rotp.core.init.ModStatusEffects;
+import rotp.core.powersystem.PowerClass;
 import rotp.core.util.functions.JojoModUtil;
 
 import net.minecraft.nbt.CompoundTag;
@@ -65,10 +71,13 @@ public class PillarmanRibEntity extends PillarmanExtendingBodyPartEntity {
 		if (entityHurt) {
 			dealtDamage = true;
 			Entity target = entityRayTraceResult.getEntity();
-			if (target instanceof LivingEntity livingTarget && !JojoModUtil.isTargetBlocking(livingTarget)) {
+			if (target instanceof LivingEntity livingTarget && !JojoModUtil.isTargetBlocking(livingTarget)
+					&& PowerEffectImmunity.resolve(new Query(livingTarget, getOwner(), PowerClass.PLAYER_POWER,
+							PillarmanPowerType.PILLAR_MAN_RIBS_BLADES.getId(), Kind.STATE, Intent.HARMFUL, false, this)) == Verdict.PASS) {
 				attachToEntity(livingTarget);
 				int duration = Math.max(1, serverTicksLeftInLifespan());
-				livingTarget.addEffect(new MobEffectInstance(ModStatusEffects.STUN, duration));
+				PowerEffectImmunity.runAfterPass(livingTarget, Kind.STATE,
+						() -> livingTarget.addEffect(new MobEffectInstance(ModStatusEffects.STUN, duration)));
 			}
 		}
 	}

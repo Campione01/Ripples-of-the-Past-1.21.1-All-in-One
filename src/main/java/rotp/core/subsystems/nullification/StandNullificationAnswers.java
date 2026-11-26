@@ -27,6 +27,7 @@ import rotp.core.init.ModStatusEffects;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.effect.StandEffectInstance;
+import rotp.core.powersystem.standpower.effect.StandEffectsTarget;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.entity_grab.LivingComponentGrab;
 import rotp.core.subsystems.entity_possessionv2.LivingComponentPossession;
@@ -91,6 +92,37 @@ public final class StandNullificationAnswers {
 		protectLandings(event.getLandingsToProtect());
 	}
 
+	/** Contact only ends effects on the specified bodies. The reverse attachments avoid a normal level scan. */
+	public static void answerContact(StandNullificationEvent event) {
+		List<LivingEntity> bodies = event.getContactBodies();
+		if (bodies.stream().anyMatch(body -> {
+			var possessors = LivingComponentPossession.getEntitiesPossessing(body);
+			return possessors != null && !possessors.isEmpty();
+		})) {
+			releasePossessions(event, livingEntities(event.getLevel()), bodies::contains);
+		}
+		for (LivingEntity body : bodies) {
+			for (StandEffectInstance effect : StandEffectsTarget.getEffectsReadOnly(body).toList()) {
+				StandPower power = effect.getUserPower();
+				if (power != null && !event.isCastersOwn(power.getUser()) && !effect.isStopped() && effect.endsOnNullification()) {
+					power.userStandEffects.removeEffect(effect);
+				}
+			}
+			EntityComponentController controller = EntityComponentController.getCurrentController(body);
+			if (controller != null && !event.isCastersOwn(controller.getControllingEntity())) {
+				EntityComponentController.setControlTarget(controller.getControllingEntity(), null, null);
+			}
+			LivingEntity grabber = LivingComponentGrab.getEntityGrabbing(body);
+			if (grabber != null && !event.isCastersOwn(grabber)) {
+				grabber.getData(ModDataAttachmentTypes.LIVING_GRAB.get()).setGrabTarget(null);
+				event.protectLanding(body);
+			}
+			removeEffects(body, effect -> effect.is(StandNullificationEvent.CONTACT_STAND_CONTROL)
+					&& (!effect.is(ModStatusEffects.SENSORY_OVERLOAD) || !isCastersLifeShot(event, body)));
+		}
+		protectLandings(event.getLandingsToProtect());
+	}
+
 	// every user in the level: a Stand effect counts where its target is, wherever its user stands (owner Q1)
 	private static List<LivingEntity> livingEntities(ServerLevel level) {
 		List<LivingEntity> living = new ArrayList<>();
@@ -136,16 +168,20 @@ public final class StandNullificationAnswers {
 	}
 
 	static void releasePossessions(StandNullificationEvent event, List<LivingEntity> living) {
+		releasePossessions(event, living, event::isInRange);
+	}
+
+	private static void releasePossessions(StandNullificationEvent event, List<LivingEntity> living, Predicate<Entity> affects) {
 		for (LivingEntity possessor : living) {
 			Entity target = LivingComponentPossession.getEntityPossessedBy(possessor);
-			if (target == null || possessor.isRemoved() || !isStandOrStandUser(possessor)
-					|| event.isCastersOwn(possessor) || !event.isInRange(target)) {
+			if (target == null || possessor.isRemoved() || event.isCastersOwn(possessor) || !affects.test(target)) {
 				continue;
 			}
 			LivingComponentPossession possession = possessor.getData(ModDataAttachmentTypes.ENTITY_POSSESSION.get());
-			// an Angelo Rock is reality (owner decision 2), a Pillar Man's hiding no Stand's (Q8)
+			boolean pillarmanHide = LivingComponentPossession.PILLARMAN_HIDE_IN_ENTITY.equals(possession.possessionType);
+			// An Angelo Rock is reality. Ordinary nullification answers Stand possessions.
 			if (target instanceof AngeloRockEntity || ANGELO_ROCK_POSSESSION.equals(possession.possessionType)
-					|| LivingComponentPossession.PILLARMAN_HIDE_IN_ENTITY.equals(possession.possessionType)) {
+					|| (pillarmanHide ? !event.isContact() : !isStandOrStandUser(possessor))) {
 				continue;
 			}
 			possession.stopPossession();

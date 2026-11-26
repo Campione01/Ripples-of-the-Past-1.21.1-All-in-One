@@ -14,6 +14,9 @@ import java.util.UUID;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.power.PowerAbilityScope;
+import rotp.core.api.power.PowerEffectImmunity;
+import rotp.core.api.power.PowerEffectImmunity.Kind;
 import rotp.core.core.JojoMod;
 
 import net.minecraft.resources.ResourceKey;
@@ -108,6 +111,9 @@ public final class ControlledMobBehaviorLeases {
 			if (access == null) {
 				return AcquireResult.rejected(
 						AcquireStatus.INVALID_SERVER_STATE);
+			}
+			if (PowerAbilityScope.current() != null && PowerEffectImmunity.isImmune(subject, null, Kind.CONTROL)) {
+				return AcquireResult.rejected(AcquireStatus.UNSUPPORTED_SUBJECT);
 			}
 			return ControlledMobBehaviorLeases.acquire(
 					this, access, mode, leaseId);

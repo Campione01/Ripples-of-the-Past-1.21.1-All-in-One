@@ -13,6 +13,14 @@ import java.util.UUID;
 import javax.annotation.Nullable;
 
 import rotp.core.core.JojoMod;
+import rotp.core.api.power.PowerAbilityScope;
+import rotp.core.api.power.PowerEffectImmunity;
+import rotp.core.api.power.PowerEffectImmunity.Intent;
+import rotp.core.api.power.PowerEffectImmunity.Kind;
+import rotp.core.api.power.PowerEffectImmunity.Query;
+import rotp.core.api.power.PowerEffectImmunity.Verdict;
+import rotp.core.powersystem.PowerClass;
+import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.slots.StandSlotScope;
@@ -315,6 +323,9 @@ public final class StandPowerTransitions {
 		if (context == null || !power.isContextValid(context)) {
 			return Result.failed(Status.INVALID_CONTEXT);
 		}
+		if (refusesPowerEffect(power.getUser(), context, Intent.BENEFICIAL)) {
+			return Result.failed(Status.VETOED);
+		}
 		if (power.hasTemporaryLoan()) {
 			return Result.failed(Status.VETOED);
 		}
@@ -409,6 +420,9 @@ public final class StandPowerTransitions {
 		if (context == null || !power.isContextValid(context)) {
 			return Result.failed(Status.INVALID_CONTEXT);
 		}
+		if (refusesPowerEffect(power.getUser(), context, Intent.HARMFUL)) {
+			return Result.failed(Status.VETOED);
+		}
 		if (power.hasTemporaryLoan()) {
 			return Result.failed(Status.VETOED);
 		}
@@ -492,6 +506,9 @@ public final class StandPowerTransitions {
 		if (context == null || !power.isContextValid(context)) {
 			return Result.failed(Status.INVALID_CONTEXT);
 		}
+		if (refusesPowerEffect(power.getUser(), context, Intent.HARMFUL)) {
+			return Result.failed(Status.VETOED);
+		}
 		if (power.hasTemporaryLoan()) {
 			return Result.failed(Status.VETOED);
 		}
@@ -530,6 +547,19 @@ public final class StandPowerTransitions {
 	}
 
 	@Nullable
+	private static boolean refusesPowerEffect(@Nullable LivingEntity target, TransitionContext context, Intent intent) {
+		if (target == null || !PowerEffectImmunity.isProtected(target) || context.actor() == null) {
+			return false;
+		}
+		Entity actor = context.actor();
+		LivingEntity source = StandNullificationEvent.standUserOf(actor);
+		var scope = PowerAbilityScope.current();
+		PowerClass<?> powerClass = scope != null && scope.user() == source ? scope.powerClass()
+				: actor instanceof StandEntity ? PowerClass.STAND : null;
+		return PowerEffectImmunity.resolve(new Query(target, source, powerClass, context.source(),
+				Kind.POWER, intent, false, actor)) != Verdict.PASS;
+	}
+
 	private static Status evaluateVetoes(TransitionQuery query) {
 		List<Map.Entry<ResourceLocation, TransitionVeto>> snapshot;
 		synchronized (StandPowerTransitions.class) {

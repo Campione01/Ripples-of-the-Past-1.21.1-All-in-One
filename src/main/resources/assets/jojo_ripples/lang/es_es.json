@@ -1,4 +1,5 @@
 {
+  "jojo.config.powerAbilityGuards": "Protección contra efectos de habilidades",
   "enchantment.jojo_ripples.gloves_damage": "Alborotador",
   "enchantment.jojo_ripples.gloves_damage.desc": "Aumenta el daño cuerpo a cuerpo infligido por los guantes.",
   "enchantment.jojo_ripples.gloves_speed": "Golpe rápido",

@@ -5,18 +5,27 @@ import java.util.UUID;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.power.PowerEffectImmunity;
+import rotp.core.api.power.PowerEffectImmunity.Intent;
+import rotp.core.api.power.PowerEffectImmunity.Kind;
+import rotp.core.api.power.PowerEffectImmunity.Query;
+import rotp.core.api.power.PowerEffectImmunity.Verdict;
+import rotp.core.core.JojoMod;
 import rotp.core.customobjects.DamageSourceModified;
 import rotp.core.init.ModCriteriaTriggers;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.init.power.ModPlayerPowers;
+import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.impl.powers.hamon.abilities.HamonAbilityHelpers;
 import rotp.core.impl.powers.hamon.abilities.HamonAbilityHelpers.HamonAttackProperties;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySelector;
 import net.minecraft.world.entity.LivingEntity;
@@ -30,6 +39,7 @@ import net.neoforged.neoforge.event.entity.living.LivingKnockBackEvent;
 
 public class HamonCharge {
 	private static final float CHARGE_KNOCKBACK = 0.75F;
+	private static final ResourceLocation CHARGE_EFFECT = JojoMod.resLoc("hamon_charge");
 	private float damage;
 	private final int chargeTicksInitial;
 	private int chargeTicks;
@@ -95,15 +105,17 @@ public class HamonCharge {
 				Vec3 chargePos = chargePosition(chargedEntity, chargedBlock);
 				if (chargePos != null && doLargeChargeDmg) {
 					HamonUtil.emitHamonSparkParticles(level, null, chargePos, 4.0F);
-					knockbackFromCharge(target, chargePos);
+					knockbackFromCharge(target, chargePos, userLiving, chargedEntity);
 				}
 				// 1.16: the shock comes with the full-strength hit only, as the sparks and the knockback do
 				if (doLargeChargeDmg && userLiving != null && chargedEntity instanceof LivingEntity
 						&& HamonUtil.isLiving(target)
 						&& !ModStatusEffects.isStunned(target)) {
 					PlayerPower.getPowerData(userLiving, ModPlayerPowers.HAMON).ifPresent(hamon -> {
-						if (hamon.isSkillLearned(ModHamonSkills.HAMON_SHOCK.get())) {
-							target.addEffect(new net.minecraft.world.effect.MobEffectInstance(ModStatusEffects.HAMON_SHOCK, 30, 0, false, false));
+						if (hamon.isSkillLearned(ModHamonSkills.HAMON_SHOCK.get())
+								&& !refusesChargeEffect(target, userLiving, chargedEntity, Kind.STATE)) {
+							PowerEffectImmunity.runAfterPass(target, Kind.STATE,
+									() -> target.addEffect(new MobEffectInstance(ModStatusEffects.HAMON_SHOCK, 30, 0, false, false)));
 						}
 					});
 				}
@@ -160,7 +172,12 @@ public class HamonCharge {
 		return chargedEntity != null ? chargedEntity.getBoundingBox().getCenter() : null;
 	}
 
-	private void knockbackFromCharge(LivingEntity target, Vec3 chargePos) {
+	private boolean refusesChargeEffect(LivingEntity target, @Nullable LivingEntity user, @Nullable Entity direct, Kind kind) {
+		return hamonUserId != null && PowerEffectImmunity.resolve(new Query(target, user, PowerClass.PLAYER_POWER,
+				CHARGE_EFFECT, kind, Intent.HARMFUL, false, direct)) != Verdict.PASS;
+	}
+
+	private void knockbackFromCharge(LivingEntity target, Vec3 chargePos, @Nullable LivingEntity user, @Nullable Entity direct) {
 		Vec3 direction = new Vec3(chargePos.x - target.getX(), 0.0D, chargePos.z - target.getZ()).normalize();
 		if (direction.lengthSqr() > 0.0D) {
 			target.knockback(CHARGE_KNOCKBACK, direction.x, direction.z);
@@ -168,6 +185,9 @@ public class HamonCharge {
 		}
 		// 1.16 knockback with the zero direction of a target on the charge: the speed halves and a grounded target
 		// hops; 1.21 knockback would pick a random direction instead.
+		if (refusesChargeEffect(target, user, direct, Kind.DISPLACEMENT)) {
+			return;
+		}
 		LivingKnockBackEvent event = CommonHooks.onLivingKnockBack(target, CHARGE_KNOCKBACK, 0.0D, 0.0D);
 		if (event.isCanceled()) {
 			return;
@@ -177,9 +197,10 @@ public class HamonCharge {
 			target.hasImpulse = true;
 			Vec3 speed = target.getDeltaMovement();
 			Vec3 push = new Vec3(event.getRatioX(), 0.0D, event.getRatioZ()).normalize().scale(strength);
-			target.setDeltaMovement(speed.x / 2.0D - push.x,
-					target.onGround() ? Math.min(0.4D, speed.y / 2.0D + strength) : speed.y,
-					speed.z / 2.0D - push.z);
+			PowerEffectImmunity.runAfterPass(target, Kind.DISPLACEMENT,
+					() -> target.setDeltaMovement(speed.x / 2.0D - push.x,
+							target.onGround() ? Math.min(0.4D, speed.y / 2.0D + strength) : speed.y,
+							speed.z / 2.0D - push.z));
 		}
 	}
 

@@ -12,6 +12,11 @@ import javax.annotation.Nullable;
 
 import rotp.core.api.power.AbilityRefusals;
 import rotp.core.client.ClientProxy;
+import rotp.core.api.power.PowerEffectImmunity;
+import rotp.core.api.power.PowerEffectImmunity.Intent;
+import rotp.core.api.power.PowerEffectImmunity.Kind;
+import rotp.core.api.power.PowerEffectImmunity.Query;
+import rotp.core.api.power.PowerEffectImmunity.Verdict;
 import rotp.core.core.JojoMod;
 import rotp.core.impl.stands._entitybase.StandEntityBlockAbility;
 import rotp.core.init.power.ModStands;
@@ -75,6 +80,7 @@ public final class BoyIIManTheft {
 	private static final String V_TEMP = "VictimTemp";
 	private static final String H_ABILITIES = "HeldAbilities";
 	private static final String H_VICTIM = "HeldVictim";
+	private static final ResourceLocation THEFT_SOURCE = JojoMod.resLoc("boy_ii_man_theft");
 	private static final ResourceLocation VICTIM_MOD = JojoMod.resLoc("boy_ii_man_victim");
 	private static final ResourceLocation HELD_MOD = JojoMod.resLoc("boy_ii_man_held");
 	private static final List<Holder<Attribute>> STAND_STATS = List.of(
@@ -204,6 +210,14 @@ public final class BoyIIManTheft {
 	}
 
 	public static void addVictimTemp(LivingEntity victim, int delta, @Nullable UUID thief) {
+		LivingEntity thiefEntity = thief != null && PowerEffectImmunity.isProtected(victim) ? findEntity(thief) : null;
+		tryAddVictimTemp(victim, delta, thiefEntity, thief);
+	}
+
+	static boolean tryAddVictimTemp(LivingEntity victim, int delta, @Nullable LivingEntity thiefEntity, @Nullable UUID thief) {
+		if (refusesTheft(victim, thiefEntity)) {
+			return false;
+		}
 		CompoundTag d = data(victim);
 		int thirds = Math.max(0, Math.min(MAX_THIRDS, d.getInt(V_TEMP) + delta));
 		if (thirds == 0) {
@@ -216,6 +230,7 @@ public final class BoyIIManTheft {
 			d.putUUID(V_THIEF, thief);
 		}
 		cleanupVictim(victim, d);
+		return true;
 	}
 
 	public static void clearVictimTemp(LivingEntity victim) {
@@ -321,6 +336,13 @@ public final class BoyIIManTheft {
 	}
 
 	public static void steal(LivingEntity thief, LivingEntity victim, StolenRef ref) {
+		trySteal(thief, victim, ref);
+	}
+
+	static boolean trySteal(LivingEntity thief, LivingEntity victim, StolenRef ref) {
+		if (refusesTheft(victim, thief)) {
+			return false;
+		}
 		CompoundTag old = dataOrNull(thief);
 		if (old != null && old.hasUUID(H_VICTIM) && !old.getUUID(H_VICTIM).equals(victim.getUUID())) {
 			LivingEntity oldVictim = findEntity(old.getUUID(H_VICTIM));
@@ -348,6 +370,12 @@ public final class BoyIIManTheft {
 		applyStandModifiers(thief, victimThirds(h), heldThirds(h));
 		onHeldChanged(thief);
 		sync(victim);
+		return true;
+	}
+
+	private static boolean refusesTheft(LivingEntity victim, @Nullable LivingEntity thief) {
+		return PowerEffectImmunity.resolve(new Query(victim, thief, PowerClass.STAND, THEFT_SOURCE,
+				Kind.POWER, Intent.HARMFUL, false, null)) != Verdict.PASS;
 	}
 
 	@Nullable

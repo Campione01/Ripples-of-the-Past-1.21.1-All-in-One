@@ -4,11 +4,18 @@ import java.util.Optional;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.power.PowerAbilityScope;
+import rotp.core.api.power.PowerEffectImmunity;
+import rotp.core.api.power.PowerEffectImmunity.Kind;
+import rotp.core.api.power.PowerEffectImmunity.Query;
 import rotp.core.client.ClientProxy;
 import rotp.core.entityattachment.ComponentUtil;
 import rotp.core.entityattachment.SynchronizableEntityData;
 import rotp.core.entityattachment.TickingEntityData;
 import rotp.core.init.ModDataAttachmentTypes;
+import rotp.core.powersystem.PowerClass;
+import rotp.core.powersystem.standpower.StandUtil;
+import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.entity_puppetcontrol.client.ClientEntityController;
 
 import net.minecraft.server.level.ServerPlayer;
@@ -65,6 +72,10 @@ public class EntityComponentController implements TickingEntityData, Synchroniza
 	// TODO sync when the target entity is being newly tracked by another player
 	public void setControlTarget(@Nullable Entity controlTarget, @Nullable String clientControllerType) {
 		if (thisEntity instanceof LivingEntity controllingEntity) {
+			if (!thisEntity.level().isClientSide() && controlTarget != null && PowerEffectImmunity.isProtected(controlTarget)
+					&& refusesControl(controlTarget, controllingEntity)) {
+				return;
+			}
 			if (this.controlTarget != null) {
 				EntityComponentController prevTargetComponent = this.controlTarget.getData(ModDataAttachmentTypes.CONTROLLER.get());
 				prevTargetComponent.clearControllingEntity();
@@ -96,6 +107,16 @@ public class EntityComponentController implements TickingEntityData, Synchroniza
 	
 	public void stopControlling() {
 		setControlTarget(null, null);
+	}
+
+	private static boolean refusesControl(Entity target, LivingEntity controller) {
+		LivingEntity user = StandUtil.getStandUser(controller);
+		var scope = PowerAbilityScope.current();
+		if (controller instanceof StandEntity stand && (scope == null || scope.user() != user)) {
+			return PowerEffectImmunity.resolve(new Query(target, user, PowerClass.STAND, stand.getStandType(),
+					Kind.CONTROL, PowerEffectImmunity.Intent.HARMFUL, false, stand)) != PowerEffectImmunity.Verdict.PASS;
+		}
+		return PowerEffectImmunity.isImmune(target, user, Kind.CONTROL);
 	}
 
 	public void clearControllingEntity() {

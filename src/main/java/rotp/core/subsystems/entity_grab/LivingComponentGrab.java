@@ -9,12 +9,17 @@ import javax.annotation.Nullable;
 
 import org.jetbrains.annotations.ApiStatus;
 
+import rotp.core.api.power.PowerAbilityScope;
+import rotp.core.api.power.PowerEffectImmunity;
+import rotp.core.api.power.PowerEffectImmunity.Kind;
+import rotp.core.api.power.PowerEffectImmunity.Query;
 import rotp.core.api.time.event.RewindAppliedEvent;
 import rotp.core.api.timestop.TimeStopLifecycleEvent;
 import rotp.core.client.entityrender.ModelUtil;
 import rotp.core.core.JojoMod;
 import rotp.core.entityattachment.TickingEntityData;
 import rotp.core.init.ModDataAttachmentTypes;
+import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.timestop.TimeStopState;
 import rotp.core.util.functions.MathUtil;
@@ -115,6 +120,12 @@ public class LivingComponentGrab implements TickingEntityData {
 		if (grabbedTarget == target) {
 			return;
 		}
+		boolean validTarget = target != null && target != thisEntity && target.isAlive()
+				&& target.level() == thisEntity.level();
+		if (validTarget && PowerEffectImmunity.isProtected(target)
+				&& PowerEffectImmunity.resolve(grabQuery(target, Kind.CONTROL)) != PowerEffectImmunity.Verdict.PASS) {
+			return;
+		}
 		LivingEntity previousTarget = grabbedTarget;
 		grabbedTarget = null;
 		if (previousTarget != null) {
@@ -123,7 +134,7 @@ public class LivingComponentGrab implements TickingEntityData {
 				oldTargetData.setGrabbedBy(null, updateReleasePosition);
 			}
 		}
-		if (target != null && target != thisEntity && target.isAlive() && target.level() == thisEntity.level()) {
+		if (validTarget) {
 			LivingComponentGrab targetData = target.getData(ModDataAttachmentTypes.LIVING_GRAB.get());
 			if (targetData != null && targetData.grabbingEntity == null) {
 				grabbedTarget = target;
@@ -135,6 +146,20 @@ public class LivingComponentGrab implements TickingEntityData {
 			PacketDistributor.sendToPlayersTrackingEntityAndSelf(thisEntity,
 					new TrSetGrabbedEntityPacket(thisEntity.getId(), grabbedTarget != null ? grabbedTarget.getId() : -1));
 		}
+	}
+
+	private Query grabQuery(LivingEntity target, Kind kind) {
+		LivingEntity user = GrabContext.carrierOf(thisEntity);
+		var scope = PowerAbilityScope.current();
+		if (scope != null && scope.user() == user) {
+			return new Query(target, user, scope.powerClass(), scope.sourceId(), kind,
+					PowerEffectImmunity.Intent.HARMFUL, false, thisEntity);
+		}
+		if (thisEntity instanceof StandEntity stand) {
+			return new Query(target, user, PowerClass.STAND, stand.getStandType(), kind,
+					PowerEffectImmunity.Intent.HARMFUL, false, stand);
+		}
+		return new Query(target, user, null, null, kind, PowerEffectImmunity.Intent.HARMFUL, false, thisEntity);
 	}
 
 	@ApiStatus.Internal
@@ -312,12 +337,28 @@ public class LivingComponentGrab implements TickingEntityData {
 			targetData.cancelStoppedGrab();
 			return;
 		}
-		setGrabTarget(null);
-		if (timeStop != null && timeStop.shouldFreeze(target)) {
-			targetData.queueFrozenThrow(timeStop, new GrabContext((ServerLevel) target.level(), thisEntity), applyThrow);
+		boolean frozen = timeStop != null && timeStop.shouldFreeze(target);
+		Query query = frozen || PowerEffectImmunity.isProtected(target) ? grabQuery(target, Kind.DISPLACEMENT) : null;
+		if (query != null && PowerEffectImmunity.resolve(query) != PowerEffectImmunity.Verdict.PASS) {
+			if (grabbedTarget == target) {
+				setGrabTarget(null, false);
+			}
+			return;
+		}
+		if (grabbedTarget != target) {
+			return;
+		}
+		PowerEffectImmunity.runAfterPass(target, Kind.DISPLACEMENT, () -> setGrabTarget(null));
+		if (frozen) {
+			targetData.queueFrozenThrow(timeStop, new GrabContext((ServerLevel) target.level(), thisEntity), resumed -> {
+				if (!PowerEffectImmunity.isProtected(resumed)
+						|| PowerEffectImmunity.resolve(query) == PowerEffectImmunity.Verdict.PASS) {
+					PowerEffectImmunity.runAfterPass(resumed, Kind.DISPLACEMENT, () -> applyThrow.accept(resumed));
+				}
+			});
 		}
 		else {
-			applyThrow.accept(target);
+			PowerEffectImmunity.runAfterPass(target, Kind.DISPLACEMENT, () -> applyThrow.accept(target));
 		}
 	}
 

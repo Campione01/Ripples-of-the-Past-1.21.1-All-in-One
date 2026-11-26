@@ -12,6 +12,7 @@ import rotp.core.api.entity.MobAiPause;
 import rotp.core.api.perception.PerceptionBlockers;
 import rotp.core.api.time.EntityTimeRates;
 import rotp.core.core.JojoMod;
+import rotp.core.subsystems.powerimmunity.PowerAbilitySources;
 import rotp.core.client.entityanim.pose.AnimFramePose;
 import rotp.core.client.entityanim.pose.AnimatedEntity;
 import rotp.core.customobjects.LivingReactToNewAction;
@@ -510,6 +511,12 @@ public class LivingComponentAction implements SynchronizablePlayerData, TickingE
 	
 	@Override
 	public void tick() {
+		try (var scope = PowerAbilitySources.open(action)) {
+			tickScoped();
+		}
+	}
+
+	private void tickScoped() {
 		if (entity.level().isClientSide()) {
 			getClientRebuffTail(0);
 		}

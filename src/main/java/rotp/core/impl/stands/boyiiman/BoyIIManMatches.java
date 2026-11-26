@@ -10,13 +10,20 @@ import java.util.UUID;
 import javax.annotation.Nullable;
 
 import rotp.core.ServerSavedData;
+import rotp.core.api.power.PowerEffectImmunity;
+import rotp.core.api.power.PowerEffectImmunity.Intent;
+import rotp.core.api.power.PowerEffectImmunity.Kind;
+import rotp.core.api.power.PowerEffectImmunity.Query;
+import rotp.core.api.power.PowerEffectImmunity.Verdict;
 import rotp.core.command.commands.RockPaperScissorsCommand;
 import rotp.core.core.JojoMod;
 import rotp.core.impl.npc.rps.RockPaperScissorsGame;
 import rotp.core.impl.stands.boyiiman.BoyIIManTheft.StolenRef;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.init.ModStatusEffects;
+import rotp.core.init.power.ModStandAbilities;
 import rotp.core.network.s2c.RPSGameStatePacket;
+import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandPower;
 
 import net.minecraft.ChatFormatting;
@@ -96,44 +103,69 @@ public final class BoyIIManMatches {
 			return;
 		}
 		ServerSavedData data = ServerSavedData.get(challenger.getServer());
-		if (MATCHES.containsKey(challenger.getUUID()) || MATCHES.containsKey(target.getUUID())
-				|| data.rpsPvpGames.has(challenger.getUUID()) || target instanceof Player && data.rpsPvpGames.has(target.getUUID())) {
-			tell(challenger, "busy");
+		String refusal = challengeRefusal(data, challenger, target);
+		if (refusal != null) {
+			tell(challenger, refusal);
+			return;
 		}
-		else if (BoyIIManTheft.isRobbedByOther(target, challenger.getUUID())) {
-			tell(challenger, "already_robbed");
+		if (refusesChallenge(challenger, target, forced)) {
+			return;
 		}
-		else if (target instanceof WitherBoss || target instanceof EnderDragon) {
-			tell(challenger, "no_boss");
-		}
-		else if (challenger.level() != target.level() || challenger.distanceToSqr(target) > CHALLENGE_RANGE * CHALLENGE_RANGE) {
-			tell(challenger, "too_far");
-		}
-		else if (!hasStand(target)) {
-			tell(challenger, "no_stand");
+		Match match = new Match(challenger.getUUID(), target.getUUID(), challenger.level().getGameTime());
+		MATCHES.put(match.challenger, match);
+		MATCHES.put(match.target, match);
+		if (target instanceof ServerPlayer invited && !forced) {
+			tell(challenger, "invite_sent", invited.getDisplayName());
+			invited.sendSystemMessage(Component.translatable(KEY + "invite", challenger.getDisplayName())
+					.append(" ").append(button(KEY + "btn.accept", "/b2m accept", ChatFormatting.GREEN))
+					.append(" ").append(button(KEY + "btn.decline", "/b2m decline", ChatFormatting.RED)));
 		}
 		else {
-			Match match = new Match(challenger.getUUID(), target.getUUID(), challenger.level().getGameTime());
-			MATCHES.put(match.challenger, match);
-			MATCHES.put(match.target, match);
-			if (target instanceof ServerPlayer invited && !forced) {
-				tell(challenger, "invite_sent", invited.getDisplayName());
-				invited.sendSystemMessage(Component.translatable(KEY + "invite", challenger.getDisplayName())
-						.append(" ").append(button(KEY + "btn.accept", "/b2m accept", ChatFormatting.GREEN))
-						.append(" ").append(button(KEY + "btn.decline", "/b2m decline", ChatFormatting.RED)));
+			if (forced && target instanceof ServerPlayer) {
+				tell(target, "forced", challenger.getDisplayName());
 			}
-			else {
-				if (forced && target instanceof ServerPlayer) {
-					tell(target, "forced", challenger.getDisplayName());
-				}
-				start(data, match);
-			}
+			start(data, match);
 		}
+	}
+
+	@Nullable
+	private static String challengeRefusal(ServerSavedData data, ServerPlayer challenger, LivingEntity target) {
+		if (MATCHES.containsKey(challenger.getUUID()) || MATCHES.containsKey(target.getUUID())
+				|| data.rpsPvpGames.has(challenger.getUUID()) || target instanceof Player && data.rpsPvpGames.has(target.getUUID())) {
+			return "busy";
+		}
+		if (BoyIIManTheft.isRobbedByOther(target, challenger.getUUID())) {
+			return "already_robbed";
+		}
+		if (target instanceof WitherBoss || target instanceof EnderDragon) {
+			return "no_boss";
+		}
+		if (challenger.level() != target.level() || challenger.distanceToSqr(target) > CHALLENGE_RANGE * CHALLENGE_RANGE) {
+			return "too_far";
+		}
+		return hasStand(target) ? null : "no_stand";
+	}
+
+	static boolean refusesChallengePress(ServerPlayer challenger, LivingEntity target, boolean forced) {
+		return PowerEffectImmunity.isProtected(target)
+				&& challengeRefusal(ServerSavedData.get(challenger.getServer()), challenger, target) == null
+				&& refusesChallenge(challenger, target, forced);
+	}
+
+	private static boolean refusesChallenge(LivingEntity challenger, LivingEntity target, boolean forced) {
+		return PowerEffectImmunity.resolve(new Query(target, challenger, PowerClass.STAND,
+				(forced ? ModStandAbilities.BIIM_FORCED_CHALLENGE : ModStandAbilities.BIIM_CHALLENGE).getId(),
+				Kind.CONTROL, Intent.HARMFUL, false, null)) != Verdict.PASS;
 	}
 
 	public static void accept(ServerPlayer player) {
 		Match match = MATCHES.get(player.getUUID());
 		if (match != null && match.phase == Phase.INVITED && match.target.equals(player.getUUID())) {
+			LivingEntity challenger = find(match.challenger);
+			if (challenger != null && refusesChallenge(challenger, player, false)) {
+				end(match);
+				return;
+			}
 			start(ServerSavedData.get(player.getServer()), match);
 		}
 		else {
@@ -196,13 +228,19 @@ public final class BoyIIManMatches {
 		match.lastActivity = picker.level().getGameTime();
 		if (roundWinner != null && roundWinner.getUUID().equals(match.challenger)) {
 			match.challengerWins++;
-			BoyIIManTheft.addVictimTemp(target, 1, challenger.getUUID());
-			stealEffects(target);
+			boolean weakened = BoyIIManTheft.tryAddVictimTemp(target, 1, challenger, challenger.getUUID());
+			if (weakened) {
+				stealEffects(target);
+			}
 			tell(challenger, "round_won");
-			tell(challenger, "steal_thief");
+			if (weakened) {
+				tell(challenger, "steal_thief");
+			}
 			voice(challenger, ModSoundEvents.OYANAGI_ROUND_WIN);
 			tell(target, "round_lost");
-			tell(target, "steal_victim", challenger.getDisplayName());
+			if (weakened) {
+				tell(target, "steal_victim", challenger.getDisplayName());
+			}
 		}
 		else if (roundWinner != null && roundWinner.getUUID().equals(match.target)) {
 			match.targetWins++;
@@ -226,16 +264,15 @@ public final class BoyIIManMatches {
 			}
 			else {
 				StolenRef stolen = BoyIIManTheft.pickStealable(target);
-				if (stolen != null) {
-					BoyIIManTheft.steal(challenger, target, stolen);
+				if (stolen == null) {
+					tell(challenger, "no_ability");
+				}
+				else if (BoyIIManTheft.trySteal(challenger, target, stolen)) {
 					stealEffects(target);
 					voice(challenger, ModSoundEvents.OYANAGI_STEAL);
 					Component name = stolen.displayName();
 					tell(challenger, "ability_stolen_thief", name);
 					tell(target, "ability_stolen_victim", name, challenger.getDisplayName());
-				}
-				else {
-					tell(challenger, "no_ability");
 				}
 			}
 		}

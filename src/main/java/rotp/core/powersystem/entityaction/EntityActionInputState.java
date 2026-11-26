@@ -176,6 +176,7 @@ public class EntityActionInputState implements TickingEntityData {
 		public final long generation;
 		public final PowerClass<?> powerClass;
 		@Nullable public HeldInput action;
+		@Nullable public net.minecraft.resources.ResourceLocation abilitySource;
 
 		public HeldInputEntry(
 				short keyId,

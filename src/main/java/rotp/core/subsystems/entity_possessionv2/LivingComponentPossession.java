@@ -6,13 +6,21 @@ import java.util.Set;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.power.PowerAbilityScope;
+import rotp.core.api.power.PowerEffectImmunity;
+import rotp.core.api.power.PowerEffectImmunity.Kind;
+import rotp.core.api.power.PowerEffectImmunity.Query;
+import rotp.core.api.stand.StandNullificationEvent;
 import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
 import rotp.core.core.JojoMod;
 import rotp.core.entityattachment.SynchronizableEntityData;
 import rotp.core.entityattachment.TickingEntityData;
+import rotp.core.impl.powers.pillarman.PillarmanPowerType;
 import rotp.core.impl.stands.crazydiamond.AngeloRockEntity;
 import rotp.core.init.ModDamageTypes;
 import rotp.core.init.ModDataAttachmentTypes;
+import rotp.core.powersystem.PowerClass;
+import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.timestop.TimeStopState;
 import rotp.core.util.functions.DamageUtil;
 
@@ -153,6 +161,25 @@ public class LivingComponentPossession implements TickingEntityData, Synchroniza
 		setPossessionTarget(null, null);
 	}
 
+	private boolean refusesPossession(Entity target, @Nullable String possessionType) {
+		LivingEntity user = StandNullificationEvent.standUserOf(thisEntity);
+		var scope = PowerAbilityScope.current();
+		if (scope != null && (user == null || scope.user() == user)) {
+			return PowerEffectImmunity.resolve(new Query(target, scope.user(), scope.powerClass(), scope.sourceId(),
+					Kind.CONTROL, PowerEffectImmunity.Intent.HARMFUL, false, thisEntity)) != PowerEffectImmunity.Verdict.PASS;
+		}
+		if (thisEntity instanceof StandEntity stand) {
+			return PowerEffectImmunity.resolve(new Query(target, user, PowerClass.STAND, stand.getStandType(),
+					Kind.CONTROL, PowerEffectImmunity.Intent.HARMFUL, false, stand)) != PowerEffectImmunity.Verdict.PASS;
+		}
+		if (user != null && PILLARMAN_HIDE_IN_ENTITY.equals(possessionType)) {
+			return PowerEffectImmunity.resolve(new Query(target, user, PowerClass.PLAYER_POWER,
+					PillarmanPowerType.PILLAR_MAN_HIDE_IN_ENTITY.getId(), Kind.CONTROL,
+					PowerEffectImmunity.Intent.HARMFUL, false, thisEntity)) != PowerEffectImmunity.Verdict.PASS;
+		}
+		return user != null && PowerEffectImmunity.isImmune(target, user, Kind.CONTROL);
+	}
+
 	// Angelo rock Respawn button: leave the rock and die as rock_respawn instead of rock_broken
 	public static void respawnFromAngeloRock(ServerPlayer player) {
 		LivingComponentPossession data = player.getData(ModDataAttachmentTypes.ENTITY_POSSESSION.get());
@@ -179,6 +206,10 @@ public class LivingComponentPossession implements TickingEntityData, Synchroniza
 	private void setPossessionTarget(@Nullable Entity target, @Nullable String possessionType,
 			@Nullable Optional<GameType> syncedPrePossessGameMode) {
 		while (target instanceof PartEntity<?> partEntity) target = partEntity.getParent();
+		if (!thisEntity.level().isClientSide() && target != null
+				&& PowerEffectImmunity.isProtected(target) && refusesPossession(target, possessionType)) {
+			return;
+		}
 		Entity prevTarget = this.possessTarget;
 		if (thisEntity.level().isClientSide()) {
 			this.prePossessGameMode = syncedPrePossessGameMode != null ? syncedPrePossessGameMode : Optional.empty();

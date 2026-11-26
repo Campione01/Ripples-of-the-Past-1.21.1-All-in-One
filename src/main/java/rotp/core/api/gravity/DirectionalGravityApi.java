@@ -2,6 +2,9 @@ package rotp.core.api.gravity;
 
 import java.util.Objects;
 
+import rotp.core.api.power.PowerAbilityScope;
+import rotp.core.api.power.PowerEffectImmunity;
+import rotp.core.api.power.PowerEffectImmunity.Kind;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.subsystems.directional_gravity.DirectionalGravityCollision;
 import rotp.core.subsystems.directional_gravity.DirectionalGravityRuntime;
@@ -47,13 +50,16 @@ public final class DirectionalGravityApi {
 		Objects.requireNonNull(entity, "entity");
 		Objects.requireNonNull(sourceId, "sourceId");
 		Objects.requireNonNull(source, "source");
+		if (PowerAbilityScope.current() != null && PowerEffectImmunity.isImmune(entity, null, Kind.DISPLACEMENT)) {
+			return;
+		}
 
 		DirectionalGravityData data = entity.getData(
 				ModDataAttachmentTypes.DIRECTIONAL_GRAVITY.get());
 		Direction resolvedDirection = data.bindAndResolve(
 				entity, sourceId, priority, source);
-		applyDirectionSafely(entity, data,
-				effectiveDirection(entity, resolvedDirection));
+		PowerEffectImmunity.runAfterPass(entity, Kind.DISPLACEMENT, () ->
+				applyDirectionSafely(entity, data, effectiveDirection(entity, resolvedDirection)));
 	}
 
 	public static void unbind(LivingEntity entity, ResourceLocation sourceId,

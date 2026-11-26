@@ -1,5 +1,7 @@
 package rotp.core.impl.powers.hamon.abilities;
 
+import rotp.core.api.power.PowerEffectImmunity;
+import rotp.core.api.power.PowerEffectImmunity.Kind;
 import rotp.core.client.sound.ClientVoiceLineManager;
 import rotp.core.client.sound.ClientsideSoundsHelper;
 import rotp.core.client.sound.HamonSparksLoopSound;
@@ -7,6 +9,7 @@ import rotp.core.core.JojoMod;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.powersystem.Power;
+import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
 import rotp.core.powersystem.ability.condition.ConditionCheck;
@@ -25,6 +28,7 @@ import rotp.core.util.functions.UtilFunctions;
 import rotp.core.customobjects.DamageSourceModified;
 import rotp.core.init.ModDamageTypes;
 import rotp.core.impl.powers.hamon.HamonData;
+import rotp.core.impl.powers.hamon.HamonPowerType;
 import rotp.core.impl.powers.hamon.ModHamonSkills;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.StandUtil;
@@ -394,8 +398,11 @@ public class HamonRebuffOverdriveAbility extends HamonActionRuntimeAbility {
 				if (properCounter) {
 					level().playSound(null, target, ModSoundEvents.HAMON_REBUFF_PUNCH.get(),
 							target.getSoundSource(), 1.0F, 1.0F);
-					if (hamon.isSkillLearned(ModHamonSkills.HAMON_SHOCK.get())) {
-						target.addEffect(new MobEffectInstance(ModStatusEffects.HAMON_SHOCK, 50, 0, false, false, true));
+					if (hamon.isSkillLearned(ModHamonSkills.HAMON_SHOCK.get())
+							&& !PowerEffectImmunity.isImmune(target, user, PowerClass.PLAYER_POWER,
+									HamonPowerType.REBUFF_OVERDRIVE.getId(), Kind.STATE)) {
+						PowerEffectImmunity.runAfterPass(target, Kind.STATE,
+								() -> target.addEffect(new MobEffectInstance(ModStatusEffects.HAMON_SHOCK, 50, 0, false, false, true)));
 					}
 				}
 				target.knockback(properCounter ? COUNTER_KNOCKBACK : NORMAL_KNOCKBACK,

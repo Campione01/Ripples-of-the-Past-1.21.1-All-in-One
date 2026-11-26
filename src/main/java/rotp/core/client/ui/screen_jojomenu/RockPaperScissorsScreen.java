@@ -228,7 +228,8 @@ public class RockPaperScissorsScreen extends Screen {
         if (playerPower == null || !playerPower.hasPower()) {
             return null;
         }
-        if (playerPower.getPowerType() == ModPlayerPowers.HAMON.get()
+        if (RpsCheatRegistrations.findPlayerPower(playerPower).isPresent()
+                || playerPower.getPowerType() == ModPlayerPowers.HAMON.get()
                 || playerPower.getPowerType() == ModPlayerPowers.VAMPIRISM.get()) {
             return PowerClass.PLAYER_POWER;
         }

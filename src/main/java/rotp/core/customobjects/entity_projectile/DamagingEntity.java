@@ -15,6 +15,11 @@ import rotp.core.customobjects.EntityWithStandSkin;
 import rotp.core.init.ModDamageTypes;
 import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.api.power.PowerAbilityScope;
+import rotp.core.api.power.PowerEffectImmunity;
+import rotp.core.api.power.PowerEffectImmunity.Kind;
+import rotp.core.powersystem.PowerClass;
+import rotp.core.subsystems.powerimmunity.PowerAbilitySources;
 import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.type.StandType;
@@ -135,17 +140,41 @@ public abstract class DamagingEntity extends Projectile implements IEntityWithCo
 		}
 	}
 
+	@Nullable private PowerClass<?> abilityPowerClass;
+	@Nullable private ResourceLocation abilitySourceId;
+
 	@Override
 	public void setOwner(Entity owner) {
 		super.setOwner(owner);
 		setLivingOwner(owner instanceof LivingEntity living ? living : null);
+		var scope = PowerAbilityScope.current();
+		abilityPowerClass = scope != null && scope.user() == powerUser ? scope.powerClass() : null;
+		abilitySourceId = scope != null && scope.user() == powerUser ? scope.sourceId() : null;
+	}
+
+	@Nullable
+	public PowerClass<?> immunityPowerClass() {
+		return abilityPowerClass != null ? abilityPowerClass
+				: standDamage() || getOwner() instanceof StandEntity ? PowerClass.STAND : null;
+	}
+
+	/** Checks only the effect added to a hit. Damage itself does not use this test. */
+	public boolean affects(Entity target, Kind kind) {
+		getOwner();
+		return !PowerEffectImmunity.isImmune(target, powerUser, immunityPowerClass(),
+				abilitySourceId != null ? abilitySourceId : PowerAbilitySources.entityId(this), kind);
 	}
 
 	@Override
 	public void tick() {
-		super.tick();
-		checkInsideBlocks();
-		checkHit();
+		getOwner();
+		var powerClass = immunityPowerClass();
+		try (var scope = powerClass != null ? PowerAbilityScope.open(powerUser, powerClass,
+				abilitySourceId != null ? abilitySourceId : PowerAbilitySources.entityId(this), this) : null) {
+			super.tick();
+			checkInsideBlocks();
+			checkHit();
+		}
 	}
 
 	@Override
@@ -523,6 +552,10 @@ public abstract class DamagingEntity extends Projectile implements IEntityWithCo
 		nbt.putFloat("DamageFactor", damageFactor);
 		nbt.putDouble("SpeedFactor", speedFactor);
 		nbt.putInt("Age", tickCount);
+		if (abilityPowerClass != null && abilitySourceId != null) {
+			nbt.putString("AbilitySource", abilitySourceId.toString());
+			nbt.putBoolean("AbilitySourceStand", abilityPowerClass == PowerClass.STAND);
+		}
 		ResourceLocation standType = getStandType();
 		if (standType != null) {
 			nbt.putString("StandType", standType.toString());
@@ -536,6 +569,9 @@ public abstract class DamagingEntity extends Projectile implements IEntityWithCo
 		damageFactor = nbt.getFloat("DamageFactor");
 		speedFactor = nbt.getDouble("SpeedFactor");
 		tickCount = nbt.getInt("Age");
+		abilitySourceId = ResourceLocation.tryParse(nbt.getString("AbilitySource"));
+		abilityPowerClass = abilitySourceId != null
+				? nbt.getBoolean("AbilitySourceStand") ? PowerClass.STAND : PowerClass.PLAYER_POWER : null;
 		if (nbt.contains("StandType")) {
 			standType = ResourceLocation.tryParse(nbt.getString("StandType"));
 		}

@@ -7,6 +7,11 @@ import java.util.function.Predicate;
 import javax.annotation.Nullable;
 
 import rotp.core.api.creature.CreatureBonds;
+import rotp.core.api.power.PowerAbilityScope;
+import rotp.core.api.power.PowerEffectImmunity;
+import rotp.core.api.power.PowerEffectImmunity.Kind;
+import rotp.core.api.stand.StandNullificationEvent;
+import rotp.core.subsystems.powerimmunity.PowerAbilityGuards;
 import rotp.core.api.stand.StandDamageAuthorizers;
 import rotp.core.init.ModDamageTypes;
 import rotp.core.init.ModStatusEffects;
@@ -130,7 +135,9 @@ public class DamageUtil {
 			return hurtEntity.test(entity);
 		}
 		
-		setOnFire(entity, fireTicks, canSetStandOnFire);
+		if (!trySetOnFire(entity, fireTicks, canSetStandOnFire)) {
+			return hurtEntity.test(entity);
+		}
 		boolean dealtDamage = hurtEntity.test(entity);
 		if (!dealtDamage) {
 			entity.setRemainingFireTicks(prevFireTicks);
@@ -139,6 +146,22 @@ public class DamageUtil {
 	}
 
 	public static void setOnFire(Entity entity, int fireTicks, boolean canSetStandOnFire) {
+		trySetOnFire(entity, fireTicks, canSetStandOnFire);
+	}
+
+	private static boolean trySetOnFire(Entity entity, int fireTicks, boolean canSetStandOnFire) {
+		if (PowerEffectImmunity.isProtected(entity) && PowerAbilityScope.current() != null) {
+			if (PowerEffectImmunity.isImmune(entity, null, Kind.STATE)) {
+				return false;
+			}
+			PowerEffectImmunity.runAfterPass(entity, Kind.STATE, () -> ignite(entity, fireTicks, canSetStandOnFire));
+		} else {
+			ignite(entity, fireTicks, canSetStandOnFire);
+		}
+		return true;
+	}
+
+	private static void ignite(Entity entity, int fireTicks, boolean canSetStandOnFire) {
 		if (canSetStandOnFire && entity instanceof StandEntity standEntity) {
 			standEntity.setFireFromStand(fireTicks);
 		}
@@ -171,6 +194,9 @@ public class DamageUtil {
 	}
 
 	public static void applyKnockbackStack(LivingEntity target, float strength, double ratioX, double ratioZ) {
+		if (PowerAbilityGuards.denyExplicitKnockback(target)) {
+			return;
+		}
 		strength *= 1.0F - (float) target.getAttributeValue(Attributes.KNOCKBACK_RESISTANCE);
 		if (strength <= 0.0F) {
 			return;
@@ -178,13 +204,14 @@ public class DamageUtil {
 		target.hasImpulse = true;
 		Vec3 speedCur = target.getDeltaMovement();
 		Vec3 knockback = new Vec3(ratioX, 0.0D, ratioZ).normalize().scale(strength);
-		target.setDeltaMovement(
-				speedCur.x - knockback.x,
-				Math.min(0.4D, speedCur.y + (double) strength),
-				speedCur.z - knockback.z);
+		setKnockbackMotion(target, new Vec3(speedCur.x - knockback.x,
+				Math.min(0.4D, speedCur.y + (double) strength), speedCur.z - knockback.z));
 	}
 
 	public static void knockback3d(LivingEntity target, float strength, float xRot, float yRot) {
+		if (PowerAbilityGuards.denyExplicitKnockback(target)) {
+			return;
+		}
 		Vec3 knockbackVec = Vec3.directionFromRotation(xRot, yRot).normalize();
 		LivingKnockBackEvent event = CommonHooks.onLivingKnockBack(target, strength, knockbackVec.x, knockbackVec.z);
 		// 1.16: a knockback stacked on a stopped target still gets the 3D push on top
@@ -198,7 +225,7 @@ public class DamageUtil {
 			return;
 		}
 		target.hasImpulse = true;
-		target.setDeltaMovement(target.getDeltaMovement().add(knockbackVec.scale(strength)));
+		setKnockbackMotion(target, target.getDeltaMovement().add(knockbackVec.scale(strength)));
 		target.hurtMarked = true;
 		// 1.16: a Stand passes the upward part on to its user
 		if (target instanceof StandEntity stand) {
@@ -210,6 +237,14 @@ public class DamageUtil {
 	}
 
 	/** 1.16 DamageUtil.upwardsKnockback. */
+	private static void setKnockbackMotion(LivingEntity target, Vec3 motion) {
+		if (PowerEffectImmunity.isProtected(target)) {
+			PowerEffectImmunity.runAfterPass(target, Kind.DISPLACEMENT, () -> target.setDeltaMovement(motion));
+		} else {
+			target.setDeltaMovement(motion);
+		}
+	}
+
 	private static void upwardsKnockback(LivingEntity target, float strength) {
 		strength *= 1.0F - (float) target.getAttributeValue(Attributes.KNOCKBACK_RESISTANCE);
 		if (strength != 0) {
@@ -294,6 +329,10 @@ public class DamageUtil {
 	}
 
 	public static void suffocateTick(LivingEntity entity, @Nullable Entity damageSourceEntity, float speed) {
+		if ((damageSourceEntity != null || PowerAbilityScope.current() != null)
+				&& PowerEffectImmunity.isImmune(entity, StandNullificationEvent.standUserOf(damageSourceEntity), Kind.VITALS)) {
+			return;
+		}
 		if (entity.canBreatheUnderwater()
 				|| entity instanceof Player player && JojoDefinitions.isUndeadOrVampiric(player)
 				|| JojoDefinitions.isDyingBody(entity)

@@ -1,5 +1,13 @@
 package rotp.core.impl.powers.zombie.abilities;
 
+import rotp.core.api.power.PowerEffectImmunity;
+import rotp.core.api.power.PowerEffectImmunity.Kind;
+import rotp.core.impl.powers.zombie.ZombiePowerType;
+import rotp.core.powersystem.PowerClass;
+import rotp.core.powersystem.ability.controls.InputMethod;
+import rotp.core.powersystem.ability.input.ActionInputBuffer.BufferingState;
+import rotp.core.powersystem.entityaction.HeldInput;
+
 import rotp.core.client.sound.ClientsideSoundsHelper;
 import rotp.core.init.ModCriteriaTriggers;
 import rotp.core.init.ModCustomStats;
@@ -24,6 +32,7 @@ import rotp.core.impl.powers.vampirism.abilities.VampirismBloodDrainAbility;
 import rotp.core.impl.powers.vampirism.entity.HungryZombieEntity;
 import rotp.core.impl.powers.zombie.ZombieData;
 
+import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.stats.Stats;
@@ -60,10 +69,31 @@ public class ZombieDevourAbility extends ZombieActionAbility {
 			return ActionTargetRange.isEntityTargetOutOfRange(user, getAimTarget(user.level(), user), MAX_RANGE_SQ_ENTITY_TARGET)
 					? ConditionCheck.createNegative("target_too_far") : ConditionCheck.NEGATIVE;
 		}
-		if (!JojoDefinitions.canBleed(target) || JojoDefinitions.isUndeadOrVampiric(target)) {
+		if (!canDevour(target)) {
 			return ConditionCheck.createNegative("blood");
 		}
 		return ConditionCheck.POSITIVE;
+	}
+
+	@Override
+	public HeldInput onKeyPress(Level level, LivingEntity user, FriendlyByteBuf extraClientInput,
+			InputMethod inputMethod, float clickHoldResolveTime, BufferingState bufferingState) {
+		if (!level.isClientSide() && user != null) {
+			LivingEntity target = getDevourTarget(user);
+			if (target != null && canDevour(target) && !wouldBufferInput(user) && refusesDevour(user, target)) {
+				return null;
+			}
+		}
+		return super.onKeyPress(level, user, extraClientInput, inputMethod, clickHoldResolveTime, bufferingState);
+	}
+
+	private static boolean canDevour(LivingEntity target) {
+		return JojoDefinitions.canBleed(target) && !JojoDefinitions.isUndeadOrVampiric(target);
+	}
+
+	private static boolean refusesDevour(LivingEntity user, LivingEntity target) {
+		return PowerEffectImmunity.isImmune(target, user, PowerClass.PLAYER_POWER,
+				ZombiePowerType.ZOMBIE_DEVOUR.getId(), Kind.VITALS);
 	}
 
 	private ConditionCheck checkUserConditions(Power<?> context) {
@@ -125,7 +155,7 @@ public class ZombieDevourAbility extends ZombieActionAbility {
 					return;
 				}
 				target = getDevourTarget(user);
-				if (target == null || !JojoDefinitions.canBleed(target) || JojoDefinitions.isUndeadOrVampiric(target)) {
+				if (target == null || !canDevour(target)) {
 					return;
 				}
 				check = devourAbility.checkUserConditions(context);
@@ -178,7 +208,7 @@ public class ZombieDevourAbility extends ZombieActionAbility {
 	}
 
 	private static void drainPerform(Level level, LivingEntity user, LivingEntity target) {
-		if (target.isDeadOrDying()) {
+		if (target.isDeadOrDying() || refusesDevour(user, target)) {
 			return;
 		}
 		float bloodAndHealModifier = getBloodAndHealModifier(user, target);

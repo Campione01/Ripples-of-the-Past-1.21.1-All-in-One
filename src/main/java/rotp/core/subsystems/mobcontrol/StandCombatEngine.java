@@ -15,6 +15,8 @@ import rotp.core.api.creature.MoveDirective;
 import rotp.core.api.creature.StandCombatControl;
 import rotp.core.api.creature.StandCombatControl.Decision;
 import rotp.core.core.JojoMod;
+import rotp.core.api.power.PowerAbilityScope;
+import rotp.core.powersystem.PowerClass;
 
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
@@ -32,6 +34,12 @@ public final class StandCombatEngine {
 	private StandCombatEngine() {}
 
 	public static Decision engage(Mob mob, LivingEntity target, boolean longRangeStand, boolean standUsable) {
+		try (var scope = PowerAbilityScope.open(mob, PowerClass.STAND, KEY, mob)) {
+			return engageScoped(mob, target, longRangeStand, standUsable);
+		}
+	}
+
+	private static Decision engageScoped(Mob mob, LivingEntity target, boolean longRangeStand, boolean standUsable) {
 		MobControlState state = MobControlState.get(mob);
 		StandCombatState combat = state.standCombat;
 		int now = mob.tickCount;

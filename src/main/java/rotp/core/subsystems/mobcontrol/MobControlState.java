@@ -17,6 +17,9 @@ import rotp.core.api.creature.ControlSlot;
 import rotp.core.api.creature.CreatureTraits;
 import rotp.core.api.creature.Directive;
 import rotp.core.api.creature.MobCombatStyle;
+import rotp.core.api.power.PowerAbilityScope;
+import rotp.core.api.power.PowerEffectImmunity;
+import rotp.core.api.power.PowerEffectImmunity.Kind;
 import rotp.core.init.ModDataAttachmentTypes;
 
 import net.minecraft.resources.ResourceLocation;
@@ -114,10 +117,19 @@ public final class MobControlState {
 	}
 
 	public ControlHandle add(ControlSlot slot, ControlBand band, Directive directive, ResourceLocation key) {
-		Request request = new Request(this, slot, band, directive, key, SEQUENCE.incrementAndGet());
+		boolean refused = refusesScopedControl();
+		Request request = new Request(this, slot, band, directive, key, refused ? 0 : SEQUENCE.incrementAndGet());
+		if (refused) {
+			request.live = false;
+			return request;
+		}
 		requests.computeIfAbsent(slot, s -> new ArrayList<>()).add(request);
 		installLater();
 		return request;
+	}
+
+	private boolean refusesScopedControl() {
+		return PowerAbilityScope.current() != null && PowerEffectImmunity.isImmune(mob, null, Kind.CONTROL);
 	}
 
 	/** The live request in charge of the slot: the strongest band, the newest within it. */
@@ -244,6 +256,9 @@ public final class MobControlState {
 				throw new IllegalArgumentException("A " + directive.slot() + " directive for the " + slot + " slot");
 			}
 			if (this.directive != directive) {
+				if (live && state.refusesScopedControl()) {
+					return;
+				}
 				this.directive = directive;
 				failedPaths = 0;
 			}
