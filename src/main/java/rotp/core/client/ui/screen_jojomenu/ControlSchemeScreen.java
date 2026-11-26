@@ -21,7 +21,9 @@ import rotp.core.client.ui.hud_power.PowerHud;
 import rotp.core.client.ui.hud_power.PowerHudControlsElement;
 import rotp.core.client.ui.utils.BlitFloat;
 import rotp.core.client.ui.utils.GuiIcon;
+import rotp.core.client.ui.utils.ScrollGrip;
 import rotp.core.client.ui.utils.tooltip.TooltipParams;
+import rotp.core.config.client.screen.PaperKit;
 import rotp.core.core.JojoMod;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.PowerClass;
@@ -81,6 +83,60 @@ public class ControlSchemeScreen extends Screen implements IJojoMenuScreen {
 	protected int keybindsY;
 	protected int keybindRowsY;
 	protected int keybindRowsShown;
+	// the sidebar of every power's abilities scrolls inside the window's right panel, with the paper bar at its edge
+	protected static final int SIDEBAR_LEFT = 229;
+	protected static final int SIDEBAR_TOP = 4;
+	protected static final int SIDEBAR_BOTTOM = 223;
+	protected static final int SIDEBAR_BAR_X = 310;
+	protected static final int KEYBIND_BAR_X = 222;
+	protected int sidebarScroll;
+	protected int sidebarContent;
+	protected final ScrollGrip sidebarGrip = new ScrollGrip(new ScrollGrip.Target() {
+		@Override
+		public double amount() {
+			return sidebarScroll;
+		}
+
+		@Override
+		public double max() {
+			return Math.max(0, sidebarContent - viewport());
+		}
+
+		@Override
+		public double viewport() {
+			return SIDEBAR_BOTTOM - SIDEBAR_TOP;
+		}
+
+		@Override
+		public void scrollTo(double amount) {
+			sidebarScroll = (int) Math.round(Math.max(0, Math.min(max(), amount)));
+		}
+	}, 18);
+	protected final ScrollGrip keybindGrip = new ScrollGrip(new ScrollGrip.Target() {
+		@Override
+		public double amount() {
+			return keybindScroll * KEYBIND_ROW_HEIGHT;
+		}
+
+		@Override
+		public double max() {
+			return Math.max(0, customBinds.size() - keybindRowsShown) * KEYBIND_ROW_HEIGHT;
+		}
+
+		@Override
+		public double viewport() {
+			return keybindRowsShown * KEYBIND_ROW_HEIGHT;
+		}
+
+		@Override
+		public void scrollTo(double amount) {
+			int rows = Math.max(0, Math.min(customBinds.size() - keybindRowsShown, (int) Math.round(amount / KEYBIND_ROW_HEIGHT)));
+			if (rows != keybindScroll) {
+				keybindScroll = rows;
+				rebuildWidgets();
+			}
+		}
+	}, 18);
 
 	public ControlSchemeScreen(Component title, TabCategory category, Tab tab) {
 		super(title);
@@ -127,6 +183,15 @@ public class ControlSchemeScreen extends Screen implements IJojoMenuScreen {
 			}
 			powerClassI++;
 		}
+		int sidebarBottom = 0;
+		for (AbilityEntry entry : mainAbilities) {
+			sidebarBottom = Math.max(sidebarBottom, entry.y() + SLOT_HEIGHT);
+		}
+		for (PowerClassName line : powerClasses) {
+			sidebarBottom = Math.max(sidebarBottom, SLOTS_Y_OFFSET + line.y() + 16);
+		}
+		sidebarContent = Math.max(0, sidebarBottom - SIDEBAR_TOP + 2);
+		sidebarScroll = Math.max(0, Math.min(sidebarScroll, sidebarContent - (SIDEBAR_BOTTOM - SIDEBAR_TOP)));
 
 		if (!editedStillPresent) {
 			editedPowerClass = firstPowerClass;
@@ -209,24 +274,25 @@ public class ControlSchemeScreen extends Screen implements IJojoMenuScreen {
 				}).bounds(x + 88, rowY, 40, 18).tooltip(Tooltip.create(Component.translatable("jojo.keybind_mode.key_press.title")
 						.append("\n").append(onKeyPressText(bind.onKeyPress)))).build());
 
+				// 6 pixels narrower than before, for the key list's bar at the right
 				addRenderableWidget(Button.builder(activeTypeLabel(bind.activeType), button -> {
 					KeyActiveType[] types = KeyActiveType.values();
 					bind.activeType = types[(bind.activeType.ordinal() + 1) % types.length];
 					onEdited();
-				}).bounds(x + 130, rowY, 62, 18).tooltip(Tooltip.create(Component.translatable("jojo.keybind_mode.is_active.title")
+				}).bounds(x + 130, rowY, 56, 18).tooltip(Tooltip.create(Component.translatable("jojo.keybind_mode.is_active.title")
 						.append("\n").append(activeTypeText(bind.activeType)))).build());
 
 				addRenderableWidget(Button.builder(Component.literal(bind.visibleInHud ? "+" : "-"), button -> {
 					bind.visibleInHud = !bind.visibleInHud;
 					onEdited();
-				}).bounds(x + 194, rowY, 14, 18).tooltip(Tooltip.create(Component.translatable(
+				}).bounds(x + 188, rowY, 14, 18).tooltip(Tooltip.create(Component.translatable(
 						"jojo.keybind_mode.hud_visibility." + bind.visibleInHud))).build());
 
 				addRenderableWidget(Button.builder(Component.literal("x"), button -> {
 					entry.group.binds.remove(bind);
 					if (capturingBind == bind) capturingBind = null;
 					onEdited();
-				}).bounds(x + 210, rowY, 16, 18).tooltip(Tooltip.create(Component.translatable("jojo.screen.edit_hud_layout.remove"))).build());
+				}).bounds(x + 204, rowY, 16, 18).tooltip(Tooltip.create(Component.translatable("jojo.screen.edit_hud_layout.remove"))).build());
 			}
 
 			addRenderableWidget(Button.builder(Component.translatable("jojo.screen.edit_hud_layout.reset"), button -> {
@@ -366,7 +432,10 @@ public class ControlSchemeScreen extends Screen implements IJojoMenuScreen {
 		int y = getWindowY(this);
 
 		RenderSystem.enableBlend();
-		// Sidebar with all the abilities
+		// Sidebar with all the abilities, cut at the panel and moved by its bar
+		guiGraphics.enableScissor(x + SIDEBAR_LEFT, y + SIDEBAR_TOP, x + SIDEBAR_BAR_X - 1, y + SIDEBAR_BOTTOM);
+		guiGraphics.pose().pushPose();
+		guiGraphics.pose().translate(0, -sidebarScroll, 0);
 
 			// Power names
 		for (var powerClassLine : powerClasses) {
@@ -406,12 +475,18 @@ public class ControlSchemeScreen extends Screen implements IJojoMenuScreen {
 				guiGraphics.renderOutline(abilityX, abilityY, SLOT_WIDTH, SLOT_HEIGHT, 0xFFD0A000);
 			}
 		}
+		guiGraphics.pose().popPose();
+		guiGraphics.disableScissor();
+		sidebarGrip.bar(x + SIDEBAR_BAR_X, y + SIDEBAR_TOP, PaperKit.SCROLL_BAR_WIDTH, SIDEBAR_BOTTOM - SIDEBAR_TOP)
+				.area(x + SIDEBAR_LEFT, y + SIDEBAR_TOP, x + SIDEBAR_BAR_X, y + SIDEBAR_BOTTOM)
+				.renderPaper(guiGraphics, mouseX, mouseY);
 
 		// Editor: hints, hotbars and custom keys
 		HotbarSlot hoveredSlot = null;
 		SlotPos hoveredPos = getHotbarSlotAt(mouseX, mouseY);
 		if (scheme == null) {
 			guiGraphics.drawString(font, Component.translatable("jojo.screen.edit_hud_layout.no_power"), x + EDITOR_X, y + 6, 0x404040, false);
+			keybindGrip.bar(0, 0, 0, 0);
 		}
 		else {
 			guiGraphics.drawString(font, Component.translatable("jojo.screen.edit_hud_layout.hint.lmb"), x + EDITOR_X, y + 5, 0x404040, false);
@@ -454,6 +529,9 @@ public class ControlSchemeScreen extends Screen implements IJojoMenuScreen {
 							x + 7, rowY + 1, ICON_WIDTH, ICON_HEIGHT, 0, BlitFloat.NO_TINT);
 				}
 			}
+			keybindGrip.bar(x + KEYBIND_BAR_X, y + keybindRowsY, PaperKit.SCROLL_BAR_WIDTH, Math.max(0, keybindRowsShown * KEYBIND_ROW_HEIGHT - 2))
+					.area(x + EDITOR_X, y + keybindRowsY, x + KEYBIND_BAR_X, y + keybindRowsY + keybindRowsShown * KEYBIND_ROW_HEIGHT)
+					.renderPaper(guiGraphics, mouseX, mouseY);
 		}
 
 
@@ -517,6 +595,11 @@ public class ControlSchemeScreen extends Screen implements IJojoMenuScreen {
 	protected AbilityEntry getMovesetAbilitySlotAt(int mouseX, int mouseY) {
 		mouseX -= getWindowX(this);
 		mouseY -= getWindowY(this);
+		// the sidebar is cut at the panel and scrolled: only what is in sight can be clicked
+		if (mouseY < SIDEBAR_TOP || mouseY >= SIDEBAR_BOTTOM || mouseX >= SIDEBAR_BAR_X - 1) {
+			return null;
+		}
+		mouseY += sidebarScroll;
 		for (AbilityEntry abilitySlot : mainAbilities) {
 			if (abilitySlot.x <= mouseX && abilitySlot.x + SLOT_WIDTH > mouseX
 					&& abilitySlot.y <= mouseY && abilitySlot.y + SLOT_HEIGHT > mouseY) {
@@ -542,8 +625,12 @@ public class ControlSchemeScreen extends Screen implements IJojoMenuScreen {
 
 	@Nullable
 	protected PowerClassName getPowerIconAt(double mouseX, double mouseY) {
+		double inWindowY = mouseY - getWindowY(this);
+		if (inWindowY < SIDEBAR_TOP || inWindowY >= SIDEBAR_BOTTOM) {
+			return null;
+		}
 		mouseX -= getWindowX(this) + SLOTS_X_OFFSET;
-		mouseY -= getWindowY(this) + SLOTS_Y_OFFSET;
+		mouseY -= getWindowY(this) + SLOTS_Y_OFFSET - sidebarScroll;
 		for (PowerClassName line : powerClasses) {
 			if (mouseX >= 0 && mouseX < 16 && mouseY >= line.y && mouseY < line.y + 16) {
 				return line;
@@ -636,6 +723,7 @@ public class ControlSchemeScreen extends Screen implements IJojoMenuScreen {
 			return true;
 		}
 		if (clickTab(mouseX, mouseY, button, this)) return true;
+		if (ScrollGrip.clicked(mouseX, mouseY, button, sidebarGrip, keybindGrip)) return true;
 		if (super.mouseClicked(mouseX, mouseY, button)) return true;
 
 		if (scheme != null) {
@@ -676,7 +764,15 @@ public class ControlSchemeScreen extends Screen implements IJojoMenuScreen {
 	}
 
 	@Override
+	public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
+		return ScrollGrip.dragged(mouseY, button, sidebarGrip, keybindGrip) || super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+	}
+
+	@Override
 	public boolean mouseReleased(double mouseX, double mouseY, int button) {
+		if (ScrollGrip.released(button, sidebarGrip, keybindGrip)) {
+			return true;
+		}
 		if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT && dragHotbar != null) {
 			SlotPos target = getHotbarSlotAt(mouseX, mouseY);
 			Hotbar hotbar = dragHotbar;
@@ -705,6 +801,10 @@ public class ControlSchemeScreen extends Screen implements IJojoMenuScreen {
 			return true;
 		}
 		double relY = mouseY - getWindowY(this);
+		if (scrollY != 0 && sidebarGrip.scrolls() && sidebarGrip.over(mouseX, mouseY)) {
+			sidebarScroll = (int) Math.max(0, Math.min(sidebarContent - (SIDEBAR_BOTTOM - SIDEBAR_TOP), sidebarScroll - scrollY * SLOT_HEIGHT));
+			return true;
+		}
 		if (scheme != null && scrollY != 0 && relY >= keybindsY && relY < BOTTOM_BUTTONS_Y) {
 			int maxScroll = Math.max(0, customBinds.size() - keybindRowsShown);
 			int newScroll = Math.max(0, Math.min(maxScroll, keybindScroll + (scrollY > 0 ? -1 : 1)));
@@ -733,6 +833,10 @@ public class ControlSchemeScreen extends Screen implements IJojoMenuScreen {
 			return true;
 		}
 		if (scheme != null && keySlotAction(keyCode, scanCode)) {
+			return true;
+		}
+		// after the slot keys: a key over a hotbar slot still binds to it
+		if (ScrollGrip.keyPressed(keyCode, keybindGrip, sidebarGrip)) {
 			return true;
 		}
 		return super.keyPressed(keyCode, scanCode, modifiers);

@@ -22,6 +22,7 @@ import rotp.core.client.ui.screen_widgets.ImageButton2;
 import rotp.core.client.ui.text.StandSkillText;
 import rotp.core.client.ui.utils.BlitFloat;
 import rotp.core.client.ui.utils.GuiIcon;
+import rotp.core.client.ui.utils.ScrollGrip;
 import rotp.core.client.ui.utils.Scrolling;
 import rotp.core.client.ui.utils.ScrollingText;
 import rotp.core.client.ui.utils.SkillListLayout;
@@ -82,6 +83,9 @@ public class StandSkillsScreen extends Screen implements IJojoMenuScreen {
 	protected Scrolling skillListScrolling;
 	protected ScrollingText skillDescription;
 	protected ScrollingText skillControls;
+	protected ScrollGrip skillListGrip;
+	protected ScrollGrip descriptionGrip;
+	protected ScrollGrip controlsGrip;
 	
 	protected Button learnSkillButton;
 	protected Button trainSkillButton;
@@ -188,6 +192,9 @@ public class StandSkillsScreen extends Screen implements IJojoMenuScreen {
 		
 		skillDescription = new ScrollingText(x + 86, y + 87, 124, 105);
 		skillControls = new ScrollingText(x + 100, y + 49, 117, 31);
+		skillListGrip = new ScrollGrip(skillListScrolling, 4);
+		descriptionGrip = textGrip(skillDescription);
+		controlsGrip = textGrip(skillControls);
 		Ability keptPassive = selectedPassive;
 		setSelectedSkill(this.selectedSkill);
 		if (keptPassive != null) {
@@ -282,6 +289,8 @@ public class StandSkillsScreen extends Screen implements IJojoMenuScreen {
 
 		skillListScrolling.pop(guiGraphics);
 		skillListScrolling.renderScrollBar(skillListX - 8, skillListY + 1, 0, 4, guiGraphics, SCROLL_BAR, 1);
+		skillListGrip.bar(skillListX - 8, skillListY + 1, (int) SCROLL_BAR.width, skillListScrolling.uiHeight)
+				.area(skillListX, skillListY, skillListX + 60, skillListY + skillListScrolling.uiHeight);
 
 		if (selectedSkill != null) {
 			updateSelectedSkillText(selectedTrainable);
@@ -622,9 +631,19 @@ public class StandSkillsScreen extends Screen implements IJojoMenuScreen {
 		return null;
 	}
 
+	// the small bar of a text box: one pixel at its right edge, as ScrollingText draws it
+	private static ScrollGrip textGrip(ScrollingText text) {
+		return new ScrollGrip(text.scrolling, 6)
+				.bar(text.x + text.width - 3, text.y, 1, text.height)
+				.area(text.x, text.y, text.x + text.width, text.y + text.height);
+	}
+
 	@Override
 	public boolean mouseClicked(double mouseX, double mouseY, int button) {
 		if (clickTab(mouseX, mouseY, button, this)) return true;
+		if (ScrollGrip.clicked(mouseX, mouseY, button, skillListGrip, descriptionGrip, controlsGrip)) {
+			return true;
+		}
 		StandUnlockableSkill skill = getHoveredSkill(mouseX, mouseY);
 		if (skill != null) {
 			setSelectedSkill(skill);
@@ -667,5 +686,23 @@ public class StandSkillsScreen extends Screen implements IJojoMenuScreen {
     	skillListScrolling.scroll(scrollY);
     	return true;
     }
+
+	@Override
+	public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
+		return ScrollGrip.dragged(mouseY, button, skillListGrip, descriptionGrip, controlsGrip)
+				|| super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+	}
+
+	@Override
+	public boolean mouseReleased(double mouseX, double mouseY, int button) {
+		boolean released = ScrollGrip.released(button, skillListGrip, descriptionGrip, controlsGrip);
+		return super.mouseReleased(mouseX, mouseY, button) || released;
+	}
+
+	@Override
+	public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+		return ScrollGrip.keyPressed(keyCode, skillListGrip, descriptionGrip, controlsGrip)
+				|| super.keyPressed(keyCode, scanCode, modifiers);
+	}
 
 }

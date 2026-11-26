@@ -20,6 +20,7 @@ import com.google.gson.JsonPrimitive;
 
 import net.minecraft.resources.ResourceLocation;
 import rotp.core.JojoModConfig;
+import rotp.core.client.ui.utils.SearchQuery;
 import rotp.core.config.editor.AddonConfigKeys;
 import rotp.core.config.editor.ConfigEntry;
 import rotp.core.config.editor.StandConfigKeys;
@@ -479,14 +480,22 @@ public final class ConfigWidgetRules {
 		return List.copyOf(stands);
 	}
 
-	/** What a search finds in a Stand's block: its shown name, its id, the name of its add-on. */
+	/**
+	 * What a search ({@link SearchQuery}) finds in a Stand's block: the name words in its shown name, its id or the name of
+	 * its add-on; {@code mod:} in its id's namespace or its add-on's name.
+	 */
 	public static boolean matchesSearch(String query, String standName, ResourceLocation standId, @Nullable String addonName) {
-		String wanted = query.trim().toLowerCase(Locale.ROOT);
-		if (wanted.isEmpty()) {
+		SearchQuery search = SearchQuery.parse(query);
+		if (search.isEmpty()) {
 			return true;
 		}
-		return standName.toLowerCase(Locale.ROOT).contains(wanted) || standId.toString().contains(wanted)
-				|| addonName != null && addonName.toLowerCase(Locale.ROOT).contains(wanted);
+		List<String> names = new ArrayList<>(List.of(standName, standId.toString()));
+		List<String> mods = new ArrayList<>(List.of(standId.getNamespace()));
+		if (addonName != null) {
+			names.add(addonName);
+			mods.add(addonName);
+		}
+		return search.matches(names, mods);
 	}
 
 	public static String leaf(String key) {

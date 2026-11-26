@@ -61,6 +61,10 @@ public final class ConfigScreenLogicSmokeTest {
 		aListWithOfferedItemsIsAChecklistAndOneWithoutStaysAList();
 		aChecklistKeepsItsOrderAndFindsByNameOrId();
 		aChecklistWritesItsTicksInTheServersOrder();
+		aSearchReadsNameWordsAndModWords();
+		aChecklistFilterKnowsTheModWord();
+		aMarkedListHoldsOnePrefixPerItem();
+		aVerdictSaysWhichMarksAnItemTakes();
 		aColorIsAnRgbNumberNamedSoAndReadsAsHex();
 		System.out.println("Config screen logic smoke test passed");
 	}
@@ -142,6 +146,107 @@ public final class ConfigScreenLogicSmokeTest {
 		check(list.value().equals(ids("minecraft:overworld", "minecraft:the_end")), "an item not on the card cannot be ticked");
 		list.setTo(entry.defaultValue());
 		check(list.value().equals(ids("minecraft:overworld")), "Reset to default ticks the default alone: " + list.value());
+	}
+
+	private static void aSearchReadsNameWordsAndModWords() {
+		rotp.core.client.ui.utils.SearchQuery query = rotp.core.client.ui.utils.SearchQuery.parse("  Crazy   DIAMOND mod:rotp ");
+		check(query.name().equals("crazy diamond") && query.mods().equals(List.of("rotp")),
+				"search: the name words are one lower-case phrase, mod: words apart: " + query.name() + " / " + query.mods());
+		check(rotp.core.client.ui.utils.SearchQuery.parse("star mo").name().equals("star")
+				&& rotp.core.client.ui.utils.SearchQuery.parse("star mo ").name().equals("star mo"),
+				"search: a last word that starts mod: while typed is not a name yet, after a space it is");
+		check(rotp.core.client.ui.utils.SearchQuery.parse("mod:").isEmpty() && rotp.core.client.ui.utils.SearchQuery.parse("   ").isEmpty(),
+				"search: an empty mod: word or blanks ask nothing");
+		rotp.core.client.ui.utils.SearchQuery crim = rotp.core.client.ui.utils.SearchQuery.parse("mod:crim");
+		check(crim.matchesId("King Crimson", "rotp_kc:king_crimson", "King Crimson Addon")
+				&& !crim.matchesId("Star Platinum", "jojo_ripples:star_platinum", "Ripples of the Past"),
+				"search: mod: finds by the mod's name");
+		check(rotp.core.client.ui.utils.SearchQuery.parse("mod:rotp_kc").matchesId("x", "rotp_kc:king_crimson", null)
+				&& !rotp.core.client.ui.utils.SearchQuery.parse("mod:rotp_kc").matchesId("rotp_kc", "jojo_ripples:x", null),
+				"search: mod: finds by the id's namespace, never by the name");
+		check(rotp.core.client.ui.utils.SearchQuery.parse("diamond").matchesId("x", "y:z", null, "Crazy Diamond")
+				&& !rotp.core.client.ui.utils.SearchQuery.parse("diamond").matchesId("x", "y:z", null),
+				"search: the caller's extra names count as names");
+		check(rotp.core.client.ui.utils.SearchQuery.parse("star mod:jojo mod:rotp_kc").matches(List.of("Star Platinum"), List.of("rotp_kc")),
+				"search: several mod: words keep any of their mods");
+		check(rotp.core.client.ui.utils.SearchQuery.namespace("plain").equals("minecraft")
+				&& rotp.core.client.ui.utils.SearchQuery.namespace("a:b").equals("a"), "search: an id without a namespace is minecraft's");
+		var kc = net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("rotp_kc", "king_crimson");
+		check(ConfigWidgetRules.matchesSearch("mod:rotp_kc", "King Crimson", kc, null)
+				&& ConfigWidgetRules.matchesSearch("mod:addon", "King Crimson", kc, "Some Addon")
+				&& !ConfigWidgetRules.matchesSearch("mod:jojo", "King Crimson", kc, null),
+				"search: the Stands page reads mod: in the namespace and the add-on's name");
+	}
+
+	private static void aChecklistFilterKnowsTheModWord() {
+		ConfigChecklist list = new ConfigChecklist(checklist(ids("minecraft:the_end"), ids("minecraft:overworld")));
+		check(list.shown("mod:twilight", ConfigChecklist.Item::name).size() == 1
+				&& list.shown("mod:minecraft end", ConfigChecklist.Item::name).size() == 1
+				&& list.shown("mod:nobody", ConfigChecklist.Item::name).isEmpty(),
+				"checklist: the filter takes mod: as the settings search does");
+	}
+
+	private static final rotp.core.config.editor.ConfigChoices.Mark ALLOW =
+			new rotp.core.config.editor.ConfigChoices.Mark("+", "test.allow", "test.allowed");
+	private static final rotp.core.config.editor.ConfigChoices.Mark EXCLUDE =
+			new rotp.core.config.editor.ConfigChoices.Mark("-", "test.exclude", "test.excluded");
+
+	private static ConfigEntry marked(JsonElement value) {
+		List<rotp.core.config.editor.ConfigChoices.Choice> offered = List.of(
+				rotp.core.config.editor.ConfigChoices.Choice.of("minecraft:pig", "Pig"),
+				rotp.core.config.editor.ConfigChoices.Choice.of("minecraft:cow", "Cow"),
+				rotp.core.config.editor.ConfigChoices.Choice.of("minecraft:bee", "Bee"));
+		return new ConfigEntry("goldExperienceLifeformExceptions", "standDisplay", Side.SERVER, Kind.LIST, Kind.STRING, ids(),
+				value, null, null, List.of(), Restart.NONE, false, null, offered, List.of(ALLOW, EXCLUDE));
+	}
+
+	private static void aMarkedListHoldsOnePrefixPerItem() {
+		ConfigEntry entry = marked(ids("-minecraft:cow", "+minecraft:pig"));
+		ConfigChecklist list = new ConfigChecklist(entry);
+		check(list.isMarked() && list.marks().equals(List.of(ALLOW, EXCLUDE)), "marked: the list knows its marks");
+		check("+".equals(list.markOf("minecraft:pig")) && "-".equals(list.markOf("minecraft:cow")) && list.markOf("minecraft:bee") == null,
+				"marked: each item reads its prefix, an unmarked one none");
+		check(list.sameAs(ids("+minecraft:pig", "-minecraft:cow")) && !list.sameAs(ids("+minecraft:pig", "+minecraft:cow")),
+				"marked: another order is no change, another prefix is");
+		list.setMark("minecraft:bee", "+");
+		list.setMark("minecraft:cow", null);
+		check(list.value().equals(ids("+minecraft:pig", "+minecraft:bee")), "marked: written as prefix + id in the server's order: " + list.value());
+		check(list.count("+") == 2 && list.count("-") == 0, "marked: counted per prefix");
+		list.setMark("minecraft:pig", "-");
+		check(list.value().equals(ids("-minecraft:pig", "+minecraft:bee")), "marked: a new prefix replaces the old, the id once: " + list.value());
+		list.setMark("nobody:offers_this", "+");
+		check(list.value().size() == 2, "marked: an item not on the card takes no prefix");
+		check(rotp.core.config.editor.ConfigChoices.markOf("-x", List.of(ALLOW, EXCLUDE)) == EXCLUDE
+				&& rotp.core.config.editor.ConfigChoices.markOf("x", List.of(ALLOW, EXCLUDE)) == null, "marked: markOf reads the prefix");
+		Map<rotp.core.config.editor.ConfigChoices.Mark, Integer> counts = ConfigChecklist.markCounts(entry);
+		check(counts.get(ALLOW) == 1 && counts.get(EXCLUDE) == 1 && List.copyOf(counts.keySet()).equals(List.of(ALLOW, EXCLUDE)),
+				"marked: the row's summary counts each prefix in the marks' order: " + counts);
+		check(ConfigChecklist.markCounts(checklist(ids("minecraft:the_end"), ids())).isEmpty(), "marked: a plain list has no prefix counts");
+		ConfigChecklist gone = new ConfigChecklist(marked(ids("+gone:thing")));
+		check(!gone.items().getFirst().offered() && "+".equals(gone.markOf("gone:thing")),
+				"marked: a stored item the server no longer offers shows, with its prefix, to take away");
+		boolean refused = false;
+		try {
+			new rotp.core.config.editor.ConfigChoices.Mark("", "a", "b");
+		}
+		catch (IllegalArgumentException expected) {
+			refused = true;
+		}
+		check(refused, "marked: a mark needs a prefix");
+	}
+
+	private static void aVerdictSaysWhichMarksAnItemTakes() {
+		rotp.core.config.editor.ConfigChoices.Detail detail = new rotp.core.config.editor.ConfigChoices.Detail("test.verdict",
+				rotp.core.config.editor.ConfigChoices.Tone.REFUSED,
+				List.of(rotp.core.config.editor.ConfigChoices.MarkUse.blocked("+", "test.why"),
+						rotp.core.config.editor.ConfigChoices.MarkUse.usable("-")));
+		check(!detail.usable("+") && detail.usable("-") && detail.usable("?"), "verdict: a blocked mark is not usable, one it does not name is");
+		check("test.why".equals(detail.reasonKey("+")) && detail.reasonKey("-") == null, "verdict: a blocked mark says why");
+		rotp.core.config.editor.ConfigChoices.Choice plain = new rotp.core.config.editor.ConfigChoices.Choice("a:b", "B", null);
+		check(plain.icon() == rotp.core.config.editor.ConfigChoices.IconKind.NONE && plain.detail() == null,
+				"verdict: the three-part choice has no icon and no verdict");
+		ConfigChecklist.Item item = new ConfigChecklist.Item("a:b", "B", null, true);
+		check(item.icon() == rotp.core.config.editor.ConfigChoices.IconKind.NONE, "verdict: a four-part item has no icon");
 	}
 
 	private static void aPlayerWithoutTheRightSendsNothing() {

@@ -18,6 +18,7 @@ import rotp.core.client.ui.screen_jojomenu.PaperButton;
 import rotp.core.client.ui.screen_jojomenu.PlaceholderScreen;
 import rotp.core.client.ui.screen_jojomenu.Tab;
 import rotp.core.client.ui.screen_jojomenu.TabCategory;
+import rotp.core.client.ui.utils.ScrollGrip;
 import rotp.core.client.ui.utils.Scrolling;
 import rotp.core.core.JojoMod;
 import rotp.core.init.ModItems;
@@ -37,6 +38,7 @@ import rotp.core.impl.powers.hamon.HamonSkillDefinition.HamonSkillBranch;
 import rotp.core.impl.powers.hamon.HamonTechnique;
 import rotp.core.impl.powers.hamon.HamonTechniqueDefinition;
 import rotp.core.impl.powers.hamon.ModHamonSkills;
+import com.mojang.blaze3d.systems.RenderSystem;
 
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
@@ -60,9 +62,18 @@ public class HamonSkillsScreen extends PlaceholderScreen {
 	private static final int DIM_TEXT_COLOR = 0xFFA7A7A7;
 	private static final int LOCKED_COLOR = 0xFFFF6B6B;
 	private static final int LEARNED_COLOR = 0xFF76FF76;
-	private static final int ROW_COLOR = 0x33000000;
-	private static final int HOVER_COLOR = 0x66303030;
-	private static final int SELECTED_COLOR = 0x995D933C;
+	// the faint track of the Hamon pages' thin bars (HamonStatsScreen, HamonIntroScreen)
+	private static final int BAR_TRACK_COLOR = 0x33000000;
+	// hamon_window_2.png: the 1.16 sunken description frame (a line of 1 round 200 x 46) and the dark panel under it
+	private static final int CARD_FRAME_U = 54;
+	private static final int CARD_FRAME_V = 158;
+	private static final int CARD_FRAME_WIDTH = 200;
+	private static final int CARD_FRAME_HEIGHT = 46;
+	private static final int CARD_FRAME_EDGE = 1;
+	private static final int CARD_PANEL_U = 55;
+	private static final int CARD_PANEL_V = 209;
+	private static final int CARD_PANEL_WIDTH = 198;
+	private static final int CARD_PANEL_HEIGHT = 44;
 	private static final int SKILL_ACTION_BUTTON_X = 144;
 	private static final int TECHNIQUE_BUTTON_Y = 191;
 	private static final int LIST_X = 16;
@@ -100,6 +111,8 @@ public class HamonSkillsScreen extends PlaceholderScreen {
 	private final View view;
 	private final Scrolling listScrolling = new Scrolling(LIST_HEIGHT, 0);
 	private final Scrolling detailScrolling = new Scrolling(40, 0);
+	private final ScrollGrip listGrip = new ScrollGrip(listScrolling, 12);
+	private final ScrollGrip detailGrip = new ScrollGrip(detailScrolling, 5);
 	@Nullable private HamonSkillDefinition selectedSkill;
 	@Nullable private HamonTechniqueDefinition selectedTechnique;
 	private Button learnSkillButton;
@@ -178,6 +191,9 @@ public class HamonSkillsScreen extends PlaceholderScreen {
 	@Override
 	public void render(GuiGraphics gui, int mouseX, int mouseY, float partialTick) {
 		super.render(gui, mouseX, mouseY, partialTick);
+		// a bar not drawn this frame takes no clicks
+		listGrip.bar(0, 0, 0, 0);
+		detailGrip.bar(0, 0, 0, 0);
 
 		Player player = Minecraft.getInstance().player;
 		HamonData data = player != null ? PlayerPower.getPowerData(player, ModPlayerPowers.HAMON).orElse(null) : null;
@@ -214,6 +230,9 @@ public class HamonSkillsScreen extends PlaceholderScreen {
 			hoveredCard = getHoveredTechniqueCard(cards, mouseX, mouseY);
 			hoveredTechniqueSkill = getHoveredTechniqueCardSkill(hoveredCard, mouseX, mouseY);
 			renderTechniqueCards(gui, cards, hoveredCard, data, playerPower, player);
+			listGrip.bar(x + LIST_X + LIST_WIDTH + 1, y + LIST_Y, 2, LIST_HEIGHT)
+					.area(x + LIST_X, y + LIST_Y, x + LIST_X + LIST_WIDTH, y + LIST_Y + LIST_HEIGHT)
+					.renderThin(gui, BAR_TRACK_COLOR, DIM_TEXT_COLOR);
 		}
 		else {
 			List<SkillNode> nodes = buildSkillNodes();
@@ -605,8 +624,7 @@ public class HamonSkillsScreen extends PlaceholderScreen {
 			int cardY = y + card.y;
 			boolean selected = Objects.equals(selectedTechnique, card.technique);
 			boolean current = card.technique.name().equals(data.getCharacterTechniqueName());
-			gui.fill(x, cardY, x + LIST_WIDTH - 2, cardY + card.height - 1,
-					selected ? SELECTED_COLOR : card == hoveredCard ? HOVER_COLOR : ROW_COLOR);
+			renderTechniqueCardFrame(gui, x, cardY, x + LIST_WIDTH - 2, cardY + card.height - 1, selected, card == hoveredCard);
 			gui.drawString(font, trimToWidth(Component.translatable("hamon.technique." + card.technique.name()), LIST_WIDTH - 8),
 					x + 3, cardY + 4, current ? LEARNED_COLOR : TEXT_COLOR, false);
 
@@ -622,11 +640,43 @@ public class HamonSkillsScreen extends PlaceholderScreen {
 				int i = cardSkills.size();
 				int iconX = x + 3 + (i % TECHNIQUE_CARD_ICONS_PER_ROW) * (TECHNIQUE_CARD_ICON_SIZE + TECHNIQUE_CARD_ICON_GAP);
 				int iconY = cardY + 18 + (i / TECHNIQUE_CARD_ICONS_PER_ROW) * (TECHNIQUE_CARD_ICON_SIZE + TECHNIQUE_CARD_ICON_GAP);
-				gui.fill(iconX, iconY, iconX + TECHNIQUE_CARD_ICON_SIZE, iconY + TECHNIQUE_CARD_ICON_SIZE, ROW_COLOR);
+				BlitFloat.blit(gui.pose(), Minecraft.getInstance(), HAMON_SKILLS,
+						iconX, iconY, TECHNIQUE_CARD_ICON_SIZE, TECHNIQUE_CARD_ICON_SIZE, 0,
+						0, 0, 26, 26, 256, 256, BlitFloat.NO_TINT);
 				gui.renderItem(new ItemStack(ModItems.SOAP.get()), iconX + 1, iconY + 1);
 			}
 		}
 		listScrolling.pop(gui);
+	}
+
+	/**
+	 * A technique card in the 1.16 Hamon window's own pieces (hamon_window_2.png): its sunken frame, black above and left, white
+	 * below and right, round the card; its dark panel fills the selected card, and half shows under the mouse.
+	 */
+	private static void renderTechniqueCardFrame(GuiGraphics gui, int x0, int y0, int x1, int y1, boolean selected, boolean hovered) {
+		RenderSystem.enableBlend();
+		RenderSystem.defaultBlendFunc();
+		if (selected || hovered) {
+			gui.setColor(1F, 1F, 1F, selected ? 1F : 0.5F);
+			gui.blit(HAMON_SKILLS, x0 + 1, y0 + 1, x1 - x0 - 2, y1 - y0 - 2, CARD_PANEL_U, CARD_PANEL_V, CARD_PANEL_WIDTH, CARD_PANEL_HEIGHT, 256, 256);
+			gui.setColor(1F, 1F, 1F, 1F);
+		}
+		int width = x1 - x0;
+		int height = y1 - y0;
+		int edge = CARD_FRAME_EDGE;
+		int innerW = CARD_FRAME_WIDTH - 2 * edge;
+		int innerH = CARD_FRAME_HEIGHT - 2 * edge;
+		int u = CARD_FRAME_U;
+		int v = CARD_FRAME_V;
+		// corners as they are, edges stretched along, the inside left clear
+		gui.blit(HAMON_SKILLS, x0, y0, u, v, edge, edge);
+		gui.blit(HAMON_SKILLS, x1 - edge, y0, u + CARD_FRAME_WIDTH - edge, v, edge, edge);
+		gui.blit(HAMON_SKILLS, x0, y1 - edge, u, v + CARD_FRAME_HEIGHT - edge, edge, edge);
+		gui.blit(HAMON_SKILLS, x1 - edge, y1 - edge, u + CARD_FRAME_WIDTH - edge, v + CARD_FRAME_HEIGHT - edge, edge, edge);
+		gui.blit(HAMON_SKILLS, x0 + edge, y0, width - 2 * edge, edge, u + edge, v, innerW, edge, 256, 256);
+		gui.blit(HAMON_SKILLS, x0 + edge, y1 - edge, width - 2 * edge, edge, u + edge, v + CARD_FRAME_HEIGHT - edge, innerW, edge, 256, 256);
+		gui.blit(HAMON_SKILLS, x0, y0 + edge, edge, height - 2 * edge, u, v + edge, edge, innerH, 256, 256);
+		gui.blit(HAMON_SKILLS, x1 - edge, y0 + edge, edge, height - 2 * edge, u + CARD_FRAME_WIDTH - edge, v + edge, edge, innerH, 256, 256);
 	}
 
 	private void renderTechniqueCardTooltip(GuiGraphics gui, @Nullable TechniqueCard hoveredCard,
@@ -765,6 +815,8 @@ public class HamonSkillsScreen extends PlaceholderScreen {
 		if (bar != null) {
 			gui.fill(x + detailWidth + 1, contentY + bar[0], x + detailWidth + 3, contentY + bar[1], 0xFFA7A7A7);
 		}
+		detailGrip.bar(x + detailWidth + 1, contentY, 2, detailScrolling.uiHeight)
+				.area(x, contentY, x + detailWidth, contentY + detailScrolling.uiHeight);
 	}
 
 	// 1.16 HamonTabGui: '<tab>.desc' while nothing is selected
@@ -783,6 +835,7 @@ public class HamonSkillsScreen extends PlaceholderScreen {
 		if (bar != null) {
 			gui.fill(x + width + 1, top + bar[0], x + width + 3, top + bar[1], 0xFFA7A7A7);
 		}
+		detailGrip.bar(x + width + 1, top, 2, detailScrolling.uiHeight).area(x, top, x + width, top + detailScrolling.uiHeight);
 	}
 
 	private Component tabDescription() {
@@ -1008,6 +1061,9 @@ public class HamonSkillsScreen extends PlaceholderScreen {
 		if (clickTab(mouseX, mouseY, button, this)) {
 			return true;
 		}
+		if (ScrollGrip.clicked(mouseX, mouseY, button, listGrip, detailGrip)) {
+			return true;
+		}
 		HamonData data = currentHamonData();
 		boolean techniqueLocked = view == View.TECHNIQUE && HamonTechnique.techniquesLocked(data);
 		if (button == 0 && !techniqueLocked) {
@@ -1111,6 +1167,23 @@ public class HamonSkillsScreen extends PlaceholderScreen {
 			return true;
 		}
 		return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+	}
+
+	@Override
+	public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
+		return ScrollGrip.dragged(mouseY, button, listGrip, detailGrip) || super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+	}
+
+	@Override
+	public boolean mouseReleased(double mouseX, double mouseY, int button) {
+		boolean released = ScrollGrip.released(button, listGrip, detailGrip);
+		return super.mouseReleased(mouseX, mouseY, button) || released;
+	}
+
+	@Override
+	public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+		return ScrollGrip.keyPressed(keyCode, view == View.TECHNIQUE ? listGrip : detailGrip, detailGrip)
+				|| super.keyPressed(keyCode, scanCode, modifiers);
 	}
 
 	private void selectSkill(@Nullable HamonSkillDefinition skill) {

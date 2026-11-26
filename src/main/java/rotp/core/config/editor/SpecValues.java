@@ -40,8 +40,9 @@ public final class SpecValues {
 				? java.util.Arrays.stream(choice.getDeclaringClass().getEnumConstants()).map(Enum::name).toList() : ownChoices;
 		// the items a server value's source offers travel with it; a client value is the client's own, offered by nobody
 		List<ConfigChoices.Choice> offered = kind == Kind.LIST && side == Side.SERVER ? ConfigChoices.offered(value) : null;
+		List<ConfigChoices.Mark> marks = offered != null ? ConfigChoices.entryMarks(value) : null;
 		return new ConfigEntry(key, AddonConfigKeys.group(key), side, kind, element, json(defaultValue),
-				json(loaded ? value.getRaw() : defaultValue), range, size, choices, restart(value), synced, translationKey, offered);
+				json(loaded ? value.getRaw() : defaultValue), range, size, choices, restart(value), synced, translationKey, offered, marks);
 	}
 
 	/** Validates the whole batch before anything moves, and saves every spec it touched once. A failed save puts all of them back. */

@@ -12,12 +12,14 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import javax.annotation.Nullable;
 
+import net.minecraft.Util;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.level.Level;
 import net.neoforged.neoforge.common.ModConfigSpec;
 import net.neoforged.neoforge.server.ServerLifecycleHooks;
 import rotp.core.core.JojoMod;
+import rotp.core.core.JojoRegistries;
 
 /**
  * The items a list setting may hold, offered by the server: the settings screen shows such a list as one tick box per
@@ -27,6 +29,9 @@ import rotp.core.core.JojoMod;
  * An add-on registers once, for one of its own list-of-strings values, for example right after building its spec:
  * <pre>{@code ConfigChoices.register(D4CConfig.PARALLEL_DIMENSIONS, ConfigChoices.dimensions());}</pre>
  * A list without a source stays the plain list editor.
+ * <p>
+ * A list whose items carry a prefix, such as {@code +id} and {@code -id}, registers with {@link #registerMarked}: the screen
+ * shows each offered item with one button for no prefix and one per prefix, and the stored format stays the prefixed strings.
  */
 public final class ConfigChoices {
 	/** As many items as a list value may hold; a source that offers more is cut here, with one log line. */
@@ -34,20 +39,85 @@ public final class ConfigChoices {
 	// what the screen's wire takes for one id, name or key, and what a stored list item may be
 	static final int TEXT_LIMIT = 160;
 	private static final int ITEM_BYTES = 256;
+	private static final int MARK_LIMIT = 8;
 
 	private static final Map<ModConfigSpec.ConfigValue<?>, Source> SOURCES = new ConcurrentHashMap<>();
+	private static final Map<ModConfigSpec.ConfigValue<?>, List<Mark>> MARKS = new ConcurrentHashMap<>();
 	private static final Set<String> WARNED = ConcurrentHashMap.newKeySet();
 
 	private ConfigChoices() {}
 
+	/** What the screen draws beside an item: nothing, the creature, the Stand's head or the item. Drawn on the client. */
+	public enum IconKind { NONE, ENTITY, STAND, ITEM }
+
+	/** The tone of an item's verdict, each its own colour: taken, taken with a limit, can be let in, not taken. */
+	public enum Tone { ACCEPTED, LIMITED, ALLOWABLE, REFUSED }
+
+	/**
+	 * A prefix a marked list's items may carry: the prefix itself ({@code "+"}), the translation key of its button
+	 * ({@code "Allow"}) and of its count in the row's summary, with one {@code %s} ({@code "Allowed %s"}).
+	 */
+	public record Mark(String prefix, String buttonKey, String summaryKey) {
+		public Mark {
+			Objects.requireNonNull(prefix, "prefix");
+			Objects.requireNonNull(buttonKey, "buttonKey");
+			Objects.requireNonNull(summaryKey, "summaryKey");
+			if (prefix.isEmpty()) {
+				throw new IllegalArgumentException("A mark needs a prefix");
+			}
+		}
+	}
+
+	/** Whether one mark may be set on an item, and the translation key that says why not (null when it may). */
+	public record MarkUse(String prefix, boolean usable, @Nullable String reasonKey) {
+		public MarkUse {
+			Objects.requireNonNull(prefix, "prefix");
+		}
+
+		public static MarkUse usable(String prefix) {
+			return new MarkUse(prefix, true, null);
+		}
+
+		public static MarkUse blocked(String prefix, String reasonKey) {
+			return new MarkUse(prefix, false, reasonKey);
+		}
+	}
+
+	/**
+	 * The verdict on one item as the source sees it: the translation key of its line, its tone, and the marks that can be set
+	 * on it. A mark it does not name is usable.
+	 */
+	public record Detail(String translationKey, Tone tone, List<MarkUse> marks) {
+		public Detail {
+			Objects.requireNonNull(translationKey, "translationKey");
+			Objects.requireNonNull(tone, "tone");
+			marks = List.copyOf(marks);
+		}
+
+		public boolean usable(String prefix) {
+			return marks.stream().noneMatch(use -> use.prefix().equals(prefix) && !use.usable());
+		}
+
+		@Nullable
+		public String reasonKey(String prefix) {
+			return marks.stream().filter(use -> use.prefix().equals(prefix) && !use.usable()).map(MarkUse::reasonKey).findFirst()
+					.orElse(null);
+		}
+	}
+
 	/**
 	 * One item: the id the list stores, the name shown, and a translation key the client may know for that name (else the
-	 * name is shown as it is).
+	 * name is shown as it is); what the screen draws beside it, and the source's verdict on it (null for none).
 	 */
-	public record Choice(String id, String name, @Nullable String translationKey) {
+	public record Choice(String id, String name, @Nullable String translationKey, IconKind icon, @Nullable Detail detail) {
 		public Choice {
 			Objects.requireNonNull(id, "id");
 			Objects.requireNonNull(name, "name");
+			icon = icon != null ? icon : IconKind.NONE;
+		}
+
+		public Choice(String id, String name, @Nullable String translationKey) {
+			this(id, name, translationKey, IconKind.NONE, null);
 		}
 
 		public static Choice of(String id, String name) {
@@ -75,9 +145,47 @@ public final class ConfigChoices {
 		SOURCES.put(value, source);
 	}
 
+	/**
+	 * Offers this list's items from {@code source}, each stored with one of {@code marks}' prefixes or not at all: the
+	 * stored strings are {@code prefix + id} as before, and a write must give every item a known prefix and every id once.
+	 * The prefixes must not start one another.
+	 */
+	public static void registerMarked(ModConfigSpec.ConfigValue<? extends List<? extends String>> value, Source source, List<Mark> marks) {
+		Objects.requireNonNull(marks, "marks");
+		if (marks.isEmpty() || marks.size() > MARK_LIMIT) {
+			throw new IllegalArgumentException("A marked list needs 1 to " + MARK_LIMIT + " marks");
+		}
+		for (Mark mark : marks) {
+			for (Mark other : marks) {
+				if (mark != other && other.prefix().startsWith(mark.prefix())) {
+					throw new IllegalArgumentException("Prefix " + other.prefix() + " starts with " + mark.prefix());
+				}
+			}
+		}
+		register(value, source);
+		MARKS.put(value, List.copyOf(marks));
+	}
+
 	/** Whether the value's items are offered by a source. */
 	public static boolean hasSource(ModConfigSpec.ConfigValue<?> value) {
 		return SOURCES.containsKey(value);
+	}
+
+	/** The marks of a marked list, null for any other value. */
+	@Nullable
+	public static List<Mark> marks(ModConfigSpec.ConfigValue<?> value) {
+		return MARKS.get(value);
+	}
+
+	/** The mark of a stored item, null when it starts with none of them. */
+	@Nullable
+	public static Mark markOf(String item, List<Mark> marks) {
+		for (Mark mark : marks) {
+			if (item.startsWith(mark.prefix())) {
+				return mark;
+			}
+		}
+		return null;
 	}
 
 	/**
@@ -100,6 +208,27 @@ public final class ConfigChoices {
 			}
 			return choices;
 		};
+	}
+
+	/**
+	 * The Stands of the game, the core's first, then by id: the name is the Stand's own ({@code stand.<namespace>.<path>}),
+	 * else the path in words, and the screen draws the Stand's head. For a list of Stand ids, such as the Stands kept out of
+	 * the Arrows' pool.
+	 */
+	public static Source stands() {
+		return server -> standChoices(JojoRegistries.DEFAULT_STANDS_REG.keySet());
+	}
+
+	static List<Choice> standChoices(Iterable<ResourceLocation> stands) {
+		List<ResourceLocation> ids = new ArrayList<>();
+		stands.forEach(ids::add);
+		ids.sort(Comparator.comparing((ResourceLocation id) -> !JojoMod.MOD_ID.equals(id.getNamespace()))
+				.thenComparing(ResourceLocation::toString));
+		List<Choice> choices = new ArrayList<>(ids.size());
+		for (ResourceLocation id : ids) {
+			choices.add(new Choice(id.toString(), words(id.getPath()), Util.makeDescriptionId("stand", id), IconKind.STAND, null));
+		}
+		return choices;
 	}
 
 	/** The items offered now, cut to what one entry carries; null when no source offers this value's items. */
@@ -137,8 +266,8 @@ public final class ConfigChoices {
 				continue;
 			}
 			String shown = choice.name().isBlank() ? choice.id() : clip(choice.name());
-			String key = choice.translationKey() != null && choice.translationKey().length() <= TEXT_LIMIT ? choice.translationKey() : null;
-			kept.add(new Choice(choice.id(), shown, key));
+			String key = fits(choice.translationKey()) ? choice.translationKey() : null;
+			kept.add(new Choice(choice.id(), shown, key, choice.icon(), fittingDetail(choice.detail())));
 		}
 		if (left > 0 && WARNED.add(name + " left")) {
 			JojoMod.getLogger().warn("Core config editor leaves {} of the choices of {} out: a blank, repeated or too long id, or more than {}",
@@ -147,38 +276,70 @@ public final class ConfigChoices {
 		return List.copyOf(kept);
 	}
 
+	// a verdict whose keys the wire cannot carry is dropped, not cut: half a key names nothing
+	@Nullable
+	private static Detail fittingDetail(@Nullable Detail detail) {
+		if (detail == null || !fits(detail.translationKey()) || detail.marks().size() > MARK_LIMIT) {
+			return null;
+		}
+		for (MarkUse use : detail.marks()) {
+			if (!fits(use.prefix()) || use.reasonKey() != null && !fits(use.reasonKey())) {
+				return null;
+			}
+		}
+		return detail;
+	}
+
+	private static boolean fits(@Nullable String text) {
+		return text != null && text.length() <= TEXT_LIMIT;
+	}
+
 	/**
 	 * Whether a write of these items keeps to the value's source: each item offered now, stored now or in the default, and
-	 * none twice. A value without a source takes any items its spec takes.
+	 * none twice. A marked list's items must each start with one of its prefixes, and the ids under them count once. A value
+	 * without a source takes any items its spec takes.
 	 */
 	static boolean allows(ModConfigSpec.ConfigValue<?> value, List<?> items) {
 		List<Choice> offered = offered(value);
 		if (offered == null) {
 			return true;
 		}
+		List<Mark> marks = marks(value);
 		Set<String> allowed = new HashSet<>();
 		offered.forEach(choice -> allowed.add(choice.id()));
-		addStrings(allowed, value.getDefault());
+		addIds(allowed, value.getDefault(), marks);
 		try {
-			addStrings(allowed, value.getRaw());
+			addIds(allowed, value.getRaw(), marks);
 		}
 		catch (IllegalStateException notLoaded) {
 			// nothing is stored yet: only what is offered and the default
 		}
 		Set<Object> seen = new HashSet<>();
 		for (Object item : items) {
-			if (!(item instanceof String id) || !allowed.contains(id) || !seen.add(id)) {
+			if (!(item instanceof String text)) {
+				return false;
+			}
+			String id = text;
+			if (marks != null) {
+				Mark mark = markOf(text, marks);
+				if (mark == null) {
+					return false;
+				}
+				id = text.substring(mark.prefix().length());
+			}
+			if (!allowed.contains(id) || !seen.add(id)) {
 				return false;
 			}
 		}
 		return true;
 	}
 
-	private static void addStrings(Set<String> into, @Nullable Object list) {
+	private static void addIds(Set<String> into, @Nullable Object list, @Nullable List<Mark> marks) {
 		if (list instanceof List<?> items) {
 			items.forEach(item -> {
-				if (item instanceof String id) {
-					into.add(id);
+				if (item instanceof String text) {
+					Mark mark = marks != null ? markOf(text, marks) : null;
+					into.add(mark != null ? text.substring(mark.prefix().length()) : text);
 				}
 			});
 		}
@@ -205,5 +366,20 @@ public final class ConfigChoices {
 			}
 		}
 		return words.isEmpty() ? path : words.toString();
+	}
+
+	/** The marks of a value's entry for the screen, cut to what the wire carries; null for a list without marks. */
+	@Nullable
+	static List<Mark> entryMarks(ModConfigSpec.ConfigValue<?> value) {
+		List<Mark> marks = MARKS.get(value);
+		if (marks == null) {
+			return null;
+		}
+		for (Mark mark : marks) {
+			if (!fits(mark.prefix()) || !fits(mark.buttonKey()) || !fits(mark.summaryKey())) {
+				return null;
+			}
+		}
+		return marks;
 	}
 }

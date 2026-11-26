@@ -41,6 +41,8 @@ import rotp.core.network.NetworkPayloadValidation;
 @EventBusSubscriber(modid = JojoMod.MOD_ID)
 public final class ConfigEditorPackets {
 	private static final int KEY_LIMIT = 160;
+	// the prefixes of a marked list (ConfigChoices.registerMarked), and the verdict's word on each
+	private static final int MARK_LIMIT = 8;
 	private static final int TEXT_BYTES = 256;
 	private static final int NUMBER_CHARS = 64;
 	private static final int LIST_LIMIT = 1024;
@@ -289,7 +291,14 @@ public final class ConfigEditorPackets {
 				&& entry.choices().size() <= CHOICE_LIMIT && entry.choices().stream().allMatch(ConfigEditorPackets::fitsName)
 				&& (entry.listChoices() == null || entry.listChoices().size() <= OFFERED_LIMIT
 						&& entry.listChoices().stream().allMatch(choice -> fitsName(choice.id()) && fitsName(choice.name())
-								&& (choice.translationKey() == null || fitsName(choice.translationKey()))));
+								&& (choice.translationKey() == null || fitsName(choice.translationKey())) && fitsDetail(choice.detail())))
+				&& (entry.listMarks() == null || entry.listMarks().size() <= MARK_LIMIT && entry.listMarks().stream()
+						.allMatch(mark -> fitsName(mark.prefix()) && fitsName(mark.buttonKey()) && fitsName(mark.summaryKey())));
+	}
+
+	private static boolean fitsDetail(@Nullable ConfigChoices.Detail detail) {
+		return detail == null || fitsName(detail.translationKey()) && detail.marks().size() <= MARK_LIMIT
+				&& detail.marks().stream().allMatch(use -> fitsName(use.prefix()) && (use.reasonKey() == null || fitsName(use.reasonKey())));
 	}
 
 	private static boolean fitsName(String name) {
@@ -326,6 +335,28 @@ public final class ConfigEditorPackets {
 				buf.writeUtf(choice.id(), KEY_LIMIT);
 				buf.writeUtf(choice.name(), KEY_LIMIT);
 				writeOptionalText(buf, choice.translationKey());
+				buf.writeEnum(choice.icon());
+				buf.writeBoolean(choice.detail() != null);
+				if (choice.detail() != null) {
+					ConfigChoices.Detail detail = choice.detail();
+					buf.writeUtf(detail.translationKey(), KEY_LIMIT);
+					buf.writeEnum(detail.tone());
+					writeCount(buf, detail.marks().size(), MARK_LIMIT);
+					for (ConfigChoices.MarkUse use : detail.marks()) {
+						buf.writeUtf(use.prefix(), KEY_LIMIT);
+						buf.writeBoolean(use.usable());
+						writeOptionalText(buf, use.reasonKey());
+					}
+				}
+			}
+		}
+		buf.writeBoolean(entry.listMarks() != null);
+		if (entry.listMarks() != null) {
+			writeCount(buf, entry.listMarks().size(), MARK_LIMIT);
+			for (ConfigChoices.Mark mark : entry.listMarks()) {
+				buf.writeUtf(mark.prefix(), KEY_LIMIT);
+				buf.writeUtf(mark.buttonKey(), KEY_LIMIT);
+				buf.writeUtf(mark.summaryKey(), KEY_LIMIT);
 			}
 		}
 	}
@@ -346,11 +377,32 @@ public final class ConfigEditorPackets {
 			int offeredCount = readCount(buf, OFFERED_LIMIT);
 			offered = new ArrayList<>(offeredCount);
 			for (int i = 0; i < offeredCount; i++) {
-				offered.add(new ConfigChoices.Choice(buf.readUtf(KEY_LIMIT), buf.readUtf(KEY_LIMIT), readOptionalText(buf)));
+				String id = buf.readUtf(KEY_LIMIT), name = buf.readUtf(KEY_LIMIT), nameKey = readOptionalText(buf);
+				ConfigChoices.IconKind icon = buf.readEnum(ConfigChoices.IconKind.class);
+				ConfigChoices.Detail detail = null;
+				if (buf.readBoolean()) {
+					String verdict = buf.readUtf(KEY_LIMIT);
+					ConfigChoices.Tone tone = buf.readEnum(ConfigChoices.Tone.class);
+					int uses = readCount(buf, MARK_LIMIT);
+					var marks = new ArrayList<ConfigChoices.MarkUse>(uses);
+					for (int j = 0; j < uses; j++) {
+						marks.add(new ConfigChoices.MarkUse(buf.readUtf(KEY_LIMIT), buf.readBoolean(), readOptionalText(buf)));
+					}
+					detail = new ConfigChoices.Detail(verdict, tone, marks);
+				}
+				offered.add(new ConfigChoices.Choice(id, name, nameKey, icon, detail));
+			}
+		}
+		List<ConfigChoices.Mark> marks = null;
+		if (buf.readBoolean()) {
+			int markCount = readCount(buf, MARK_LIMIT);
+			marks = new ArrayList<>(markCount);
+			for (int i = 0; i < markCount; i++) {
+				marks.add(new ConfigChoices.Mark(buf.readUtf(KEY_LIMIT), buf.readUtf(KEY_LIMIT), buf.readUtf(KEY_LIMIT)));
 			}
 		}
 		return new ConfigEntry(key, group, Side.SERVER, kind, element, defaultValue, value, bounds, listSize, choices,
-				restart, synced, translationKey, offered);
+				restart, synced, translationKey, offered, marks);
 	}
 
 	private static void writeBounds(RegistryFriendlyByteBuf buf, @Nullable Bounds bounds) {

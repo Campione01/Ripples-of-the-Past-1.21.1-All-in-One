@@ -58,6 +58,21 @@ abstract class PaperDialog extends Screen {
 		parent.stepStores(Util.getMillis());
 	}
 
+	/** The card's list, which Page Up, Page Down, Home and End turn wherever the focus is. */
+	@Nullable
+	protected PaperList<?> pagedList() {
+		return null;
+	}
+
+	@Override
+	public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+		PaperList<?> list = pagedList();
+		if (list != null && list.pageKey(keyCode, getFocused())) {
+			return true;
+		}
+		return super.keyPressed(keyCode, scanCode, modifiers);
+	}
+
 	@Override
 	public void onClose() {
 		minecraft.setScreen(parent);

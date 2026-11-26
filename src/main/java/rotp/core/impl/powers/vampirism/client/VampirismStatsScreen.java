@@ -3,29 +3,36 @@ package rotp.core.impl.powers.vampirism.client;
 import java.util.List;
 import java.util.Locale;
 
+import rotp.core.client.ui.hud_power.Bars;
 import rotp.core.client.ui.screen_jojomenu.PlaceholderScreen;
 import rotp.core.client.ui.screen_jojomenu.Tab;
 import rotp.core.client.ui.screen_jojomenu.TabCategory;
+import rotp.core.config.client.screen.PaperKit;
+import rotp.core.core.JojoMod;
+import rotp.core.impl.powers.vampirism.VampirismData;
+import rotp.core.impl.powers.vampirism.VampirismPowerType;
 import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.powersystem.playerpower.PlayerPower;
-import rotp.core.impl.powers.vampirism.VampirismData;
+import com.mojang.blaze3d.systems.RenderSystem;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.player.Player;
 
+/**
+ * A vampire's state on the JoJo menu's plain paper: the blood as the HUD's own blood bar, its numbers above it, and the
+ * rest in the paper's ink.
+ */
 public class VampirismStatsScreen extends PlaceholderScreen {
-    private static final int TEXT_COLOR = 0x3A2B23;
-    private static final int MUTED_TEXT_COLOR = 0x75665B;
-    private static final int BLOOD_BAR_BORDER = 0xFF3A211F;
-    private static final int BLOOD_BAR_BACKGROUND = 0xFF241A19;
-    private static final int BLOOD_BAR_FILL = 0xFF8C1D24;
+    private static final ResourceLocation WINDOW = JojoMod.resLoc("textures/gui/paper_style/empty3.png");
+    private static final int BAR_X = 14;
 
     public VampirismStatsScreen(Component title, TabCategory category, Tab tab) {
-        super(title, category, tab);
+        super(title, category, tab, WINDOW);
     }
 
     @Override
@@ -42,40 +49,37 @@ public class VampirismStatsScreen extends PlaceholderScreen {
         int y = getWindowY(this) + 20;
         int contentWidth = getWindowWidth() - 36;
 
-        gui.drawCenteredString(font, Component.translatable("jojo_ripples.vampirism.stats.tab"),
-                windowX + getWindowWidth() / 2, y, TEXT_COLOR);
+        Component title = Component.translatable("jojo_ripples.vampirism.stats.tab");
+        PaperKit.text(gui, font, title, windowX + (getWindowWidth() - font.width(title)) / 2, y, PaperKit.INK);
         if (data == null) {
             drawWrapped(gui, Component.translatable("jojo_ripples.vampirism.stats.unavailable"),
-                    x, y + 24, contentWidth, MUTED_TEXT_COLOR);
+                    x, y + 24, contentWidth, PaperKit.INK_SOFT);
             return;
         }
 
-		float currentBlood = data.getBloodLevel();
-		float maxBlood = data.getMaxBlood(localPlayer);
-		float bloodRatio = maxBlood > 0.0F ? Mth.clamp(currentBlood / maxBlood, 0.0F, 1.0F) : 0.0F;
-        int barY = y + 24;
-        gui.fill(x, barY, x + contentWidth, barY + 13, BLOOD_BAR_BORDER);
-        gui.fill(x + 1, barY + 1, x + contentWidth - 1, barY + 12, BLOOD_BAR_BACKGROUND);
-        int fillWidth = Mth.floor((contentWidth - 2) * bloodRatio);
-        if (fillWidth > 0) {
-            gui.fill(x + 1, barY + 1, x + 1 + fillWidth, barY + 12, BLOOD_BAR_FILL);
-        }
-		Component bloodText = Component.translatable("jojo_ripples.vampirism.stats.blood",
-				String.format(Locale.ROOT, "%.1f / %.1f", currentBlood, maxBlood));
-        gui.drawCenteredString(font, bloodText, windowX + getWindowWidth() / 2, barY + 2, 0xFFFFFF);
+        float currentBlood = data.getBloodLevel();
+        float maxBlood = data.getMaxBlood(localPlayer);
+        float bloodRatio = maxBlood > 0.0F ? Mth.clamp(currentBlood / maxBlood, 0.0F, 1.0F) : 0.0F;
+        Component bloodText = Component.translatable("jojo_ripples.vampirism.stats.blood",
+                String.format(Locale.ROOT, "%.1f / %.1f", currentBlood, maxBlood));
+        int barY = y + 30;
+        PaperKit.text(gui, font, bloodText, windowX + BAR_X, barY - 11, PaperKit.INK);
+        RenderSystem.enableBlend();
+        RenderSystem.defaultBlendFunc();
+        Bars.renderHorizontalBar(gui.pose(), windowX + BAR_X, barY, bloodRatio, Bars.BAR_HORIZONTAL_FILL, VampirismPowerType.COLOR, 1.0F);
 
-        int textY = barY + 25;
+        int textY = barY + 20;
         textY = drawWrapped(gui, Component.translatable("jojo_ripples.vampirism.stats.full_power",
-                statusText(data.isVampireAtFullPower())), x, textY, contentWidth, TEXT_COLOR);
+                statusText(data.isVampireAtFullPower())), x, textY, contentWidth, PaperKit.INK);
         textY = drawWrapped(gui, Component.translatable("jojo_ripples.vampirism.stats.high_blood",
-                statusText(data.isHighOnBlood(localPlayer))), x, textY + 3, contentWidth, TEXT_COLOR);
-		textY = drawWrapped(gui, Component.translatable("jojo_ripples.vampirism.stats.curing_stage",
-				data.getCuringStage(localPlayer)), x, textY + 3, contentWidth, TEXT_COLOR);
+                statusText(data.isHighOnBlood(localPlayer))), x, textY + 3, contentWidth, PaperKit.INK);
+        textY = drawWrapped(gui, Component.translatable("jojo_ripples.vampirism.stats.curing_stage",
+                data.getCuringStage(localPlayer)), x, textY + 3, contentWidth, PaperKit.INK);
         textY = drawWrapped(gui, Component.translatable("jojo_ripples.vampirism.stats.hamon_user",
                 statusText(data.isVampireHamonUser()), data.getPrevHamonCharacter()),
-                x, textY + 3, contentWidth, TEXT_COLOR);
+                x, textY + 3, contentWidth, PaperKit.INK);
         drawWrapped(gui, Component.translatable("jojo_ripples.vampirism.stats.backbone",
-                data.getBackboneTicks()), x, textY + 5, contentWidth, MUTED_TEXT_COLOR);
+                data.getBackboneTicks()), x, textY + 5, contentWidth, PaperKit.INK_SOFT);
     }
 
     private Component statusText(boolean value) {

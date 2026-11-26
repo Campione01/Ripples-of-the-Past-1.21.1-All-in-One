@@ -250,6 +250,95 @@ public final class ConfigChoicesGameTests {
 		helper.succeed();
 	}
 
+	/** R773 list audit: the Stands kept out of the Arrows' pool are the game's Stands to tick, each with its head and name. */
+	@GameTest(template = "empty", templateNamespace = NAMESPACE, timeoutTicks = 40, batch = "choices_stands")
+	public static void theStandsArePoolChoicesWithTheirHeads(GameTestHelper helper) {
+		List<Choice> stands = ConfigChoices.stands().choices(helper.getLevel().getServer());
+		helper.assertTrue(!stands.isEmpty() && stands.stream().map(Choice::id).distinct().count() == stands.size(),
+				"every Stand once: " + stands.size());
+		int firstAddon = -1;
+		for (int i = 0; i < stands.size(); i++) {
+			Choice stand = stands.get(i);
+			boolean core = stand.id().startsWith(JojoMod.MOD_ID + ":");
+			helper.assertTrue(!core || firstAddon < 0, "the core's Stands come first: " + stand.id() + " after an add-on's");
+			if (!core && firstAddon < 0) {
+				firstAddon = i;
+			}
+			helper.assertTrue(stand.icon() == ConfigChoices.IconKind.STAND, "a Stand is drawn by its head: " + stand);
+			var id = net.minecraft.resources.ResourceLocation.parse(stand.id());
+			helper.assertTrue(("stand." + id.getNamespace() + "." + id.getPath()).equals(stand.translationKey()),
+					"with the Stand's own name: " + stand);
+		}
+		ServerPlayer reader = StandConfigTestKit.serverPlayer(helper, "choices_stands");
+		var exchange = new StandConfigTestKit.Exchange(reader);
+		ConfigEditorPackets.handleRequest(new Request(1, Operation.READ, "", null), exchange.context);
+		ConfigEntry banned = entry(exchange.replies.getFirst(), "Stand settings.bannedStands");
+		helper.assertTrue(banned != null && banned.listChoices() != null && banned.listChoices().size() == stands.size()
+				&& ConfigWidgetRules.widgetKind(banned) == WidgetKind.CHECKLIST && banned.listMarks() == null,
+				"the pool's list is a checklist of every Stand: " + (banned == null ? null : banned.listChoices()));
+		helper.succeed();
+	}
+
+	private static final ConfigChoices.Mark ALLOW = new ConfigChoices.Mark("+", "test.allow", "test.allowed");
+	private static final ConfigChoices.Mark EXCLUDE = new ConfigChoices.Mark("-", "test.exclude", "test.excluded");
+
+	/** DESIGN 7.16 N3: a list whose items carry a prefix crosses with its marks and verdicts, and a write keeps to them. */
+	@GameTest(template = "empty", templateNamespace = NAMESPACE, timeoutTicks = 60, batch = "choices_marked")
+	public static void aMarkedListCarriesItsMarksAndAWriteKeepsToThem(GameTestHelper helper) throws IOException {
+		var builder = new ModConfigSpec.Builder();
+		builder.push("worlds");
+		var exceptions = list(builder, "exceptions", List.of("+test:a"));
+		builder.pop();
+		ModConfigSpec spec = builder.build();
+		ConfigChoices.Detail refused = new ConfigChoices.Detail("test.refused", ConfigChoices.Tone.REFUSED,
+				List.of(ConfigChoices.MarkUse.blocked("+", "test.why_not"), ConfigChoices.MarkUse.usable("-")));
+		List<Choice> offered = List.of(new Choice("test:a", "A", null, ConfigChoices.IconKind.ENTITY, null),
+				new Choice("test:b", "B", null, ConfigChoices.IconKind.ITEM, refused), Choice.of("test:c", "C"));
+		ConfigChoices.registerMarked(exceptions, server -> offered, List.of(ALLOW, EXCLUDE));
+		boolean overlapRefused = false;
+		try {
+			ConfigChoices.registerMarked(list(new ModConfigSpec.Builder(), "x", List.of()), server -> List.of(),
+					List.of(ALLOW, new ConfigChoices.Mark("++", "a", "b")));
+		}
+		catch (IllegalArgumentException expected) {
+			overlapRefused = true;
+		}
+		helper.assertTrue(overlapRefused, "marks whose prefixes start one another are refused");
+		Fixture fixture = Fixture.of("rotp_choices_marked", spec);
+		String key = fixture.key("exceptions");
+		ServerPlayer player = StandConfigTestKit.serverPlayer(helper, "choices_marker");
+		var ops = player.server.getPlayerList().getOps();
+		var buf = new RegistryFriendlyByteBuf(Unpooled.buffer(), helper.getLevel().registryAccess());
+		try {
+			ops.add(new ServerOpListEntry(player.getGameProfile(), 2, false));
+			ConfigEditorPackets.onPlayerLoggedOut(new net.neoforged.neoforge.event.entity.player.PlayerEvent.PlayerLoggedOutEvent(player));
+			var exchange = new StandConfigTestKit.Exchange(player);
+			ConfigEditorPackets.handleRequest(new Request(1, Operation.READ, "", null), exchange.context);
+			Reply sent = exchange.replies.getFirst();
+			ConfigEntry marked = entry(sent, key);
+			helper.assertTrue(marked != null && List.of(ALLOW, EXCLUDE).equals(marked.listMarks())
+					&& ConfigWidgetRules.widgetKind(marked) == WidgetKind.CHECKLIST, "the list crosses with its marks: " + marked);
+			helper.assertTrue(marked.listChoices().equals(offered), "each item with its icon and its verdict: " + marked.listChoices());
+			Reply.CODEC.encode(buf, sent);
+			Reply received = Reply.CODEC.decode(buf);
+			helper.assertTrue(entry(received, key).equals(marked), "marks, icons and verdicts arrive as sent: " + entry(received, key));
+
+			helper.assertTrue(set(player, key, "+test:a", "-test:b") == Status.OK && exceptions.getRaw().equals(List.of("+test:a", "-test:b")),
+					"items with known prefixes are taken, stored as prefix and id: " + lastResult);
+			helper.assertTrue(set(player, key, "test:c") == Status.INVALID_VALUE, "an item without a prefix is refused");
+			helper.assertTrue(set(player, key, "+test:a", "-test:a") == Status.INVALID_VALUE, "an id under two prefixes is refused");
+			helper.assertTrue(set(player, key, "+test:zzz") == Status.INVALID_VALUE, "an id the server does not offer is refused");
+			helper.assertTrue(set(player, key, "*test:a") == Status.INVALID_VALUE, "an unknown prefix is refused");
+			helper.assertTrue(exceptions.getRaw().equals(List.of("+test:a", "-test:b")), "and a refused write changes nothing: " + exceptions.getRaw());
+		}
+		finally {
+			buf.release();
+			ops.remove(player.getGameProfile());
+			fixture.close();
+		}
+		helper.succeed();
+	}
+
 	private static Status set(ServerPlayer player, String key, String... items) {
 		JsonArray array = new JsonArray();
 		for (String item : items) {

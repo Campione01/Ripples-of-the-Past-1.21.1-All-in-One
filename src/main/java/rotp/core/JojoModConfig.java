@@ -247,15 +247,17 @@ public class JojoModConfig {
 					.defineEnum("standArrowMode", StandUtil.StandRandomPoolFilter.NONE),
 					StandUtil.StandRandomPoolFilter.NONE);
 
-			bannedStands = ConfigValue.fromSpec(
+			ModConfigSpec.ConfigValue<List<? extends String>> bannedStandsSpec =
 					builder.comment("List of Stands excluded from the pool used by Arrows, \"/stand random\" and \"/standdisc random\".",
 							"These Stands are still available via commands such as \"/stand give\".",
 							"Their Discs are not shown in the mod's Creative tab (only in the Search tab) and can't be used.",
 							"The format is the same as for the \"/stand give\" command (e.g., \"" + JojoMod.MOD_ID + ":star_platinum\").")
 					.translation("jojo.config.bannedStands")
 					.defineListAllowEmpty("bannedStands", List.<String>of(),
-							() -> JojoMod.MOD_ID + ":star_platinum", JojoModConfig::isStandIdString),
-					List.<String>of());
+							() -> JojoMod.MOD_ID + ":star_platinum", JojoModConfig::isStandIdString);
+			// the settings screen shows the game's Stands as tick boxes, each with its head, instead of ids to type
+			rotp.core.config.editor.ConfigChoices.register(bannedStandsSpec, rotp.core.config.editor.ConfigChoices.stands());
+			bannedStands = ConfigValue.fromSpec(bannedStandsSpec, List.<String>of());
 
 			// 1.16 Arrow section; server-side only
 			standXpCostInitial = ConfigValue.fromSpec(

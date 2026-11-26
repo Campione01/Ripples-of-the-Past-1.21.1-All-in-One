@@ -69,6 +69,11 @@ final class ConfigListEditScreen extends PaperDialog {
 		return ConfigWidgetRules.isByDifficulty(entry);
 	}
 
+	@Override
+	protected @Nullable PaperList<?> pagedList() {
+		return list;
+	}
+
 	private @Nullable JsonElement parse(String text) {
 		JsonElement parsed = ConfigWidgetRules.parseScalar(itemKind(), entry.bounds(), text);
 		if (parsed != null && ConfigWidgetRules.listItemsAreIds(entry) && ResourceLocation.tryParse(text.trim()) == null) {

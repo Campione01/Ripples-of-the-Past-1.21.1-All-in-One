@@ -61,7 +61,73 @@ final class PaperUi {
 		}
 	}
 
+	// the Stand skills page's paper strip (stand_skills.png 243,58, 5 x 162): a black edge round paper, caps of 2
+	private static final ResourceLocation SKILLS_PAGE = JojoMod.resLoc("textures/gui/paper_style/stand_skills.png");
+	static final int SCROLL_BAR_WIDTH = 5;
+	private static final ResourceLocation SHADOW_TOP = JojoMod.resLoc("textures/gui/paper_style/empty_scroll1.png");
+	private static final ResourceLocation SHADOW_BOTTOM = JojoMod.resLoc("textures/gui/paper_style/empty_scroll2.png");
+	private static final int SHADOW_HEIGHT = 9;
+	// lifeform_choose.png: the grey frame of 24 at 0,0; its four corners of 10 make the frame of 20
+	private static final ResourceLocation SLOT_FRAMES = JojoMod.resLoc("textures/gui/lifeform_choose.png");
+	static final int SLOT_FRAME = 20;
+	static final int TICK_BOX = 11;
+
+	/** How a paper button looks: raised to be pressed, sunken for the one chosen, only an outline when it cannot be pressed. */
+	enum Press { RAISED, SUNKEN, OUTLINE }
+
 	private PaperUi() {}
+
+	/** A thumb of the paper strip over a light gutter three pixels wide, the strip grey inside under the mouse. */
+	static void scrollBar(GuiGraphics graphics, int x, int top, int track, int thumbY, int thumb, boolean hot) {
+		graphics.fill(x + 1, top, x + SCROLL_BAR_WIDTH - 1, top + track, PANEL);
+		RenderSystem.enableBlend();
+		int middle = Math.max(0, thumb - 4);
+		graphics.blit(SKILLS_PAGE, x, thumbY, 243, 58, SCROLL_BAR_WIDTH, 2);
+		graphics.blit(SKILLS_PAGE, x, thumbY + 2, SCROLL_BAR_WIDTH, middle, 243, 60, SCROLL_BAR_WIDTH, 1, 256, 256);
+		graphics.blit(SKILLS_PAGE, x, thumbY + 2 + middle, 243, 218, SCROLL_BAR_WIDTH, 2);
+		if (hot && thumb > 2) {
+			graphics.fill(x + 1, thumbY + 1, x + SCROLL_BAR_WIDTH - 1, thumbY + thumb - 1, LINE_SOFT);
+		}
+	}
+
+	/** The paper's own shade at a list's edge where more of it is scrolled out: above, below, or both. */
+	static void scrollShadows(GuiGraphics graphics, int left, int top, int right, int bottom, boolean above, boolean below) {
+		RenderSystem.enableBlend();
+		int width = right - left;
+		if (above) {
+			graphics.blit(SHADOW_TOP, left, top, width, SHADOW_HEIGHT, 0, 0, 230, SHADOW_HEIGHT, 256, 256);
+		}
+		if (below) {
+			// the second strip upside down: v runs from its bottom row to its top
+			graphics.blit(SHADOW_BOTTOM, left, bottom - SHADOW_HEIGHT, width, SHADOW_HEIGHT, 0, SHADOW_HEIGHT, 230, -SHADOW_HEIGHT, 256, 256);
+		}
+	}
+
+	/** ROTP's grey slot frame, 20 square, for a row's head icon (drawn 16 at x + 2, y + 2). */
+	static void slotFrame(GuiGraphics graphics, int x, int y) {
+		RenderSystem.enableBlend();
+		graphics.blit(SLOT_FRAMES, x, y, 0, 0, 10, 10, 128, 128);
+		graphics.blit(SLOT_FRAMES, x + 10, y, 14, 0, 10, 10, 128, 128);
+		graphics.blit(SLOT_FRAMES, x, y + 10, 0, 14, 10, 10, 128, 128);
+		graphics.blit(SLOT_FRAMES, x + 10, y + 10, 14, 14, 10, 10, 128, 128);
+	}
+
+	static void pressable(GuiGraphics graphics, int x, int y, int width, int height, Press press, boolean hot) {
+		switch (press) {
+			case RAISED -> graphics.blitSprite(hot ? rotp.core.client.ui.screen_jojomenu.PaperButton.ENABLED_FOCUSED
+					: rotp.core.client.ui.screen_jojomenu.PaperButton.ENABLED, x, y, width, height);
+			case SUNKEN -> graphics.blitSprite(rotp.core.client.ui.screen_jojomenu.PaperButton.DISABLED, x, y, width, height);
+			case OUTLINE -> graphics.renderOutline(x, y, width, height, LINE_SOFT);
+		}
+	}
+
+	/** A tick box in the paper buttons' look: raised, sunken with the ink check once ticked, an outline while it cannot change. */
+	static void tickBox(GuiGraphics graphics, int x, int y, boolean ticked, boolean active, boolean hot) {
+		pressable(graphics, x, y, TICK_BOX, TICK_BOX, !active ? Press.OUTLINE : ticked ? Press.SUNKEN : Press.RAISED, hot);
+		if (ticked) {
+			glyph(graphics, Glyph.CHECK, x + 1, y + 1, active ? INK : INK_FAINT);
+		}
+	}
 
 	static void glyph(GuiGraphics graphics, Glyph glyph, int x, int y, int color) {
 		RenderSystem.enableBlend();
