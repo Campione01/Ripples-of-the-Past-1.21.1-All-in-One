@@ -193,7 +193,7 @@ public class PowerHudControlsElement extends HudElement {
 						Ability ability = bindUI.ability.ability;
 						Power<?> power = ClientPowerCache.getPower(ability.abilityId.powerClass());
 						Component abilityName = bindUI.temporal != null
-								? Component.translatable(bindUI.temporal.actionTranslationKey()) : ability.getName(power);
+								? temporalActionName(bindUI.temporal, bindUI.temporal.action()) : ability.getName(power);
 						Component line = Component.translatable("ripples_hud.key_ability", keyName, abilityName)
 								.withStyle(ChatFormatting.BLACK);
 						tooltip.add(line);
@@ -271,6 +271,8 @@ public class PowerHudControlsElement extends HudElement {
 
 		public boolean isSelectingAbility;
 		public boolean highlight;
+		/** The switch hint line stands for a Temporary Cancel the opening still locks (TemporalSlotHint). */
+		public boolean hintDimmed;
 	}
 	
 	public static class HotbarSlotUI {
@@ -366,6 +368,7 @@ public class PowerHudControlsElement extends HudElement {
 				hotbarUI.isSelectingAbility = modInput.isSelectingAbility(hotbar);
 				hotbarUI.highlight = hotbarUI.isSelectingAbility && !hotbar.alwaysSwitchAbility();
 				boolean[] selectable = hotbar.selectableSlots();
+				TemporalSuspensionClientState.Slot rowTemporal = null;
 
 				for (ClientControlScheme.HotbarSlot slot : hotbar.slots) {
 					HotbarSlotUI slotUI = new HotbarSlotUI();
@@ -401,6 +404,9 @@ public class PowerHudControlsElement extends HudElement {
 						slotUI.sprite = temporalBind;
 						slotUI.bind.abilities.clear();
 						slotUI.bind.abilities.putAll(slotUI.abilities);
+						if (rowTemporal == null) {
+							rowTemporal = temporalBind.temporal;
+						}
 					}
 					// the row shows what can be used: a slot with nothing to draw takes no room, while selecting neither
 					if (!slotUI.abilities.isEmpty()) {
@@ -424,11 +430,12 @@ public class PowerHudControlsElement extends HudElement {
 				if (hotbar.switchAbilityKey != null) {
 					ClientKey boundKey = hotbar.switchAbilityKey.getKey();
 					if (boundKey != null) {
-						hotbarUI.switchHint = Component.translatable("ripples_hud.hotbar_switch", 
+						hotbarUI.switchHint = Component.translatable("ripples_hud.hotbar_switch",
 								getKeyName(boundKey, hotbar.switchAbilityKey.getKeyModifier()));
 					}
 				}
-				
+				applyTemporalHint(hotbarUI, rowTemporal, hotbarKey);
+
 				hotbarUI.keybindWidth = font.width(hotbarUI.keybind) + 4;
 
 				this.hotbars.add(hotbarUI);
@@ -571,11 +578,48 @@ public class PowerHudControlsElement extends HudElement {
 				? KeyModifier.NONE : VariationKey.modifier();
 		shown.keybindName = getKeyName(key, shownModifier);
 		shown.keybindAbilityName = Component.translatable("ripples_hud.key_ability", shown.keybindName,
-				Component.translatable(temporal.actionTranslationKey()));
+				temporalActionName(temporal, temporal.action()));
 		Ability base = temporal.baseAbility();
 		shown.sprite = abilitySprites.getAbilityIcon(temporal.spriteId(),
 				base.abilityId.powerClass() == PowerClass.STAND ? standSkin : null);
 		return shown;
+	}
+
+	/**
+	 * R773 FE redo: while a fully charged session runs, the line under its hotbar tells the rest of the rule (TemporalSlotHint):
+	 * the Temporary Cancels left under the variation key, or the time kept for Swift under the plain key.
+	 */
+	private static void applyTemporalHint(HotbarUILine hotbarUI, @Nullable TemporalSuspensionClientState.Slot temporal,
+			ClientKey hotbarKey) {
+		hotbarUI.hintDimmed = false;
+		if (temporal == null) {
+			return;
+		}
+		TemporalSlotHint.Hint hint = TemporalSlotHint.of(temporal.snapshot());
+		if (hint.kind() == TemporalSlotHint.Kind.NONE) {
+			return;
+		}
+		boolean stored = hint.kind() == TemporalSlotHint.Kind.STORED;
+		Component keyName = getKeyName(hotbarKey, stored ? KeyModifier.NONE : VariationKey.modifier());
+		Component action = temporalActionName(temporal,
+				stored ? TemporalSuspension.Action.SWIFT : TemporalSuspension.Action.TEMP_CANCEL);
+		hotbarUI.switchHint = Component.translatable(hint.translationKey(), keyName, action, hint.value());
+		hotbarUI.hintDimmed = hint.dimmed();
+	}
+
+	/** A temporal action's name as its Stand's skin words it (as Ability#abilityName does), else the language's. */
+	static Component temporalActionName(TemporalSuspensionClientState.Slot temporal, TemporalSuspension.Action action) {
+		ResourceLocation id = temporal.icons().idFor(action);
+		String key = id.getNamespace() + ".ability." + id.getPath();
+		if (temporal.baseAbility().abilityId.powerClass() == PowerClass.STAND
+				&& ClientPowerCache.getPower(PowerClass.STAND) instanceof StandPower standPower
+				&& StandSkinsLoader.getInstance() != null) {
+			StandSkin skin = StandSkinsLoader.getInstance().getSkin(standPower);
+			if (skin != null) {
+				return skin.translatable(key);
+			}
+		}
+		return Component.translatable(key);
 	}
 
 	// How the base ability is bound with no modifier: its own slot's input method.
@@ -724,6 +768,7 @@ public class PowerHudControlsElement extends HudElement {
 					if (selectionTint.isPresent() || isClicked) {
 						HOTBAR_SELECTION.render(guiGraphics.pose(), x - 15, y - 15, frameTint);
 					}
+					renderTemporalHoldBorder(guiGraphics, x, y, ability, partialTick, alpha);
 
 					x += SLOT_WIDTH;
 				}
@@ -800,6 +845,9 @@ public class PowerHudControlsElement extends HudElement {
 //							ClientUtil.fillSingleRect(x + hotbarFold.getSlotWithIndex(selected).pos - 4, y - 4, 24, 23, 255, 255, 255, highlightAlpha);
 						}
 					}
+					if (slot.sprite != null) {
+						renderTemporalHoldBorder(guiGraphics, x, y, slot.sprite, partialTick, alpha);
+					}
 					x += SLOT_WIDTH;
 				}
 
@@ -817,7 +865,7 @@ public class PowerHudControlsElement extends HudElement {
 					x = x0;
 				}
 				else if (hotbar.switchHint != null) {
-					guiGraphics.drawString(font, hotbar.switchHint, x, y, textColor);
+					guiGraphics.drawString(font, hotbar.switchHint, x, y, TemporalSlotHint.colour(textColor, hotbar.hintDimmed));
 				}
 				y += font.lineHeight + 4;
 			}
@@ -921,9 +969,8 @@ public class PowerHudControlsElement extends HudElement {
 	}
 	
 	/**
-	 * R773 TS-SUSPEND: while the opener plays, the locked Temporary Cancel fills from the bottom as it does; while a suspension
-	 * holds, a gold border drains clockwise from the top middle as the hold runs out. Timing is the server's snapshot; the
-	 * client only eases it between snapshots.
+	 * R773 TS-SUSPEND: while the opener plays, the locked Temporary Cancel fills from the bottom as it does. Timing is the
+	 * server's snapshot; the client only eases it between snapshots.
 	 */
 	private static void renderTemporalProgress(GuiGraphics guiGraphics, float x, float y, AbilityBindUI abilityUi,
 			float partialTick, int alpha) {
@@ -941,12 +988,22 @@ public class PowerHudControlsElement extends HudElement {
 				guiGraphics.fill(iconX, iconY + 16 - height, iconX + 16, iconY + 16, ARGB32.multiply(TEMPORAL_OPENER_FILL, alpha));
 			}
 		}
-		else if (snapshot.phase() == TemporalSuspension.Phase.SUSPENDED) {
-			float share = TemporalSlotProgress.holdShare(temporal.holdRemaining(partialTick), snapshot.holdWindowTotalTicks());
-			int color = ARGB32.multiply(TEMPORAL_HOLD_BORDER, alpha);
-			for (int[] part : TemporalSlotProgress.drainBorder(share, Mth.floor(x + 1.0F), Mth.floor(y + 1.0F), 20, 2)) {
-				guiGraphics.fill(part[0], part[1], part[2], part[3], color);
-			}
+	}
+
+	/**
+	 * While a suspension holds, a gold border drains clockwise from the top middle as the hold runs out. Drawn after the
+	 * selection frame: the slot of a running session is the selected one, whose frame would hide it.
+	 */
+	public static void renderTemporalHoldBorder(GuiGraphics guiGraphics, float x, float y, AbilityBindUI abilityUi,
+			float partialTick, int alpha) {
+		TemporalSuspensionClientState.Slot temporal = abilityUi.temporal;
+		if (temporal == null || temporal.snapshot().phase() != TemporalSuspension.Phase.SUSPENDED) {
+			return;
+		}
+		float share = TemporalSlotProgress.holdShare(temporal.holdRemaining(partialTick), temporal.snapshot().holdWindowTotalTicks());
+		int color = ARGB32.multiply(TEMPORAL_HOLD_BORDER, alpha);
+		for (int[] part : TemporalSlotProgress.drainBorder(share, Mth.floor(x + 1.0F), Mth.floor(y + 1.0F), 20, 2)) {
+			guiGraphics.fill(part[0], part[1], part[2], part[3], color);
 		}
 	}
 

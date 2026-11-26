@@ -1,8 +1,6 @@
 package rotp.core.client.sound;
 
-import java.util.HashMap;
 import java.util.HashSet;
-import java.util.Map;
 import java.util.Set;
 
 import javax.annotation.Nullable;
@@ -30,7 +28,23 @@ import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 
 @EventBusSubscriber(modid = JojoMod.MOD_ID, value = Dist.CLIENT)
 public final class ClientVoiceLineManager {
-	private static final Map<Integer, SoundInstance> CURRENT_VOICE_LINES = new HashMap<>();
+	private static final VoiceLineSlots<SoundInstance> SLOTS = new VoiceLineSlots<>();
+	private static final VoiceLineSlots.Sounds<SoundInstance> SOUNDS = new VoiceLineSlots.Sounds<>() {
+		@Override
+		public boolean isActive(SoundInstance sound) {
+			return Minecraft.getInstance().getSoundManager().isActive(sound);
+		}
+
+		@Override
+		public void stop(SoundInstance sound) {
+			Minecraft.getInstance().getSoundManager().stop(sound);
+		}
+
+		@Override
+		public void play(SoundInstance sound) {
+			ClientsideSoundsHelper.playNonVanillaClassSound(sound);
+		}
+	};
 	private static final Set<Integer> LAST_VOICE_LINE_TRIGGERED = new HashSet<>();
 
 	private ClientVoiceLineManager() {}
@@ -42,13 +56,13 @@ public final class ClientVoiceLineManager {
 			voiceLineNotTriggered(entity);
 			return false;
 		}
-		if (!interrupt && isVoiceLinePlaying(entity)) {
+		if (!SLOTS.mayStart(entity.getId(), interrupt, SOUNDS)) {
 			voiceLineNotTriggered(entity);
 			return false;
 		}
 
 		SoundInstance sound = new EntityLingeringSoundInstance(soundEvent, source, volume, pitch, entity, entity.level());
-		return play(entity, sound);
+		return play(entity, sound, interrupt);
 	}
 
 	/** A line from the server: a voice pack's line for its trigger and speaker if one is loaded, else the 1.16 sound. */
@@ -59,7 +73,7 @@ public final class ClientVoiceLineManager {
 					line.source(), line.volume(), line.pitch(), line.interrupt());
 		}
 		if (line.source() == null || !ClientModSettings.getSettingsReadOnly().characterVoiceLines
-				|| !line.interrupt() && isVoiceLinePlaying(entity)) {
+				|| !SLOTS.mayStart(entity.getId(), line.interrupt(), SOUNDS)) {
 			voiceLineNotTriggered(entity);
 			return false;
 		}
@@ -67,13 +81,13 @@ public final class ClientVoiceLineManager {
 		ResourceLocation stopId = stopsWith.unwrapKey().map(ResourceKey::location).orElseGet(() -> stopsWith.value().getLocation());
 		Component subtitle = packLine.subtitle().<Component>map(Component::translatable).orElse(null);
 		return play(entity, new VoicePackLineSoundInstance(packLine.sound(), subtitle, stopId,
-				line.source(), line.volume(), line.pitch(), entity));
+				line.source(), line.volume(), line.pitch(), entity), line.interrupt());
 	}
 
-	private static boolean play(Entity entity, SoundInstance sound) {
-		CURRENT_VOICE_LINES.put(entity.getId(), sound);
+	// an interrupting line stops the speaker's line before it; others reach here only when that one is over
+	private static boolean play(Entity entity, SoundInstance sound, boolean interrupt) {
 		LAST_VOICE_LINE_TRIGGERED.add(entity.getId());
-		ClientsideSoundsHelper.playNonVanillaClassSound(sound);
+		SLOTS.start(entity.getId(), sound, interrupt, SOUNDS);
 		return true;
 	}
 
@@ -87,21 +101,9 @@ public final class ClientVoiceLineManager {
 		return entity != null && LAST_VOICE_LINE_TRIGGERED.contains(entity.getId());
 	}
 
-	private static boolean isVoiceLinePlaying(Entity entity) {
-		SoundInstance currentVoiceLine = CURRENT_VOICE_LINES.get(entity.getId());
-		if (currentVoiceLine == null) {
-			return false;
-		}
-		boolean active = Minecraft.getInstance().getSoundManager().isActive(currentVoiceLine);
-		if (!active) {
-			CURRENT_VOICE_LINES.remove(entity.getId());
-		}
-		return active;
-	}
-
 	// a voice line holds its entity and level until the same entity id speaks again
 	@SubscribeEvent
 	public static void onLoggingOut(ClientPlayerNetworkEvent.LoggingOut event) {
-		CURRENT_VOICE_LINES.clear();
+		SLOTS.clear();
 	}
 }
