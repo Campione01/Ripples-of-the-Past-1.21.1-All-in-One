@@ -1,0 +1,50 @@
+{
+  "total": 36,
+  "kinds": [
+    {
+      "id": "robber",
+      "tag": "jojo_ripples:sinners/robber",
+      "count": 12,
+      "wildcard": false,
+      "name": "jojo_ripples.sinner.robber.name",
+      "crime": "jojo_ripples.sinner.robber.crime",
+      "where": "jojo_ripples.sinner.robber.where"
+    },
+    {
+      "id": "murderer",
+      "tag": "jojo_ripples:sinners/murderer",
+      "count": 10,
+      "wildcard": false,
+      "name": "jojo_ripples.sinner.murderer.name",
+      "crime": "jojo_ripples.sinner.murderer.crime",
+      "where": "jojo_ripples.sinner.murderer.where"
+    },
+    {
+      "id": "poisoner",
+      "tag": "jojo_ripples:sinners/poisoner",
+      "count": 8,
+      "wildcard": false,
+      "name": "jojo_ripples.sinner.poisoner.name",
+      "crime": "jojo_ripples.sinner.poisoner.crime",
+      "where": "jojo_ripples.sinner.poisoner.where"
+    },
+    {
+      "id": "cult_leader",
+      "tag": "jojo_ripples:sinners/cult_leader",
+      "count": 6,
+      "wildcard": false,
+      "name": "jojo_ripples.sinner.cult_leader.name",
+      "crime": "jojo_ripples.sinner.cult_leader.crime",
+      "where": "jojo_ripples.sinner.cult_leader.where"
+    },
+    {
+      "id": "wildcard",
+      "tag": "jojo_ripples:sinners/wildcard",
+      "count": 0,
+      "wildcard": true,
+      "name": "jojo_ripples.sinner.wildcard.name",
+      "crime": "jojo_ripples.sinner.wildcard.crime",
+      "where": "jojo_ripples.sinner.wildcard.where"
+    }
+  ]
+}

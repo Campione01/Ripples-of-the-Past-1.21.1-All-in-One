@@ -1,6 +1,7 @@
 package rotp.core;
 
 import rotp.core.config.editor.ConfigEditorPackets;
+import rotp.core.api.sinner.SinnerQuotasPayload;
 import rotp.core.core.JojoMod;
 import rotp.core.customobjects.explosion.CustomExplosionPacket;
 import rotp.core.entityattachment.custom_effect.TrEntityCustomEffectsPacket;
@@ -146,6 +147,7 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 import net.neoforged.neoforge.network.handling.IPayloadHandler;
+import net.neoforged.neoforge.network.registration.HandlerThread;
 import net.neoforged.neoforge.network.registration.PayloadRegistrar;
 
 public class PacketsRegister {
@@ -169,6 +171,8 @@ public class PacketsRegister {
 	public static void register(RegisterPayloadHandlersEvent event) {
 		PayloadRegistrar registrar = event.registrar(NETWORK_PROTOCOL_VERSION);
 		ConfigEditorPackets.register(registrar);
+		registrar.executesOn(HandlerThread.NETWORK).playToClient(
+				SinnerQuotasPayload.TYPE, SinnerQuotasPayload.STREAM_CODEC, SinnerQuotasPayload::handle);
 		registerPacket(registrar, PayloadRegistrar::playToServer, new ClAbilityInputPacket.Handler(JojoMod.resLoc("clkey")));
 		registerPacket(registrar, PayloadRegistrar::playToServer, new ClNoParamsPacket.Handler(JojoMod.resLoc("clsignal")));
 		registerPacket(registrar, PayloadRegistrar::playToServer, new ClGELifeformButtonPacket.Handler(JojoMod.resLoc("cl_ge_lifeform")));

@@ -24,6 +24,7 @@ import rotp.core.api.stand.StandPowerTransitions.MutationQuery;
 import rotp.core.api.stand.StandUniquenessApi.FixedStandMobPolicy;
 import rotp.core.api.stand.StandUniquenessApi.MobRuleScope;
 import rotp.core.api.stand.StandUniquenessApi.MobStandSource;
+import rotp.core.api.sinner.SinnerQuotas;
 import rotp.core.core.JojoMod;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.ModEntityTypes;
@@ -492,6 +493,7 @@ public final class StandUniqueness {
 		@SubscribeEvent
 		public static void onAddReloadListeners(AddReloadListenerEvent event) {
 			event.addListener(new StandFamilies.Loader());
+			event.addListener(new SinnerQuotas.Loader());
 		}
 
 		@SubscribeEvent
