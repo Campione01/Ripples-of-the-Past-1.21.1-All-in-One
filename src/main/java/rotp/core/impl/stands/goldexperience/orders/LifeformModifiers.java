@@ -8,9 +8,6 @@ import rotp.core.api.creature.OrderBehaviour;
 import rotp.core.api.creature.OrderContext;
 import rotp.core.api.creature.OrderEndReason;
 import rotp.core.api.creature.OrderParam;
-import rotp.core.impl.stands.goldexperience.GECreatedLifeformEffect;
-import rotp.core.init.power.ModStandAbilities;
-import rotp.core.powersystem.standpower.effect.UserStandEffects;
 
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.effect.MobEffectInstance;
@@ -35,17 +32,9 @@ public final class LifeformModifiers {
      * 定時還原 (the banana that turns back into Polpo's gun): when its time is up the lifeform turns back into its source,
      * and its place among its creator's lifeforms is freed. Cancelled, it does nothing.
      */
-    public static final class TimedReturn implements OrderBehaviour {
-        @Override
-        public void start(OrderContext order, boolean resumed) {}
-
-        @Override
-        public void stop(OrderContext order, OrderEndReason reason) {
-            if (reason == OrderEndReason.EXPIRED) {
-                UserStandEffects.getEffectsTargetedBy(order.creature(), ModStandAbilities.EFFECT_GE_CREATED_LIFEFORM.get())
-                        .filter(record -> !record.isStopped())
-                        .forEach(GECreatedLifeformEffect::remove);
-            }
+    public static final class TimedReturn extends ReturnOrder {
+        public TimedReturn() {
+            super(Trigger.TIMER);
         }
     }
 

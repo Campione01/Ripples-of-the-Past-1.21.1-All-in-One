@@ -23,6 +23,17 @@ public interface OrderBehaviour {
 		return null;
 	}
 
+	/** Whether elapsed level time advances this order while its creature is unloaded. */
+	default boolean ticksWhileUnloaded() {
+		return false;
+	}
+
+	/** Called from the creature's tick when the timer runs out. Return null to wait another tick. */
+	@Nullable
+	default OrderEndReason expire(OrderContext order) {
+		return OrderEndReason.EXPIRED;
+	}
+
 	/** The order ends; the core releases its slots after this. */
 	default void stop(OrderContext order, OrderEndReason reason) {}
 

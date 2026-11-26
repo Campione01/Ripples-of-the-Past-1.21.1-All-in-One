@@ -13,6 +13,7 @@ import rotp.core.api.temporal.TemporalSuspension;
 import rotp.core.subsystems.timestop.TimeStopVehicles;
 import rotp.core.core.JojoMod;
 import rotp.core.impl.stands.goldexperience.GoldExperienceLifeformState;
+import rotp.core.impl.stands.goldexperience.returneffect.LifeformReturnConfig;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.mechanics.resolve.ResolveCounter;
 import rotp.core.network.NetworkPayloadValidation;
@@ -151,6 +152,8 @@ public class JojoModConfig {
 		public final ConfigValue<List<? extends Integer>> techniqueSkillRequirements;
 		public final ConfigValue<Boolean> spawnCocoJumboTurtle;
 		public final ConfigValue<List<? extends String>> goldExperienceLifeformExceptions;
+		@Nullable
+		public final LifeformReturnConfig lifeformReturn;
 		public final ConfigValue<List<? extends Double>> maxBloodMultiplier;
 		public final ConfigValue<List<? extends Double>> bloodDrainMultiplier;
 		public final ConfigValue<List<? extends Double>> bloodTickDown;
@@ -536,6 +539,7 @@ public class JojoModConfig {
 					builder.comment("Whether or not a turtle mob that can get Mr. President Stand spawns naturally.")
 					.translation("jojo.config.spawnCocoJumboTurtle")
 					.define("spawnCocoJumboTurtle", true), true);
+			lifeformReturn = new LifeformReturnConfig(builder);
 			goldExperienceLifeformExceptions = ConfigValue.fromSpec(
 					builder.comment("Gold Experience roster exceptions by entity type ID.",
 							"+namespace:entity waives the ordinary spawn requirement; -namespace:entity excludes it.",
@@ -592,6 +596,7 @@ public class JojoModConfig {
 			techniqueSkillRequirements = ConfigValue.synced(defaultTechniqueSkillRequirements());
 			spawnCocoJumboTurtle = ConfigValue.synced(true);
 			goldExperienceLifeformExceptions = ConfigValue.synced(List.<String>of());
+			lifeformReturn = null;
 			maxBloodMultiplier = ConfigValue.synced(defaultMaxBloodMultiplier());
 			bloodDrainMultiplier = ConfigValue.synced(defaultBloodDrainMultiplier());
 			bloodTickDown = ConfigValue.synced(defaultBloodTickDown());

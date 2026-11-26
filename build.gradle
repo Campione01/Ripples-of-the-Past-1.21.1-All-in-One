@@ -755,7 +755,22 @@ tasks.withType(JavaExec).configureEach {
     }
 }
 
+tasks.register('ironSpellReturnContractTest', JavaExec) {
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.impl.stands.goldexperience.returneffect.SpellReturnContractTest'
+    def spellJar = providers.gradleProperty('rotpIronSpellsJar')
+    def libraryJar = providers.gradleProperty('rotpIronLibJar')
+    if (spellJar.isPresent()) {
+        args spellJar.get()
+        if (libraryJar.isPresent()) {
+            args libraryJar.get()
+        }
+    }
+}
+
 tasks.named('check').configure {
+    dependsOn tasks.named('ironSpellReturnContractTest')
     dependsOn tasks.named('standAfterimageRuleSmokeTest')
     dependsOn tasks.named('suspiciousArrowParticleSmokeTest')
     dependsOn tasks.named('rebuffFadePoseSmokeTest')
