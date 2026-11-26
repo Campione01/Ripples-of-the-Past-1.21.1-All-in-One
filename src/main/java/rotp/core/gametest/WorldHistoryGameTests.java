@@ -4,6 +4,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
+import javax.annotation.Nullable;
+
 import rotp.core.api.history.HistoryCloseReason;
 import rotp.core.api.history.HistoryRefusal;
 import rotp.core.api.history.HistorySession;
@@ -16,6 +18,7 @@ import rotp.core.api.history.WholeWorldSession;
 import rotp.core.api.history.WorldHistory;
 import rotp.core.api.history.event.HistorySessionClosedEvent;
 import rotp.core.api.rollback.AtomicRollbackJournal;
+import rotp.core.api.time.TimeImmunities;
 import rotp.core.core.JojoMod;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.subsystems.history.HistoryRuntime;
@@ -59,6 +62,9 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 @PrefixGameTestTemplate(false)
 public final class WorldHistoryGameTests {
 	private static final String BATCH = "jojo_ripples_world_history_";
+	private record AbsentExemption(ServerLevel level, UUID uuid, WholeWorldSession session) {}
+	@Nullable private static AbsentExemption absentExemption;
+	private static boolean absentRuleRegistered;
 
 	private WorldHistoryGameTests() {}
 
@@ -440,11 +446,16 @@ public final class WorldHistoryGameTests {
 		level.setBlockAndUpdate(ordinary, Blocks.STONE.defaultBlockState());
 		((ChestBlockEntity) level.getBlockEntity(replaced)).setItem(0, new ItemStack(Items.DIAMOND, 5));
 		BarrelBlockEntity keptContents = (BarrelBlockEntity) level.getBlockEntity(contents);
+		Pig removed = helper.spawnWithNoFreeWill(EntityType.PIG, new BlockPos(2, 2, 3));
+		removed.setNoGravity(true);
+		UUID removedId = removed.getUUID();
 		WholeWorldSession session = scene.open("block_immunity");
 		scene.exemptBlocksAtMark(session, replaced, contents);
+		exemptAbsentAtMark(scene, session, removedId);
 		RewindRequest request = RewindRequest.EVERYTHING.respectingTimeImmunities();
 
 		helper.runAfterDelay(1, () -> {
+			removed.discard();
 			((ChestBlockEntity) level.getBlockEntity(replaced)).clearContent();
 			level.setBlockAndUpdate(replaced, Blocks.BARREL.defaultBlockState());
 			BarrelBlockEntity replacement = (BarrelBlockEntity) level.getBlockEntity(replaced);
@@ -474,6 +485,7 @@ public final class WorldHistoryGameTests {
 			});
 			helper.runAfterDelay(2, () -> {
 				scene.rewound();
+				helper.assertTrue(level.getEntity(removedId) == null, "the rewind recreated an exempt absent entity");
 				helper.assertTrue(level.getBlockState(ordinary).is(Blocks.STONE), "the ordinary block returned to the mark");
 				assertExemptContainers(helper, level, replaced, contents, replacement, keptContents);
 				scene.rewind(session, RewindRequest.EVERYTHING);
@@ -485,9 +497,24 @@ public final class WorldHistoryGameTests {
 						"the next rewind could restore the skipped block and data");
 				helper.assertTrue(level.getBlockEntity(contents) instanceof BarrelBlockEntity barrel && barrel.isEmpty(),
 						"a request that did not opt in restored the marked inventory");
+				helper.assertTrue(level.getEntity(removedId) instanceof Pig,
+						"a request that did not opt in restored the marked entity");
 				helper.succeed();
 			});
 		});
+	}
+
+	private static void exemptAbsentAtMark(WorldHistoryScene scene, WholeWorldSession session, UUID uuid) {
+		if (!absentRuleRegistered) {
+			TimeImmunities.registerRewindEntities(JojoMod.resLoc("gametest_world_history_absent"), (level, id, point) -> {
+				AbsentExemption active = absentExemption;
+				return active != null && active.level() == level && active.uuid().equals(id)
+						&& point == active.session().markGameTime();
+			});
+			absentRuleRegistered = true;
+		}
+		absentExemption = new AbsentExemption(scene.level, uuid, session);
+		scene.afterTest(() -> absentExemption = null);
 	}
 
 	private static void assertExemptContainers(GameTestHelper helper, ServerLevel level, BlockPos replaced,
