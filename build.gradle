@@ -718,6 +718,14 @@ tasks.register('screenSplashSmokeTest', JavaExec) {
     workingDir projectDir
 }
 
+tasks.register('standOxygenTankHudSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Verifies when and where the Stand oxygen reserve row shows, its vanilla bubble count, its recolouring and its registry.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.client.ui.hud_misc.StandOxygenTankHudSmokeTest'
+}
+
 tasks.register('sewingScreenFitSmokeTest', JavaExec) {
     group = 'verification'
     description = 'Verifies sewing viewport bounds, inverse mouse coordinates, preview anchors and unscaled parity.'
@@ -847,6 +855,7 @@ tasks.named('check').configure {
     dependsOn tasks.named('configScreenLogicSmokeTest')
     dependsOn tasks.named('runBackendConfigGameTestServer')
     dependsOn tasks.named('screenSplashSmokeTest')
+    dependsOn tasks.named('standOxygenTankHudSmokeTest')
     dependsOn tasks.named('sewingScreenFitSmokeTest')
     dependsOn tasks.named('clothesModelLoaderSmokeTest')
     dependsOn tasks.named('firstPersonExtraArmContractSmokeTest')

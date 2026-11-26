@@ -64,6 +64,7 @@ import rotp.core.network.s2c.TrAfkMenacingParticlePacket;
 import rotp.core.network.s2c.TrDirectEntityDataPacket;
 import rotp.core.network.s2c.TrDirectEntityPosPacket;
 import rotp.core.network.s2c.TrDyingBodyTimerPacket;
+import rotp.core.network.s2c.StandOxygenTankPacket;
 import rotp.core.network.s2c.TrGELifeformStatePacket;
 import rotp.core.network.s2c.TrGELifeformRosterPacket;
 import rotp.core.network.s2c.TrBirthPresetPacket;
@@ -285,6 +286,7 @@ public class PacketsRegister {
 		registerPacket(registrar, PayloadRegistrar::playToClient, new TrGESplitConsciousnessPacket.Handler(JojoMod.resLoc("ge_split_consciousness")));
 		registerPacket(registrar, PayloadRegistrar::playToClient, new TrGEStuckObjectsPacket.Handler(JojoMod.resLoc("gestuck")));
 		registerPacket(registrar, PayloadRegistrar::playToClient, new TrDyingBodyTimerPacket.Handler(JojoMod.resLoc("dyingbodytimer")));
+		registerPacket(registrar, PayloadRegistrar::playToClient, new StandOxygenTankPacket.Handler(JojoMod.resLoc("stand_oxygen_tank")));
 		registerPacket(registrar, PayloadRegistrar::playToClient, new TrStandSkinPacket.Handler(JojoMod.resLoc("standskin")));
 		registerPacket(registrar, PayloadRegistrar::playToClient, new StandSkinSoundPacket.Handler(JojoMod.resLoc("standsound")));
 		registerPacket(registrar, PayloadRegistrar::playToClient, new StandEntitySoundPacket.Handler(JojoMod.resLoc("standsound2")));

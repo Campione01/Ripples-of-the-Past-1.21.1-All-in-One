@@ -1,6 +1,7 @@
 package rotp.core.init.power;
 
 import rotp.core.api.stand.StandArrowPoolOverrides;
+import rotp.core.api.stand.StandOxygenTanks;
 import rotp.core.core.JojoMod;
 import rotp.core.core.JojoRegistries;
 import rotp.core.init.SimpleTagKey;
@@ -58,6 +59,8 @@ public class ModStands {
 		//PLAYER_CAN_GET_FROM_ARROW.add(THE_WORLD); // 5c user decision: NO — legacy villain stand, special path acquisition, not arrow-pool
 		// 5c holds even when a data pack lists The World in the Arrow tag
 		StandArrowPoolOverrides.exclude(CORE_ARROW_EXCLUSIONS, THE_WORLD.getId());
+		// the owner, R773: The World holds air for its user while it is out
+		StandOxygenTanks.register(THE_WORLD.getId(), StandOxygenTanks.THE_WORLD_GOLD);
 		PLAYER_CAN_GET_FROM_ARROW.add(GOLD_EXPERIENCE);
 		// R773 owner: the add-ons' player versions, obtained as they were (the arrow, Boy II Man at weight 1, Mr. President at
 		// the default 2); a kid or a turtle gets its Stand only while no player holds it (StandUniqueness rule 1)

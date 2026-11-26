@@ -2517,6 +2517,8 @@
   "jojo.config.vampiresAggroMobs.tooltip": "Whether or not hostile mobs are agressive towards vampire players.",
   "jojo.config.standBodyThroughWalls": "Stand bodies through blocks",
   "jojo.config.standBodyThroughWalls.tooltip": "standard: as in 1.16, a Stand passes through blocks only while it follows its user and performs no action; it collides while it performs an action, is manually controlled or is left at a fixed position. phasing: a manually controlled Stand also passes through blocks while it performs no action.",
+  "jojo.config.standOxygenTankTicks": "Stand oxygen reserve (ticks)",
+  "jojo.config.standOxygenTankTicks.tooltip": "While a Stand with an oxygen reserve (The World) is out, its user breathes from the reserve under water before his own air, and it tops up his own air when that is not full. It refills while he is out of the water with full air. 0 turns it off. Defaults to 300 (15 seconds).",
   "jojo.config.vampirismCuringDuration": "Vampirism curing duration",
   "jojo.config.vampirismCuringDuration.tooltip": "Duration of the vampirism curing process in ticks.",
   "jojo.config.history.wholeWorldEnabled": "Whole-world rewind",

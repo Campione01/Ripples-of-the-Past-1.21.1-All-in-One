@@ -493,6 +493,8 @@
   "jojo.config.standArrowMode.tooltip": "マルチプレイでランダムに選ばれるスタンドを制限するルールです。NONE：使えるスタンドすべて。LEAST_TAKEN：所持者が少ないものだけ。NOT_TAKEN：誰も持っていないものだけ。",
   "jojo.config.standBodyThroughWalls": "スタンド本体のブロック透過",
   "jojo.config.standBodyThroughWalls.tooltip": "standard：1.16と同じく、本体の後ろについて何もしていない間だけブロックをすり抜けます。行動中、手動操作中、定位置に残されている間はぶつかります。phasing：手動操作中も行動していなければすり抜けます。",
+  "jojo.config.standOxygenTankTicks": "スタンドの酸素の蓄え（tick）",
+  "jojo.config.standOxygenTankTicks.tooltip": "酸素の蓄えを持つスタンド（世界（ザ・ワールド）など）を出している間、本体は水中で自分の空気より先にこの蓄えを使い、自分の空気が減っていればこの蓄えから補います。水から出て空気が満タンのときに回復します。0で無効。既定は300（15秒）。",
   "jojo.config.standXpCostIncrease": "スタンド経験値コストの増加",
   "jojo.config.standXpCostIncrease.tooltip": "スタンドを得るたびに次のコストが増える量です。",
   "jojo.config.standXpCostInitial": "スタンド経験値コストの初期値",

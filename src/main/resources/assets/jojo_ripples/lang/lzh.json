@@ -493,6 +493,8 @@
   "jojo.config.standArrowMode.tooltip": "多人伺服隨機替身之限。NONE：諸替身皆可。LEAST_TAKEN：唯持者寡者。NOT_TAKEN：唯無人持者。",
   "jojo.config.standBodyThroughWalls": "替身穿塊",
   "jojo.config.standBodyThroughWalls.tooltip": "standard：同1.16，替身唯隨主無為時穿塊，有為、手控、定處皆為塊所阻。phasing：手控無為時亦可穿塊。",
+  "jojo.config.standOxygenTankTicks": "替身息藏（刻）",
+  "jojo.config.standOxygenTankTicks.tooltip": "有息藏之替身（若『世界』）既出，主沒水則先用此藏，藏盡乃用己息；己息不足，亦取藏以補之。出水而息滿，藏乃復盈。設零則廢。常數三百（十五秒）。",
   "jojo.config.standXpCostIncrease": "替身驗增",
   "jojo.config.standXpCostIncrease.tooltip": "每得一替身，後所費增幾何。",
   "jojo.config.standXpCostInitial": "替身驗初費",
