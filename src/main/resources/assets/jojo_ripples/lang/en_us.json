@@ -2682,6 +2682,7 @@
   "jojo_ripples.order.refused.not_in_profile": "Your Stand cannot give that order.",
   "jojo_ripples.order.refused.birth_only": "That order is given at birth only.",
   "jojo_ripples.order.refused.not_for_kind": "That creature cannot carry out that order.",
+  "jojo_ripples.order.refused.stand_use_denied": "That creature's Stand use is disabled.",
   "jojo_ripples.order.refused.bad_param": "That order needs a fitting target or place.",
   "jojo_ripples.order.refused.no_target": "The target is gone.",
   "jojo_ripples.order.refused.friendly_target": "It will not attack its owner or a friend.",

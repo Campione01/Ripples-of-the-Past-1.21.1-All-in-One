@@ -7,6 +7,7 @@ import java.util.function.Function;
 import javax.annotation.Nullable;
 
 import rotp.core.subsystems.mobcontrol.MobStandAIState;
+import rotp.core.subsystems.mobcontrol.StandCombatEngine;
 
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.LivingEntity;
@@ -74,6 +75,7 @@ public final class MobStandAI {
 
 	public static void setCombat(Mob mob, ResourceLocation owner, Combat combat) {
 		Objects.requireNonNull(owner, "owner");
+		boolean before = standOnly(mob);
 		Map<ResourceLocation, Combat> combats = MobStandAIState.get(mob).combats();
 		if (combat == Combat.PASS) {
 			combats.remove(owner);
@@ -81,6 +83,7 @@ public final class MobStandAI {
 		else {
 			combats.put(owner, combat);
 		}
+		resetChangedCombat(mob, before);
 	}
 
 	/** Whether a setter keeps the mob itself out of its Stands' fight (StandCombatControl never moves or turns it). */
@@ -108,7 +111,7 @@ public final class MobStandAI {
 		if (state != null) {
 			for (Function<Mob, LivingEntity> supplier : state.targets().values()) {
 				LivingEntity target = supplier.apply(mob);
-				if (target != null && target.isAlive()) {
+				if (target != null && target != mob && !target.isRemoved() && target.isAlive() && target.level() == mob.level()) {
 					return target;
 				}
 			}
@@ -120,7 +123,15 @@ public final class MobStandAI {
 	public static void clear(Mob mob, ResourceLocation owner) {
 		MobStandAIState state = MobStandAIState.existing(mob);
 		if (state != null) {
+			boolean before = standOnly(mob);
 			state.clear(owner);
+			resetChangedCombat(mob, before);
+		}
+	}
+
+	private static void resetChangedCombat(Mob mob, boolean before) {
+		if (before != standOnly(mob)) {
+			StandCombatEngine.resetForModeChange(mob);
 		}
 	}
 

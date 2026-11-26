@@ -367,39 +367,45 @@ public class EventHandler {
 	public static void redirectDamageFromGoldExperienceLifeforms(LivingIncomingDamageEvent event) {
 		LivingEntity target = event.getEntity();
 		DamageSource dmgSource = event.getSource();
-		Entity attacker = dmgSource.getEntity();
-		if (target.level().isClientSide() || attacker == null || target.is(attacker) || !target.isAlive()
-				|| event.getAmount() <= 0) {
+		if (target.level().isClientSide() || !target.isAlive() || event.getAmount() <= 0) {
 			return;
 		}
-		if (attacker instanceof LivingEntity attackerLiving) {
-			long gameTime = target.level().getGameTime();
-			// past its counting time a lifeform is free of its creator's power (the owner's permanence): no reflection
-			UserStandEffects.getEffectsTargetedBy(target, ModStandAbilities.EFFECT_GE_CREATED_LIFEFORM.get())
-					.filter(lifeform -> lifeform instanceof GECreatedLifeformEffect counted && !counted.isStopped()
-							&& counted.countsTowardLimit(gameTime))
-					.findAny()
-					.ifPresent(lifeform -> {
-						StandPower creator = ((GECreatedLifeformEffect) lifeform).getUserPower();
-						boolean friendly = target instanceof Mob creature
-								&& CreatureBonds.relation(creature, attackerLiving).isFriendly();
-						// his other creatures never hurt it (friendly fire); Requiem spares him and his friends (「黃鎮除外」)
-						if (friendly && (CreatureBonds.isFriendlyFire(attackerLiving, target)
-								|| LifeformReflection.sparesCreatorAndFriends(creator))) {
-							event.setCanceled(true);
-							return;
-						}
-						if (!UserStandEffects.isTargetedBy(attackerLiving, ModStandAbilities.EFFECT_GE_CREATED_LIFEFORM.get())) {
-							boolean dealtDamage = LifeformReflection.reflect(creator, target, attackerLiving, dmgSource,
-									event.getAmount());
-							event.setCanceled(true);
-							// his own or a friend's hit turned back earns him nothing (no farming)
-							if (dealtDamage && !friendly && creator != null) {
-								ResolveCounter.addResolve(creator, target, event.getAmount());
-							}
-						}
-					});
+		LivingEntity origin = CreatureBonds.attackOrigin(dmgSource);
+		if (origin == null || target == origin) {
+			return;
 		}
+		long now = target.level().getGameTime();
+		GECreatedLifeformEffect lifeform = countingLifeform(target, now);
+		if (lifeform == null) {
+			return;
+		}
+		if (CreatureBonds.isFriendlyFire(origin, target)) {
+			event.setCanceled(true);
+			return;
+		}
+		StandPower creator = lifeform.getUserPower();
+		boolean friendly = target instanceof Mob creature && CreatureBonds.relation(creature, origin).isFriendly();
+		if (friendly && LifeformReflection.sparesCreatorAndFriends(creator)) {
+			event.setCanceled(true);
+			return;
+		}
+		// Counting attackers keep the legacy exemption.
+		if (countingLifeform(origin, now) == null) {
+			LivingEntity recipient = dmgSource.getEntity() instanceof LivingEntity attacker ? attacker : origin;
+			boolean dealtDamage = LifeformReflection.reflect(creator, target, recipient, dmgSource, event.getAmount());
+			event.setCanceled(true);
+			if (dealtDamage && !friendly && creator != null) {
+				ResolveCounter.addResolve(creator, target, event.getAmount());
+			}
+		}
+	}
+
+	@javax.annotation.Nullable
+	private static GECreatedLifeformEffect countingLifeform(LivingEntity target, long now) {
+		return UserStandEffects.getEffectsTargetedBy(target, ModStandAbilities.EFFECT_GE_CREATED_LIFEFORM.get())
+				.filter(lifeform -> lifeform instanceof GECreatedLifeformEffect record && !record.isStopped()
+						&& record.countsTowardLimit(now))
+				.map(GECreatedLifeformEffect.class::cast).findAny().orElse(null);
 	}
 
 	// 1.16 ShearsItemMixin: shearing a GE lifeform fails and hurts the shearer for 1

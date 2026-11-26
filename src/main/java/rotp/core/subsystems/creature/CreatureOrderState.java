@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Predicate;
 
 import javax.annotation.Nullable;
 
@@ -162,18 +163,44 @@ public final class CreatureOrderState implements INBTSerializable<CompoundTag> {
 	}
 
 	/** Ends every order (and every order put aside) that the filter takes. */
-	public void stopAll(OrderEndReason reason, java.util.function.Predicate<ActiveOrder> filter) {
+	public void stopAll(OrderEndReason reason, Predicate<ActiveOrder> filter) {
+		endMatching(reason, filter);
+	}
+
+	int endMatching(OrderEndReason reason, Predicate<ActiveOrder> filter) {
+		int ended = 0;
 		for (ActiveOrder order : List.copyOf(orders)) {
-			if (!orders.contains(order) || !filter.test(order)) {
+			if (!orders.contains(order)) {
 				continue;
 			}
-			ActiveOrder under = order.under;
-			if (under != null && filter.test(under)) {
-				order.under = null;
-				dropAside(under, reason);
+			ended += stopMatchingParked(order, reason, filter);
+			if (orders.contains(order) && filter.test(order)) {
+				stop(order, reason);
+				ended++;
 			}
-			stop(order, reason);
 		}
+		return ended;
+	}
+
+	private int stopMatchingParked(ActiveOrder active, OrderEndReason reason, Predicate<ActiveOrder> filter) {
+		List<ActiveOrder> matched = new ArrayList<>();
+		ActiveOrder above = active;
+		while (above.under != null) {
+			ActiveOrder aside = above.under;
+			if (filter.test(aside)) {
+				above.under = aside.under;
+				aside.under = null;
+				matched.add(aside);
+			}
+			else {
+				above = aside;
+			}
+		}
+		for (ActiveOrder aside : matched) {
+			aside.mob = mob;
+			finish(aside, reason);
+		}
+		return matched.size();
 	}
 
 	private void dropAside(ActiveOrder aside, OrderEndReason reason) {

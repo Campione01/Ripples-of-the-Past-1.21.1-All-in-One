@@ -235,14 +235,8 @@ public final class OrderEngine {
 		if (state == null) {
 			return 0;
 		}
-		int ended = 0;
-		for (ActiveOrder order : state.orders()) {
-			if ((orderId == null || order.type.id().equals(orderId)) && (issuer == null || order.issuer.equals(issuer))) {
-				state.stop(order, reason);
-				ended++;
-			}
-		}
-		return ended;
+		return state.endMatching(reason, order -> (orderId == null || order.type.id().equals(orderId))
+				&& (issuer == null || order.issuer.equals(issuer)));
 	}
 
 	/** Clear: every order of the creature and every one put aside, but its birth modifiers. */

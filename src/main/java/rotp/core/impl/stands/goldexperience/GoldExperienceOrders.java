@@ -136,7 +136,8 @@ public final class GoldExperienceOrders {
      */
     public static int maxTicks(ResourceLocation orderId, @Nullable StandPower power) {
         Special seconds = secondsOf(orderId);
-        return seconds != null ? Math.round(seconds.ticks(power) * LifeformTier.of(power).orderTimeFactor()) : 0;
+        int ticks = seconds != null ? seconds.ticks(power) : 0;
+        return ticks > 0 ? Math.max(1, Math.round(ticks * LifeformTier.of(power).orderTimeFactor())) : 0;
     }
 
     @Nullable

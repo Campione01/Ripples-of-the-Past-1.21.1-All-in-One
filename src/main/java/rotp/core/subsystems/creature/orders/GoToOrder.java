@@ -14,7 +14,7 @@ public final class GoToOrder implements OrderBehaviour {
 	@Override
 	public void start(OrderContext order, boolean resumed) {
 		Vec3 point = order.param().position();
-		if (point != null) {
+		if (point != null && sameLevel(order)) {
 			order.request(MoveDirective.to(point, 1.0D, 1.0D));
 		}
 	}
@@ -25,10 +25,17 @@ public final class GoToOrder implements OrderBehaviour {
 		if (point == null) {
 			return OrderEndReason.CANCELLED;
 		}
+		if (!sameLevel(order)) {
+			return OrderEndReason.UNREACHABLE;
+		}
 		if (order.creature().distanceToSqr(point) <= OrderPlaces.ARRIVE_RADIUS * OrderPlaces.ARRIVE_RADIUS) {
 			return OrderEndReason.COMPLETED;
 		}
 		ControlHandle move = order.handle(ControlSlot.MOVE);
 		return move != null && move.failedPaths() >= OrderPlaces.UNREACHABLE_AFTER ? OrderEndReason.UNREACHABLE : null;
+	}
+
+	private static boolean sameLevel(OrderContext order) {
+		return order.creature().level().dimension().equals(order.param().dimension());
 	}
 }

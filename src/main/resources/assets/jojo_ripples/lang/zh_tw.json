@@ -2595,6 +2595,7 @@
   "jojo_ripples.order.refused.not_in_profile": "你的替身無法下達這個指令。",
   "jojo_ripples.order.refused.birth_only": "這個指令只能在創生時下達。",
   "jojo_ripples.order.refused.not_for_kind": "這個生物無法執行這個指令。",
+  "jojo_ripples.order.refused.stand_use_denied": "這個生物的替身使用已停用。",
   "jojo_ripples.order.refused.bad_param": "這個指令需要合適的目標或地點。",
   "jojo_ripples.order.refused.no_target": "目標已不在。",
   "jojo_ripples.order.refused.friendly_target": "它不會攻擊主人或友方。",
