@@ -20,10 +20,12 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.EntitySelector;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.entity.ai.goal.target.NearestAttackableTargetGoal;
 import net.minecraft.world.entity.ambient.AmbientCreature;
@@ -813,8 +815,19 @@ public final class ControlledMobBehaviorLeases {
 					&& mob.getSensing().hasLineOfSight(target)) {
 				ticksUntilNextAttack = adjustedTickDelay(20);
 				mob.swing(InteractionHand.MAIN_HAND);
-				mob.doHurtTarget(target);
+				hurtTarget(target);
 			}
+		}
+
+		private void hurtTarget(LivingEntity target) {
+			if (mob.getAttributes().hasAttribute(Attributes.ATTACK_DAMAGE)) {
+				mob.doHurtTarget(target);
+				return;
+			}
+			// Passive species lack the vanilla melee attribute.
+			float size = Math.max(mob.getBbWidth(), mob.getBbHeight());
+			int damage = Mth.clamp(Math.round(2.0F * size), 1, 4);
+			target.hurt(mob.damageSources().mobAttack(mob), damage);
 		}
 
 		private boolean isValidTarget(
