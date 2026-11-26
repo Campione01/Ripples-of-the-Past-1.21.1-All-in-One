@@ -6,6 +6,7 @@ import java.util.Optional;
 import javax.annotation.Nullable;
 
 import rotp.core.PacketsRegister;
+import rotp.core.api.creature.LifeformBudget;
 import rotp.core.impl.stands.goldexperience.GoldExperienceLifeformRoster;
 import rotp.core.impl.stands.goldexperience.GoldExperienceLifeformRoster.Answer;
 import rotp.core.impl.stands.goldexperience.GoldExperienceLifeformRoster.Place;
@@ -25,12 +26,16 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 
 /** The server's rows of the lifeform menu, and its answer to the revert the menu asked for, if it asked. */
-public record TrGELifeformRosterPacket(List<Row> rows, Answer answer, @Nullable Component subject) implements CustomPacketPayload {
+public record TrGELifeformRosterPacket(List<Row> rows, Answer answer, @Nullable Component subject, LifeformBudget budget) implements CustomPacketPayload {
     private static CustomPacketPayload.Type<TrGELifeformRosterPacket> type;
 
     public TrGELifeformRosterPacket {
         NetworkPayloadValidation.requireOutboundCollectionSize(rows.size(), GoldExperienceLifeformRoster.MAX_ROWS, "lifeform rows");
         rows = List.copyOf(rows);
+    }
+
+    public TrGELifeformRosterPacket(List<Row> rows, Answer answer, @Nullable Component subject) {
+        this(rows, answer, subject, new LifeformBudget(0, 4));
     }
 
     /** What the menu calls a lifeform: its name if it was given one, else its kind. */
@@ -73,13 +78,15 @@ public record TrGELifeformRosterPacket(List<Row> rows, Answer answer, @Nullable 
     public TrGELifeformRosterPacket(RegistryFriendlyByteBuf buf) {
         this(NetworkUtil.readCollection(buf, TrGELifeformRosterPacket::readRow, GoldExperienceLifeformRoster.MAX_ROWS),
                 buf.readEnum(Answer.class),
-                ComponentSerialization.TRUSTED_OPTIONAL_STREAM_CODEC.decode(buf).orElse(null));
+                ComponentSerialization.TRUSTED_OPTIONAL_STREAM_CODEC.decode(buf).orElse(null), new LifeformBudget(buf.readVarInt(), buf.readVarInt()));
     }
 
     public void write(RegistryFriendlyByteBuf buf) {
         NetworkUtil.writeCollection(buf, rows, TrGELifeformRosterPacket::writeRow, GoldExperienceLifeformRoster.MAX_ROWS);
         buf.writeEnum(answer);
         ComponentSerialization.TRUSTED_OPTIONAL_STREAM_CODEC.encode(buf, Optional.ofNullable(subject));
+        buf.writeVarInt(budget.used());
+        buf.writeVarInt(budget.cap());
     }
 
     private static void writeRow(RegistryFriendlyByteBuf buf, Row row) {
@@ -93,6 +100,10 @@ public record TrGELifeformRosterPacket(List<Row> rows, Answer answer, @Nullable 
         buf.writeVarLong(row.age());
         buf.writeBoolean(row.counts());
         buf.writeEnum(row.place());
+        buf.writeNullable(row.standId(), (out, id) -> out.writeResourceLocation(id));
+        buf.writeVarInt(row.standResolveLevel());
+        buf.writeVarInt(row.geneCopyTicksLeft());
+        buf.writeVarInt(row.lifeformPoints());
     }
 
     private static Row readRow(RegistryFriendlyByteBuf buf) {
@@ -105,7 +116,8 @@ public record TrGELifeformRosterPacket(List<Row> rows, Answer answer, @Nullable 
                 buf.readInt(),
                 buf.readVarLong(),
                 buf.readBoolean(),
-                buf.readEnum(Place.class));
+                buf.readEnum(Place.class), buf.readNullable(in -> in.readResourceLocation()),
+                buf.readVarInt(), buf.readVarInt(), buf.readVarInt());
     }
 
     @Override

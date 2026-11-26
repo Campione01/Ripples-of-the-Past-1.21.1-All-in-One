@@ -57,6 +57,7 @@ public class MrPresidentRoomStateOwner extends SavedData {
 
 	private final Map<UUID, RoomRecord> roomsByTurtle = new HashMap<>();
 	private final Set<UUID> lockedRooms = new HashSet<>();
+	private final Set<UUID> retiringCopyRooms = new HashSet<>();
 	// a player owner's room (the player's UUID in the turtle's place): who he kidnapped, the ticks until each goes back,
 	// and the key marker he left where he went in (the rotp_mrpresident add-on)
 	private final Map<UUID, Map<UUID, Integer>> kidnappedByOwner = new HashMap<>();
@@ -116,6 +117,9 @@ public class MrPresidentRoomStateOwner extends SavedData {
 			if (element instanceof CompoundTag entry && entry.hasUUID("Owner") && entry.hasUUID("Marker")) {
 				data.markerByOwner.put(entry.getUUID("Owner"), entry.getUUID("Marker"));
 			}
+		}
+		for (Tag element : nbt.getList("RetiringCopyRooms", Tag.TAG_COMPOUND)) {
+			if (element instanceof CompoundTag entry && entry.hasUUID("Owner")) data.retiringCopyRooms.add(entry.getUUID("Owner"));
 		}
 		return data;
 	}
@@ -181,6 +185,13 @@ public class MrPresidentRoomStateOwner extends SavedData {
 		if (!markers.isEmpty()) {
 			nbt.put("Markers", markers);
 		}
+		ListTag retiring = new ListTag();
+		retiringCopyRooms.forEach(owner -> {
+			CompoundTag entry = new CompoundTag();
+			entry.putUUID("Owner", owner);
+			retiring.add(entry);
+		});
+		if (!retiring.isEmpty()) nbt.put("RetiringCopyRooms", retiring);
 		return nbt;
 	}
 
@@ -274,6 +285,19 @@ public class MrPresidentRoomStateOwner extends SavedData {
 		return ticks != null ? ticks : 0;
 	}
 
+	public void endKidnapping(MinecraftServer server, UUID owner, UUID victim) {
+		Entity inside = findLiveEntity(server, victim);
+		if (inside != null && isInRoom(server, owner, inside) && returnEntity(server, owner, inside)) {
+			Map<UUID, Integer> entries = kidnappedByOwner.get(owner);
+			if (entries != null) {
+				entries.remove(victim);
+				if (entries.isEmpty()) kidnappedByOwner.remove(owner);
+			}
+			setDirty();
+		}
+		else if (inside == null) addKidnapped(owner, victim, 1);
+	}
+
 	/** One tick of every kidnapping: whoever's time is up and is still in the room goes back. */
 	public void tickKidnapped(MinecraftServer server) {
 		if (kidnappedByOwner.isEmpty()) {
@@ -287,8 +311,12 @@ public class MrPresidentRoomStateOwner extends SavedData {
 					entries.put(victim, left);
 					continue;
 				}
-				entries.remove(victim);
 				Entity inside = findLiveEntity(server, victim);
+				if (inside == null && roomsByTurtle.containsKey(owner)) {
+					entries.put(victim, 1);
+					continue;
+				}
+				entries.remove(victim);
 				if (inside != null && isInRoom(server, owner, inside)) {
 					returnEntity(server, owner, inside);
 				}
@@ -535,6 +563,31 @@ public class MrPresidentRoomStateOwner extends SavedData {
 		return returnRoomEntities(server, record, entity -> true);
 	}
 
+	public void retireLifeformCopyRoom(MinecraftServer server, UUID owner) {
+		if (roomsByTurtle.containsKey(owner)) {
+			retiringCopyRooms.add(owner);
+			cleanupRoomForTurtle(server, owner);
+			RoomRecord remaining = roomsByTurtle.get(owner);
+			if (remaining != null) {
+				remaining.enteredEntities().forEach(victim -> addKidnapped(owner, victim, 1));
+				if (remaining.occupyingPlayer() != null) addKidnapped(owner, remaining.occupyingPlayer(), 1);
+				finishCopyRoomRetirement(remaining);
+			}
+			setDirty();
+		}
+	}
+
+	private void finishCopyRoomRetirement(RoomRecord room) {
+		UUID owner = room.turtleUuid();
+		if (room.enteredEntities().isEmpty() && room.occupyingPlayer() == null && retiringCopyRooms.remove(owner)) {
+			roomsByTurtle.remove(owner);
+			lockedRooms.remove(owner);
+			kidnappedByOwner.remove(owner);
+			markerByOwner.remove(owner);
+			setDirty();
+		}
+	}
+
 	private boolean returnRoomEntities(MinecraftServer server, RoomRecord record, Predicate<Entity> filter) {
 		ensureRoomChunkLoaded(server, record);
 		Set<Entity> entities = collectRoomEntities(server, record, filter);
@@ -644,6 +697,7 @@ public class MrPresidentRoomStateOwner extends SavedData {
 				record.turtleY(),
 				record.turtleZ());
 		roomsByTurtle.put(record.turtleUuid(), updated);
+		finishCopyRoomRetirement(updated);
 		setDirty();
 	}
 

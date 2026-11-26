@@ -51,14 +51,17 @@ public final class ControlSchemeSettingsGameTests {
 		var savedOrder = saved.groups.get(group.name).hotbars.getFirst().order;
 		var order = ControlSchemeSettings.mergeOrder(templateOrder, savedOrder);
 		helper.assertTrue(order.equals(List.of("mark_item", "choose_lifeform", "create_lifeform", "bone_meal",
-				"life_detector", "heal")), "Old controls must keep the surviving order: " + order);
+				"life_detector", "heal", "gene_extract")), "Old controls must keep their order and append Gene Extraction: " + order);
 
 		boolean[] selectable = new boolean[order.size()];
 		Arrays.fill(selectable, true);
 		int selected = HotbarSelectionRules.keepOnUsableSlot(savedOrder.indexOf("healing_item"),
 				order.indexOf("healing_item"), selectable);
-		helper.assertTrue(selected >= 0 && selected < order.size() && "choose_lifeform".equals(order.get(selected)),
-				"A stale selection on slot seven must advance to a usable slot: " + selected);
+		helper.assertTrue(selected == order.indexOf("gene_extract"), "The newly usable seventh slot must keep its selection: " + selected);
+		selectable[selected] = false;
+		int fallback = HotbarSelectionRules.keepOnUsableSlot(savedOrder.indexOf("healing_item"),
+				order.indexOf("healing_item"), selectable);
+		helper.assertTrue(fallback == order.indexOf("mark_item"), "An unavailable seventh slot must advance to the first usable slot: " + fallback);
 		helper.succeed();
 	}
 
@@ -70,7 +73,7 @@ public final class ControlSchemeSettingsGameTests {
 		helper.assertTrue(slots.stream().noneMatch(slot -> slot.values().stream()
 				.anyMatch(methods -> "healing_item".equals(methods.get(InputMethod.CLICK)))),
 				"Create Body Part still occupies a standalone slot");
-		helper.assertTrue(slots.size() == 6, "Gold Experience must have six utility slots");
+		helper.assertTrue(slots.size() == 7, "Gold Experience must have seven utility slots with Gene Extraction");
 		helper.succeed();
 	}
 

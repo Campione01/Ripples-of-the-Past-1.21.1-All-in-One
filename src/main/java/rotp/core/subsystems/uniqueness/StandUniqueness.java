@@ -205,6 +205,7 @@ public final class StandUniqueness {
 			case ARROW, SPAWN -> true;
 			case RANDOM_COMMAND -> scope != MobRuleScope.ARROW_AND_SPAWN;
 			case STAND_ABILITY -> scope == MobRuleScope.ALL_RANDOM;
+			case LIFEFORM_COPY -> false;
 		};
 	}
 

@@ -74,7 +74,8 @@ public final class GoldExperienceRosterAdmissionGameTests {
         var state = GoldExperienceLifeformState.get(user);
         var cow = EntityType.COW.create(level);
         var tooth = new ObjectEntity(level, ObjectEntity.Type.TOOTH);
-        List<String> excluded = new ArrayList<>(GoldExperienceRosterFixtures.HELPERS);
+        List<String> excluded = new ArrayList<>(List.of("budget_fixture:construct", "minecraft:zombie", "minecraft:warden",
+                "jojo_ripples:character", "jojo_ripples:hamon_master"));
         excluded.add("jojo_ripples:rps_kid");
         excluded.add("jojo_ripples:coco_jumbo_turtle#stand");
         excluded.add("jojo_ripples:gold_experience_stand");
@@ -102,11 +103,11 @@ public final class GoldExperienceRosterAdmissionGameTests {
                 }
             }
 
+            List<String> beforeUnlock = state.metLifeformIdsForSync();
             user.getAbilities().instabuild = true;
             chooseHandler.handle(ClGELifeformUiPacket.unlockAll(), context);
             user.getAbilities().instabuild = false;
-            helper.assertTrue(state.hasMetLifeform(RABBIT) && excluded.stream().noneMatch(state::hasMetLifeform),
-                    "Creative unlock did not apply the roster filter");
+            helper.assertTrue(state.metLifeformIdsForSync().equals(beforeUnlock), "Legacy creative unlock wrote the survival list");
             state.deserializeNBT(level.registryAccess(), new CompoundTag());
             choose.onProgressionSkipped(power);
             helper.assertTrue(state.hasMetLifeform(RABBIT) && excluded.stream().noneMatch(state::hasMetLifeform),
@@ -120,13 +121,13 @@ public final class GoldExperienceRosterAdmissionGameTests {
                 legacy.put("NewMobs", ids(id));
                 state.deserializeNBT(level.registryAccess(), legacy);
                 helper.assertTrue(RABBIT.equals(state.selectedOrFirstMetId(level)), "Old save did not fall back for " + id);
-                state.syncToPlayer(user);
+                state.openRoster(user);
                 TrGELifeformStatePacket sent = connection.latest;
                 helper.assertTrue(sent != null && sent.metLifeformIds().equals(List.of(RABBIT, WOLF))
                         && RABBIT.equals(sent.selectedLifeformId()) && sent.favoriteLifeformIds().isEmpty()
                         && sent.newUnseenLifeformIds().isEmpty(), "Server sent an excluded lifeform: " + id);
                 selectHandler.handle(new ClGELifeformButtonPacket(id), context);
-                helper.assertTrue(RABBIT.equals(state.selectedLifeformId()), "Direct selection accepted " + id);
+                helper.assertTrue(RABBIT.equals(state.selectedOrFirstMetId(level)), "Direct selection accepted " + id);
 
                 user.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.COBBLESTONE));
                 FriendlyByteBuf input = new FriendlyByteBuf(Unpooled.buffer());
@@ -153,7 +154,7 @@ public final class GoldExperienceRosterAdmissionGameTests {
     }
 
     @GameTest(template = "empty", timeoutTicks = 40)
-    public static void geRosterRequiresProvenanceAndHonorsConfigExceptions(GameTestHelper helper) {
+    public static void geRosterUsesClassifierAndHonorsConfigExceptions(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         var user = GameTestPlayers.makeServerMockPlayer(helper, GameType.SURVIVAL);
         var rabbit = EntityType.RABBIT.create(level);
@@ -172,17 +173,20 @@ public final class GoldExperienceRosterAdmissionGameTests {
             helper.assertTrue(GoldExperienceLifeforms.isValidLifeformId(GoldExperienceRosterFixtures.BIOME, level)
                     && GoldExperienceLifeforms.isValidLifeformId(GoldExperienceRosterFixtures.MARKED, level),
                     "A registered biome spawn or declared ordinary spawn was excluded");
-            helper.assertFalse(GoldExperienceLifeforms.isValidLifeformId(GoldExperienceRosterFixtures.UNCLASSIFIED, level),
-                    "A type without ordinary spawn provenance was allowed");
+            helper.assertTrue(GoldExperienceLifeforms.isValidLifeformId(GoldExperienceRosterFixtures.UNCLASSIFIED, level),
+                    "An ordinary creature from a non-Stand namespace was excluded");
+            helper.assertFalse(GoldExperienceLifeforms.isValidLifeformId(GoldExperienceRosterFixtures.MISC, level),
+                    "An unclassified construct entered the roster");
 
             String helperId = GoldExperienceRosterFixtures.HELPERS.getFirst();
-            spec.set(List.of("+" + GoldExperienceRosterFixtures.UNCLASSIFIED, "-" + GoldExperienceRosterFixtures.BIOME,
+            spec.set(List.of("-" + GoldExperienceRosterFixtures.BIOME,
                     "+" + GoldExperienceRosterFixtures.BIOME, "+" + GoldExperienceRosterFixtures.MISC,
                     "+" + helperId, "+" + GoldExperienceRosterFixtures.STAND_PART));
-            helper.assertTrue(GoldExperienceLifeforms.isValidLifeformId(GoldExperienceRosterFixtures.UNCLASSIFIED, level),
-                    "Config allow did not waive provenance");
-            for (String denied : List.of(GoldExperienceRosterFixtures.BIOME, GoldExperienceRosterFixtures.MISC,
-                    helperId, GoldExperienceRosterFixtures.STAND_PART)) {
+            helper.assertTrue(GoldExperienceLifeforms.isValidLifeformId(GoldExperienceRosterFixtures.MISC, level),
+                    "Config allow did not admit a construct that otherwise meets the rules");
+            helper.assertTrue(GoldExperienceLifeforms.isValidLifeformId(helperId, level),
+                    "The retired exclusion tag overrode the classifier");
+            for (String denied : List.of(GoldExperienceRosterFixtures.BIOME, GoldExperienceRosterFixtures.STAND_PART)) {
                 helper.assertFalse(GoldExperienceLifeforms.isValidLifeformId(denied, level),
                         "Config allow overrode the deny list or a mandatory filter for " + denied);
             }

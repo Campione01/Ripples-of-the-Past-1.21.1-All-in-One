@@ -102,7 +102,14 @@ public final class ModEntityTypes {
 		event.put(HAMON_MASTER.get(), HamonMasterEntity.createAttributes().build());
 		LifeformKindRule crew = new LifeformKindRule() {};
 		LifeformKindRules.register(CHARACTER.get(), crew);
-		LifeformKindRules.register(RPS_KID.get(), crew);
+		LifeformKindRule bornWithAbility = new LifeformKindRule() {
+			@Override
+			public boolean bornWithAbility() {
+				return true;
+			}
+		};
+		LifeformKindRules.register(RPS_KID.get(), bornWithAbility);
+		LifeformKindRules.register(HAMON_MASTER.get(), bornWithAbility);
 	}
 
 	/**

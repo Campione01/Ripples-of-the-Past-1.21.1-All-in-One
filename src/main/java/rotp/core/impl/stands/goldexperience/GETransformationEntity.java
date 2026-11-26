@@ -97,8 +97,12 @@ public class GETransformationEntity extends Entity implements IEntityWithComplex
     }
 
     public GETransformationEntity withSourceItem(ItemStack sourceItem) {
+        return withSourceItem(sourceItem, false);
+    }
+
+    public GETransformationEntity withSourceItem(ItemStack sourceItem, boolean wholeStack) {
         this.sourceItem = sourceItem.copy();
-        if (!this.sourceItem.isEmpty()) {
+        if (!wholeStack && !this.sourceItem.isEmpty()) {
             this.sourceItem.setCount(1);
         }
         return this;

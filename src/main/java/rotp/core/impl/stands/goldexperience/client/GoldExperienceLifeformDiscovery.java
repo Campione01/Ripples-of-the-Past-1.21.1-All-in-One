@@ -22,7 +22,8 @@ public final class GoldExperienceLifeformDiscovery {
     }
 
     public static void tick(Minecraft mc) {
-        if (mc.player == null || mc.level == null || !(mc.hitResult instanceof EntityHitResult hitResult)) {
+        if (mc.player == null || mc.level == null || mc.player.isCreative() || mc.player.isSpectator()
+                || !(mc.hitResult instanceof EntityHitResult hitResult)) {
             lastLookedAt = null;
             DISCOVERY.reset();
             return;

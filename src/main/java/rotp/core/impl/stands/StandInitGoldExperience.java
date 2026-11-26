@@ -56,6 +56,7 @@ public class StandInitGoldExperience {
 				.addAbility("guard", ModStandAbilities.GUARD)
 				.addAbility("choose_lifeform", ModStandAbilities.GE_CHOOSE_LIFEFORM)
 				.addAbility("create_lifeform", ModStandAbilities.GE_CREATE_LIFEFORM)
+				.addAbility("gene_extract", ModStandAbilities.GE_EXTRACT_GENE)
 				.addAbility("mark_item", ModStandAbilities.GE_MARK_ITEM)
 				.addAbility("bone_meal", ModStandAbilities.GE_BONE_MEAL)
 				.addAbility("life_detector", ModStandAbilities.GE_LIFE_DETECTOR, ability -> {
@@ -96,6 +97,7 @@ public class StandInitGoldExperience {
 					.addHotbarSlotVariation("command_lifeform", "choose_lifeform", InputKey.Modifier.SHIFT, InputMethod.CLICK)
 					.addToHotbar("create_lifeform", 0, InputMethod.CLICK)
 					.addHotbarSlotVariation("revert_lifeform", "create_lifeform", InputKey.Modifier.SHIFT, InputMethod.CLICK)
+					.addToHotbar("gene_extract", 0, InputMethod.CLICK)
 					.addToHotbar("mark_item", 0, InputMethod.CLICK)
 					.addToHotbar("bone_meal", 0, InputMethod.CLICK)
 					.addToHotbar("life_detector", 0, InputMethod.HOLD)
@@ -119,6 +121,7 @@ public class StandInitGoldExperience {
 				.addSkill(StandUnlockableSkill.startingAbility("heavy_charged").prerequisiteSkill("heavy_punch"))
 				.addSkill(StandUnlockableSkill.startingAbility("choose_lifeform"))
 				.addSkill(StandUnlockableSkill.startingAbility("create_lifeform").withAbility("revert_lifeform", "command_lifeform"))
+				.addSkill(StandUnlockableSkill.startingAbility("gene_extract"))
 				.addSkill(StandUnlockableSkill.startingAbility("mark_item"))
 				.addSkill(StandUnlockableSkill.startingAbility("bone_meal"))
 				.addSkill(StandUnlockableSkill.unlockableAbility("life_detector", 200))

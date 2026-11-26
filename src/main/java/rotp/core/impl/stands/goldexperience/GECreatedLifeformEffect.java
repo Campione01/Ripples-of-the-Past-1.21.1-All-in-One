@@ -10,6 +10,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import javax.annotation.Nullable;
 
 import rotp.core.api.creature.BirthOrder;
+import rotp.core.api.creature.LifeformPoints;
 import rotp.core.api.creature.LifeformTier;
 import rotp.core.api.simulation.EntitySimulations;
 import rotp.core.core.JojoMod;
@@ -21,6 +22,7 @@ import rotp.core.util.functions.NBTUtil;
 
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.DoubleTag;
 import net.minecraft.nbt.ListTag;
@@ -53,6 +55,8 @@ import net.minecraft.world.phys.Vec3;
 public class GECreatedLifeformEffect extends StandEffectInstance {
     // the owner: a lifeform that has lived 7 minutes no longer takes one of its creator's 16 places
     public static final int COUNTED_TICKS = 7 * 60 * 20;
+    public static final int MAX_COPY_TICKS = 300 * 20;
+    public static final String GENE_COPY_TAG = "jojo_ripples:ge_lifeform_copy";
     static final String BORN_TAG = "jojo_ripples:ge_lifeform_born";
     /** The modifier of its maximum health its creator's tier gives a lifeform at birth (LifeformTier#birthHealthFactor). */
     public static final ResourceLocation BIRTH_HEALTH = JojoMod.resLoc("lifeform_birth_health");
@@ -76,6 +80,14 @@ public class GECreatedLifeformEffect extends StandEffectInstance {
     @Nullable private Vec3 lastPos;
     @Nullable private ResourceLocation lifeformType;
     @Nullable private Component lifeformName;
+    @Nullable private String kindId;
+    private int lifeformPoints;
+    @Nullable private UUID geneCopy;
+    private long copyEndsAt = -1;
+    private boolean weakened;
+    private boolean budgetReleased;
+    @Nullable private ResourceLocation copyStandId;
+    private int copyStandResolveLevel;
     // taken off its creator's panel: the record ends and the creature stays as it is
     private boolean forgotten;
     private boolean usingReturnSource;
@@ -93,8 +105,12 @@ public class GECreatedLifeformEffect extends StandEffectInstance {
     }
 
     public void setSourceItem(ItemStack sourceItem) {
+        setSourceItem(sourceItem, false);
+    }
+
+    public void setSourceItem(ItemStack sourceItem, boolean wholeStack) {
         this.sourceItem = sourceItem.copy();
-        if (!this.sourceItem.isEmpty()) {
+        if (!wholeStack && !this.sourceItem.isEmpty()) {
             this.sourceItem.setCount(1);
         }
         this.toothSource = false;
@@ -178,7 +194,53 @@ public class GECreatedLifeformEffect extends StandEffectInstance {
     }
 
     public boolean countsTowardLimit(long gameTime) {
-        return createdGameTime < 0 || gameTime - createdGameTime < COUNTED_TICKS;
+        return isGeneCopy() || createdGameTime < 0 || gameTime - createdGameTime < COUNTED_TICKS;
+    }
+
+    public void setLifeformPoints(@Nullable String kindId, int points) {
+        if (points < 1 || points > LifeformTier.MAX_POINT_CAP) {
+            throw new IllegalArgumentException("Invalid lifeform point cost: " + points);
+        }
+        this.kindId = kindId;
+        this.lifeformPoints = points;
+    }
+
+    public int lifeformPoints() {
+        if (lifeformPoints == 0 && level instanceof ServerLevel serverLevel) {
+            Entity target = getTarget();
+            Entity body = target instanceof GETransformationEntity forming ? forming.getTransformationTarget() : target;
+            ResourceLocation remembered = lifeformType != null ? lifeformType : body != null ? EntityType.getKey(body.getType()) : null;
+            String id = kindId != null ? kindId : remembered != null ? remembered.toString() : null;
+            var kind = GoldExperienceLifeforms.subtypeFromId(id);
+            if (kind.isPresent()) {
+                lifeformPoints = LifeformPoints.of(kind.get(), serverLevel);
+            }
+            else {
+                lifeformPoints = 1;
+                JojoMod.getLogger().warn("Missing lifeform kind {} for a saved record. Counting one point.", id);
+            }
+        }
+        return Math.max(1, lifeformPoints);
+    }
+
+    public void setGeneCopy(UUID geneId, long endsAt, boolean weakened, @Nullable ResourceLocation standId, int resolveLevel) {
+        this.geneCopy = Objects.requireNonNull(geneId);
+        this.copyEndsAt = endsAt;
+        this.weakened = weakened;
+        this.copyStandId = standId;
+        this.copyStandResolveLevel = resolveLevel;
+    }
+
+    public boolean isGeneCopy() { return geneCopy != null; }
+    @Nullable public UUID geneCopyId() { return geneCopy; }
+    public long copyEndsAt() { return copyEndsAt; }
+    public boolean weakened() { return weakened; }
+    @Nullable public ResourceLocation copyStandId() { return copyStandId; }
+    public int copyStandResolveLevel() { return copyStandResolveLevel; }
+
+    public int remainingCountedTicks(long now) {
+        return isGeneCopy() ? (int) Math.clamp(copyEndsAt - now, 0, MAX_COPY_TICKS)
+                : (int) Math.max(0, COUNTED_TICKS - getAge(now));
     }
 
     public static boolean hasBirthStamp(Entity creature) {
@@ -189,7 +251,7 @@ public class GECreatedLifeformEffect extends StandEffectInstance {
     public static boolean isPermanent(Entity creature) {
         CompoundTag data = creature.getPersistentData();
         return data.contains(BORN_TAG, Tag.TAG_LONG)
-                && creature.level().getGameTime() - data.getLong(BORN_TAG) >= COUNTED_TICKS;
+                && !data.getBoolean(GENE_COPY_TAG) && creature.level().getGameTime() - data.getLong(BORN_TAG) >= COUNTED_TICKS;
     }
 
     // as in 1.16 a lifeform that still counts turns back when its creator dies, leaves a published server or loses
@@ -283,6 +345,10 @@ public class GECreatedLifeformEffect extends StandEffectInstance {
                 if (transformationTarget != null && transformationTarget.isAlive()) {
                     setTargetEntity(transformationTarget);
                 }
+                else if (isGeneCopy()) {
+                    remove();
+                    return;
+                }
                 else {
                     clearTarget();
                     return;
@@ -297,7 +363,7 @@ public class GECreatedLifeformEffect extends StandEffectInstance {
                 Entity.RemovalReason reason = target.getRemovalReason();
                 if (reason == Entity.RemovalReason.KILLED || reason == Entity.RemovalReason.DISCARDED) {
                     // gone without the death that turns it back: nothing is left to revert
-                    clearTarget();
+                    if (!isGeneCopy()) clearTarget();
                     remove();
                     return;
                 }
@@ -355,6 +421,9 @@ public class GECreatedLifeformEffect extends StandEffectInstance {
     // the age is kept with the creature too, so a record that lost its own takes it back
     private void stampBirth(Entity creature) {
         CompoundTag data = creature.getPersistentData();
+        if (isGeneCopy()) {
+            data.putBoolean(GENE_COPY_TAG, true);
+        }
         if (data.contains(BORN_TAG, Tag.TAG_LONG)) {
             if (createdTimeGuessed) {
                 createdGameTime = data.getLong(BORN_TAG);
@@ -421,12 +490,25 @@ public class GECreatedLifeformEffect extends StandEffectInstance {
 
     @Override
     protected void tick() {
-        if (!level.isClientSide()) {
+        if (level instanceof ServerLevel serverLevel) {
             Entity target = getTarget();
+            long now = level.getGameTime();
+            if (isGeneCopy() && now >= copyEndsAt) {
+                remove();
+                return;
+            }
+            if (isGeneCopy() && copyEndsAt - now <= 100 && target instanceof Mob && tickCount % 5 == 0) {
+                serverLevel.sendParticles(ParticleTypes.WAX_ON, target.getX(), target.getY() + target.getBbHeight() * 0.5,
+                        target.getZ(), 2, target.getBbWidth() * 0.3, target.getBbHeight() * 0.25, target.getBbWidth() * 0.3, 0.02);
+            }
             // 1.16 ties a lifeform to its creator while it still takes one of the 16 places: it costs him stamina every
             // tick and turns back when he has none, or when he is too far in its own dimension. Past the 7 minutes it is
             // free of him and goes on existing wherever he goes
-            boolean tied = countsTowardLimit(level.getGameTime());
+            boolean tied = countsTowardLimit(now);
+            if (!tied && !budgetReleased) {
+                budgetReleased = true;
+                GoldExperienceLifeformState.onBudgetMayHaveChanged(getStandUser());
+            }
             if (tied) {
                 Entity lifeform = target instanceof GETransformationEntity transformation
                         && transformation.getTransformationTarget() != null ? transformation.getTransformationTarget() : target;
@@ -443,8 +525,8 @@ public class GECreatedLifeformEffect extends StandEffectInstance {
                     return;
                 }
             }
-            if (tied && target != null && followTarget != null && followTargetMode != null && target.level() instanceof ServerLevel serverLevel) {
-                Entity followTargetEntity = serverLevel.getEntity(followTarget);
+            if (tied && target != null && followTarget != null && followTargetMode != null && target.level() instanceof ServerLevel targetLevel) {
+                Entity followTargetEntity = targetLevel.getEntity(followTarget);
                 // the pigeon's letter has arrived: its way there is its automatic Follow of the addressee
                 if (followTargetMode == GETransformationEntity.FollowTargetMode.DELIVERY
                         && followTargetEntity != null && followTargetEntity.distanceToSqr(target) < 4.0) {
@@ -470,7 +552,7 @@ public class GECreatedLifeformEffect extends StandEffectInstance {
         }
         bornOrdersGiven = true;
         if (countsTowardLimit(level.getGameTime())) {
-            giveBirthHealth(creature, LifeformTier.of(getUserPower()).birthHealthFactor());
+            if (!isGeneCopy()) giveBirthHealth(creature, LifeformTier.of(getUserPower()).birthHealthFactor());
             GoldExperienceBirthOrders.give(creature, user, getUserPower(), followTarget, followTargetMode, birthOrders);
         }
     }
@@ -516,6 +598,10 @@ public class GECreatedLifeformEffect extends StandEffectInstance {
     /** Returns true while a scroll is being cast and the creature must stay. */
     public boolean useSourceAndReturn(Mob creature, @Nullable Entity returnTarget, boolean touched) {
         if (usingReturnSource || returnedByOrder || isStopped()) {
+            return false;
+        }
+        if (isGeneCopy()) {
+            remove();
             return false;
         }
         if (pendingReturnCast != null) {
@@ -588,15 +674,23 @@ public class GECreatedLifeformEffect extends StandEffectInstance {
 
     @Override
     protected void stop() {
-        if (!level.isClientSide()) {
+        if (level instanceof ServerLevel serverLevel) {
             unindex();
             cancelReturnCast();
             Entity target = getTarget();
-            if (target != null && !forgotten && !usingReturnSource && !returnedByOrder
+            if (isGeneCopy() && getTargetUUID() != null) {
+                LifeformCopyReturns.restore(serverLevel, getTargetUUID(), target, sourceItem);
+                if (getStandUser() instanceof net.minecraft.server.level.ServerPlayer player) {
+                    player.displayClientMessage(Component.translatable("jojo.message.ge_gene_returned",
+                            lifeformName != null ? lifeformName : sourceName), true);
+                }
+            }
+            else if (target != null && !forgotten && !usingReturnSource && !returnedByOrder
                     && countsTowardLimit(level.getGameTime())) {
                 GETransformationEntity.restoreEntitySource(target, getStandUser(), sourceItem, sourceBlock,
                         sourceBlockEntityNbt, sourceEntityNbt, sourceEntityItemView);
             }
+            GoldExperienceLifeformState.onBudgetMayHaveChanged(getStandUser());
         }
     }
 
@@ -648,6 +742,15 @@ public class GECreatedLifeformEffect extends StandEffectInstance {
             nbt.putString("GEFollowMode", followTargetMode.name());
         }
         nbt.putBoolean("GEProductEffectsApplied", productEffectsApplied);
+        nbt.putInt("GELifeformPoints", lifeformPoints());
+        if (kindId != null) nbt.putString("GELifeformKind", kindId);
+        if (geneCopy != null) {
+            nbt.putUUID("GEGeneCopy", geneCopy);
+            nbt.putLong("GEGeneEndsAt", copyEndsAt);
+            nbt.putBoolean("GEGeneWeakened", weakened);
+            if (copyStandId != null) nbt.putString("GEGeneStand", copyStandId.toString());
+            nbt.putInt("GEGeneResolve", copyStandResolveLevel);
+        }
         nbt.putBoolean("GEBornOrdersGiven", bornOrdersGiven);
         if (!birthOrders.isEmpty()) {
             ListTag orders = new ListTag();
@@ -703,6 +806,13 @@ public class GECreatedLifeformEffect extends StandEffectInstance {
             }
         }
         productEffectsApplied = nbt.getBoolean("GEProductEffectsApplied");
+        lifeformPoints = Math.clamp(nbt.getInt("GELifeformPoints"), 0, LifeformTier.MAX_POINT_CAP);
+        kindId = nbt.contains("GELifeformKind", Tag.TAG_STRING) ? nbt.getString("GELifeformKind") : null;
+        geneCopy = nbt.hasUUID("GEGeneCopy") ? nbt.getUUID("GEGeneCopy") : null;
+        copyEndsAt = nbt.getLong("GEGeneEndsAt");
+        weakened = nbt.getBoolean("GEGeneWeakened");
+        copyStandId = nbt.contains("GEGeneStand", Tag.TAG_STRING) ? ResourceLocation.tryParse(nbt.getString("GEGeneStand")) : null;
+        copyStandResolveLevel = Math.max(0, nbt.getInt("GEGeneResolve"));
         // a record from before the orders was born long ago: none are given to it now
         bornOrdersGiven = !nbt.contains("GEBornOrdersGiven", Tag.TAG_BYTE) || nbt.getBoolean("GEBornOrdersGiven");
         birthOrders.clear();

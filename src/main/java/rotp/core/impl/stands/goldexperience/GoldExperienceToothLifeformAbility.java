@@ -144,13 +144,7 @@ public class GoldExperienceToothLifeformAbility extends GoldExperienceUtilityAbi
         if (!standPower.isAbilityUnlocked(CREATE_LIFEFORM_ABILITY)) {
             return ConditionCheck.createNegative("not_unlocked");
         }
-        if (!GoldExperienceCreateLifeformAbility.canCreateMoreLifeforms(standPower)) {
-            return ConditionCheck.createNegative("ge_too_many_mobs");
-        }
-        if (GoldExperienceCreateLifeformAbility.selectedLifeformSubtype(user.level(), user, selectedLifeformId).isEmpty()) {
-            return ConditionCheck.createNegative("choose_lifeform");
-        }
-        return GoldExperienceCreateLifeformAbility.capsCondition(user, selectedLifeformId);
+        return GoldExperienceCreateLifeformAbility.creationCondition(user, selectedLifeformId);
     }
 
     @Nullable
@@ -249,11 +243,14 @@ public class GoldExperienceToothLifeformAbility extends GoldExperienceUtilityAbi
         level.addFreshEntity(transformation);
 
         GECreatedLifeformEffect createdLifeform = ModStandAbilities.EFFECT_GE_CREATED_LIFEFORM.get().create(level);
+        GoldExperienceCreateLifeformAbility.selectedLifeformSubtype(level, user, selectedLifeformId).ifPresent(kind ->
+                createdLifeform.setLifeformPoints(kind.getId().toString(), rotp.core.api.creature.LifeformPoints.of(kind, level)));
         createdLifeform.setSourceEntity(sourceEntityNbt, ItemStack.EMPTY);
         createdLifeform.setFollowTarget(transformation.getFollowTarget(), transformation.getFollowTargetMode());
         createdLifeform.setBirthOrders(birthOrders);
         createdLifeform.withTarget(transformation);
         standPower.userStandEffects.addEffect(createdLifeform);
+        GoldExperienceLifeformState.onBudgetMayHaveChanged(user);
         return true;
     }
 }

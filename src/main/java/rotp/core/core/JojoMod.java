@@ -6,6 +6,7 @@ import java.util.List;
 import org.slf4j.Logger;
 
 import rotp.core.JojoModConfig;
+import rotp.core.impl.stands.goldexperience.LifeformBudgetConfig;
 import rotp.core.PacketsRegister;
 import rotp.core.api.creature.CoreOrders;
 import rotp.core.command.argument.ModCommandArguments;
@@ -72,6 +73,7 @@ public class JojoMod {
 						: "development");
 		modEventBus.register(this);
 		modContainer.registerConfig(ModConfig.Type.COMMON, JojoModConfig.COMMON_SPEC);
+		modContainer.registerConfig(ModConfig.Type.COMMON, LifeformBudgetConfig.SPEC, LifeformBudgetConfig.FILE_NAME);
 		modContainer.registerConfig(ModConfig.Type.COMMON, HistorySettings.SPEC, HistorySettings.FILE_NAME);
 		modEventBus.addListener(JojoModConfig::onConfigReloading);
 

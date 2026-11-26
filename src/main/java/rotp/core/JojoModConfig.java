@@ -13,6 +13,8 @@ import rotp.core.api.temporal.TemporalSuspension;
 import rotp.core.subsystems.timestop.TimeStopVehicles;
 import rotp.core.core.JojoMod;
 import rotp.core.impl.stands.goldexperience.GoldExperienceLifeformState;
+import rotp.core.impl.stands.goldexperience.LifeformBudgetConfig;
+import rotp.core.impl.stands.goldexperience.LifeformExceptionChoices;
 import rotp.core.impl.stands.goldexperience.returneffect.LifeformReturnConfig;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.mechanics.resolve.ResolveCounter;
@@ -90,7 +92,7 @@ public class JojoModConfig {
 
 	/** The common config file edited while a server runs: the players' synced copies follow without a relog. */
 	public static void onConfigReloading(ModConfigEvent.Reloading event) {
-		if (event.getConfig().getSpec() != COMMON_SPEC) {
+		if (event.getConfig().getSpec() != COMMON_SPEC && event.getConfig().getSpec() != LifeformBudgetConfig.SPEC) {
 			return;
 		}
 		LifeClassification.invalidate();
@@ -567,13 +569,13 @@ public class JojoModConfig {
 					.translation("jojo.config.spawnCocoJumboTurtle")
 					.define("spawnCocoJumboTurtle", true), true);
 			lifeformReturn = new LifeformReturnConfig(builder);
-			goldExperienceLifeformExceptions = ConfigValue.fromSpec(
-					builder.comment("Gold Experience roster exceptions by entity type ID.",
-							"+namespace:entity waives the ordinary spawn requirement; -namespace:entity excludes it.",
-							"Exclusions and the other eligibility rules still apply.")
+			var lifeformExceptionsSpec = builder.comment("Gold Experience roster exceptions by entity type ID.",
+							"+namespace:entity admits a construct that meets the other rules; -namespace:entity excludes it.")
 					.translation("jojo.config.goldExperienceLifeformExceptions")
 					.defineListAllowEmpty("goldExperienceLifeformExceptions", List.<String>of(),
-							() -> "+example:creature", Common::validLifeformException), List.of());
+							() -> "+example:creature", Common::validLifeformException);
+			goldExperienceLifeformExceptions = ConfigValue.fromSpec(lifeformExceptionsSpec, List.of());
+			LifeformExceptionChoices.register(lifeformExceptionsSpec);
 			lifeClassifierExceptions = ConfigValue.fromSpec(
 					builder.comment("Creature classification exceptions by entity type ID or tag.",
 							"Use +id, -id, +#tag or -#tag. A matching + takes priority over -.")

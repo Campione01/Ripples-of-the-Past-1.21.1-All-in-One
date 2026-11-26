@@ -77,7 +77,8 @@ public final class LifeClassifierGameTests {
 	public static void deferredSpawnEggBeatsTheStandNamespace(GameTestHelper helper) {
 		helper.assertTrue(SpawnEggItem.byId(LifeClassifierFixtures.EGG) != null, "Deferred spawn egg must be indexed at startup");
 		expectType(helper, LifeClassifierFixtures.EGG, LIFE, "8");
-		expectType(helper, ModEntityTypes.HAMON_MASTER.get(), LIFE, "8");
+		helper.assertTrue(SpawnEggItem.byId(ModEntityTypes.HAMON_MASTER.get()) != null, "Hamon master must keep its egg");
+		expectType(helper, ModEntityTypes.HAMON_MASTER.get(), LIFE, "7");
 		expectType(helper, ModEntityTypes.COCO_JUMBO_TURTLE.get(), LIFE, "8");
 		expectType(helper, ModEntityTypes.HUNGRY_ZOMBIE.get(), LIFE, "8");
 		expectType(helper, EntityType.VILLAGER, LIFE, "8");

@@ -53,7 +53,8 @@ public final class CoreBondProviders {
 				LivingEntity user = lifeform.getStandUser();
 				if (user != null) {
 					long created = lifeform.getCreatedGameTime();
-					long until = created < 0L ? Bond.OPEN : created + GECreatedLifeformEffect.COUNTED_TICKS;
+					long until = lifeform.isGeneCopy() ? lifeform.copyEndsAt()
+							: created < 0L ? Bond.OPEN : created + GECreatedLifeformEffect.COUNTED_TICKS;
 					return new Bond(user.getUUID(), GOLD_EXPERIENCE, until,
 							LifeformTier.of(lifeform.getUserPower()).defenceRadius());
 				}

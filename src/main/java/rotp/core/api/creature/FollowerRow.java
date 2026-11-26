@@ -32,7 +32,8 @@ import net.minecraft.world.phys.Vec3;
 public record FollowerRow(UUID id, int entityId, ResourceLocation type, @Nullable Component name,
 		@Nullable ResourceLocation source, float health, float maxHealth, ResourceLocation dimension, Vec3 pos,
 		boolean loaded, boolean follow, FollowerMode mode, @Nullable FollowerRules rules, List<OrderView> orders,
-		List<ResourceLocation> offered, int backpack, boolean page, long age, long bondLeft, boolean permanent) {
+    List<ResourceLocation> offered, int backpack, boolean page, long age, long bondLeft, boolean permanent,
+    @Nullable ResourceLocation standId, int standResolveLevel, int geneCopyTicksLeft, int lifeformPoints) {
 	public static final int MAX_ORDERS = 8;
 	public static final int MAX_OFFERED = 32;
 
@@ -41,6 +42,18 @@ public record FollowerRow(UUID id, int entityId, ResourceLocation type, @Nullabl
 		offered = List.copyOf(offered.size() > MAX_OFFERED ? offered.subList(0, MAX_OFFERED) : offered);
 		age = Math.max(-1L, age);
 		bondLeft = Math.max(-1L, bondLeft);
+		if (standResolveLevel < 0 || geneCopyTicksLeft < -1 || geneCopyTicksLeft > 6000
+				|| lifeformPoints < 0 || lifeformPoints > LifeformTier.MAX_POINT_CAP) {
+			throw new IllegalArgumentException("Invalid follower lifeform metadata");
+		}
+	}
+
+	public FollowerRow(UUID id, int entityId, ResourceLocation type, @Nullable Component name,
+			@Nullable ResourceLocation source, float health, float maxHealth, ResourceLocation dimension, Vec3 pos,
+			boolean loaded, boolean follow, FollowerMode mode, @Nullable FollowerRules rules, List<OrderView> orders,
+			List<ResourceLocation> offered, int backpack, boolean page, long age, long bondLeft, boolean permanent) {
+		this(id, entityId, type, name, source, health, maxHealth, dimension, pos, loaded, follow, mode, rules, orders,
+				offered, backpack, page, age, bondLeft, permanent, null, 0, -1, 0);
 	}
 
 	/** A row of a follower he still commands. */

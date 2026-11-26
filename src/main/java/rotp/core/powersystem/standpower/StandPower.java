@@ -241,7 +241,7 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 				// every mob Stand user gets the same arbitration of its goals, whoever drives its Stand
 				onMobStandChanged(mob, newStand != null);
 			}
-			GoldExperienceLifeformState.onCapsMayHaveChanged(user);
+			GoldExperienceLifeformState.onBudgetMayHaveChanged(user);
 			if (newStand != null && !userStandAwakeningState.hadStandBefore) {
 				// 1.16 onNewPowerGiven: every Stand given, by any route, marks a past user; only a full clear takes it off
 				userStandAwakeningState.hadStandBefore = true;
@@ -288,7 +288,7 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 		// 1.16 onNewPowerGiven: creative or the config skips at grant
 		if (change == StandChange.ORDINARY && standChanged && newStand != null && user != null && !user.level().isClientSide()
 				&& playerSkipsActionTraining(user)) {
-			skipProgression();
+			skipProgression(JojoModConfig.getCommonConfigInstance(false).skipStandProgression.get());
 		}
 		else if (standChanged || restoring) {
 			syncSkippedProgression();
@@ -589,6 +589,10 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 	}
 	
 	public void skipProgression() {
+		skipProgression(true);
+	}
+
+	private void skipProgression(boolean administrative) {
 		StandTypePersistentData data = getCurTypeData();
 		if (data != null) {
 			skippedProgression = true;
@@ -609,7 +613,7 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 						}
 					}
 					if (ability instanceof ProgressionSkipHandler progressionSkipHandler) {
-						progressionSkipHandler.onProgressionSkipped(this);
+						progressionSkipHandler.onProgressionSkipped(this, administrative);
 					}
 				}
 				data.syncOnUpdate(user);
@@ -670,7 +674,7 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 		}
 		StandPower stand = get(user);
 		if (stand != null && stand.hasPower() && stand.wasProgressionSkipped()) {
-			stand.skipProgression();
+			stand.skipProgression(JojoModConfig.getCommonConfigInstance(false).skipStandProgression.get());
 		}
 	}
 
@@ -1165,7 +1169,7 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 			applyStandStatsToUser();
 			type.onNewResolveLevel(this);
 			// Gold Experience's caps grow with its Resolve: its user's client learns which kinds unlocked
-			GoldExperienceLifeformState.onCapsMayHaveChanged(user);
+			GoldExperienceLifeformState.onBudgetMayHaveChanged(user);
 		}
 		// 1.16 StandPower.setResolveLevel: STAND_MAX for a level at the maximum, changed or not
 		if (fireStandMax && data != null && type != null) {
@@ -1184,7 +1188,7 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 		applyStandStatsToUser();
 		if (resolveLevelRose) {
 			type.onNewResolveLevel(this);
-			GoldExperienceLifeformState.onCapsMayHaveChanged(user);
+			GoldExperienceLifeformState.onBudgetMayHaveChanged(user);
 		}
 		cachedMovesThisTick = false;
 		data.syncOnUpdate(user);

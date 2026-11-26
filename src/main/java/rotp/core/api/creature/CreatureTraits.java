@@ -1,6 +1,7 @@
 package rotp.core.api.creature;
 
 import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.init.power.ModStands;
 
 import net.minecraft.world.entity.AgeableMob;
 import net.minecraft.world.entity.FlyingMob;
@@ -37,6 +38,7 @@ public final class CreatureTraits {
 	public static final long GROUND = 1L << 7;
 	/** Smaller than medium ({@link CreatureSize#isBelowMedium()}). */
 	public static final long BELOW_MEDIUM = 1L << 8;
+	public static final long MR_PRESIDENT = 1L << 9;
 
 	private CreatureTraits() {}
 
@@ -49,6 +51,7 @@ public final class CreatureTraits {
 		StandPower power = StandPower.get(mob);
 		if (power != null && power.hasPower()) {
 			traits |= HAS_STAND;
+			if (power.getPowerType() == ModStands.MR_PRESIDENT.get()) traits |= MR_PRESIDENT;
 		}
 		PathNavigation navigation = mob.getNavigation();
 		boolean flies = mob instanceof FlyingAnimal || mob instanceof FlyingMob || mob instanceof Bat

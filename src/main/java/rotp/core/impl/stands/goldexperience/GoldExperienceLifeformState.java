@@ -7,14 +7,28 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 
 import javax.annotation.Nullable;
 
 import rotp.core.api.creature.LifeformCaps;
+import rotp.core.api.creature.LifeformCopies;
+import rotp.core.api.creature.LifeformGene;
+import rotp.core.api.creature.LifeformGenes;
+import rotp.core.api.creature.LifeformBudget;
+import rotp.core.api.creature.LifeformBudgets;
+import rotp.core.api.creature.LifeformPoints;
+import rotp.core.api.creature.LifeformTier;
+import rotp.core.api.creature.LifeformKindRules;
+import rotp.core.api.entity.Humanoids;
 import rotp.core.entityattachment.SynchronizablePlayerData;
 import rotp.core.entityattachment.TickingEntityData;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.network.s2c.TrGELifeformStatePacket;
+import rotp.core.network.s2c.TrGELifeformGenesPacket;
+import rotp.core.network.s2c.TrGELifeformPointDetailPacket;
+import rotp.core.network.s2c.TrGELifeformStatePacket.KindCost;
+import rotp.core.network.s2c.TrGELifeformStatePacket.RosterKind;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.subsystems.timestop.TimeStopState;
 import rotp.core.util.mc.entitysubtype.EntitySubtype;
@@ -25,6 +39,7 @@ import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.StringTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
@@ -54,14 +69,31 @@ public final class GoldExperienceLifeformState implements TickingEntityData, Syn
     private final Set<String> metLifeformIds = new LinkedHashSet<>();
     private final Set<String> favoriteLifeformIds = new LinkedHashSet<>();
     private final Set<String> newUnseenLifeformIds = new LinkedHashSet<>();
-    // a client's copy of the recorded kinds its user cannot create now, and why (the server works them out)
-    private final Map<String, LifeformCaps.Excess> lockedFromSync = new LinkedHashMap<>();
+    private final Set<String> creativeFavorites = new LinkedHashSet<>();
+    private final Set<String> creativeRosterFromSync = new LinkedHashSet<>();
+    private final Map<String, KindCost> costsFromSync = new LinkedHashMap<>();
+    private LifeformBudget budgetFromSync = new LifeformBudget(0, 4);
+    private List<LifeformBudgets.Held> heldFromSync = List.of();
+    private boolean humanoidsFromSync;
+    private boolean rosterOpen;
+    private boolean lastCreative;
+    private final Map<UUID, LifeformGene> genes = new LinkedHashMap<>();
+    @Nullable private UUID selectedGeneId;
+    private List<TrGELifeformGenesPacket.GeneRow> geneRowsFromSync = List.of();
+    private int geneCapFromSync = 16;
+    private boolean genesEnabledFromSync;
+    @Nullable private TrGELifeformPointDetailPacket pointDetailFromSync;
+    private long pointQueryWindow = Long.MIN_VALUE;
+    private int pointQueries;
+    private int lastPointQuery = -1;
     @Nullable private String selectedLifeformId;
+    @Nullable private String creativeSelectedLifeformId;
     private int animalAgeCooldown;
     private int rosterRevision;
 
     public GoldExperienceLifeformState(LivingEntity entity) {
         this.entity = entity;
+        this.lastCreative = creative();
         addTicking(entity);
         if (entity instanceof Player) {
             addSynchronization(entity);
@@ -74,10 +106,11 @@ public final class GoldExperienceLifeformState implements TickingEntityData, Syn
 
     public List<EntitySubtype<?>> visibleLifeforms(Level level) {
         if (level.isClientSide()) {
-            return GoldExperienceLifeforms.sortedLifeforms(metLifeformIds.stream()
+            return GoldExperienceLifeforms.sortedLifeforms((creative() ? creativeRosterFromSync : metLifeformIds).stream()
                     .map(GoldExperienceLifeforms::subtypeFromId).flatMap(Optional::stream));
         }
-        return GoldExperienceLifeforms.knownValidLifeforms(level, metLifeformIds);
+        return creative() ? GoldExperienceLifeforms.validLifeforms(level)
+                : GoldExperienceLifeforms.knownValidLifeforms(level, metLifeformIds);
     }
 
     public int rosterRevision() {
@@ -97,40 +130,56 @@ public final class GoldExperienceLifeformState implements TickingEntityData, Syn
         if (eligibleMetSubtype(normalized, entity.level()).isEmpty()) {
             return;
         }
-        if (!normalized.equals(selectedLifeformId)) {
-            selectedLifeformId = normalized;
+        if (!normalized.equals(selectedLifeformId()) || selectedGeneId != null) {
+            selectedGeneId = null;
+            setSelection(normalized, creative());
             syncStateToOwner();
         }
     }
 
     public void setSelectedFromSync(@Nullable String lifeformId) {
-        selectedLifeformId = normalizeLifeformId(lifeformId);
-        if (selectedLifeformId != null && !GoldExperienceLifeforms.isKnownSubtypeId(selectedLifeformId)) {
-            selectedLifeformId = null;
-        }
+        setSelection(normalizeLifeformId(lifeformId), creative());
+    }
+
+    private void setSelection(@Nullable String kind, boolean creative) {
+        if (creative) creativeSelectedLifeformId = kind;
+        else selectedLifeformId = kind;
+    }
+
+    private boolean creative() {
+        return entity instanceof Player player && player.isCreative();
+    }
+
+    private Set<String> favorites() {
+        return creative() ? creativeFavorites : favoriteLifeformIds;
     }
 
     @Nullable
     public String selectedLifeformId() {
-        return selectedLifeformId;
+        return creative() ? creativeSelectedLifeformId : selectedLifeformId;
     }
 
     public String selectedLifeformIdForSync() {
-        return selectedLifeformId != null ? selectedLifeformId : "";
+        return selectedLifeformId() != null ? selectedLifeformId() : "";
     }
 
     public Optional<EntitySubtype<?>> selectedLifeformSubtype(Level level) {
-        Optional<EntitySubtype<?>> selected = eligibleMetSubtype(selectedLifeformId, level);
+        Optional<EntitySubtype<?>> selected = eligibleMetSubtype(selectedLifeformId(), level);
         return selected.or(() -> visibleLifeforms(level).stream().findFirst());
     }
 
-    Optional<EntitySubtype<?>> eligibleMetSubtype(@Nullable String id, Level level) {
+    public Optional<EntitySubtype<?>> eligibleMetSubtype(@Nullable String id, Level level) {
         String normalized = normalizeLifeformId(id);
-        if (normalized == null || !metLifeformIds.contains(normalized)) {
+        if (normalized == null) {
             return Optional.empty();
         }
+        if (level.isClientSide()) {
+            boolean listed = (creative() ? creativeRosterFromSync : metLifeformIds).contains(normalized);
+            return listed || normalized.equals(selectedLifeformId()) ? GoldExperienceLifeforms.subtypeFromId(normalized) : Optional.empty();
+        }
+        if (!creative() && !metLifeformIds.contains(normalized)) return Optional.empty();
         return GoldExperienceLifeforms.subtypeFromId(normalized)
-                .filter(subtype -> level.isClientSide() || GoldExperienceLifeforms.isValidLifeform(subtype, level));
+                .filter(subtype -> GoldExperienceLifeforms.isValidLifeform(subtype, level));
     }
 
     @Nullable
@@ -158,54 +207,36 @@ public final class GoldExperienceLifeformState implements TickingEntityData, Syn
         return visible.get(nextIndex).getId().toString();
     }
 
-    /**
-     * The recorded kinds the user cannot create now, each with the cap of his Stand it is over: worked out on the server,
-     * as last sent on a client. A locked kind stays recorded, and selected if it was.
-     */
-    public Map<String, LifeformCaps.Excess> lockedLifeforms(Level level) {
-        if (level.isClientSide()) {
-            return new LinkedHashMap<>(lockedFromSync);
-        }
-        Map<String, LifeformCaps.Excess> locked = new LinkedHashMap<>();
-        LifeformCaps caps = LifeformCaps.of(StandPower.get(entity));
-        if (!caps.isUnlimited()) {
-            for (EntitySubtype<?> subtype : visibleLifeforms(level)) {
-                LifeformCaps.Excess excess = GoldExperienceLifeforms.capExcess(subtype, level, caps);
-                if (excess != null) {
-                    locked.put(subtype.getId().toString(), excess);
-                }
-            }
-        }
-        return locked;
-    }
-
-    /** Why the user cannot create this recorded kind now, or null when he can. */
+    /** Compatibility view for the existing picker until it reads the point state directly. */
     @Nullable
     public LifeformCaps.Excess lockReason(@Nullable String lifeformId, Level level) {
-        String normalized = normalizeLifeformId(lifeformId);
-        if (normalized == null) {
-            return null;
+        KindCost cost;
+        LifeformBudget budget;
+        boolean humanoids;
+        if (level instanceof ServerLevel server) {
+            var kind = eligibleMetSubtype(lifeformId, level);
+            if (kind.isEmpty()) return null;
+            var power = StandPower.get(entity);
+            cost = costOf(kind.get(), server);
+            budget = LifeformBudgets.of(power);
+            humanoids = LifeformTier.of(power).createsHumanoids();
         }
-        if (level.isClientSide()) {
-            return lockedFromSync.get(normalized);
+        else {
+            cost = costsFromSync.get(lifeformId);
+            budget = budgetFromSync;
+            humanoids = humanoidsFromSync;
         }
-        return GoldExperienceLifeforms.subtypeFromId(normalized)
-                .map(subtype -> GoldExperienceLifeforms.capExcess(subtype, level, entity))
-                .orElse(null);
+        if (cost == null) return null;
+        if (cost.humanoid() && !humanoids) return new LifeformCaps.Excess(LifeformCaps.Cap.HUMANOID, cost.points(), budget.cap());
+        return budget.fits(cost.points()) ? null : new LifeformCaps.Excess(LifeformCaps.Cap.POINTS, cost.points(), budget.remaining());
     }
 
-    public void setLockedFromSync(Map<String, LifeformCaps.Excess> locked) {
-        lockedFromSync.clear();
-        locked.forEach((id, excess) -> {
-            String normalized = normalizeLifeformId(id);
-            if (normalized != null && GoldExperienceLifeforms.isKnownSubtypeId(normalized)) {
-                lockedFromSync.put(normalized, excess);
-            }
-        });
-    }
+    public LifeformBudget budgetFromSync() { return budgetFromSync; }
+    public List<LifeformBudgets.Held> heldFromSync() { return heldFromSync; }
+    @Nullable public KindCost kindCost(String id) { return costsFromSync.get(id); }
+    public boolean createsHumanoidsFromSync() { return humanoidsFromSync; }
 
-    /** The user's Stand or its Resolve level changed: his client is told again which kinds he can create. */
-    public static void onCapsMayHaveChanged(@Nullable LivingEntity user) {
+    public static void onBudgetMayHaveChanged(@Nullable LivingEntity user) {
         // not while a player is loaded before his connection is up: his login sync tells him
         if (user instanceof ServerPlayer player && player.connection != null
                 && player.hasData(ModDataAttachmentTypes.GE_LIFEFORM_STATE)) {
@@ -219,11 +250,14 @@ public final class GoldExperienceLifeformState implements TickingEntityData, Syn
     }
 
     public boolean hasAnyMetLifeforms() {
-        return !metLifeformIds.isEmpty();
+        return creative() ? !creativeRosterFromSync.isEmpty() || creativeSelectedLifeformId != null
+                : !metLifeformIds.isEmpty() || selectedLifeformId != null;
     }
 
     public boolean learnLifeformsForEntity(Entity seenEntity, Level level) {
-        if (GoldExperienceLifeforms.isStandBodyOrPart(seenEntity)) {
+        var rule = LifeformKindRules.ruleFor(seenEntity.getType());
+        if (level.isClientSide() || creative() || GoldExperienceLifeforms.isStandBodyOrPart(seenEntity)
+                || rule != null && !rule.recordable(seenEntity)) {
             return false;
         }
         GoldExperienceLifeforms.ensureExtraEntitySubtypesRegistered();
@@ -240,6 +274,7 @@ public final class GoldExperienceLifeformState implements TickingEntityData, Syn
     }
 
     public boolean learnLifeformId(String lifeformId) {
+        if (creative()) return false;
         String normalized = normalizeLifeformId(lifeformId);
         boolean added = GoldExperienceLifeforms.isValidLifeformId(normalized, entity.level())
                 && recordLifeform(normalized);
@@ -261,6 +296,7 @@ public final class GoldExperienceLifeformState implements TickingEntityData, Syn
     }
 
     private boolean recordLifeform(String lifeformId) {
+        if (metLifeformIds.size() >= TrGELifeformStatePacket.MAX_LIFEFORM_IDS) return false;
         boolean added = metLifeformIds.add(lifeformId);
         if (added) {
             newUnseenLifeformIds.add(lifeformId);
@@ -283,7 +319,7 @@ public final class GoldExperienceLifeformState implements TickingEntityData, Syn
 
     public boolean isFavorite(String lifeformId) {
         String normalized = normalizeLifeformId(lifeformId);
-        return normalized != null && favoriteLifeformIds.contains(normalized);
+        return normalized != null && favorites().contains(normalized);
     }
 
     public boolean addFavoriteLifeform(String lifeformId) {
@@ -291,7 +327,7 @@ public final class GoldExperienceLifeformState implements TickingEntityData, Syn
         if (eligibleMetSubtype(normalized, entity.level()).isEmpty()) {
             return false;
         }
-        boolean added = favoriteLifeformIds.add(normalized);
+        boolean added = favorites().size() < TrGELifeformStatePacket.MAX_LIFEFORM_IDS && favorites().add(normalized);
         if (added) {
             syncStateToOwner();
         }
@@ -300,7 +336,7 @@ public final class GoldExperienceLifeformState implements TickingEntityData, Syn
 
     public boolean removeFavoriteLifeform(String lifeformId) {
         String normalized = normalizeLifeformId(lifeformId);
-        boolean removed = normalized != null && favoriteLifeformIds.remove(normalized);
+        boolean removed = normalized != null && favorites().remove(normalized);
         if (removed) {
             syncStateToOwner();
         }
@@ -313,40 +349,40 @@ public final class GoldExperienceLifeformState implements TickingEntityData, Syn
             return;
         }
         if (favorite) {
-            favoriteLifeformIds.add(normalized);
+            favorites().add(normalized);
         }
         else {
-            favoriteLifeformIds.remove(normalized);
+            favorites().remove(normalized);
         }
     }
 
     public void setFavoriteLifeformsFromSync(Collection<String> lifeformIds) {
-        favoriteLifeformIds.clear();
+        favorites().clear();
         lifeformIds.forEach(lifeformId -> setFavoriteFromSync(lifeformId, true));
     }
 
     public List<String> favoriteLifeformIdsForSync() {
-        return List.copyOf(favoriteLifeformIds);
+        return List.copyOf(favorites());
     }
 
     public boolean isNewUnseen(String lifeformId) {
         String normalized = normalizeLifeformId(lifeformId);
-        return normalized != null && newUnseenLifeformIds.contains(normalized);
+        return !creative() && normalized != null && newUnseenLifeformIds.contains(normalized);
     }
 
     public boolean hasAnyNewUnseenLifeforms() {
-        return !newUnseenLifeformIds.isEmpty();
+        return !creative() && !newUnseenLifeformIds.isEmpty();
     }
 
     public void clearNewUnseenLifeforms() {
-        if (!newUnseenLifeformIds.isEmpty()) {
+        if (!creative() && !newUnseenLifeformIds.isEmpty()) {
             newUnseenLifeformIds.clear();
             syncStateToOwner();
         }
     }
 
     public void clearNewUnseenLifeformsFromSync() {
-        newUnseenLifeformIds.clear();
+        if (!creative()) newUnseenLifeformIds.clear();
     }
 
     public void setNewUnseenLifeformsFromSync(Collection<String> lifeformIds) {
@@ -381,6 +417,10 @@ public final class GoldExperienceLifeformState implements TickingEntityData, Syn
 
     @Override
     public void tick() {
+        if (!entity.level().isClientSide() && creative() != lastCreative) {
+            lastCreative = creative();
+            syncStateToOwner();
+        }
         // 1.16 PlayerUtilCap counted this down in the player tick, which a player frozen in stopped time skips.
         if (!entity.level().isClientSide() && animalAgeCooldown > 0 && !TimeStopState.shouldFreezeOnServer(entity)) {
             --animalAgeCooldown;
@@ -395,7 +435,13 @@ public final class GoldExperienceLifeformState implements TickingEntityData, Syn
         }
         tag.put("MetLifeforms", stringList(metLifeformIds));
         tag.put("FavoritesMobs", stringList(favoriteLifeformIds));
+        if (creativeSelectedLifeformId != null) tag.putString("CreativeChosenType", creativeSelectedLifeformId);
+        tag.put("CreativeFavorites", stringList(creativeFavorites));
         tag.put("NewMobs", stringList(newUnseenLifeformIds));
+        ListTag library = new ListTag();
+        genes.values().forEach(gene -> library.add(gene.save(provider)));
+        tag.put("Genes", library);
+        if (selectedGeneId != null) tag.putUUID("SelectedGene", selectedGeneId);
         tag.putInt("AnimalAgeCd", animalAgeCooldown);
         return tag;
     }
@@ -404,18 +450,26 @@ public final class GoldExperienceLifeformState implements TickingEntityData, Syn
     public void deserializeNBT(HolderLookup.Provider provider, CompoundTag tag) {
         metLifeformIds.clear();
         favoriteLifeformIds.clear();
+        creativeFavorites.clear();
+        genes.clear();
         newUnseenLifeformIds.clear();
         selectedLifeformId = null;
+        creativeSelectedLifeformId = normalizeLifeformId(tag.getString("CreativeChosenType"));
         animalAgeCooldown = tag.getInt("AnimalAgeCd");
 
         if (tag.contains("MetLifeforms", Tag.TAG_LIST)) {
-            ListTag metLifeforms = tag.getList("MetLifeforms", Tag.TAG_STRING);
-            metLifeforms.forEach(lifeformId -> learnLifeformIdFromSync(lifeformId.getAsString()));
+            readIds(tag.getList("MetLifeforms", Tag.TAG_STRING), metLifeformIds);
         }
         if (tag.contains("FavoritesMobs", Tag.TAG_LIST)) {
-            ListTag favoriteLifeforms = tag.getList("FavoritesMobs", Tag.TAG_STRING);
-            favoriteLifeforms.forEach(lifeformId -> setFavoriteFromSync(lifeformId.getAsString(), true));
+            readIds(tag.getList("FavoritesMobs", Tag.TAG_STRING), favoriteLifeformIds);
         }
+        readIds(tag.getList("CreativeFavorites", Tag.TAG_STRING), creativeFavorites);
+        ListTag library = tag.getList("Genes", Tag.TAG_COMPOUND);
+        for (int i = 0; i < library.size() && genes.size() < LifeformGenes.MAX_GENES; i++) {
+            LifeformGene gene = LifeformGene.load(library.getCompound(i), provider);
+            if (gene != null) genes.putIfAbsent(gene.id(), gene);
+        }
+        selectedGeneId = tag.hasUUID("SelectedGene") && genes.containsKey(tag.getUUID("SelectedGene")) ? tag.getUUID("SelectedGene") : null;
         if (tag.contains("NewMobs", Tag.TAG_LIST)) {
             ListTag newUnseenLifeforms = tag.getList("NewMobs", Tag.TAG_STRING);
             newUnseenLifeforms.forEach(lifeformId -> {
@@ -427,33 +481,137 @@ public final class GoldExperienceLifeformState implements TickingEntityData, Syn
         }
 
         if (tag.contains("ChosenType", Tag.TAG_STRING)) {
-            setSelectedFromSync(tag.getString("ChosenType"));
+            selectedLifeformId = normalizeLifeformId(tag.getString("ChosenType"));
         }
         else if (tag.contains("SelectedType", Tag.TAG_STRING)) {
-            setSelectedFromSync(tag.getString("SelectedType"));
+            selectedLifeformId = normalizeLifeformId(tag.getString("SelectedType"));
         }
         else if (tag.contains("SelectedIndex", Tag.TAG_INT)) {
             int legacyIndex = Math.floorMod(tag.getInt("SelectedIndex"), LEGACY_INDEX_IDS.size());
-            setSelectedFromSync(LEGACY_INDEX_IDS.get(legacyIndex));
+            selectedLifeformId = LEGACY_INDEX_IDS.get(legacyIndex);
         }
-        if (selectedLifeformId != null && !hasMetLifeform(selectedLifeformId)) {
-            learnLifeformIdFromSync(selectedLifeformId);
-        }
+        if (selectedLifeformId != null && metLifeformIds.size() < TrGELifeformStatePacket.MAX_LIFEFORM_IDS) metLifeformIds.add(selectedLifeformId);
     }
 
     @Override
     public void syncToPlayer(ServerPlayer entityAsPlayer) {
-        List<String> roster = visibleLifeforms(entity.level()).stream().map(subtype -> subtype.getId().toString()).toList();
+        var level = entityAsPlayer.serverLevel();
+        var power = StandPower.get(entity);
+        List<EntitySubtype<?>> kinds = rosterOpen ? visibleLifeforms(level).stream()
+                .filter(kind -> kind.getId().toString().length() <= TrGELifeformStatePacket.MAX_LIFEFORM_ID_LENGTH)
+                .limit(TrGELifeformStatePacket.MAX_LIFEFORM_IDS).toList() : List.of();
+        List<String> roster = kinds.stream().map(kind -> kind.getId().toString()).toList();
         Set<String> eligible = Set.copyOf(roster);
-        if (selectedLifeformId == null || !eligible.contains(selectedLifeformId)) {
-            selectedLifeformId = roster.isEmpty() ? null : roster.getFirst();
+        String selected = selectedLifeformIdForSync();
+        if (rosterOpen && !eligible.contains(selected)) {
+            selected = roster.isEmpty() ? "" : roster.getFirst();
         }
         PacketDistributor.sendToPlayer(entityAsPlayer,
-                new TrGELifeformStatePacket(entity.getId(), selectedLifeformIdForSync(), roster,
-                        favoriteLifeformIds.stream().filter(eligible::contains).toList(),
-                        newUnseenLifeformIds.stream().filter(eligible::contains).toList(),
-                        lockedLifeforms(entity.level())));
+                new TrGELifeformStatePacket(entity.getId(), selected, roster,
+                        favorites().stream().filter(eligible::contains).toList(),
+                        creative() ? List.of() : newUnseenLifeformIds.stream().filter(eligible::contains).toList(),
+                        creative() ? RosterKind.CREATIVE : RosterKind.SURVIVAL,
+                        kinds.stream().map(kind -> costOf(kind, level)).toList(), LifeformBudgets.of(power),
+                        rosterOpen && power != null ? LifeformBudgets.held(power) : List.of(),
+                        LifeformTier.of(power).createsHumanoids(), rosterOpen, selectedGeneId));
+        if (rosterOpen) syncGenes(entityAsPlayer, power);
     }
+
+    private void syncGenes(ServerPlayer player, @Nullable StandPower power) {
+        var profile = LifeformCopies.profile(power);
+        List<TrGELifeformGenesPacket.GeneRow> rows = genes.values().stream().map(gene -> {
+            var plan = power != null ? LifeformCopies.plan(power, gene).orElse(null) : null;
+            return plan != null ? new TrGELifeformGenesPacket.GeneRow(gene, plan.points(), plan.ticks(), plan.humanoid(), plan.boss(), plan.weakening())
+                    : new TrGELifeformGenesPacket.GeneRow(gene, 0, 0, false, false, new LifeformCopies.Weakening(1, 1, 1, false));
+        }).toList();
+        PacketDistributor.sendToPlayer(player, new TrGELifeformGenesPacket(entity.getId(), LifeformCopies.enabled(power), profile.libraryCap(), selectedGeneId, rows));
+    }
+
+    public void applySync(TrGELifeformStatePacket payload) {
+        boolean creative = payload.rosterKind() == RosterKind.CREATIVE;
+        setSelection(normalizeLifeformId(payload.selectedLifeformId()), creative);
+        selectedGeneId = payload.selectedGeneId();
+        budgetFromSync = payload.budget();
+        humanoidsFromSync = payload.createsHumanoids();
+        heldFromSync = payload.held();
+        if (!payload.rosterIncluded()) return;
+        ++rosterRevision;
+        Set<String> roster = creative ? creativeRosterFromSync : metLifeformIds;
+        Set<String> favorites = creative ? creativeFavorites : favoriteLifeformIds;
+        roster.clear();
+        roster.addAll(payload.metLifeformIds());
+        favorites.clear();
+        favorites.addAll(payload.favoriteLifeformIds());
+        if (!creative) setNewUnseenLifeformsFromSync(payload.newUnseenLifeformIds());
+        costsFromSync.clear();
+        for (int i = 0; i < payload.metLifeformIds().size(); i++) {
+            costsFromSync.put(payload.metLifeformIds().get(i), payload.kindCosts().get(i));
+        }
+    }
+
+    private static KindCost costOf(EntitySubtype<?> kind, ServerLevel level) {
+        return new KindCost(LifeformPoints.of(kind, level), Humanoids.signal(kind, level).humanoid());
+    }
+
+    public boolean rosterOpen() { return rosterOpen; }
+
+    public void openRoster(ServerPlayer player) {
+        if (!rosterOpen) lastPointQuery = -1;
+        rosterOpen = true;
+        syncToPlayer(player);
+    }
+
+    public void closeRoster() { rosterOpen = false; }
+
+    public List<LifeformGene> genes() { return List.copyOf(genes.values()); }
+    @Nullable public UUID selectedGeneId() { return selectedGeneId; }
+    @Nullable public LifeformGene selectedGene() { return selectedGeneId != null ? genes.get(selectedGeneId) : null; }
+    @Nullable public LifeformGene gene(UUID id) { return genes.get(id); }
+    public List<TrGELifeformGenesPacket.GeneRow> geneRowsFromSync() { return geneRowsFromSync; }
+    public int geneCapFromSync() { return geneCapFromSync; }
+    public boolean genesEnabledFromSync() { return genesEnabledFromSync; }
+
+    public void rememberGene(LifeformGene gene) {
+        if (genes.size() < LifeformGenes.MAX_GENES && genes.putIfAbsent(gene.id(), gene) == null) syncStateToOwner();
+    }
+
+    public boolean selectGene(UUID id) {
+        if (!genes.containsKey(id) || !LifeformCopies.enabled(StandPower.get(entity))) return false;
+        selectedGeneId = id;
+        syncStateToOwner();
+        return true;
+    }
+
+    public boolean forgetGene(UUID id) {
+        if (genes.remove(id) == null) return false;
+        if (id.equals(selectedGeneId)) selectedGeneId = null;
+        syncStateToOwner();
+        return true;
+    }
+
+    public void applyGeneSync(TrGELifeformGenesPacket payload) {
+        selectedGeneId = payload.selectedGeneId();
+        geneRowsFromSync = payload.genes();
+        geneCapFromSync = payload.cap();
+        genesEnabledFromSync = payload.enabled();
+        genes.clear();
+        for (var row : payload.genes()) genes.put(row.gene().id(), row.gene());
+    }
+
+    public boolean allowPointQuery(int requestId, long now) {
+        if (!rosterOpen || requestId == lastPointQuery) return false;
+        if (pointQueryWindow == Long.MIN_VALUE || now - pointQueryWindow >= 20) {
+            pointQueryWindow = now;
+            pointQueries = 0;
+        }
+        if (pointQueries >= 10) return false;
+        ++pointQueries;
+        lastPointQuery = requestId;
+        return true;
+    }
+
+    public void applyPointDetail(TrGELifeformPointDetailPacket packet) { pointDetailFromSync = packet; }
+    @Nullable public TrGELifeformPointDetailPacket pointDetailFromSync() { return pointDetailFromSync; }
 
     @Override
     public void syncToTracking(ServerPlayer trackingPlayer) {
@@ -470,10 +628,16 @@ public final class GoldExperienceLifeformState implements TickingEntityData, Syn
         newState.newUnseenLifeformIds.clear();
         newState.newUnseenLifeformIds.addAll(newUnseenLifeformIds);
         newState.animalAgeCooldown = animalAgeCooldown;
+        newState.creativeSelectedLifeformId = creativeSelectedLifeformId;
+        newState.creativeFavorites.clear();
+        newState.creativeFavorites.addAll(creativeFavorites);
+        newState.genes.clear();
+        newState.genes.putAll(genes);
+        newState.selectedGeneId = selectedGeneId;
     }
 
     private void syncStateToOwner() {
-        if (!entity.level().isClientSide() && entity instanceof ServerPlayer serverPlayer) {
+        if (!entity.level().isClientSide() && entity instanceof ServerPlayer serverPlayer && serverPlayer.connection != null) {
             syncToPlayer(serverPlayer);
         }
     }
@@ -484,9 +648,16 @@ public final class GoldExperienceLifeformState implements TickingEntityData, Syn
         return list;
     }
 
+    private static void readIds(ListTag tags, Set<String> ids) {
+        for (int i = 0; i < tags.size() && ids.size() < TrGELifeformStatePacket.MAX_LIFEFORM_IDS; i++) {
+            String id = normalizeLifeformId(tags.getString(i));
+            if (id != null) ids.add(id);
+        }
+    }
+
     @Nullable
     private static String normalizeLifeformId(@Nullable String lifeformId) {
-        if (lifeformId == null || lifeformId.isBlank()) {
+        if (lifeformId == null || lifeformId.isBlank() || lifeformId.length() > TrGELifeformStatePacket.MAX_LIFEFORM_ID_LENGTH) {
             return null;
         }
         return LEGACY_CHOICE_IDS.getOrDefault(lifeformId, lifeformId);

@@ -8,6 +8,7 @@ import java.util.UUID;
 import javax.annotation.Nullable;
 
 import rotp.core.init.power.ModStandAbilities;
+import rotp.core.api.creature.LifeformTier;
 import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.standpower.StandPower;
 
@@ -59,7 +60,20 @@ public final class GoldExperienceLifeformRoster {
     }
 
     public record Row(UUID id, @Nullable ResourceLocation type, @Nullable Component name, Component source,
-            @Nullable ResourceLocation dimension, @Nullable Vec3 pos, int entityId, long age, boolean counts, Place place) {}
+            @Nullable ResourceLocation dimension, @Nullable Vec3 pos, int entityId, long age, boolean counts, Place place,
+            @Nullable ResourceLocation standId, int standResolveLevel, int geneCopyTicksLeft, int lifeformPoints) {
+        public Row {
+            if (standResolveLevel < 0 || geneCopyTicksLeft < -1 || geneCopyTicksLeft > GECreatedLifeformEffect.MAX_COPY_TICKS
+                    || lifeformPoints < 0 || lifeformPoints > LifeformTier.MAX_POINT_CAP) {
+                throw new IllegalArgumentException("Invalid lifeform roster metadata");
+            }
+        }
+
+        public Row(UUID id, @Nullable ResourceLocation type, @Nullable Component name, Component source,
+                @Nullable ResourceLocation dimension, @Nullable Vec3 pos, int entityId, long age, boolean counts, Place place) {
+            this(id, type, name, source, dimension, pos, entityId, age, counts, place, null, 0, -1, 0);
+        }
+    }
 
     public static List<Row> rows(LivingEntity user) {
         List<Row> rows = allRows(user);
@@ -101,10 +115,16 @@ public final class GoldExperienceLifeformRoster {
         boolean loaded = place != Place.UNLOADED;
         ResourceKey<Level> dimension = loaded ? target.level().dimension() : effect.getLastDimension();
         Vec3 pos = loaded ? target.position() : effect.getLastPos();
+        Entity body = target instanceof GETransformationEntity forming ? forming.getTransformationTarget() : target;
+        StandPower power = body instanceof LivingEntity living ? StandPower.get(living) : null;
+        boolean hasStand = power != null && power.hasPower();
+        boolean counts = effect.countsTowardLimit(gameTime);
         return new Row(effect.getTargetUUID(), effect.getLifeformType(), effect.getLifeformName(), effect.getSourceName(),
                 dimension != null ? dimension.location() : null, pos,
                 place.revertible() ? target.getId() : -1,
-                effect.getAge(gameTime), effect.countsTowardLimit(gameTime), place);
+                effect.getAge(gameTime), counts, place, hasStand ? power.getPowerType().getId() : effect.copyStandId(),
+                hasStand ? power.getResolveLevel() : effect.copyStandResolveLevel(),
+                effect.isGeneCopy() ? effect.remainingCountedTicks(gameTime) : -1, counts ? effect.lifeformPoints() : 0);
     }
 
     /** The user asks to revert his lifeform with this UUID from the menu. */

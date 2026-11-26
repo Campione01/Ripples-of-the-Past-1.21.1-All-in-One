@@ -9,6 +9,7 @@ import rotp.core.api.creature.CreatureBonds;
 import rotp.core.api.creature.CreatureOrders;
 import rotp.core.api.creature.LifeformReflection;
 import rotp.core.api.creature.LifeformTier;
+import rotp.core.api.creature.LifeformBudgets;
 import rotp.core.api.creature.OrderParam;
 import rotp.core.api.creature.Stance;
 import rotp.core.core.JojoMod;
@@ -24,6 +25,7 @@ import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.entity.animal.Pig;
 import net.minecraft.world.entity.animal.Wolf;
@@ -61,13 +63,14 @@ public final class GoldExperienceTierGameTests {
 				"CREATURE: the core does not tell add-ons it has lifeform tiers");
 		CreatureScene.TestPlayer owner = scene.player("TierOwner", scene.at(0, 0));
 		StandPower power = scene.stand(owner, STAND_IN, false);
+		power.setResolveLevel(0);
 		Cow probe = scene.mob(EntityType.COW, scene.at(2, 2), false);
 		// without a tier of its own, a Stand's lifeforms are kept as Gold Experience's
 		float geStamina = GoldExperienceCreateLifeformAbility.getStaminaCostTicking(power, probe);
 		int geTicks = GoldExperienceCreateLifeformAbility.getTicksToCreate(owner, power, probe);
 		int geFollow = GoldExperienceOrders.maxTicks(CoreOrders.FOLLOW.getId(), power);
-		helper.assertTrue(GoldExperienceCreateLifeformAbility.maxCounted(power) == 16,
-				"CREATURE premise: a Stand without a tier does not keep Gold Experience's 16");
+		helper.assertTrue(LifeformTier.of(power).pointCap() == 4,
+				"Unregistered Stand did not inherit the GE starting budget");
 		LifeformTier.register(STAND_IN, standPower -> TIER);
 		scene.onClose(() -> LifeformTier.forget(STAND_IN));
 		float stamina = GoldExperienceCreateLifeformAbility.getStaminaCostTicking(power, probe);
@@ -75,17 +78,18 @@ public final class GoldExperienceTierGameTests {
 		int follow = GoldExperienceOrders.maxTicks(CoreOrders.FOLLOW.getId(), power);
 		helper.assertTrue(geFollow > 0 && follow == geFollow * 3,
 				"CREATURE: a tier's automatic and birth orders do not last as long as it says: " + follow + " of " + geFollow);
-		helper.assertTrue(GoldExperienceCreateLifeformAbility.maxCounted(power) == 2 && stamina == geStamina * 0.5F
+		helper.assertTrue(LifeformTier.of(power).pointCap() == 2 && stamina == geStamina * 0.5F
 				&& Math.abs(ticks - geTicks * 0.5D) <= 1.0D,
-				"CREATURE: a tier's numbers were not used: max " + GoldExperienceCreateLifeformAbility.maxCounted(power)
+				"CREATURE: a tier's numbers were not used: max " + LifeformTier.of(power).pointCap()
 						+ ", stamina " + stamina + " of " + geStamina + ", ticks " + ticks + " of " + geTicks);
 
 		Cow near = scene.mob(EntityType.COW, scene.at(2, -1), false);
 		Cow far = scene.mob(EntityType.COW, scene.at(9, 0), false);
 		GECreatedLifeformEffect nearRecord = scene.lifeform(power, near);
 		GECreatedLifeformEffect farRecord = scene.lifeform(power, far);
-		helper.assertTrue(!GoldExperienceCreateLifeformAbility.canCreateMoreLifeforms(power),
-				"CREATURE: a tier of 2 let a third lifeform count");
+		nearRecord.setLifeformPoints("minecraft:cow", 1);
+		farRecord.setLifeformPoints("minecraft:cow", 1);
+		helper.assertTrue(LifeformBudgets.refusal(power, 1) != null, "A full two-point budget accepted another point");
 		helper.assertTrue(CreatureBonds.bondOf(near) != null && CreatureBonds.bondOf(near).defenceRadius() == TIER.defenceRadius(),
 				"CREATURE: a lifeform's bond does not defend as far as its creator's tier: " + CreatureBonds.bondOf(near));
 		// its creator's next tick: one past the tier's leash turns back
@@ -131,6 +135,8 @@ public final class GoldExperienceTierGameTests {
 		// 16 blocks from a monster that has its creator in sight: past Gold Experience's 12, within the tier's 20
 		Wolf wide = scene.mob(EntityType.WOLF, scene.at(8, 0), true);
 		Wolf narrow = scene.mob(EntityType.WOLF, scene.at(8, 8), true);
+		wide.getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(0);
+		narrow.getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(0);
 		Zombie zombie = scene.mob(EntityType.ZOMBIE, scene.at(-8, 2), false);
 		Zombie geZombie = scene.mob(EntityType.ZOMBIE, scene.at(-8, 10), false);
 		zombie.setTarget(owner);
@@ -146,6 +152,10 @@ public final class GoldExperienceTierGameTests {
 					defender == wide ? owner : geOwner, 1200);
 		}
 		helper.runAfterDelay(60, () -> {
+			double wideDistance = wide.distanceTo(zombie);
+			double narrowDistance = narrow.distanceTo(geZombie);
+			helper.assertTrue(wideDistance > 12 && wideDistance < 20 && narrowDistance > 12 && narrowDistance < 20,
+					"CREATURE premise: expected both threats between 12 and 20 blocks: " + wideDistance + ", " + narrowDistance);
 			helper.assertTrue(wide.getTarget() == zombie,
 					"CREATURE: a tier's lifeform did not defend its creator within its tier's radius: " + wide.getTarget()
 							+ ", bond " + CreatureBonds.bondOf(wide) + ", stance " + CreatureBonds.stanceOf(wide) + ", class "

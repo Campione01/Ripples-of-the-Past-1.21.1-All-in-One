@@ -24,6 +24,8 @@ import rotp.core.api.creature.FollowerMode;
 import rotp.core.api.creature.FollowerRow;
 import rotp.core.api.creature.FollowerSettings;
 import rotp.core.api.creature.OrderResult;
+import rotp.core.impl.stands.goldexperience.GECreatedLifeformEffect;
+import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.subsystems.mobcontrol.MobControlState;
 
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -73,14 +75,20 @@ public final class FollowerRosters {
 		CommanderProfile profile = CreaturePanels.profileFor(owner, mob);
 		boolean page = profile != null && profile.creaturePage();
 		long now = mob.level().getGameTime();
-		long age = bond != null ? CoreBondProviders.ageOf(bond, now) : -1L;
+		GECreatedLifeformEffect record = GECreatedLifeformEffect.returnRecord(mob, owner.getUUID());
+		long age = record != null ? record.getAge(now) : bond != null ? CoreBondProviders.ageOf(bond, now) : -1L;
 		long bondLeft = bond != null && bond.until() != Bond.OPEN ? Math.max(0L, bond.until() - now) : -1L;
+		StandPower stand = StandPower.get(mob);
+		boolean hasStand = stand != null && stand.hasPower();
 		return new FollowerRow(mob.getUUID(), mob.level() == owner.level() ? mob.getId() : -1,
 				BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()), mob.getCustomName(), bond != null ? bond.source() : null,
 				mob.getHealth(), mob.getMaxHealth(), mob.level().dimension().location(), mob.position(), true,
 				mine && settings.follow(), mine ? settings.mode() : FollowerMode.IDLE,
 				profile != null ? profile.followerRules() : null, CreatureOrders.active(mob),
-				offered(owner, mob, profile), page ? CreatureBackpacks.slots(mob) : 0, page, age, bondLeft);
+				offered(owner, mob, profile), page ? CreatureBackpacks.slots(mob) : 0, page, age, bondLeft, false,
+				hasStand ? stand.getPowerType().getId() : null, hasStand ? stand.getResolveLevel() : 0,
+				record != null && record.isGeneCopy() ? record.remainingCountedTicks(now) : -1,
+				record != null ? record.lifeformPoints() : 0);
 	}
 
 	// the orders the owner may give it now: its profile's list for it, given any time, fitting its kind

@@ -1,30 +1,14 @@
 package rotp.core.gametest;
 
-import java.util.Map;
+import java.util.List;
+import java.util.UUID;
 
 import io.netty.buffer.Unpooled;
-
-import rotp.core.api.creature.LifeformCaps;
-import rotp.core.core.JojoMod;
-import rotp.core.core.JojoRegistries;
-import rotp.core.impl.stands.goldexperience.GETransformationEntity;
-import rotp.core.impl.stands.goldexperience.GoldExperienceCreateLifeformAbility;
-import rotp.core.impl.stands.goldexperience.GoldExperienceLifeformState;
-import rotp.core.impl.stands.goldexperience.GoldExperienceLifeforms;
-import rotp.core.impl.stands.goldexperience.GoldExperienceToothLifeformAbility;
-import rotp.core.network.s2c.TrGELifeformStatePacket;
-import rotp.core.powersystem.PowerClass;
-import rotp.core.powersystem.ability.condition.ConditionCheck;
-import rotp.core.powersystem.standpower.StandInstance;
-import rotp.core.powersystem.standpower.StandPower;
-import rotp.core.api.stand.StandPowerTransitions;
-import rotp.core.powersystem.standpower.type.StandType;
-import rotp.core.util.mc.entitysubtype.EntitySubtype;
-
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
@@ -34,17 +18,24 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.AABB;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import rotp.core.api.creature.LifeformBudget;
+import rotp.core.api.creature.LifeformBudgets;
+import rotp.core.api.creature.LifeformPoints;
+import rotp.core.api.creature.LifeformTier;
+import rotp.core.core.JojoMod;
+import rotp.core.impl.stands.goldexperience.GETransformationEntity;
+import rotp.core.impl.stands.goldexperience.GoldExperienceCreateLifeformAbility;
+import rotp.core.impl.stands.goldexperience.GoldExperienceLifeformState;
+import rotp.core.impl.stands.goldexperience.GoldExperienceLifeforms;
+import rotp.core.impl.stands.goldexperience.GoldExperienceToothLifeformAbility;
+import rotp.core.network.s2c.TrGELifeformStatePacket;
+import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.util.mc.entitysubtype.EntitySubtype;
 
-/**
- * What Gold Experience can give life to (the owner: 「初始更嚴格小型線，隨覺悟進化逐步解鎖中小型到中型線，但大型線仍然維持封鎖，
- * 到黃鎮升級後完全解鎖」): it records every kind but the bosses, whatever its size; it creates the small line at its first
- * Resolve level and up to the medium line at its last, the kinds beyond waiting locked, named so on its user's client
- * and refused by Create with the cap they are over; a Stand without caps (Requiem's) creates every recorded kind.
- */
 @GameTestHolder(JojoMod.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class GoldExperienceTierCapsGameTests {
-	private static final String BATCH = "jojo_ripples_ge_caps";
+	private static final String BATCH = "jojo_ripples_ge_budget";
 	private static final String HORSE = "minecraft:horse";
 	private static final String COW = "minecraft:cow";
 	private static final String CAMEL = "minecraft:camel";
@@ -52,85 +43,54 @@ public final class GoldExperienceTierCapsGameTests {
 	private GoldExperienceTierCapsGameTests() {}
 
 	@GameTest(template = "empty", batch = BATCH)
-	public static void goldExperiencesCapsGrowWithItsResolve(GameTestHelper helper) {
+	public static void goldExperienceBudgetGrowsWithResolve(GameTestHelper helper) {
 		CreatureScene scene = CreatureScene.open(helper, 150);
-		CreatureScene.TestPlayer owner = scene.player("CapsOwner", scene.at(0, 0));
+		CreatureScene.TestPlayer owner = scene.player("PointsOwner", scene.at(0, 0));
 		StandPower power = scene.goldExperience(owner, false);
-		helper.assertTrue(power.getMaxResolveLevel() == 4, "CREATURE premise: Gold Experience's top Resolve level is not 4");
 		GoldExperienceLifeformState state = GoldExperienceLifeformState.get(owner);
 		record(helper, scene, state, EntityType.HORSE, HORSE);
 		record(helper, scene, state, EntityType.COW, COW);
 		record(helper, scene, state, EntityType.CAMEL, CAMEL);
-
-		resolve(helper, power, 0);
-		LifeformCaps.Excess horseAtFirst = GoldExperienceLifeforms.capExcess(kind(HORSE), scene.level, owner);
-		helper.assertTrue(horseAtFirst != null && horseAtFirst.cap() == LifeformCaps.Cap.WIDTH,
-				"CREATURE: at its first Resolve level Gold Experience is let make a horse (1.4 wide): " + horseAtFirst);
-		helper.assertTrue(GoldExperienceLifeforms.createEntity(kind(HORSE), scene.level, owner) == null,
-				"CREATURE: Create made a horse at the first Resolve level");
-		Entity cow = GoldExperienceLifeforms.createEntity(kind(COW), scene.level, owner);
-		helper.assertTrue(cow != null, "CREATURE: a cow (the small line) cannot be made at the first Resolve level");
-		cow.discard();
-		for (String small : java.util.List.of("minecraft:chicken", "minecraft:pig", "minecraft:sheep", "minecraft:goat",
-				"minecraft:wolf", "minecraft:fox", "minecraft:cat", "minecraft:bee", "minecraft:parrot", "minecraft:axolotl",
-				"minecraft:frog", "minecraft:rabbit", "minecraft:squid")) {
-			LifeformCaps.Excess excess = GoldExperienceLifeforms.capExcess(kind(small), scene.level, owner);
-			helper.assertTrue(excess == null, "CREATURE: the small line does not hold " + small + ": " + excess);
+		for (int level = 0; level <= 4; level++) {
+			power.setResolveLevel(level);
+			helper.assertTrue(LifeformTier.of(power).pointCap() == 4 + 2 * level, "Wrong budget at Resolve " + level);
 		}
-		Map<String, LifeformCaps.Excess> lockedAtFirst = state.lockedLifeforms(scene.level);
-		helper.assertTrue(lockedAtFirst.containsKey(HORSE) && lockedAtFirst.containsKey(CAMEL) && !lockedAtFirst.containsKey(COW),
-				"CREATURE: the locked kinds at the first Resolve level are not the horse and the camel: " + lockedAtFirst.keySet());
-
-		resolve(helper, power, 2);
-		helper.assertTrue(Math.abs(LifeformCaps.of(power).maxWidth() - 1.2D) < 1.0E-6D,
-				"CREATURE: halfway up its Resolve, Gold Experience's width cap is not halfway (1.2): " + LifeformCaps.of(power));
-
-		resolve(helper, power, 4);
-		Entity horse = GoldExperienceLifeforms.createEntity(kind(HORSE), scene.level, owner);
-		helper.assertTrue(horse != null, "CREATURE: at full Resolve Gold Experience cannot make a horse (the medium line)");
-		horse.discard();
-		Map<String, LifeformCaps.Excess> lockedAtFull = state.lockedLifeforms(scene.level);
-		helper.assertTrue(lockedAtFull.containsKey(CAMEL) && !lockedAtFull.containsKey(HORSE) && !lockedAtFull.containsKey(COW),
-				"CREATURE: at full Resolve the camel (large) should stay locked, the horse and the cow not: "
-						+ lockedAtFull.keySet());
+		helper.assertTrue(LifeformPoints.of(kind(HORSE), scene.level) == 12, "Horse must occupy the full GE budget");
+		helper.assertTrue(LifeformPoints.of(kind(CAMEL), scene.level) == 13, "Camel must exceed the full GE budget");
+		helper.assertTrue(GoldExperienceLifeforms.creatable(kind(HORSE), scene.level, power).isPositive(), "Horse must fit at full Resolve");
+		helper.assertFalse(GoldExperienceLifeforms.creatable(kind(CAMEL), scene.level, power).isPositive(), "Camel must stay above the GE budget");
 		helper.succeed();
 	}
 
 	@GameTest(template = "empty", batch = BATCH)
-	public static void createRefusesALockedKindNamingItsCap(GameTestHelper helper) {
+	public static void createAndToothShareThePointBudget(GameTestHelper helper) {
 		CreatureScene scene = CreatureScene.open(helper, 151);
-		CreatureScene.TestPlayer owner = scene.player("LockedOwner", scene.at(0, 0));
+		CreatureScene.TestPlayer owner = scene.player("MaterialOwner", scene.at(0, 0));
 		StandPower power = scene.goldExperience(owner, false);
 		GoldExperienceLifeformState state = GoldExperienceLifeformState.get(owner);
 		record(helper, scene, state, EntityType.HORSE, HORSE);
+		record(helper, scene, state, EntityType.CHICKEN, "minecraft:chicken");
 		state.setSelected(HORSE);
-		helper.assertTrue(HORSE.equals(state.selectedLifeformId()), "CREATURE premise: the horse is not selected");
-		resolve(helper, power, 0);
-		GoldExperienceCreateLifeformAbility create = (GoldExperienceCreateLifeformAbility) power.getAbility("create_lifeform");
-		helper.assertTrue(create != null, "CREATURE premise: Gold Experience has no Create Lifeform");
-		ConditionCheck check = create.checkSpecificConditions(power);
-		helper.assertTrue(!check.isPositive() && check.getWarning() != null
-				&& check.getWarning().getContents() instanceof TranslatableContents told
-				&& "jojo.message.action_condition.ge_lifeform_needs_requiem".equals(told.getKey()),
-				"CREATURE: Create's conditions do not refuse a locked kind with its cap: " + check.getWarning());
-		power.getCurTypeData()._setSkillUnlocked("create_lifeform", true, false);
-		helper.assertTrue(!GoldExperienceToothLifeformAbility.canUseToothLifeform(power, owner),
-				"CREATURE: a knocked-out tooth may become a locked kind");
-		// a creative user's source is never used up
-		owner.getAbilities().instabuild = false;
+		power.setResolveLevel(0);
 		owner.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.COBBLESTONE, 2));
-		press(create, scene, owner);
-		helper.assertTrue(owner.lastToldKey("jojo.message.action_condition.ge_lifeform_needs_requiem"),
-				"CREATURE: a Create press on a locked kind was not answered with its cap: " + owner.actionBar);
-		helper.assertTrue(owner.getOffhandItem().getCount() == 2 && transformations(scene, owner) == 0,
-				"CREATURE: a Create press on a locked kind used its source or began a creature");
+		var create = (GoldExperienceCreateLifeformAbility) power.getAbility("create_lifeform");
+		var refusal = create.checkSpecificConditions(power);
+		helper.assertTrue(!refusal.isPositive() && refusal.getWarning() != null && refusal.getWarning().getContents() instanceof TranslatableContents text
+				&& text.getKey().equals("jojo.message.action_condition.ge_points_above_cap"), "Missing above-cap reason");
+		power.getCurTypeData()._setSkillUnlocked("create_lifeform", true, false);
+		helper.assertFalse(GoldExperienceToothLifeformAbility.canUseToothLifeform(power, owner), "Tooth ignored the budget");
+		owner.getAbilities().instabuild = false;
+		press(create, scene, owner, HORSE);
+		helper.assertTrue(owner.getOffhandItem().getCount() == 2 && scene.level.getEntitiesOfClass(GETransformationEntity.class, around(owner)).isEmpty(),
+				"Refusal consumed the source or started a transformation");
 
-		resolve(helper, power, 4);
-		helper.assertTrue(GoldExperienceToothLifeformAbility.canUseToothLifeform(power, owner),
-				"CREATURE premise: at full Resolve a tooth still may not become the horse");
-		press(create, scene, owner);
-		helper.assertTrue(owner.getOffhandItem().getCount() == 1 && transformations(scene, owner) == 1,
-				"CREATURE premise: at full Resolve a Create press on the horse did not begin it");
+		power.setResolveLevel(4);
+		helper.assertTrue(GoldExperienceToothLifeformAbility.canUseToothLifeform(power, owner), "Tooth refused an exact fit");
+		press(create, scene, owner, HORSE);
+		helper.assertTrue(owner.getOffhandItem().getCount() == 1 && LifeformBudgets.of(power).used() == 12, "Formation must reserve 12 points");
+		press(create, scene, owner, "minecraft:chicken");
+		helper.assertTrue(owner.getOffhandItem().getCount() == 1 && owner.lastToldKey("jojo.message.action_condition.ge_points_insufficient"),
+				"Full budget must refuse a one-point kind without using the source");
 		scene.onClose(() -> scene.level.getEntitiesOfClass(GETransformationEntity.class, around(owner)).forEach(Entity::discard));
 		helper.succeed();
 	}
@@ -141,95 +101,70 @@ public final class GoldExperienceTierCapsGameTests {
 		CreatureScene.TestPlayer owner = scene.player("BossOwner", scene.at(0, 0));
 		scene.goldExperience(owner, false);
 		GoldExperienceLifeformState state = GoldExperienceLifeformState.get(owner);
-		for (EntityType<?> boss : java.util.List.of(EntityType.WARDEN, EntityType.ELDER_GUARDIAN, EntityType.WITHER,
-				EntityType.ENDER_DRAGON)) {
+		for (EntityType<?> boss : List.of(EntityType.WARDEN, EntityType.ELDER_GUARDIAN, EntityType.WITHER, EntityType.ENDER_DRAGON)) {
 			Entity seen = boss.create(scene.level);
-			helper.assertTrue(seen != null, "CREATURE premise: could not create " + boss);
+			helper.assertTrue(seen != null, "Could not create boss fixture");
 			state.learnLifeformsForEntity(seen, scene.level);
+			helper.assertFalse(state.hasMetLifeform(EntityType.getKey(boss).toString()), "A boss entered the roster");
 			seen.discard();
-			helper.assertTrue(!state.hasMetLifeform(EntityType.getKey(boss).toString()),
-					"CREATURE: Gold Experience recorded a boss: " + EntityType.getKey(boss));
 		}
 		helper.succeed();
 	}
 
 	@GameTest(template = "empty", batch = BATCH)
-	public static void aStandWithoutCapsMakesEveryRecordedKind(GameTestHelper helper) {
+	public static void unregisteredStandsUseGoldExperiencesPointBudget(GameTestHelper helper) {
 		CreatureScene scene = CreatureScene.open(helper, 153);
-		CreatureScene.TestPlayer user = scene.player("UncappedUser", scene.at(0, 0));
-		StandType other = JojoRegistries.DEFAULT_STANDS_REG.get(JojoMod.resLoc("star_platinum"));
-		helper.assertTrue(other != null, "CREATURE premise: missing Star Platinum");
-		StandPower power = PowerClass.STAND.attachGet(user);
-		helper.assertTrue(StandPowerTransitions.insert(power, new StandInstance(other)).status()
-				== StandPowerTransitions.Status.APPLIED, "CREATURE premise: could not give Star Platinum");
-		scene.onClose(() -> {
-			if (power.hasPower()) {
-				StandPowerTransitions.extract(power, other.getId());
-			}
-		});
-		helper.assertTrue(LifeformCaps.of(power).isUnlimited(),
-				"CREATURE: a Stand without caps of its own is held to some: " + LifeformCaps.of(power));
-		Entity camel = GoldExperienceLifeforms.createEntity(kind(CAMEL), scene.level, user);
-		helper.assertTrue(camel != null, "CREATURE: a Stand without caps cannot make a camel");
-		camel.discard();
+		CreatureScene.TestPlayer user = scene.player("FallbackOwner", scene.at(0, 0));
+		StandPower power = scene.stand(user, JojoMod.resLoc("star_platinum"), false);
+		power.setResolveLevel(0);
+		helper.assertTrue(LifeformTier.of(power).pointCap() == 4, "Unregistered Stand must start with the GE budget");
+		helper.assertFalse(GoldExperienceLifeforms.creatable(kind(CAMEL), scene.level, power).isPositive(), "Unregistered Stand ignored its fallback budget");
 		helper.succeed();
 	}
 
 	@GameTest(template = "empty", batch = BATCH)
-	public static void theLockedKindsCrossTheNetworkWithTheirCaps(GameTestHelper helper) {
-		Map<String, LifeformCaps.Excess> locked = Map.of(HORSE, new LifeformCaps.Excess(LifeformCaps.Cap.WIDTH, 1.3964844D, 1.0D));
-		TrGELifeformStatePacket sent = new TrGELifeformStatePacket(7, HORSE, java.util.List.of(HORSE, COW), java.util.List.of(),
-				java.util.List.of(COW), locked);
-		RegistryFriendlyByteBuf buf = new RegistryFriendlyByteBuf(new FriendlyByteBuf(Unpooled.buffer()),
-				helper.getLevel().registryAccess());
+	public static void pointRosterAndHeldRecordsCrossTheNetwork(GameTestHelper helper) {
+		var held = new LifeformBudgets.Held(new UUID(1, 3), EntityType.getKey(EntityType.HORSE), Component.literal("Fixture Horse"), 12, 110, true);
+		var sent = new TrGELifeformStatePacket(7, HORSE, List.of(HORSE, COW), List.of(), List.of(),
+				TrGELifeformStatePacket.RosterKind.CREATIVE, List.of(new TrGELifeformStatePacket.KindCost(12, false), new TrGELifeformStatePacket.KindCost(3, true)),
+				new LifeformBudget(12, 90), List.of(held), true, true, new UUID(4, 7));
+		RegistryFriendlyByteBuf buf = new RegistryFriendlyByteBuf(Unpooled.buffer(), helper.getLevel().registryAccess());
 		try {
 			sent.write(buf);
-			TrGELifeformStatePacket read = new TrGELifeformStatePacket(buf);
-			helper.assertTrue(read.equals(sent) && buf.readableBytes() == 0,
-					"CREATURE: the lifeform state packet did not come back whole: " + read.lockedLifeforms());
+			var read = new TrGELifeformStatePacket(buf);
+			helper.assertTrue(read.equals(sent) && buf.readableBytes() == 0, "Roster metadata did not round-trip");
 		}
-		finally {
-			buf.release();
+		finally { buf.release(); }
+		helper.assertTrue(new TrGELifeformStatePacket(7, HORSE, List.of(HORSE), List.of(), List.of()).held().isEmpty(),
+				"Five-argument constructor must remain usable");
+		try {
+			new TrGELifeformStatePacket.KindCost(37, false);
+			helper.fail("Invalid cost passed validation");
 		}
-		helper.assertTrue(new TrGELifeformStatePacket(7, HORSE, java.util.List.of(HORSE), java.util.List.of(),
-				java.util.List.of()).lockedLifeforms().isEmpty(), "CREATURE: a packet made without locked kinds has some");
+		catch (IllegalArgumentException expected) { }
 		helper.succeed();
-	}
-
-	private static void record(GameTestHelper helper, CreatureScene scene, GoldExperienceLifeformState state,
-			EntityType<?> type, String id) {
-		Entity seen = type.create(scene.level);
-		helper.assertTrue(seen != null, "CREATURE premise: could not create " + id);
-		state.learnLifeformsForEntity(seen, scene.level);
-		seen.discard();
-		helper.assertTrue(state.hasMetLifeform(id), "CREATURE: Gold Experience did not record " + id);
 	}
 
 	private static EntitySubtype<?> kind(String id) {
 		return GoldExperienceLifeforms.subtypeFromId(id).orElseThrow();
 	}
 
-	private static void resolve(GameTestHelper helper, StandPower power, int level) {
-		power.setResolveLevel(level);
-		helper.assertTrue(power.getResolveLevel() == level, "CREATURE premise: Gold Experience's Resolve level is not " + level);
+	private static void record(GameTestHelper helper, CreatureScene scene, GoldExperienceLifeformState state, EntityType<?> type, String id) {
+		Entity seen = type.create(scene.level);
+		helper.assertTrue(seen != null, "Could not create " + id);
+		state.learnLifeformsForEntity(seen, scene.level);
+		seen.discard();
+		helper.assertTrue(state.hasMetLifeform(id), "Missing observed kind " + id);
 	}
 
-	private static void press(GoldExperienceCreateLifeformAbility create, CreatureScene scene, CreatureScene.TestPlayer owner) {
+	private static void press(GoldExperienceCreateLifeformAbility ability, CreatureScene scene, CreatureScene.TestPlayer owner, String kind) {
 		FriendlyByteBuf input = new FriendlyByteBuf(Unpooled.buffer());
 		try {
-			input.writeBoolean(true).writeUtf(HORSE).writeBoolean(false);
-			create.onClick(scene.level, owner, input);
+			input.writeBoolean(true).writeUtf(kind).writeBoolean(false);
+			ability.onClick(scene.level, owner, input);
 		}
-		finally {
-			input.release();
-		}
+		finally { input.release(); }
 	}
 
-	private static int transformations(CreatureScene scene, CreatureScene.TestPlayer owner) {
-		return scene.level.getEntitiesOfClass(GETransformationEntity.class, around(owner)).size();
-	}
-
-	private static AABB around(Entity entity) {
-		return entity.getBoundingBox().inflate(8.0D);
-	}
+	private static AABB around(Entity entity) { return entity.getBoundingBox().inflate(8); }
 }

@@ -78,7 +78,8 @@ public final class CreatureEvents {
 	public static void openFollowerPanel(PlayerInteractEvent.EntityInteract event) {
 		if (event.getHand() != InteractionHand.MAIN_HAND || !(event.getEntity() instanceof ServerPlayer player)
 				|| !(event.getTarget() instanceof Mob creature)
-				|| !CreaturePanels.opensOnClick(creature, player.isShiftKeyDown(), player.getMainHandItem().isEmpty())) {
+				|| !rotp.core.api.creature.LifeformCopies.isCopy(creature)
+					&& !CreaturePanels.opensOnClick(creature, player.isShiftKeyDown(), player.getMainHandItem().isEmpty())) {
 			return;
 		}
 		if (CreaturePanels.open(player, creature)) {
@@ -90,7 +91,7 @@ public final class CreatureEvents {
 	// what a follower carries falls where it dies (a death another handler cancels never comes here)
 	@SubscribeEvent(priority = EventPriority.LOWEST)
 	public static void dropBackpack(LivingDeathEvent event) {
-		if (event.getEntity() instanceof Mob mob && !mob.level().isClientSide()) {
+		if (event.getEntity() instanceof Mob mob && !mob.level().isClientSide() && !rotp.core.api.creature.LifeformCopies.isCopy(mob)) {
 			CreatureBackpacks.dropAll(mob);
 		}
 	}
