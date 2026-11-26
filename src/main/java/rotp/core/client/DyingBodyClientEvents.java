@@ -2,9 +2,7 @@ package rotp.core.client;
 
 import rotp.core.JojoModLivingVariables;
 import rotp.core.core.JojoMod;
-import rotp.core.powersystem.playerpower.PlayerPower;
-import rotp.core.impl.powers.pillarman.PillarmanData;
-import rotp.core.impl.powers.pillarman.PillarmanPowerType;
+import rotp.core.mechanics.HiddenStatusBars;
 import rotp.core.client.util.functions.ClientUtil;
 
 import com.mojang.blaze3d.platform.GlStateManager;
@@ -35,18 +33,11 @@ public class DyingBodyClientEvents {
 		}
 
 		ResourceLocation layerName = event.getName();
-		boolean isFoodOrAirLayer = layerName.equals(VanillaGuiLayers.FOOD_LEVEL)
-				|| layerName.equals(VanillaGuiLayers.AIR_LEVEL);
-		if (isFoodOrAirLayer && PlayerPower.getPowerData(player, PillarmanPowerType.PILLAR_MAN)
-				.map(PillarmanData::getEvolutionStage)
-				.filter(stage -> stage >= 2)
-				.isPresent()) {
-			event.setCanceled(true);
-			return;
-		}
-
-		if (JojoModLivingVariables.get(player).isDyingBody()
-				&& (layerName.equals(VanillaGuiLayers.PLAYER_HEALTH) || isFoodOrAirLayer)) {
+		HiddenStatusBars.Bar bar = layerName.equals(VanillaGuiLayers.PLAYER_HEALTH) ? HiddenStatusBars.Bar.HEALTH
+				: layerName.equals(VanillaGuiLayers.FOOD_LEVEL) ? HiddenStatusBars.Bar.FOOD
+				: layerName.equals(VanillaGuiLayers.AIR_LEVEL) ? HiddenStatusBars.Bar.AIR
+				: null;
+		if (bar != null && HiddenStatusBars.isHidden(player, bar)) {
 			event.setCanceled(true);
 		}
 	}
