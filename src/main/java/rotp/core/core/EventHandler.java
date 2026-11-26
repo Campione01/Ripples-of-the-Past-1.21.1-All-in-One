@@ -1092,7 +1092,9 @@ public class EventHandler {
 		else {
 			ServerLevel level = player.serverLevel();
 			if (level.hasData(attachmentType)) {
-				level.getData(attachmentType).removeInstance(player.getId());
+				TimeStopState state = level.getData(attachmentType);
+				state.endAbsoluteStopForDepartingOwner(player);
+				state.removeInstance(player.getId());
 			}
 		}
 	}

@@ -2,6 +2,7 @@ package rotp.core.subsystems.timestop;
 
 import java.lang.ref.WeakReference;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -34,6 +35,7 @@ import rotp.core.api.timestop.TimeStopAudioContext;
 import rotp.core.api.timestop.TimeStopAudioCue;
 import rotp.core.api.timestop.TimeStopAudioDecision;
 import rotp.core.api.timestop.TimeStopBehaviorPolicies;
+import rotp.core.api.stand.WorldStateExemptions;
 import rotp.core.api.timestop.TimeStopEntityMovementAuthorizers;
 import rotp.core.api.timestop.TimeStopLifecycleEvent;
 import rotp.core.api.timestop.TimeStopAwarenessProviders;
@@ -77,6 +79,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvent;
@@ -98,6 +101,7 @@ import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.GameRules;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.EventPriority;
+import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
@@ -126,6 +130,7 @@ public class TimeStopState {
 
     private final ServerLevel level;
     private final Map<Integer, TimeStopState.Instance> instances = new HashMap<>();
+    private final Collection<Instance> instanceView = Collections.unmodifiableCollection(instances.values());
     private final Map<Integer, SuspensibleStop> suspensions = new HashMap<>();
     private final Map<Integer, OvertimeStop> overtimeStops = new HashMap<>();
     private final Map<UUID, TrTimeStopPlayerStatePacket> lastAwareness = new HashMap<>();
@@ -155,7 +160,7 @@ public class TimeStopState {
     }
 
     public Collection<Instance> getInstances() {
-        return instances.values();
+        return instanceView;
     }
 
     public Optional<Instance> getInstance(int id) {
@@ -265,7 +270,8 @@ public class TimeStopState {
         }
         Instance instance = event.getInstance();
         SuspensibleStop existing = suspensions.get(instance.userId());
-        if (existing != null && !event.isSwiftReentry()) {
+        Instance running = instances.get(instance.id());
+        if ((running != null && running.absolute()) || (existing != null && !event.isSwiftReentry())) {
             return false;
         }
         if (startingAbility != null) {
@@ -343,7 +349,7 @@ public class TimeStopState {
                     yield true;
                 }
                 yield suspensionSnapshot(stop).normalAction() == Action.FINAL_CANCEL
-                        && requestManualResume(player.getId());
+                        && requestManualResume(player);
             }
             case BASE -> false;
         };
@@ -358,7 +364,7 @@ public class TimeStopState {
         stop.lastSegment = active;
         stop.lastStartedAt = getStartGameTime(active);
         playResumeSound(active, true);
-        removeInstance(id, RemovalReason.SUSPENDED);
+        removeInstanceInternal(id, RemovalReason.SUSPENDED);
         publishSuspension(stop);
         return true;
     }
@@ -392,7 +398,7 @@ public class TimeStopState {
                 .withArea(center, stop.original.chunkRange()).withStartupDelay(0)
                 .withVisualRoute(stop.original.visualRoute()).withStaminaCostTick(stop.lastSegment.staminaCostTick());
         var other = getLongestInstanceIn(center).orElse(null);
-        if (other != null && other.ticksLeft() > remaining) {
+        if (!resumed.absolute() && other != null && !other.absolute() && other.ticksLeft() > remaining) {
             resumed = resumed.withResumeSoundAndVoiceLineUserIds(other.resumeSoundUserId(), -1);
         }
         event.setInstance(resumed);
@@ -428,7 +434,7 @@ public class TimeStopState {
             return;
         }
         if (instances.containsKey(player.getId())) {
-            removeInstance(player.getId(), RemovalReason.INTERRUPTED);
+            removeInstanceInternal(player.getId(), RemovalReason.INTERRUPTED);
             if (player.level() != level) {
                 player.removeEffect(ModStatusEffects.TIME_STOP);
             }
@@ -468,6 +474,14 @@ public class TimeStopState {
         TimeStopLearning.onTimeStopEnded(stop.power, stop.ability, trainingTicks);
         TimeStopCooldowns.setSuspendedTimeStopCooldown(stop.power, stop.ability, used, stop.flow.surchargeTicks());
         publishSuspension(stop);
+    }
+
+    @ApiStatus.Internal
+    public void endAbsoluteStopForDepartingOwner(LivingEntity user) {
+        Instance stop = instances.get(user.getId());
+        if (stop != null && stop.absolute() && stop.userId() == user.getId()) {
+            removeInstanceInternal(stop.id(), RemovalReason.INTERRUPTED);
+        }
     }
 
     private void commitInstance(Instance instance, boolean swiftReentry) {
@@ -510,7 +524,28 @@ public class TimeStopState {
         }
         if (instances.get(instance.id()) == instance) {
             syncAddedInstanceToAll(instance);
+            if (instance.absolute() && owner != null && owner.level() == level) {
+                interruptCoveredStops(instance, owner.chunkPosition());
+            }
             ModEventHooks.onTimeStopAdded(level, instance, swiftReentry);
+        }
+    }
+
+    private void interruptCoveredStops(Instance intruding, ChunkPos ownerChunk) {
+        var interrupted = instances.values().stream()
+                .filter(other -> other.isActive() && !other.absolute() && other.userId() != intruding.userId()
+                        && other.covers(ownerChunk))
+                .toList();
+        for (Instance other : interrupted) {
+            if (instances.get(other.id()) != other) {
+                continue;
+            }
+            instances.put(other.id(), other.withRefundUnusedStartCost(false));
+            removeInstanceInternal(other.id(), RemovalReason.INTERRUPTED);
+            if (getLivingEntityById(other.userId()) instanceof ServerPlayer player) {
+                player.displayClientMessage(Component.translatable("message.rotp_twoh.time_stop_intruded"), true);
+            }
+            NeoForge.EVENT_BUS.post(new TimeStopLifecycleEvent.Intruded(level, other, intruding));
         }
     }
 
@@ -526,7 +561,7 @@ public class TimeStopState {
     private void removeSoundsIfCrosses(Instance newInstance) {
         for (var entry : instances.entrySet()) {
             Instance existing = entry.getValue();
-            if (existing.ticksLeft() < newInstance.ticksLeft()
+            if (!existing.absolute() && existing.ticksLeft() < newInstance.ticksLeft()
                     && newInstance.covers(existing.centerPos())) {
                 entry.setValue(existing.withResumeSoundAndVoiceLineUserIds(-1, -1));
             }
@@ -537,8 +572,10 @@ public class TimeStopState {
         if (!isTimeStopped(player)) {
             return Awareness.FREE;
         }
-        boolean canMove = canPlayerMoveInStoppedTime(player);
-        boolean canSee = canPlayerSeeInStoppedTime(player, canMove);
+        boolean legacyMove = canPlayerMoveInStoppedTime(player);
+        Boolean absoluteMove = absoluteMovement(player, player.chunkPosition(), instances.values());
+        boolean canMove = absoluteMove != null ? absoluteMove : legacyMove;
+        boolean canSee = canMove || canPlayerSeeInStoppedTime(player, legacyMove);
         return new Awareness(canSee, canMove);
     }
 
@@ -548,7 +585,9 @@ public class TimeStopState {
 
     /** Whether the client must retain a still frame under the current covering stop. */
     public boolean shouldFreezePlayerView(ServerPlayer player) {
-        return isTimeStopped(player) && TimeStopFrozenView.shouldFreeze(player);
+        return isTimeStopped(player)
+                && !Boolean.TRUE.equals(absoluteMovement(player, player.chunkPosition(), instances.values()))
+                && TimeStopFrozenView.shouldFreeze(player);
     }
 
     private void sendPlayerAwareness(ServerPlayer player, boolean force) {
@@ -633,6 +672,13 @@ public class TimeStopState {
     }
 
     public boolean shouldFreeze(Entity entity) {
+        if (entity.isRemoved()) {
+            return false;
+        }
+        Boolean absoluteMove = absoluteServerMovement(entity);
+        if (absoluteMove != null) {
+            return !absoluteMove;
+        }
         if (!isFreezable(entity)) {
             return false;
         }
@@ -641,6 +687,55 @@ public class TimeStopState {
             return shouldFreeze(boundOwner);
         }
         return isTimeStopped(entity) && !canEntityMoveInStoppedTime(entity);
+    }
+
+    @Nullable Boolean absoluteServerMovement(Entity entity) {
+        return absoluteMovement(entity, entity.chunkPosition(), instances.values());
+    }
+
+    /** The absolute-stop movement decision on the client, or null where ordinary rules apply. */
+    @ApiStatus.Internal
+    public static @Nullable Boolean absoluteClientMovement(Entity entity) {
+        return entity.level() == clientPhysicsLevel
+                ? absoluteMovement(entity, entity.chunkPosition(), CLIENT_PHYSICS_INSTANCES.values()) : null;
+    }
+
+    private static @Nullable Boolean absoluteMovement(Entity entity, ChunkPos chunk, Collection<Instance> active) {
+        boolean covered = false;
+        for (Instance stop : active) {
+            if (!stop.absolute() || !stop.isActive() || !stop.covers(chunk)) {
+                continue;
+            }
+            if (!covered && (entity instanceof Player player && gameModeIgnoresTimeStop(player)
+                    || WorldStateExemptions.isExempt(entity))) {
+                return true;
+            }
+            covered = true;
+            if (!isBoundToAbsoluteUser(entity, stop.userId())) {
+                return false;
+            }
+        }
+        return covered ? Boolean.TRUE : null;
+    }
+
+    private static boolean isBoundToAbsoluteUser(Entity entity, int userId) {
+        if (entity == null || userId < 0) {
+            return false;
+        }
+        if (entity.getId() == userId) {
+            return true;
+        }
+        if (entity instanceof StandEntity stand) {
+            return isBoundToAbsoluteUser(stand.getUser(), userId);
+        }
+        if (entity instanceof OwnerBoundProjectileEntity projectile) {
+            return isBoundToAbsoluteUser(projectile.getOwner(), userId);
+        }
+        if (entity instanceof KnifeEntity knife) {
+            return isBoundToAbsoluteUser(knife.getOwner(), userId);
+        }
+        LivingEntity boundOwner = ownerBoundTo(entity);
+        return boundOwner != null && boundOwner.getId() == userId;
     }
 
     // 1.16 OwnerBoundProjectileEntity.canUpdate: bound to its owner, the projectile updates exactly when the owner does.
@@ -663,6 +758,10 @@ public class TimeStopState {
     public static boolean shouldFreezeClientEntity(Entity entity) {
         if (entity == null || entity.isRemoved()) {
             return false;
+        }
+        Boolean absoluteMove = absoluteClientMovement(entity);
+        if (absoluteMove != null) {
+            return !absoluteMove;
         }
         LivingEntity boundOwner = ownerBoundTo(entity);
         if (boundOwner != null) {
@@ -830,7 +929,7 @@ public class TimeStopState {
         }
         int count = ended.size();
         for (SuspensibleStop stop : List.copyOf(suspensions.values())) {
-            if (hasSuspendedStop(stop.owner) && stop.lastStartedAt > rewindPoint && meetsRegion(stop.lastSegment, region)) {
+            if (!stop.lastSegment.absolute() && hasSuspendedStop(stop.owner) && stop.lastStartedAt > rewindPoint && meetsRegion(stop.lastSegment, region)) {
                 finishSuspension(stop, null);
                 count++;
             }
@@ -844,7 +943,7 @@ public class TimeStopState {
      * stops go on (what they hold stays as it is).
      */
     public boolean endsOnRewind(Instance instance, long rewindPoint, AABB region) {
-        return getStartGameTime(instance) > rewindPoint && meetsRegion(instance, region);
+        return !instance.absolute() && getStartGameTime(instance) > rewindPoint && meetsRegion(instance, region);
     }
 
     /**
@@ -857,20 +956,20 @@ public class TimeStopState {
     public int interruptWithoutRefund(AABB region, Predicate<Instance> spared) {
         List<Integer> ended = new ArrayList<>();
         for (Instance instance : instances.values()) {
-            if (meetsRegion(instance, region) && !spared.test(instance)) {
+            if (!instance.absolute() && meetsRegion(instance, region) && !spared.test(instance)) {
                 ended.add(instance.id());
             }
         }
         for (int id : ended) {
             Instance instance = instances.get(id);
-            if (instance != null) {
+            if (instance != null && !instance.absolute()) {
                 instances.put(id, instance.withRefundUnusedStartCost(false));
                 removeInstance(id, RemovalReason.INTERRUPTED);
             }
         }
         int count = ended.size();
         for (SuspensibleStop stop : List.copyOf(suspensions.values())) {
-            if (hasSuspendedStop(stop.owner) && meetsRegion(stop.lastSegment, region) && !spared.test(stop.lastSegment)) {
+            if (!stop.lastSegment.absolute() && hasSuspendedStop(stop.owner) && meetsRegion(stop.lastSegment, region) && !spared.test(stop.lastSegment)) {
                 finishSuspension(stop, stop.lastSegment.withRefundUnusedStartCost(false));
                 count++;
             }
@@ -1024,7 +1123,15 @@ public class TimeStopState {
         removeInstance(id, RemovalReason.EXPLICIT);
     }
 
+    /** Ability-driven removal. Absolute instances are settled only by their owner or lifecycle. */
     public void removeInstance(int id, RemovalReason reason) {
+        Instance instance = instances.get(id);
+        if (instance == null || !instance.absolute()) {
+            removeInstanceInternal(id, reason);
+        }
+    }
+
+    private void removeInstanceInternal(int id, RemovalReason reason) {
         Objects.requireNonNull(reason);
         Instance removed = instances.remove(id);
         movementSegments.remove(id);
@@ -1057,6 +1164,7 @@ public class TimeStopState {
 
     // 1.16 TimeStopHandler.reset (the last player leaving) only dropped the stops: no cooldown or training. The
     // owner's early-end refund still gives back the unused share of each start.
+    @ApiStatus.Internal
     public void reset() {
         for (SuspensibleStop stop : List.copyOf(suspensions.values())) {
             endSuspension(stop.owner);
@@ -1100,9 +1208,22 @@ public class TimeStopState {
      * 1.16 TimeResume: the first press leaves 11 ticks, so the resume sound plays on the next tick and time resumes
      * about 0.55 s after the press. A second press, or a first one with 11 ticks or fewer left, resumes at once.
      */
+    /** Requests a manual resume from this stop's owner in their own level. */
+    public boolean requestManualResume(LivingEntity user) {
+        Instance instance = instances.get(user.getId());
+        return user.level() == level && instance != null && instance.userId() == user.getId()
+                && requestManualResume(instance);
+    }
+
+    /** Legacy resume by ID. Absolute stops require the owner overload. */
     public boolean requestManualResume(int id) {
         Instance instance = instances.get(id);
-        if (instance == null || !instance.isActive()) {
+        return instance != null && !instance.absolute() && requestManualResume(instance);
+    }
+
+    private boolean requestManualResume(Instance instance) {
+        int id = instance.id();
+        if (!instance.isActive()) {
             return false;
         }
         int ticks = manualResumeTicks(instance);
@@ -1753,7 +1874,7 @@ public class TimeStopState {
             return false;
         }
         LivingEntity user = getLivingEntityById(instance.userId());
-        if (user == null || !user.isAlive()) {
+        if (user == null || !user.isAlive() || (instance.absolute() && user.level() != level)) {
             return true;
         }
         StandPower power = PowerClass.STAND.get(user);
@@ -1770,12 +1891,13 @@ public class TimeStopState {
         float staminaCostTick = instance.staminaCostTick();
         if (staminaCostTick > 0) {
             staminaCostTick *= PlayerClientBroadcastedSettings.getTimeStopStaminaCostMultiplier(power);
-            // 1.16 took the stopper's regeneration back; the no-cooldown mode leaves him its stopped-time share
-            if (StandAbilityFatigue.regenKeptDuringUse(power) <= 0.0F) {
+            boolean heldByAbsolute = Boolean.FALSE.equals(absoluteServerMovement(user));
+            // 1.16 took the stopper's regeneration back; the no-cooldown mode leaves him its stopped-time share.
+            // A frozen owner has no regeneration tick to offset, or to settle a deferred debit.
+            if (!heldByAbsolute && StandAbilityFatigue.regenKeptDuringUse(power) <= 0.0F) {
                 staminaCostTick += power.getStaminaTickGain();
             }
-            // The purchase must see the bar after the final ordinary tick was paid.
-            if (!power.consumeStamina(staminaCostTick, !settleStaminaBeforeOvertime)) {
+            if (!power.consumeStamina(staminaCostTick, !settleStaminaBeforeOvertime && !heldByAbsolute)) {
                 power.setStamina(0);
                 return true;
             }
@@ -1792,7 +1914,8 @@ public class TimeStopState {
     private boolean playResumeVoiceLine(Instance instance) {
         SuspensibleStop swift = swiftSegment(instance);
         int voiceEligibilityTicks = swift != null ? swift.original.totalTicks() : instance.totalTicks();
-        if (instance.resumeVoiceLineUserId() < 0 || voiceEligibilityTicks < 100) {
+        if (instance.resumeVoiceLineUserId() < 0 || voiceEligibilityTicks < 100
+                || hasForeignAbsoluteStopAtCenter(instance)) {
             return false;
         }
         if (instance.ticksLeft() == Instance.TIME_RESUME_SOUND_TICKS) {
@@ -1850,11 +1973,21 @@ public class TimeStopState {
         playResumeSound(instance, false);
     }
 
+    private boolean hasForeignAbsoluteStopAtCenter(Instance instance) {
+        for (Instance other : instances.values()) {
+            if (other.absolute() && other.isActive() && other.userId() != instance.userId()
+                    && other.covers(instance.centerPos())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
 	private void playResumeSound(Instance instance, boolean force) {
         if (force
                 || instance.ticksLeft()
                         == Instance.TIME_RESUME_SOUND_TICKS) {
-            if (instance.resumeSoundUserId() < 0) {
+            if (instance.resumeSoundUserId() < 0 || hasForeignAbsoluteStopAtCenter(instance)) {
                 return;
             }
             SuspensibleStop stop = suspensions.get(instance.id());
@@ -1962,7 +2095,8 @@ public class TimeStopState {
                 false,
                 openingVisual && presentation == SegmentPresentation.FULL_OPENING,
                 presentation,
-                getMovementSegmentToken(instance));
+                getMovementSegmentToken(instance),
+                instance.absolute());
     }
 
     private void syncRemovedInstanceToPlayer(ServerPlayer player, int id) {
@@ -2184,7 +2318,8 @@ public class TimeStopState {
                     instance.forceResumeVoiceLine(),
                     instance.staminaCostTick(),
                     previous.ticksPassed(),
-                    instance.refundUnusedStartCost());
+                    instance.refundUnusedStartCost(),
+                    instance.absolute());
         }
         CLIENT_INSTANCES.put(instance.id(), instance);
         CLIENT_SEGMENTS.put(instance.id(), segment);
@@ -2235,8 +2370,9 @@ public class TimeStopState {
     }
 
     private boolean isFreezable(Entity entity) {
-        return !(entity instanceof LivingEntity living && living.hasEffect(ModStatusEffects.TIME_STOP))
-                && !entity.isRemoved();
+        return !entity.isRemoved()
+                && (!(entity instanceof LivingEntity living && living.hasEffect(ModStatusEffects.TIME_STOP))
+                    || Boolean.FALSE.equals(absoluteServerMovement(entity)));
     }
 
     public static void captureMovementGrant(LivingEntity user) {
@@ -2316,7 +2452,9 @@ public class TimeStopState {
     public static void onMovementGrantEntityLeave(EntityLeaveLevelEvent event) {
         if (event.getLevel() instanceof ServerLevel level && event.getEntity() instanceof LivingEntity user
                 && level.hasData(ModDataAttachmentTypes.TIME_STOP.get())) {
-            level.getData(ModDataAttachmentTypes.TIME_STOP.get()).movementGrants.remove(user);
+            TimeStopState state = level.getData(ModDataAttachmentTypes.TIME_STOP.get());
+            state.movementGrants.remove(user);
+            state.endAbsoluteStopForDepartingOwner(user);
         }
         else if (event.getLevel() == clientPhysicsLevel) {
             CLIENT_MOVEMENT_GRANTS.remove(event.getEntity().getId());
@@ -2334,6 +2472,9 @@ public class TimeStopState {
             return null;
         }
         TimeStopState state = level.getData(ModDataAttachmentTypes.TIME_STOP.get());
+        if (Boolean.FALSE.equals(absoluteMovement(user, requiredChunk, state.instances.values()))) {
+            return null;
+        }
         List<Long> allowed = state.authorizedSegments(user);
         return allowed == null ? null : selectGrantedStop(user, requiredChunk, state.instances.values(), allowed,
                 state::getMovementSegmentToken);
@@ -2341,6 +2482,9 @@ public class TimeStopState {
 
     static @Nullable Instance getClientMovementStop(LivingEntity user, ChunkPos requiredChunk) {
         if (!canUseMovementGrant(user) || user.level() != clientPhysicsLevel) {
+            return null;
+        }
+        if (Boolean.FALSE.equals(absoluteMovement(user, requiredChunk, CLIENT_PHYSICS_INSTANCES.values()))) {
             return null;
         }
         List<Long> allowed = CLIENT_MOVEMENT_GRANTS.get(user.getId());
@@ -2380,6 +2524,9 @@ public class TimeStopState {
             active = level.getData(ModDataAttachmentTypes.TIME_STOP.get()).instances.values();
         }
         else {
+            return null;
+        }
+        if (Boolean.FALSE.equals(absoluteMovement(user, user.chunkPosition(), active))) {
             return null;
         }
         return selectMovementStop(user, active, instance -> instance.userId() == user.getId());
@@ -2530,7 +2677,7 @@ public class TimeStopState {
         }
     }
 
-    public static record Instance(int id, int ticksLeft, int totalTicks, ChunkPos centerPos, int chunkRange, int userId, String visualRoute, Optional<ResourceLocation> standTypeId, Optional<ResourceLocation> selectedSkin, int resumeSoundUserId, int resumeVoiceLineUserId, boolean ticksManuallySet, boolean forceResumeVoiceLine, float staminaCostTick, int ticksPassed, boolean refundUnusedStartCost) {
+    public static record Instance(int id, int ticksLeft, int totalTicks, ChunkPos centerPos, int chunkRange, int userId, String visualRoute, Optional<ResourceLocation> standTypeId, Optional<ResourceLocation> selectedSkin, int resumeSoundUserId, int resumeVoiceLineUserId, boolean ticksManuallySet, boolean forceResumeVoiceLine, float staminaCostTick, int ticksPassed, boolean refundUnusedStartCost, boolean absolute) {
         public static final int TIME_RESUME_SOUND_TICKS = 10;
         public static final int TIME_RESUME_VOICELINE_TICKS = 30;
         public static final int TIME_RESUME_FIRST_CLICK_TICKS = TIME_RESUME_SOUND_TICKS + 1;
@@ -2538,6 +2685,21 @@ public class TimeStopState {
         public Instance {
             standTypeId = standTypeId != null ? standTypeId : Optional.empty();
             selectedSkin = selectedSkin != null ? selectedSkin : Optional.empty();
+        }
+
+        public Instance(int id, int ticksLeft, int totalTicks, ChunkPos centerPos, int chunkRange,
+                int userId, String visualRoute, Optional<ResourceLocation> standTypeId, Optional<ResourceLocation> selectedSkin,
+                int resumeSoundUserId, int resumeVoiceLineUserId, boolean ticksManuallySet, boolean forceResumeVoiceLine,
+                float staminaCostTick, int ticksPassed, boolean refundUnusedStartCost) {
+            this(id, ticksLeft, totalTicks, centerPos, chunkRange, userId, visualRoute, standTypeId, selectedSkin,
+                    resumeSoundUserId, resumeVoiceLineUserId, ticksManuallySet, forceResumeVoiceLine,
+                    staminaCostTick, ticksPassed, refundUnusedStartCost, false);
+        }
+
+        public Instance withAbsolute(boolean absolute) {
+            return new Instance(id, ticksLeft, totalTicks, centerPos, chunkRange, userId, visualRoute, standTypeId,
+                    selectedSkin, resumeSoundUserId, resumeVoiceLineUserId, ticksManuallySet,
+                    forceResumeVoiceLine, staminaCostTick, ticksPassed, refundUnusedStartCost, absolute);
         }
 
         public Instance(int id, int ticksLeft, int totalTicks, ChunkPos centerPos, int chunkRange, int userId, String visualRoute, Optional<ResourceLocation> standTypeId, Optional<ResourceLocation> selectedSkin, int resumeSoundUserId, int resumeVoiceLineUserId, boolean ticksManuallySet, boolean forceResumeVoiceLine, float staminaCostTick, int ticksPassed) {
@@ -2586,43 +2748,43 @@ public class TimeStopState {
         }
 
         public Instance withTicksLeft(int ticksLeft, boolean ticksManuallySet, boolean forceResumeVoiceLine) {
-            return new Instance(id, ticksLeft, totalTicks, centerPos, chunkRange, userId, visualRoute, standTypeId, selectedSkin, resumeSoundUserId, resumeVoiceLineUserId, this.ticksManuallySet || ticksManuallySet, this.forceResumeVoiceLine || forceResumeVoiceLine, staminaCostTick, Math.max(ticksPassed, 0), refundUnusedStartCost);
+            return new Instance(id, ticksLeft, totalTicks, centerPos, chunkRange, userId, visualRoute, standTypeId, selectedSkin, resumeSoundUserId, resumeVoiceLineUserId, this.ticksManuallySet || ticksManuallySet, this.forceResumeVoiceLine || forceResumeVoiceLine, staminaCostTick, Math.max(ticksPassed, 0), refundUnusedStartCost, absolute);
         }
 
         public Instance withTiming(int ticksLeft, int totalTicks) {
-            return new Instance(id, ticksLeft, totalTicks, centerPos, chunkRange, userId, visualRoute, standTypeId, selectedSkin, resumeSoundUserId, resumeVoiceLineUserId, ticksManuallySet, forceResumeVoiceLine, staminaCostTick, ticksPassed, refundUnusedStartCost);
+            return new Instance(id, ticksLeft, totalTicks, centerPos, chunkRange, userId, visualRoute, standTypeId, selectedSkin, resumeSoundUserId, resumeVoiceLineUserId, ticksManuallySet, forceResumeVoiceLine, staminaCostTick, ticksPassed, refundUnusedStartCost, absolute);
         }
 
         public Instance withArea(ChunkPos centerPos, int chunkRange) {
-            return new Instance(id, ticksLeft, totalTicks, centerPos, chunkRange, userId, visualRoute, standTypeId, selectedSkin, resumeSoundUserId, resumeVoiceLineUserId, ticksManuallySet, forceResumeVoiceLine, staminaCostTick, ticksPassed, refundUnusedStartCost);
+            return new Instance(id, ticksLeft, totalTicks, centerPos, chunkRange, userId, visualRoute, standTypeId, selectedSkin, resumeSoundUserId, resumeVoiceLineUserId, ticksManuallySet, forceResumeVoiceLine, staminaCostTick, ticksPassed, refundUnusedStartCost, absolute);
         }
 
         public Instance withVisualRoute(String visualRoute) {
-            return new Instance(id, ticksLeft, totalTicks, centerPos, chunkRange, userId, visualRoute, standTypeId, selectedSkin, resumeSoundUserId, resumeVoiceLineUserId, ticksManuallySet, forceResumeVoiceLine, staminaCostTick, ticksPassed, refundUnusedStartCost);
+            return new Instance(id, ticksLeft, totalTicks, centerPos, chunkRange, userId, visualRoute, standTypeId, selectedSkin, resumeSoundUserId, resumeVoiceLineUserId, ticksManuallySet, forceResumeVoiceLine, staminaCostTick, ticksPassed, refundUnusedStartCost, absolute);
         }
 
         public Instance withStaminaCostTick(float staminaCostTick) {
-            return new Instance(id, ticksLeft, totalTicks, centerPos, chunkRange, userId, visualRoute, standTypeId, selectedSkin, resumeSoundUserId, resumeVoiceLineUserId, ticksManuallySet, forceResumeVoiceLine, staminaCostTick, ticksPassed, refundUnusedStartCost);
+            return new Instance(id, ticksLeft, totalTicks, centerPos, chunkRange, userId, visualRoute, standTypeId, selectedSkin, resumeSoundUserId, resumeVoiceLineUserId, ticksManuallySet, forceResumeVoiceLine, staminaCostTick, ticksPassed, refundUnusedStartCost, absolute);
         }
 
         public Instance withResumeSoundUserId(int resumeSoundUserId) {
-            return new Instance(id, ticksLeft, totalTicks, centerPos, chunkRange, userId, visualRoute, standTypeId, selectedSkin, resumeSoundUserId, resumeVoiceLineUserId, ticksManuallySet, forceResumeVoiceLine, staminaCostTick, ticksPassed, refundUnusedStartCost);
+            return new Instance(id, ticksLeft, totalTicks, centerPos, chunkRange, userId, visualRoute, standTypeId, selectedSkin, resumeSoundUserId, resumeVoiceLineUserId, ticksManuallySet, forceResumeVoiceLine, staminaCostTick, ticksPassed, refundUnusedStartCost, absolute);
         }
 
         public Instance withResumeSoundAndVoiceLineUserIds(int resumeSoundUserId, int resumeVoiceLineUserId) {
-            return new Instance(id, ticksLeft, totalTicks, centerPos, chunkRange, userId, visualRoute, standTypeId, selectedSkin, resumeSoundUserId, resumeVoiceLineUserId, ticksManuallySet, forceResumeVoiceLine, staminaCostTick, ticksPassed, refundUnusedStartCost);
+            return new Instance(id, ticksLeft, totalTicks, centerPos, chunkRange, userId, visualRoute, standTypeId, selectedSkin, resumeSoundUserId, resumeVoiceLineUserId, ticksManuallySet, forceResumeVoiceLine, staminaCostTick, ticksPassed, refundUnusedStartCost, absolute);
         }
 
         public Instance withForceResumeVoiceLine(boolean forceResumeVoiceLine) {
-            return new Instance(id, ticksLeft, totalTicks, centerPos, chunkRange, userId, visualRoute, standTypeId, selectedSkin, resumeSoundUserId, resumeVoiceLineUserId, ticksManuallySet, forceResumeVoiceLine, staminaCostTick, ticksPassed, refundUnusedStartCost);
+            return new Instance(id, ticksLeft, totalTicks, centerPos, chunkRange, userId, visualRoute, standTypeId, selectedSkin, resumeSoundUserId, resumeVoiceLineUserId, ticksManuallySet, forceResumeVoiceLine, staminaCostTick, ticksPassed, refundUnusedStartCost, absolute);
         }
 
         public Instance withRefundUnusedStartCost(boolean refundUnusedStartCost) {
-            return new Instance(id, ticksLeft, totalTicks, centerPos, chunkRange, userId, visualRoute, standTypeId, selectedSkin, resumeSoundUserId, resumeVoiceLineUserId, ticksManuallySet, forceResumeVoiceLine, staminaCostTick, ticksPassed, refundUnusedStartCost);
+            return new Instance(id, ticksLeft, totalTicks, centerPos, chunkRange, userId, visualRoute, standTypeId, selectedSkin, resumeSoundUserId, resumeVoiceLineUserId, ticksManuallySet, forceResumeVoiceLine, staminaCostTick, ticksPassed, refundUnusedStartCost, absolute);
         }
 
         public Instance withStartupDelay(int startupDelayTicks) {
-            return new Instance(id, ticksLeft, totalTicks, centerPos, chunkRange, userId, visualRoute, standTypeId, selectedSkin, resumeSoundUserId, resumeVoiceLineUserId, ticksManuallySet, forceResumeVoiceLine, staminaCostTick, -Math.max(startupDelayTicks, 0), refundUnusedStartCost);
+            return new Instance(id, ticksLeft, totalTicks, centerPos, chunkRange, userId, visualRoute, standTypeId, selectedSkin, resumeSoundUserId, resumeVoiceLineUserId, ticksManuallySet, forceResumeVoiceLine, staminaCostTick, -Math.max(startupDelayTicks, 0), refundUnusedStartCost, absolute);
         }
 
         public Instance withStandSkin(@Nullable StandPower power) {
@@ -2632,14 +2794,14 @@ public class TimeStopState {
             return new Instance(id, ticksLeft, totalTicks, centerPos, chunkRange, userId, visualRoute,
                     power.getStandInstance().map(stand -> stand.getStandId()),
                     power.getSelectedSkin(),
-                    resumeSoundUserId, resumeVoiceLineUserId, ticksManuallySet, forceResumeVoiceLine, staminaCostTick, ticksPassed, refundUnusedStartCost);
+                    resumeSoundUserId, resumeVoiceLineUserId, ticksManuallySet, forceResumeVoiceLine, staminaCostTick, ticksPassed, refundUnusedStartCost, absolute);
         }
 
         public Instance tickDown() {
             if (ticksPassed < 0) {
-                return new Instance(id, ticksLeft, totalTicks, centerPos, chunkRange, userId, visualRoute, standTypeId, selectedSkin, resumeSoundUserId, resumeVoiceLineUserId, ticksManuallySet, forceResumeVoiceLine, staminaCostTick, ticksPassed + 1, refundUnusedStartCost);
+                return new Instance(id, ticksLeft, totalTicks, centerPos, chunkRange, userId, visualRoute, standTypeId, selectedSkin, resumeSoundUserId, resumeVoiceLineUserId, ticksManuallySet, forceResumeVoiceLine, staminaCostTick, ticksPassed + 1, refundUnusedStartCost, absolute);
             }
-            return new Instance(id, ticksLeft - 1, totalTicks, centerPos, chunkRange, userId, visualRoute, standTypeId, selectedSkin, resumeSoundUserId, resumeVoiceLineUserId, ticksManuallySet, forceResumeVoiceLine, staminaCostTick, ticksPassed + 1, refundUnusedStartCost);
+            return new Instance(id, ticksLeft - 1, totalTicks, centerPos, chunkRange, userId, visualRoute, standTypeId, selectedSkin, resumeSoundUserId, resumeVoiceLineUserId, ticksManuallySet, forceResumeVoiceLine, staminaCostTick, ticksPassed + 1, refundUnusedStartCost, absolute);
         }
     }
 }

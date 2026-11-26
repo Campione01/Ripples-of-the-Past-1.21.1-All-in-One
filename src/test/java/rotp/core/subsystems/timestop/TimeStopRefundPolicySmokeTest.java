@@ -174,12 +174,13 @@ public final class TimeStopRefundPolicySmokeTest {
 		String packet = read(root.resolve(
 				"src/main/java/rotp/core/"
 				+ "network/s2c/TrTimeStopInstancePacket.java"));
+		String clientInstance = between(packet, "public TimeStopState.Instance toInstance()", "/** Fired on the client");
 		check(packet.contains(
 				"boolean refundUnusedStartCost")
 				&& packet.contains(
 						"buf.writeBoolean(refundUnusedStartCost)")
-				&& packet.contains(
-						"payload.refundUnusedStartCost"),
+				&& packet.contains("payload.toInstance()")
+				&& clientInstance.contains("ticksPassed, refundUnusedStartCost, absolute);"),
 				"time-stop refund policy is not propagated over the network");
 	}
 

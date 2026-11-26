@@ -506,7 +506,7 @@ public class TimeStopAbility extends StandEntityAbility implements TrainableAbil
 	private static boolean requestManualResume(Level level, LivingEntity user) {
 		if (!level.isClientSide() && level instanceof ServerLevel serverLevel) {
 			TimeStopState state = serverLevel.getData(ModDataAttachmentTypes.TIME_STOP.get());
-			return state.requestManualResume(user.getId());
+			return state.requestManualResume(user);
 		}
 		return false;
 	}
@@ -684,6 +684,7 @@ public class TimeStopAbility extends StandEntityAbility implements TrainableAbil
 				instanceId,
 				TimeStopLearning.getTimeStopStaminaCostTick(power, learningName))
 				.withStandSkin(power)
+				.withAbsolute(TimeStopBehaviorPolicies.isAbsolute(power))
 				.withStartupDelay(TIME_STOP_OPENING_SETTLE_TICKS);
 		TimeStopLifecycleEvent.PreStart startEvent =
 				ModEventHooks.onTimeStopPreStart(serverLevel, instance);
@@ -693,10 +694,10 @@ public class TimeStopAbility extends StandEntityAbility implements TrainableAbil
 		instance = startEvent.getInstance();
 		centerPos = instance.centerPos();
 		boolean invadingStoppedTime = state.isTimeStopped(centerPos);
-		if (invadingStoppedTime) {
+		if (invadingStoppedTime && !instance.absolute()) {
 			Optional<TimeStopState.Instance> currentMaxInstance =
 					state.getLongestInstanceIn(centerPos);
-			if (currentMaxInstance.map(TimeStopState.Instance::ticksLeft)
+			if (currentMaxInstance.filter(other -> !other.absolute()).map(TimeStopState.Instance::ticksLeft)
 					.orElse(0) > instance.ticksLeft()) {
 				instance = instance.withResumeSoundAndVoiceLineUserIds(
 						currentMaxInstance.get().resumeSoundUserId(), -1);
@@ -756,7 +757,7 @@ public class TimeStopAbility extends StandEntityAbility implements TrainableAbil
 		StandAbilityFatigue.chargeRepeat(power, this, doublePress);
 		TimeStopLearning.markUsedTimeStopToday(power);
 		ModCriteriaTriggers.triggerTimeAbility(user, power);
-		if (!invadingStoppedTime) {
+		if (!invadingStoppedTime || instance.absolute()) {
 			Holder<SoundEvent> startSound = doublePress
 					? getDoublePressSound(user, power, instance, standAlreadySummoned)
 					: instance.totalTicks() >= TIME_STOP_SOUND_MIN_TICKS

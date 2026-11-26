@@ -47,7 +47,7 @@ public final class TimeStopManualResumeSmokeTest {
 
 	private static void checkRequestWiring() {
 		String state = code(STATE);
-		String request = body(state, "publicbooleanrequestManualResume(intid)");
+		String request = body(state, "privatebooleanrequestManualResume(Instanceinstance)");
 		check(request.contains("intticks=manualResumeTicks(instance);")
 				&& request.contains("Instanceupdated=instance.withTicksLeft(ticks,true,forceResumeVoiceLine);")
 				&& !request.contains("withTicksLeft(0,")

@@ -20,7 +20,7 @@ public final class TimeStopVehicles {
 	private TimeStopVehicles() {}
 
 	public static boolean canMoveOnServer(TimeStopState state, Entity vehicle) {
-		if (!vehicle.isVehicle()) {
+		if (!vehicle.isVehicle() || Boolean.FALSE.equals(state.absoluteServerMovement(vehicle))) {
 			return false;
 		}
 		Mode mode = JojoModConfig.getCommonConfigInstance(false).ownerVehicleMode.get();

@@ -92,7 +92,8 @@ public abstract class TimeStopLifecycleEvent extends Event {
 				throw new IllegalArgumentException(
 						"A time-stop pre-start event cannot change its instance or user ID.");
 			}
-			this.proposedInstance = proposedInstance;
+			this.proposedInstance = proposedInstance.absolute() == original.absolute() ? proposedInstance
+				: proposedInstance.withAbsolute(original.absolute());
 		}
 
 		private static TimeStopState.Instance validate(
@@ -148,6 +149,20 @@ public abstract class TimeStopLifecycleEvent extends Event {
 
 		public RemovalReason getReason() {
 			return reason;
+		}
+	}
+
+	/** A covering ordinary stop ended because another user started an absolute stop. */
+	public static final class Intruded extends TimeStopLifecycleEvent {
+		private final TimeStopState.Instance intrudingInstance;
+
+		public Intruded(ServerLevel level, TimeStopState.Instance interrupted, TimeStopState.Instance intrudingInstance) {
+			super(level, interrupted);
+			this.intrudingInstance = Objects.requireNonNull(intrudingInstance);
+		}
+
+		public TimeStopState.Instance getIntrudingInstance() {
+			return intrudingInstance;
 		}
 	}
 
