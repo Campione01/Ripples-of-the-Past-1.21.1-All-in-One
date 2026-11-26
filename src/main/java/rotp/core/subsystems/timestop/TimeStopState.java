@@ -38,6 +38,7 @@ import rotp.core.api.timestop.TimeStopEntityMovementAuthorizers;
 import rotp.core.api.timestop.TimeStopLifecycleEvent;
 import rotp.core.api.timestop.TimeStopAwarenessProviders;
 import rotp.core.api.timestop.TimeStopLifecycleEvent.RemovalReason;
+import rotp.core.api.timestop.TimeStopOvertimePolicy;
 import rotp.core.api.stand.StandAbilityFatigue;
 import rotp.core.config.client.PlayerClientBroadcastedSettings;
 import rotp.core.core.JojoMod;
@@ -126,6 +127,7 @@ public class TimeStopState {
     private final ServerLevel level;
     private final Map<Integer, TimeStopState.Instance> instances = new HashMap<>();
     private final Map<Integer, SuspensibleStop> suspensions = new HashMap<>();
+    private final Map<Integer, OvertimeStop> overtimeStops = new HashMap<>();
     private final Map<UUID, TrTimeStopPlayerStatePacket> lastAwareness = new HashMap<>();
     // Server-only: stops a game test holds with no user (rotp.core.gametest.GameTestTimeStops); empty outside tests.
     private final IntOpenHashSet heldWithoutUser = new IntOpenHashSet();
@@ -266,7 +268,8 @@ public class TimeStopState {
         }
         if (chargedStartCost > 0.0F && Float.isFinite(chargedStartCost)) {
             timeStopStartCharges.put(instance.id(), new StartCharge(chargedStartCost,
-                    Float.isFinite(unrefundableStartCost) ? Math.max(unrefundableStartCost, 0.0F) : chargedStartCost));
+                    Float.isFinite(unrefundableStartCost) ? Math.max(unrefundableStartCost, 0.0F) : chargedStartCost,
+                    instance.totalTicks()));
         }
         else {
             timeStopStartCharges.remove(instance.id());
@@ -365,6 +368,7 @@ public class TimeStopState {
         ChunkPos center = player.chunkPosition();
         Instance draft = stop.original.withTiming(remaining, remaining)
                 .withArea(center, stop.original.chunkRange()).withStartupDelay(0)
+                .withStaminaCostTick(stop.lastSegment.staminaCostTick())
                 .withResumeSoundAndVoiceLineUserIds(id, id);
         TimeStopLifecycleEvent.PreStart event = ModEventHooks.onTimeStopPreStart(level, draft, true);
         if (event.isCanceled()) {
@@ -378,7 +382,7 @@ public class TimeStopState {
         }
         Instance resumed = event.getInstance().withTiming(remaining, remaining)
                 .withArea(center, stop.original.chunkRange()).withStartupDelay(0)
-                .withVisualRoute(stop.original.visualRoute()).withStaminaCostTick(stop.original.staminaCostTick());
+                .withVisualRoute(stop.original.visualRoute()).withStaminaCostTick(stop.lastSegment.staminaCostTick());
         var other = getLongestInstanceIn(center).orElse(null);
         if (other != null && other.ticksLeft() > remaining) {
             resumed = resumed.withResumeSoundAndVoiceLineUserIds(other.resumeSoundUserId(), -1);
@@ -447,6 +451,7 @@ public class TimeStopState {
             return;
         }
         suspensions.remove(stop.owner.getId(), stop);
+        overtimeStops.remove(stop.original.id());
         int used = stop.flow.usedTicks();
         if (ended == null || ended.refundUnusedStartCost()) {
             refundUnusedTimeStopStartCost(stop.power, stop.original, used, stop.startCharge);
@@ -475,6 +480,16 @@ public class TimeStopState {
             reconcileFrozenEntities();
         }
         LivingEntity owner = getLivingEntityById(instance.userId());
+        if (!swiftReentry) {
+            overtimeStops.remove(instance.id());
+            ResourceLocation standType = instance.standTypeId().orElse(null);
+            if (standType != null && owner != null && isOvertimeOwner(owner, instance.userId(), standType)) {
+                TimeStopOvertimePolicy policy = TimeStopBehaviorPolicies.overtime(standType, owner, instance);
+                if (policy != null) {
+                    overtimeStops.put(instance.id(), new OvertimeStop(owner, policy));
+                }
+            }
+        }
         if (owner != null && owner.level() == level && authorizedSegments(owner) == null
                 && owner.hasEffect(ModStatusEffects.TIME_STOP)) {
             captureMovementGrant(owner);
@@ -488,6 +503,15 @@ public class TimeStopState {
             syncAddedInstanceToAll(instance);
             ModEventHooks.onTimeStopAdded(level, instance, swiftReentry);
         }
+    }
+
+    private boolean isOvertimeOwner(LivingEntity owner, int userId, ResourceLocation standType) {
+        if (!owner.isAlive() || owner.level() != level || level.getEntity(userId) != owner
+                || EntitySimulations.isSimulated(owner)) {
+            return false;
+        }
+        StandPower power = PowerClass.STAND.get(owner);
+        return power != null && power.hasPower() && standType.equals(power.getPowerType().getId());
     }
 
     private void removeSoundsIfCrosses(Instance newInstance) {
@@ -996,6 +1020,9 @@ public class TimeStopState {
         Instance removed = instances.remove(id);
         movementSegments.remove(id);
         heldWithoutUser.remove(id);
+        if (reason != RemovalReason.SUSPENDED) {
+            overtimeStops.remove(id);
+        }
         if (removed != null) {
             if (reason == RemovalReason.SUSPENDED) {
                 timeStopStarters.remove(id);
@@ -1031,6 +1058,7 @@ public class TimeStopState {
         List<Instance> removedInstances = new ArrayList<>(instances.values());
         instances.clear();
         movementSegments.clear();
+        overtimeStops.clear();
         for (LivingEntity user : List.copyOf(movementGrants.keySet())) {
             updateMovementGrant(user, null);
         }
@@ -1072,12 +1100,13 @@ public class TimeStopState {
             return false;
         }
         int ticks = manualResumeTicks(instance);
+        boolean deferredAudio = !instance.ticksManuallySet() && overtimeStops.containsKey(id);
         // 1.16 setTicksLeft: a stop first cut from over 30 ticks to under 30 still says its resume line
         boolean forceResumeVoiceLine = !instance.ticksManuallySet()
-                && instance.ticksLeft() > Instance.TIME_RESUME_VOICELINE_TICKS
-                && ticks < Instance.TIME_RESUME_VOICELINE_TICKS;
+                && (deferredAudio || instance.ticksLeft() > Instance.TIME_RESUME_VOICELINE_TICKS
+                        && ticks < Instance.TIME_RESUME_VOICELINE_TICKS);
         Instance updated = instance.withTicksLeft(ticks, true, forceResumeVoiceLine);
-        if (ticks <= 0 && instance.ticksLeft() > Instance.TIME_RESUME_SOUND_TICKS) {
+        if (ticks <= 0 && (deferredAudio || instance.ticksLeft() > Instance.TIME_RESUME_SOUND_TICKS)) {
             // resumed before the resume sound's tick (11 left, or two presses in one tick): play it now
             playResumeSound(updated, true);
         }
@@ -1099,46 +1128,42 @@ public class TimeStopState {
 
     public void tickLifecycle() {
         List<PendingRemoval> pendingRemovals = new ArrayList<>();
+        List<PendingOvertime> pendingOvertimes = new ArrayList<>();
         var iter = instances.entrySet().iterator();
         while (iter.hasNext()) {
             var entry = iter.next();
             Instance previous = entry.getValue();
             Instance instance = previous.tickDown();
-            boolean manualResume = instance.ticksManuallySet()
-                    && instance.ticksLeft() <= 0;
-            boolean shouldEnd = !manualResume
-                    && shouldEndTimeStop(instance);
-            if (instance.ticksLeft() > 0 && !shouldEnd) {
-                boolean forcedResumeVoiceLinePlayed = playResumeVoiceLine(instance);
-                if (forcedResumeVoiceLinePlayed) {
-                    instance = instance.withForceResumeVoiceLine(false);
+            OvertimeStop overtime = overtimeStops.get(instance.id());
+            boolean deferredAudio = overtime != null && !instance.ticksManuallySet();
+            boolean offersOvertime = deferredAudio && instance.ticksLeft() == 0 && canOfferOvertime(instance, overtime);
+            boolean manualResume = instance.ticksManuallySet() && instance.ticksLeft() <= 0;
+            boolean shouldEnd = !manualResume && shouldEndTimeStop(instance, offersOvertime);
+            if (instance.isActive() && !shouldEnd) {
+                if (!deferredAudio) {
+                    boolean forcedResumeVoiceLinePlayed = playResumeVoiceLine(instance);
+                    if (forcedResumeVoiceLinePlayed) {
+                        instance = instance.withForceResumeVoiceLine(false);
+                    }
+                    playResumeSound(instance);
                 }
-                playResumeSound(instance);
                 applySprintFloat(instance);
                 entry.setValue(instance);
                 if (previous.isStartupSettling() && !instance.isStartupSettling()) {
                     syncInstanceToAll(instance);
                 }
             }
-            else {
-                if (!shouldEnd && instance.forceResumeVoiceLine()) {
-                    playResumeVoiceLine(instance);
-                }
-                if (!shouldEnd && !instance.ticksManuallySet() && swiftSegment(instance) != null) {
-                    playResumeSound(instance, true);
-                }
-                Instance expired = instance;
-                iter.remove();
-                heldWithoutUser.remove(expired.id());
-                movementSegments.remove(expired.id());
-                RemovalReason reason = shouldEnd
-                        ? RemovalReason.INTERRUPTED
-                        : expired.ticksManuallySet()
-                                ? RemovalReason.MANUAL_RESUME
-                                : RemovalReason.EXPIRED;
-                pendingRemovals.add(
-                        new PendingRemoval(expired, reason));
+            else if (!shouldEnd && offersOvertime) {
+                pendingOvertimes.add(new PendingOvertime(previous, instance, overtime));
             }
+            else {
+                playEndingAudio(instance, shouldEnd, deferredAudio);
+                iter.remove();
+                pendingRemovals.add(tickRemoval(instance, shouldEnd));
+            }
+        }
+        for (PendingOvertime pending : pendingOvertimes) {
+            resolveOvertime(pending, pendingRemovals);
         }
         if (!pendingRemovals.isEmpty()) {
             applyTimeStopCooldowns(pendingRemovals.stream()
@@ -1163,6 +1188,96 @@ public class TimeStopState {
             ModEventHooks.onTimeStopRemoved(
                     level, removal.instance(), removal.reason());
         }
+    }
+
+    private boolean canOfferOvertime(Instance instance, OvertimeStop overtime) {
+        int limit = TimeStopLifecycleEvent.MAX_TOTAL_TICKS - TimeStopOvertimePolicy.EXTENSION_TICKS;
+        SuspensibleStop stop = suspensions.get(instance.id());
+        long elapsed = (long) instance.ticksPassed() + (stop != null ? stop.flow.usedTicks() : 0);
+        ResourceLocation standType = instance.standTypeId().orElse(null);
+        return instance.totalTicks() <= limit && elapsed <= limit && standType != null
+                && isOvertimeOwner(overtime.owner, instance.userId(), standType);
+    }
+
+    private void resolveOvertime(PendingOvertime pending, List<PendingRemoval> pendingRemovals) {
+        Instance expired = pending.expiring();
+        int id = expired.id();
+        OvertimeStop overtime = pending.overtime();
+        if (instances.get(id) != pending.previous() || overtimeStops.get(id) != overtime) {
+            return;
+        }
+        boolean paid = false;
+        if (canOfferOvertime(expired, overtime)) {
+            try {
+                paid = overtime.policy.payForExtension(overtime.owner, expired, overtime.priorExtensions);
+            }
+            catch (RuntimeException error) {
+                JojoMod.getLogger().error("Time-stop overtime purchase for {} failed.", expired.standTypeId().orElse(null), error);
+            }
+        }
+        if (instances.get(id) != pending.previous()) {
+            return;
+        }
+        if (paid && canOfferOvertime(expired, overtime)) {
+            int ticks = TimeStopOvertimePolicy.EXTENSION_TICKS;
+            Instance extended = expired.withTiming(ticks, expired.totalTicks() + ticks).withStaminaCostTick(0.0F);
+            overtime.priorExtensions++;
+            instances.put(id, extended);
+            renewOvertimeMovement(overtime.owner, ticks);
+            if (instances.get(id) == extended) {
+                syncInstanceToAll(extended);
+                SuspensibleStop stop = suspensions.get(id);
+                if (stop != null) {
+                    publishSuspension(stop);
+                }
+            }
+        }
+        else {
+            playEndingAudio(expired, false, true);
+            if (instances.remove(id, pending.previous())) {
+                pendingRemovals.add(tickRemoval(expired, false));
+            }
+        }
+    }
+
+    private void renewOvertimeMovement(LivingEntity owner, int ticks) {
+        // Lifecycle runs before the owner ticks its effects, including on the purchase tick.
+        int duration = ticks + 1;
+        MobEffectInstance effect = owner.getEffect(ModStatusEffects.TIME_STOP);
+        if (effect == null) {
+            owner.forceAddEffect(new MobEffectInstance(ModStatusEffects.TIME_STOP, duration, 0, false, false, true), null);
+        }
+        else if (!effect.isInfiniteDuration() && effect.getDuration() < duration) {
+            // Refresh the same effect and keep its already-authorized foreign segment tokens.
+            effect.update(new MobEffectInstance(ModStatusEffects.TIME_STOP, duration, effect.getAmplifier(),
+                    effect.isAmbient(), effect.isVisible(), effect.showIcon()));
+            owner.forceAddEffect(effect, null);
+        }
+        MobEffectInstance currentEffect = owner.getEffect(ModStatusEffects.TIME_STOP);
+        if (currentEffect != null && authorizedSegments(owner) == null) {
+            updateMovementGrant(owner, new MovementGrant(currentEffect, List.of()));
+        }
+    }
+
+    private void playEndingAudio(Instance expired, boolean interrupted, boolean deferredAudio) {
+        if (interrupted) {
+            return;
+        }
+        if (deferredAudio || expired.forceResumeVoiceLine()) {
+            playResumeVoiceLine(deferredAudio ? expired.withForceResumeVoiceLine(true) : expired);
+        }
+        if (!expired.ticksManuallySet() && (deferredAudio || swiftSegment(expired) != null)) {
+            playResumeSound(expired, true);
+        }
+    }
+
+    private PendingRemoval tickRemoval(Instance expired, boolean interrupted) {
+        heldWithoutUser.remove(expired.id());
+        movementSegments.remove(expired.id());
+        overtimeStops.remove(expired.id());
+        RemovalReason reason = interrupted ? RemovalReason.INTERRUPTED
+                : expired.ticksManuallySet() ? RemovalReason.MANUAL_RESUME : RemovalReason.EXPIRED;
+        return new PendingRemoval(expired, reason);
     }
 
     private void applySprintFloat(Instance instance) {
@@ -1579,7 +1694,7 @@ public class TimeStopState {
 		}
 		// a share of what the start took (policy and multiplier included), never repriced at the end
 		float refund = getUnusedStartCostRefund(startCharge.charged(), startCharge.unrefundable(),
-				removed.totalTicks(), effectiveTicksPassed);
+				startCharge.durationTicks(), effectiveTicksPassed);
 		if (refund > 0.0F) {
 			power.setStamina(power.getStamina() + refund);
 		}
@@ -1615,7 +1730,7 @@ public class TimeStopState {
         }
     }
 
-    private boolean shouldEndTimeStop(Instance instance) {
+    private boolean shouldEndTimeStop(Instance instance, boolean settleStaminaBeforeOvertime) {
         if (instance.userId() < 0 && !heldWithoutUser.isEmpty() && heldWithoutUser.contains(instance.id())) {
             return false;
         }
@@ -1641,7 +1756,8 @@ public class TimeStopState {
             if (StandAbilityFatigue.regenKeptDuringUse(power) <= 0.0F) {
                 staminaCostTick += power.getStaminaTickGain();
             }
-            if (!power.consumeStamina(staminaCostTick, true)) {
+            // The purchase must see the bar after the final ordinary tick was paid.
+            if (!power.consumeStamina(staminaCostTick, !settleStaminaBeforeOvertime)) {
                 power.setStamina(0);
                 return true;
             }
@@ -2346,7 +2462,20 @@ public class TimeStopState {
             @Nullable Ability timeStop,
             @Nullable StartCharge startCharge) {}
 
-    private record StartCharge(float charged, float unrefundable) {}
+    private record StartCharge(float charged, float unrefundable, int durationTicks) {}
+
+    private record PendingOvertime(Instance previous, Instance expiring, OvertimeStop overtime) {}
+
+    private static final class OvertimeStop {
+        final LivingEntity owner;
+        final TimeStopOvertimePolicy policy;
+        int priorExtensions;
+
+        private OvertimeStop(LivingEntity owner, TimeStopOvertimePolicy policy) {
+            this.owner = owner;
+            this.policy = policy;
+        }
+    }
 
     public enum SegmentPresentation { FULL_OPENING, SWIFT_STEADY, SUSPEND_END }
 

@@ -171,20 +171,23 @@ public final class SinnerSoulGameTests {
 	}
 
 	@GameTest(template = "empty")
-	public static void a6ComponentCodecsClampAndRetainUnknown(GameTestHelper helper) {
+	public static void a6ComponentCodecsPreserveStoredProgress(GameTestHelper helper) {
 		SinnerSouls data = new SinnerSouls(Map.of("robber", 3, "legacy_kind", 7), 2);
 		var encoded = SinnerSouls.CODEC.encodeStart(JsonOps.INSTANCE, data).getOrThrow();
 		helper.assertTrue(SinnerSouls.CODEC.parse(JsonOps.INSTANCE, encoded).getOrThrow().equals(data), "Persistent round trip");
 		var excessive = new SinnerSouls(Map.of("robber", 800, "poisoner", -2, "legacy_kind", 31), 900);
 		encoded = SinnerSouls.CODEC.encodeStart(JsonOps.INSTANCE, excessive).getOrThrow();
-		var clamped = new SinnerSouls(Map.of("robber", 12, "poisoner", 0, "legacy_kind", 31), 36);
-		helper.assertTrue(SinnerSouls.CODEC.parse(JsonOps.INSTANCE, encoded).getOrThrow().equals(clamped), "Persistent clamp");
+		helper.assertTrue(SinnerSouls.CODEC.parse(JsonOps.INSTANCE, encoded).getOrThrow().equals(excessive), "Persistent codec discarded saved progress");
 		ByteBuf buffer = Unpooled.buffer();
 		try {
 			SinnerSouls.STREAM_CODEC.encode(buffer, data);
 			helper.assertTrue(SinnerSouls.STREAM_CODEC.decode(buffer).equals(data), "Stream round trip");
 			SinnerSouls.STREAM_CODEC.encode(buffer, excessive);
-			helper.assertTrue(SinnerSouls.STREAM_CODEC.decode(buffer).equals(clamped), "Stream clamp");
+			var onClient = SinnerSouls.STREAM_CODEC.decode(buffer);
+			helper.assertTrue(onClient.equals(excessive), "Client decode lost progress before receiving quotas");
+			SinnerSouls.STREAM_CODEC.encode(buffer, onClient);
+			helper.assertTrue(SinnerSouls.STREAM_CODEC.decode(buffer).equals(excessive),
+					"Creative slot round trip lost progress");
 		}
 		finally {
 			buffer.release();
@@ -193,6 +196,11 @@ public final class SinnerSoulGameTests {
 		vessel.set(ModItemDataComponents.SINNER_SOULS.get(), data);
 		helper.assertTrue(souls(vessel).kinds().get("legacy_kind") == 7 && SinnerSoulLedger.effective(vessel) == 5,
 				"Unknown kind was discarded or counted");
+		vessel.set(ModItemDataComponents.SINNER_SOULS.get(), excessive);
+		var rows = SinnerSoulLedger.describe(vessel);
+		helper.assertTrue(rows.get(0).have() == 12 && rows.get(2).have() == 0 && rows.get(4).have() == 36
+				&& SinnerSoulLedger.effective(vessel) == 36 && souls(vessel).equals(excessive),
+				"Displayed progress must be bounded without changing stored counts");
 		helper.succeed();
 	}
 

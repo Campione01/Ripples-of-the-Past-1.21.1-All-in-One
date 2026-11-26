@@ -223,7 +223,7 @@ public class StandCommand {
 				continue;
 			}
 			
-			Either<StandType, Component> standOrError = StandUtil.randomStandOrError(player, player.getRandom());
+			Either<StandType, Component> standOrError = StandUtil.unadjustedRandomStandOrError(player, player.getRandom());
 			if (standOrError.right().isPresent()) {
 				src.sendFailure(Component.translatable("commands.list.nameAndId",
 						Component.translatable("rotp.commands.stand.give.random.failed.single", player.getDisplayName()),

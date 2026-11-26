@@ -16,6 +16,7 @@ import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.subsystems.timestop.TimeStopState;
 
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.LivingEntity;
 
 /**
  * Exclusive, owner-keyed bindings between Stand types and time-stop behavior.
@@ -107,6 +108,24 @@ public final class TimeStopBehaviorPolicies {
 		}
 		catch (RuntimeException error) {
 			logFailure(power.getPowerType().getId(), "progression", error);
+			return null;
+		}
+	}
+
+	@ApiStatus.Internal
+	@Nullable
+	public static TimeStopOvertimePolicy overtime(
+			ResourceLocation standType, LivingEntity owner, TimeStopState.Instance instance) {
+		TimeStopBehaviorPolicy policy = find(standType);
+		if (policy == null) {
+			return null;
+		}
+		try {
+			TimeStopOvertimePolicy overtime = policy.overtime();
+			return overtime != null && overtime.eligibleAtStart(owner, instance) ? overtime : null;
+		}
+		catch (RuntimeException error) {
+			logFailure(standType, "overtime", error);
 			return null;
 		}
 	}

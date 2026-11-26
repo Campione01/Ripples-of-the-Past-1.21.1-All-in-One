@@ -100,7 +100,7 @@ public final class TimeStopRefundPolicySmokeTest {
 				"private void refundUnusedTimeStopStartCost",
 				"private void removeTimeStopEffectIfNoActiveInstance");
 		check(refund.contains("getUnusedStartCostRefund(startCharge.charged(), startCharge.unrefundable(),")
-						&& refund.contains("removed.totalTicks(), effectiveTicksPassed)")
+						&& refund.contains("startCharge.durationTicks(), effectiveTicksPassed)")
 						&& !refund.contains("getTimeStopStaminaCost(")
 						&& !refund.contains("getTimeStopStaminaCostMultiplier("),
 				"the refund must use the recorded charge, not a price taken at the end");
@@ -110,7 +110,8 @@ public final class TimeStopRefundPolicySmokeTest {
 						+ "            float chargedStartCost, float unrefundableStartCost, @Nullable ServerPlayer suspensionOwner) {",
 				"private void commitInstance");
 		check(commit.contains("timeStopStartCharges.put(instance.id(), new StartCharge(chargedStartCost,")
-						&& commit.contains("timeStopStartCharges.remove(instance.id());")
+						&& commit.contains("instance.totalTicks()));")
+				&& commit.contains("timeStopStartCharges.remove(instance.id());")
 						&& commit.indexOf("timeStopStartCharges.put(") < commit.indexOf("commitInstance(instance, event.isSwiftReentry());"),
 				"the commit must record (or clear) the start charge and its unrefundable part before the instance goes live");
 		check(state.contains("return commitPreStart(event, startingAbility, 0.0F);")

@@ -42,7 +42,7 @@ public final class TimeStopStartingAbilitySmokeTest {
 				"the time-stop ability must commit itself as the starter");
 
 		String shouldEnd = between(state,
-				"private boolean shouldEndTimeStop(Instance instance)",
+				"private boolean shouldEndTimeStop(Instance instance, boolean settleStaminaBeforeOvertime)",
 				"private boolean playResumeVoiceLine");
 		check(shouldEnd.contains("Ability timeStop = getStartingAbility(instance, power);")
 				&& !shouldEnd.contains("getAbility(TimeStopLearning.TIME_STOP)"),
