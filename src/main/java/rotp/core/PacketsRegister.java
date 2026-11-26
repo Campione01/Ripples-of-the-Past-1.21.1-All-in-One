@@ -167,7 +167,7 @@ public class PacketsRegister {
 	// 19: clientbound phantommoment (a recorded moment shown as a phantom)
 	// 20: phantommoment carries its id and its source; clientbound phantomwithdraw takes moments back
 	// 21: temporal slots have owner snapshots and checked presses; time stop player state carries frozen view
-	public static final String NETWORK_PROTOCOL_VERSION = "23";
+	public static final String NETWORK_PROTOCOL_VERSION = "24";
 
 	public static void register(RegisterPayloadHandlersEvent event) {
 		PayloadRegistrar registrar = event.registrar(NETWORK_PROTOCOL_VERSION);

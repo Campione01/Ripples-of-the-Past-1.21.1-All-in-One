@@ -3,6 +3,7 @@ package rotp.core.api.time;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 import rotp.core.core.JojoMod;
 
@@ -13,9 +14,9 @@ import net.minecraft.world.entity.player.Player;
 /**
  * Owner-keyed rules for players a time erase (King Crimson) does not fully take, so that the add-on that erases and
  * those that resist it meet here and never call each other. The owner: "黃鎮持有者能看到時刪狀態下的玩家，同時時刪狀態下玩家看到的黃鎮
- * 持有者的位置雖然是矢量偏移後的假身位置，但黃鎮玩家真身在時刪結束後不會被強制移動到假身". Two separate questions, so that a rule may answer
- * one of them only; any rule that answers yes wins, and a rule that fails counts as no. The eraser's add-on asks; Gold
- * Experience Requiem answers both for its holders. Without a rule every answer is no and nothing is asked.
+ * 持有者的位置雖然是矢量偏移後的假身位置，但黃鎮玩家真身在時刪結束後不會被強制移動到假身". Any rule that answers yes wins and a rule that
+ * fails counts as no. The eraser's add-on asks. Gold Experience Requiem answers the seeing and movement questions
+ * for its holders; answers about hitting the eraser are opted into separately.
  */
 public final class TimeEraseWitnesses {
 
@@ -23,7 +24,9 @@ public final class TimeEraseWitnesses {
 		/** The witness sees the eraser during his erase, drawn as he is at his real place. */
 		SEES_ERASER,
 		/** The witness is never moved at the end of an erase to where the eraser saw him. */
-		KEEPS_PLACE
+		KEEPS_PLACE,
+		/** The witness can hit the eraser during his erase. */
+		ACTS_FREELY
 	}
 
 	@FunctionalInterface
@@ -38,10 +41,18 @@ public final class TimeEraseWitnesses {
 
 	private TimeEraseWitnesses() {}
 
-	public static synchronized void register(ResourceLocation owner, Witness witness) {
+	/** Registers a witness for the original seeing and movement questions. */
+	public static void register(ResourceLocation owner, Witness witness) {
+		register(owner, witness, Question.SEES_ERASER, Question.KEEPS_PLACE);
+	}
+
+	/** Registers a witness for the specified questions, including {@link Question#ACTS_FREELY} when applicable. */
+	public static synchronized void register(ResourceLocation owner, Witness witness, Question... questions) {
 		Objects.requireNonNull(owner, "owner");
 		Objects.requireNonNull(witness, "witness");
-		if (WITNESSES.putIfAbsent(owner, witness) != null) {
+		Set<Question> admitted = Set.of(questions);
+		Witness scoped = (player, eraser, question) -> admitted.contains(question) && witness.answers(player, eraser, question);
+		if (WITNESSES.putIfAbsent(owner, scoped) != null) {
 			throw new IllegalStateException("Duplicate time erase witness: " + owner);
 		}
 		owners = WITNESSES.keySet().toArray(new ResourceLocation[0]);
@@ -62,9 +73,14 @@ public final class TimeEraseWitnesses {
 		return answers(witness, eraser, Question.KEEPS_PLACE);
 	}
 
+	/** Whether the witness can hit the eraser during his erase ({@link Question#ACTS_FREELY}). */
+	public static boolean actsFreely(Player witness, LivingEntity eraser) {
+		return answers(witness, eraser, Question.ACTS_FREELY);
+	}
+
 	public static boolean answers(Player witness, LivingEntity eraser, Question question) {
 		Witness[] all = witnesses;
-		if (all.length == 0 || witness == null || eraser == null) {
+		if (all.length == 0 || witness == null || eraser == null || question == null) {
 			return false;
 		}
 		ResourceLocation[] keys = owners;

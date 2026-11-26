@@ -48,7 +48,8 @@ public final class ClientTimeStopHandler {
 		}
 
 		boolean active = isTimeStoppedAtClientPlayer(mc);
-		boolean canMove = TimeStopClientAwareness.canMove();
+		Boolean absoluteMove = mc.player != null ? TimeStopState.absoluteClientMovement(mc.player) : null;
+		boolean canMove = absoluteMove != null ? absoluteMove : TimeStopClientAwareness.canMove();
 		if (canMove) {
 			applyTimeStopFloatClientPrediction(mc);
 		}
@@ -217,6 +218,10 @@ public final class ClientTimeStopHandler {
 		if (entity == null || entity.isRemoved()) {
 			return false;
 		}
+		Boolean absoluteMove = TimeStopState.absoluteClientMovement(entity);
+		if (absoluteMove != null) {
+			return !absoluteMove;
+		}
 		// 1.16 OwnerBoundProjectileEntity.canUpdate: a bound eye beam is stopped exactly when its owner is
 		if (entity instanceof SpaceRipperStingyEyesEntity eyeBeam && eyeBeam.getOwnerBoundTo() != null) {
 			return isEntityVisuallyFrozen(eyeBeam.getOwnerBoundTo());
@@ -265,7 +270,9 @@ public final class ClientTimeStopHandler {
 		}
 		Minecraft mc = Minecraft.getInstance();
 		if (entity == mc.player) {
-			boolean effectiveCanMove = TimeStopClientAwareness.canSee() && canMove;
+			Boolean absoluteMove = TimeStopState.absoluteClientMovement(entity);
+			boolean effectiveCanMove = TimeStopClientAwareness.canSee()
+					&& (absoluteMove != null ? absoluteMove : canMove);
 			TimeStopClientAwareness.apply(TimeStopClientAwareness.canSee(), effectiveCanMove);
 			setCanMoveInStoppedTime(effectiveCanMove);
 			partialTickStoppedAt = effectiveCanMove ? mc.getTimer().getGameTimeDeltaPartialTick(true) : 0.0F;

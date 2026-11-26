@@ -28,6 +28,11 @@ public interface TimeStopBehaviorPolicy {
 		return null;
 	}
 
+	/** Makes new instances use the absolute movement and interruption rules. */
+	default boolean absolute() {
+		return false;
+	}
+
 	/** Keeps this Stand's time stops and their owner's movement effect through ordinary Stand nullification. */
 	default boolean resistsStandNullification() {
 		return false;

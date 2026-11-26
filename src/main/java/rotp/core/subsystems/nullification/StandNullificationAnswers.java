@@ -319,7 +319,7 @@ public final class StandNullificationAnswers {
 					// The movement effect belongs to the owner of the protected stop.
 					return !effect.is(ModStatusEffects.TIME_STOP) || timeStops == null
 							|| timeStops.getInstances().stream().noneMatch(instance -> instance.userId() == living.getId()
-									&& resistsStandNullification(instance));
+									&& (instance.absolute() || resistsStandNullification(instance)));
 				});
 			}
 		}

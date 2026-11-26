@@ -145,6 +145,20 @@ public final class TimeStopBehaviorPolicies {
 		}
 	}
 
+	public static boolean isAbsolute(@Nullable StandPower power) {
+		TimeStopBehaviorPolicy policy = find(power);
+		if (policy == null) {
+			return false;
+		}
+		try {
+			return policy.absolute();
+		}
+		catch (RuntimeException error) {
+			logFailure(power.getPowerType().getId(), "absolute stop", error);
+			return false;
+		}
+	}
+
 	@Nullable
 	private static TimeStopBehaviorPolicy find(@Nullable StandPower power) {
 		if (power == null || power.getPowerType() == null) {
