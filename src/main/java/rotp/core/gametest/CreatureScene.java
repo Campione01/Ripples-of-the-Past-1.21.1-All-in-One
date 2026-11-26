@@ -196,6 +196,12 @@ final class CreatureScene implements GameTestListener, AutoCloseable {
 		test.order(CoreOrders.RECALL.getId(), OrderLimits.of(0, 0, 0.0F));
 		test.order(CoreOrders.CLEAR.getId(), OrderLimits.of(0, 0, 0.0F));
 		test.order(CoreOrders.DISGUISE.getId(), OrderLimits.of(2400, 0, 0.0F));
+		if (CreatureOrders.type(CreatureFollowerPanelGameTests.NAMED_MODE_ORDER) != null) {
+			OrderLimits modeLimits = OrderLimits.of(600, 0, 0.0F);
+			test.birthOrderSlots(1)
+					.order(CreatureFollowerPanelGameTests.NAMED_MODE_ORDER, modeLimits)
+					.order(CreatureFollowerPanelGameTests.OPEN_MODE_ORDER, modeLimits);
+		}
 		CreatureOrders.registerProfile(test.build());
 		CreatureOrders.registerProfile(CommanderProfile.builder(LIMITED_PROFILE)
 				.issuer((player, creature) -> player.getTags().contains(COMMANDER_TAG)

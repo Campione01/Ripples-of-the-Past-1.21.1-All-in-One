@@ -51,10 +51,14 @@ final class FollowerControls {
 
 	/** What the buttons depend on, to build them again only when it changes. */
 	String key(List<FollowerRow> picked) {
-		StringBuilder key = new StringBuilder(choosing != null ? choosing.id().toString() : "-");
+		ResourceLocation chosenId = choosing == null ? null : choosing.id();
+		StringBuilder key = new StringBuilder(chosenId != null ? chosenId.toString() : "-");
 		for (FollowerRow row : picked) {
 			key.append('|').append(row.id()).append(row.rules()).append(row.offered()).append(row.orders().isEmpty())
 					.append(row.follow()).append(row.mode());
+			if (choosing != null && !choosing.modes().isEmpty()) {
+				key.append('|').append(modeOf(row, chosenId));
+			}
 		}
 		return key.toString();
 	}
@@ -121,6 +125,17 @@ final class FollowerControls {
 					}
 				}
 			}
+			else if (!type.modes().isEmpty()) {
+				ResourceLocation typeId = type.id();
+				for (String mode : type.modes()) {
+					String key = type.translationKey() + ".mode." + mode;
+					AbstractWidget choice = button(font, Component.translatable(key),
+							() -> give(ids, type, OrderParam.mode(mode)));
+					choice.setTooltip(Tooltip.create(Component.translatable(key + ".desc")));
+					choice.active = picked.stream().anyMatch(row -> !mode.equals(modeOf(row, typeId)));
+					widgets.add(choice);
+				}
+			}
 			else {
 				for (PlayerInfo info : players(minecraft)) {
 					widgets.add(button(font, Component.literal(info.getProfile().getName()),
@@ -150,6 +165,16 @@ final class FollowerControls {
 		return widgets;
 	}
 
+	@Nullable
+	private static String modeOf(FollowerRow row, ResourceLocation type) {
+		for (OrderView order : row.orders()) {
+			if (order.id().equals(type)) {
+				return order.param().mode();
+			}
+		}
+		return null;
+	}
+
 	// the orders every one of the picked is offered, in the first one's order
 	private static List<ResourceLocation> common(List<FollowerRow> picked) {
 		List<ResourceLocation> common = new ArrayList<>(picked.get(0).offered());
@@ -163,7 +188,7 @@ final class FollowerControls {
 	static boolean fillable(CreatureOrderType type) {
 		return switch (type.param()) {
 			case NONE, OPTIONAL_ENTITY, OPTIONAL_POSITION, ENTITY, POSITION -> true;
-			case MODE -> type.id().equals(CoreOrders.STANCE.getId());
+			case MODE -> type.id().equals(CoreOrders.STANCE.getId()) || !type.modes().isEmpty();
 			case TICKS, HIDING_PLACE -> false;
 		};
 	}

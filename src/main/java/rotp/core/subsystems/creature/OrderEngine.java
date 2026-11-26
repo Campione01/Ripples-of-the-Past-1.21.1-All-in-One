@@ -134,6 +134,9 @@ public final class OrderEngine {
 		if (!type.param().accepts(param)) {
 			return CreatureOrders.REFUSED_BAD_PARAM;
 		}
+		if (!type.modes().isEmpty() && !type.modes().contains(param.mode())) {
+			return CreatureOrders.REFUSED_BAD_PARAM;
+		}
 		String paramRefusal = paramRefusal(issuer, creature, level, type, param, limits);
 		if (paramRefusal != null) {
 			return paramRefusal;
@@ -276,7 +279,8 @@ public final class OrderEngine {
 				case NONE -> type.param().accepts(param) || type.param() == OrderParamKind.ENTITY;
 				case TICKS -> type.param().accepts(param) && param.ticks() > 0
 						&& (limits.isUnlimited() || param.ticks() <= limits.maxTicks());
-				case MODE -> type.param().accepts(param) && (type != CoreOrders.STANCE.get() || isStance(param.mode()));
+				case MODE -> type.param().accepts(param) && (type.modes().isEmpty() || type.modes().contains(param.mode()))
+						&& (type != CoreOrders.STANCE.get() || isStance(param.mode()));
 				// a target or a place is found at birth, never picked before
 				case ENTITY, POSITION -> false;
 			};

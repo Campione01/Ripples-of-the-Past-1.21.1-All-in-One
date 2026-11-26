@@ -124,6 +124,9 @@ public final class CreatureOrderState implements INBTSerializable<CompoundTag> {
 				}
 			}
 		}
+		else if (!order.type.modes().isEmpty()) {
+			stopAll(OrderEndReason.REPLACED, held -> held.type == order.type);
+		}
 		orders.add(order);
 		run(order, false);
 		refreshStance();
