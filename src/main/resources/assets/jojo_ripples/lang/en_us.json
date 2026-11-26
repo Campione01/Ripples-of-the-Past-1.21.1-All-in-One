@@ -275,6 +275,7 @@
   "jojo_ripples.config.section.stand_aura": "Stand Aura FX",
   "jojo_ripples.config.section.keep_on_death": "Keep on death",
   "jojo_ripples.config.section.stand": "Stands",
+  "jojo_ripples.config.section.lifeform_return": "Lifeform return effects",
   "jojo_ripples.config.section.arrows": "Stand Arrows",
   "jojo_ripples.config.section.uniqueness": "Stand uniqueness",
   "jojo_ripples.config.section.time_stop": "Time Stop",

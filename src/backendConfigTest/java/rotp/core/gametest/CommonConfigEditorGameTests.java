@@ -46,10 +46,18 @@ public final class CommonConfigEditorGameTests {
 			byte[] before = Files.readAllBytes(path);
 			// the core's own rows: the Stands page's are counted by StandConfigEditorGameTests
 			var entries = CommonConfigEditor.entries().stream().filter(ConfigWidgetRules::isCore).toList();
+			var returnCategories = List.of("fluids", "explosives", "igniters", "potions",
+					"fireworks", "spawn_eggs", "projectiles", "spells");
 			long expected = Arrays.stream(JojoModConfig.Common.class.getFields())
-					.filter(field -> field.getType() == JojoModConfig.ConfigValue.class).count();
+					.filter(field -> field.getType() == JojoModConfig.ConfigValue.class).count() + returnCategories.size();
 			helper.assertTrue(entries.size() == expected && entries.stream().map(ConfigEntry::key).distinct().count() == expected,
 					"catalog must include each real COMMON entry once: " + entries.size() + " / " + expected);
+			for (String category : returnCategories) {
+				var toggle = entry(entries, "lifeformReturn." + category);
+				helper.assertTrue(toggle.kind() == ConfigEntry.Kind.BOOLEAN && toggle.defaultValue().getAsBoolean()
+								&& toggle.side() == ConfigEntry.Side.SERVER && !toggle.synced(),
+						"incorrect metadata for the lifeform return toggle " + category);
+			}
 			var describedBody = entry(entries, BODY);
 			var describedRange = entry(entries, RANGE);
 			var banned = entry(entries, "Stand settings.bannedStands");

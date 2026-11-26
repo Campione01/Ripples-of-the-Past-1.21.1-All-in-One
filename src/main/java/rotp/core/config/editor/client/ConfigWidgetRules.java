@@ -26,6 +26,7 @@ import rotp.core.config.editor.StandConfigKeys;
 import rotp.core.config.editor.ConfigEntry.Bounds;
 import rotp.core.config.editor.ConfigEntry.Kind;
 import rotp.core.config.editor.ConfigEntry.Side;
+import rotp.core.impl.stands.goldexperience.returneffect.LifeformReturnConfig;
 
 /**
  * What the settings screen makes of a catalog entry: which widget, which section, which text. It reads only the entry,
@@ -111,6 +112,7 @@ public final class ConfigWidgetRules {
 					"techniqueSkillRequirements"),
 			section("vampirism", "maxBloodMultiplier", "bloodDrainMultiplier", "bloodTickDown", "bloodHealCost",
 					"vampiresAggroMobs", "undeadMobsSunDamage", "vampirismCuringDuration"),
+			new SectionRule("lifeform_return", List.of(), LifeformReturnConfig.SECTION + "."),
 			section("world", "hamonTempleSpawn", "meteoriteSpawn", "pillarManTempleSpawn", "spawnCocoJumboTurtle",
 					"goldExperienceLifeformExceptions",
 					"saveDestroyedBlocks"));
