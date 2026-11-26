@@ -483,6 +483,9 @@ public class GETransformationEntity extends Entity implements IEntityWithComplex
     public static void restoreEntitySource(Entity entity, @Nullable LivingEntity owner, ItemStack sourceItem,
             @Nullable BlockState sourceBlock, @Nullable CompoundTag sourceBlockEntityNbt,
             @Nullable CompoundTag sourceEntityNbt, ItemStack sourceEntityItemView) {
+        if (GECreatedLifeformEffect.isPermanent(entity)) {
+            return;
+        }
         if (!entity.level().isClientSide()) {
             if (entity instanceof GETransformationEntity transformation) {
                 transformation.turnBackIntoSource(owner);

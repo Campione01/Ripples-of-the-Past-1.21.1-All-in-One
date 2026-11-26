@@ -193,6 +193,7 @@ public final class CreatureEvents {
 	@SubscribeEvent
 	public static void onLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
 		if (event.getEntity() instanceof ServerPlayer player) {
+			CreatureOwnerNames.remember(player);
 			for (CommanderProfile profile : CreatureOrders.profiles()) {
 				OrderEngine.sendBirthPreset(player, profile.id());
 			}

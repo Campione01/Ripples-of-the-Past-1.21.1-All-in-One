@@ -21,6 +21,8 @@ import rotp.core.api.creature.OrderEndReason;
 import rotp.core.api.creature.OrderGroup;
 import rotp.core.api.creature.OrderView;
 import rotp.core.api.creature.Stance;
+import rotp.core.impl.stands.goldexperience.GECreatedLifeformEffect;
+import rotp.core.impl.stands.goldexperience.GoldExperienceBirthOrders;
 import rotp.core.init.ModDataAttachmentTypes;
 
 import net.minecraft.core.HolderLookup;
@@ -144,7 +146,10 @@ public final class CreatureOrderState implements INBTSerializable<CompoundTag> {
 		ActiveOrder under = order.under;
 		order.under = null;
 		if (under != null) {
-			if (GIVE_BACK.contains(reason) && under.isAlive()) {
+			if (GoldExperienceBirthOrders.isLifeformProfile(under.profile) && GECreatedLifeformEffect.isPermanent(mob)) {
+				dropAside(under, OrderEndReason.UNBONDED);
+			}
+			else if (GIVE_BACK.contains(reason) && under.isAlive()) {
 				under.mob = mob;
 				orders.add(under);
 				run(under, true);
@@ -224,6 +229,9 @@ public final class CreatureOrderState implements INBTSerializable<CompoundTag> {
 	void tick() {
 		if (mob == null || orders.isEmpty()) {
 			return;
+		}
+		if (GECreatedLifeformEffect.isPermanent(mob)) {
+			stopAll(OrderEndReason.UNBONDED, order -> GoldExperienceBirthOrders.isLifeformProfile(order.profile));
 		}
 		for (ActiveOrder order : List.copyOf(orders)) {
 			if (!orders.contains(order)) {

@@ -45,6 +45,10 @@ public final class GoldExperienceBirthOrders {
                 : GoldExperienceOrders.PROFILE;
     }
 
+    public static boolean isLifeformProfile(ResourceLocation profile) {
+        return GoldExperienceOrders.PROFILE.equals(profile) || PROFILES.containsValue(profile);
+    }
+
     /** The creator's birth orders for his next lifeform: those he saved for the profile his Stand gives orders under. */
     public static List<BirthOrder> presetOf(LivingEntity user) {
         if (!(user instanceof ServerPlayer player)) {

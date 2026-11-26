@@ -175,6 +175,13 @@ public class GECreatedLifeformEffect extends StandEffectInstance {
         return createdGameTime < 0 || gameTime - createdGameTime < COUNTED_TICKS;
     }
 
+    /** The creature's own birth stamp survives unloading and removal of its roster record. */
+    public static boolean isPermanent(Entity creature) {
+        CompoundTag data = creature.getPersistentData();
+        return data.contains(BORN_TAG, Tag.TAG_LONG)
+                && creature.level().getGameTime() - data.getLong(BORN_TAG) >= COUNTED_TICKS;
+    }
+
     // as in 1.16 a lifeform that still counts turns back when its creator dies, leaves a published server or loses
     // his Stand (a Temp Disc's loan and return included); one past the 7 minutes is free of him and stays
     @Override
@@ -405,7 +412,7 @@ public class GECreatedLifeformEffect extends StandEffectInstance {
                 remove();
                 return;
             }
-            if (target != null && followTarget != null && followTargetMode != null && target.level() instanceof ServerLevel serverLevel) {
+            if (tied && target != null && followTarget != null && followTargetMode != null && target.level() instanceof ServerLevel serverLevel) {
                 Entity followTargetEntity = serverLevel.getEntity(followTarget);
                 // the pigeon's letter has arrived: its way there is its automatic Follow of the addressee
                 if (followTargetMode == GETransformationEntity.FollowTargetMode.DELIVERY
@@ -468,7 +475,7 @@ public class GECreatedLifeformEffect extends StandEffectInstance {
         if (!level.isClientSide()) {
             unindex();
             Entity target = getTarget();
-            if (target != null && !forgotten) {
+            if (target != null && !forgotten && countsTowardLimit(level.getGameTime())) {
                 GETransformationEntity.restoreEntitySource(target, getStandUser(), sourceItem, sourceBlock,
                         sourceBlockEntityNbt, sourceEntityNbt, sourceEntityItemView);
             }
