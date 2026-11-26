@@ -58,6 +58,7 @@ final class ConfigDiffScreen extends PaperDialog {
 	private boolean started;
 	private int idleTicks;
 	private @Nullable Runnable onFirstOpen;
+	private @Nullable DiffList diffList;
 
 	private ConfigDiffScreen(ModConfigScreen parent, Component title, Component confirmText, Component doneMessage,
 			Consumer<Consumer<ConfigEditResult>> confirm) {
@@ -127,6 +128,11 @@ final class ConfigDiffScreen extends PaperDialog {
 	}
 
 	@Override
+	protected @Nullable PaperList<?> pagedList() {
+		return diffList;
+	}
+
+	@Override
 	protected void init() {
 		super.init();
 		int shownRows = Math.max(1, Math.min(rows.size(), 12));
@@ -134,10 +140,11 @@ final class ConfigDiffScreen extends PaperDialog {
 		int wanted = rows.isEmpty() ? 74 : 67 + (restart ? 11 : 0) + shownRows * ROW;
 		placeCard(Math.max(260, Math.min(360, width - 40)), wanted);
 		int buttonY = cardY + cardHeight - 24;
+		diffList = null;
 		if (state == State.READY && !rows.isEmpty()) {
 			int listY = cardY + 33;
 			int listHeight = buttonY - 6 - listY - (restart ? 11 : 0);
-			addRenderableWidget(new DiffList(minecraft, cardX + 3, listY, cardWidth - 6, Math.max(ROW, listHeight), rows));
+			diffList = addRenderableWidget(new DiffList(minecraft, cardX + 3, listY, cardWidth - 6, Math.max(ROW, listHeight), rows));
 			int half = (cardWidth - 26) / 2;
 			confirmButton = addRenderableWidget(new PaperAction(cardX + 10, buttonY, half, PaperUi.CONTROL_HEIGHT, confirmText, button -> runConfirm()));
 			addRenderableWidget(new PaperAction(cardX + 16 + half, buttonY, half, PaperUi.CONTROL_HEIGHT, CommonComponents.GUI_CANCEL, button -> onClose()));

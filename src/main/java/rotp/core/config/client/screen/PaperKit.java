@@ -29,6 +29,21 @@ public final class PaperKit {
 	public static final int PENDING = PaperUi.PENDING;
 	public static final int CONTROL_HEIGHT = PaperUi.CONTROL_HEIGHT;
 	public static final ResourceLocation WINDOW = PaperUi.WINDOW;
+	/** How wide {@link #scrollBar} is drawn. */
+	public static final int SCROLL_BAR_WIDTH = PaperUi.SCROLL_BAR_WIDTH;
+	/** The side of {@link #slotFrame}. */
+	public static final int SLOT_FRAME = PaperUi.SLOT_FRAME;
+	/** The side of {@link #tickBox}. */
+	public static final int TICK_BOX = PaperUi.TICK_BOX;
+
+	/** How a paper button looks: raised to be pressed, sunken for the one chosen, only an outline when it cannot be pressed. */
+	public enum Press {
+		RAISED, SUNKEN, OUTLINE;
+
+		private PaperUi.Press own() {
+			return PaperUi.Press.valueOf(name());
+		}
+	}
 
 	public enum Glyph {
 		RESET, SYNC, RESTART, LOCK, CHECK, CHEVRON_RIGHT, CHEVRON_DOWN, ARROW, PLUS, MINUS, WARNING;
@@ -58,6 +73,34 @@ public final class PaperKit {
 
 	public static List<FormattedCharSequence> fit(Font font, String text, int width, int maxLines) {
 		return PaperUi.fit(font, text, width, maxLines);
+	}
+
+	/**
+	 * The paper lists' scroll bar ({@link #SCROLL_BAR_WIDTH} wide): the Stand skills page's paper strip as the thumb, over a
+	 * light gutter; {@code hot} (under the mouse, or held) greys the strip inside. {@code track} is the bar's height.
+	 */
+	public static void scrollBar(GuiGraphics graphics, int x, int top, int track, int thumbY, int thumb, boolean hot) {
+		PaperUi.scrollBar(graphics, x, top, track, thumbY, thumb, hot);
+	}
+
+	/** The paper's shade at the top edge of a list scrolled down ({@code above}) and at the bottom of one with more below. */
+	public static void scrollShadows(GuiGraphics graphics, int left, int top, int right, int bottom, boolean above, boolean below) {
+		PaperUi.scrollShadows(graphics, left, top, right, bottom, above, below);
+	}
+
+	/** ROTP's grey slot frame, {@link #SLOT_FRAME} square, for a row's head icon (draw the icon 16 at x + 2, y + 2). */
+	public static void slotFrame(GuiGraphics graphics, int x, int y) {
+		PaperUi.slotFrame(graphics, x, y);
+	}
+
+	/** A paper button's face in one of its looks ({@code hot}: under the mouse, for a raised one). */
+	public static void pressable(GuiGraphics graphics, int x, int y, int width, int height, Press press, boolean hot) {
+		PaperUi.pressable(graphics, x, y, width, height, press.own(), hot);
+	}
+
+	/** A tick box ({@link #TICK_BOX} square) in the paper buttons' look: sunken with the ink check when ticked. */
+	public static void tickBox(GuiGraphics graphics, int x, int y, boolean ticked, boolean active, boolean hot) {
+		PaperUi.tickBox(graphics, x, y, ticked, active, hot);
 	}
 
 	/** A list on paper, as the settings screen's. */

@@ -40,8 +40,9 @@ public final class SpecValues {
 				? java.util.Arrays.stream(choice.getDeclaringClass().getEnumConstants()).map(Enum::name).toList() : ownChoices;
 		// the items a server value's source offers travel with it; a client value is the client's own, offered by nobody
 		List<ConfigChoices.Choice> offered = kind == Kind.LIST && side == Side.SERVER ? ConfigChoices.offered(value) : null;
+		List<ConfigChoices.Mark> marks = offered != null ? ConfigChoices.entryMarks(value) : null;
 		return new ConfigEntry(key, AddonConfigKeys.group(key), side, kind, element, json(defaultValue),
-				json(loaded ? value.getRaw() : defaultValue), range, size, choices, restart(value), synced, translationKey, offered);
+				json(loaded ? value.getRaw() : defaultValue), range, size, choices, restart(value), synced, translationKey, offered, marks);
 	}
 
 	/** Validates the whole batch before anything moves, and saves every spec it touched once. A failed save puts all of them back. */
@@ -56,6 +57,9 @@ public final class SpecValues {
 			Object parsed;
 			try {
 				parsed = parse(entry.getValue(), value);
+			}
+			catch (ConfigChoices.BlockedMark blocked) {
+				return ConfigEditResult.error(Status.INVALID_VALUE, key, blocked.reasonKey());
 			}
 			catch (IllegalArgumentException | ArithmeticException invalid) {
 				return ConfigEditResult.error(Status.INVALID_VALUE, key);
@@ -129,6 +133,8 @@ public final class SpecValues {
 			for (JsonElement item : array) items.add(parsePrimitive(item, element, null));
 			parsed = List.copyOf(items);
 			if (!ConfigChoices.allows(value, items)) throw new IllegalArgumentException("An item the server does not offer");
+			String blocked = ConfigChoices.blockedReason(value, items);
+			if (blocked != null) throw new ConfigChoices.BlockedMark(blocked);
 		}
 		else {
 			parsed = parsePrimitive(input, kind, defaultValue);

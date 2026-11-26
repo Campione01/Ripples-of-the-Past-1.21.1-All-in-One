@@ -24,6 +24,7 @@ import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.level.saveddata.maps.MapDecoration;
 import net.minecraft.world.level.saveddata.maps.MapDecorationType;
 import net.neoforged.neoforge.network.PacketDistributor;
+import rotp.core.client.ui.utils.ScrollGrip;
 import rotp.core.core.JojoMod;
 import rotp.core.mechanics.explorer_map_creation.ClExplorerMapDataPacket;
 import rotp.core.mechanics.explorer_map_creation.ExplorerMapMenu;
@@ -36,6 +37,11 @@ public class ExplorerMapScreen extends AbstractContainerScreen<ExplorerMapMenu> 
 	private static final int ICON = 16;
 	private static final int ICONS_IN_ROW = 5;
 	private static final int ICON_ROWS_SHOWN = 3;
+	// the vanilla scroller in the free strip right of the icon grid (x 122..128 of the table)
+	private static final ResourceLocation SCROLLER = ResourceLocation.withDefaultNamespace("widget/scroller");
+	private static final ResourceLocation SCROLLER_BACKGROUND = ResourceLocation.withDefaultNamespace("widget/scroller_background");
+	private static final int BAR_X = 122;
+	private static final int BAR_WIDTH = 6;
 
 	private final List<IconChoice> choices = new ArrayList<>();
 	private IconChoice chosenButton;
@@ -44,6 +50,27 @@ public class ExplorerMapScreen extends AbstractContainerScreen<ExplorerMapMenu> 
 	private EditBox zField;
 	private boolean choosing;
 	private int firstRow;
+	private final ScrollGrip grip = new ScrollGrip(new ScrollGrip.Target() {
+		@Override
+		public double amount() {
+			return firstRow * ICON;
+		}
+
+		@Override
+		public double max() {
+			return Math.max(0, iconRows() - ICON_ROWS_SHOWN) * ICON;
+		}
+
+		@Override
+		public double viewport() {
+			return ICON_ROWS_SHOWN * ICON;
+		}
+
+		@Override
+		public void scrollTo(double amount) {
+			firstRow = Math.max(0, Math.min(iconRows() - ICON_ROWS_SHOWN, (int) Math.round(amount / ICON)));
+		}
+	}, 8);
 
 	public ExplorerMapScreen(ExplorerMapMenu menu, Inventory playerInventory, Component title) {
 		super(menu, playerInventory, title);
@@ -116,16 +143,46 @@ public class ExplorerMapScreen extends AbstractContainerScreen<ExplorerMapMenu> 
 		xField.visible = !choosing;
 		zField.visible = !choosing;
 		nameField.visible = !choosing;
-		int rows = (choices.size() + ICONS_IN_ROW - 1) / ICONS_IN_ROW;
-		firstRow = Math.max(0, Math.min(firstRow, rows - ICON_ROWS_SHOWN));
+		firstRow = Math.max(0, Math.min(firstRow, iconRows() - ICON_ROWS_SHOWN));
 		for (int i = 0; i < choices.size(); i++) {
 			int row = i / ICONS_IN_ROW - firstRow;
 			IconChoice choice = choices.get(i);
 			choice.visible = choosing && row >= 0 && row < ICON_ROWS_SHOWN;
 			choice.setPosition(leftPos + 40 + i % ICONS_IN_ROW * ICON, topPos + 15 + row * ICON);
 		}
+		if (choosing) {
+			grip.bar(leftPos + BAR_X, topPos + 15, BAR_WIDTH, ICON_ROWS_SHOWN * ICON)
+					.area(leftPos + 40, topPos + 15, leftPos + BAR_X + BAR_WIDTH, topPos + 15 + ICON_ROWS_SHOWN * ICON);
+		}
+		else {
+			grip.bar(0, 0, 0, 0);
+		}
 		super.render(graphics, mouseX, mouseY, partialTick);
+		if (grip.scrolls()) {
+			graphics.blitSprite(SCROLLER_BACKGROUND, leftPos + BAR_X, topPos + 15, BAR_WIDTH, ICON_ROWS_SHOWN * ICON);
+			graphics.blitSprite(SCROLLER, leftPos + BAR_X, grip.thumbY(), BAR_WIDTH, grip.thumb());
+		}
 		renderTooltip(graphics, mouseX, mouseY);
+	}
+
+	private int iconRows() {
+		return (choices.size() + ICONS_IN_ROW - 1) / ICONS_IN_ROW;
+	}
+
+	@Override
+	public boolean mouseClicked(double mouseX, double mouseY, int button) {
+		return grip.mouseClicked(mouseX, mouseY, button) || super.mouseClicked(mouseX, mouseY, button);
+	}
+
+	@Override
+	public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
+		return grip.mouseDragged(mouseY, button) || super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+	}
+
+	@Override
+	public boolean mouseReleased(double mouseX, double mouseY, int button) {
+		boolean released = grip.mouseReleased(button);
+		return super.mouseReleased(mouseX, mouseY, button) || released;
 	}
 
 	@Override
@@ -158,6 +215,9 @@ public class ExplorerMapScreen extends AbstractContainerScreen<ExplorerMapMenu> 
 	public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
 		if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
 			minecraft.player.closeContainer();
+			return true;
+		}
+		if (choosing && grip.pageKey(keyCode, true)) {
 			return true;
 		}
 		// typing in a field must not drop items or close the screen with the inventory key

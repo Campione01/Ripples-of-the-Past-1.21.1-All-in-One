@@ -1,41 +1,35 @@
 package rotp.core.config.client.screen;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import javax.annotation.Nullable;
 
 import com.google.gson.JsonArray;
 
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.AbstractButton;
-import net.minecraft.client.gui.components.AbstractWidget;
-import net.minecraft.client.gui.components.ContainerObjectSelectionList;
-import net.minecraft.client.gui.components.events.GuiEventListener;
-import net.minecraft.client.gui.narration.NarratableEntry;
-import net.minecraft.client.gui.narration.NarratedElementType;
-import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.locale.Language;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 import rotp.core.config.client.screen.ConfigControls.PaperAction;
 import rotp.core.config.client.screen.ConfigControls.PaperField;
 import rotp.core.config.client.screen.PaperUi.Glyph;
+import rotp.core.config.editor.ConfigChoices.Mark;
 import rotp.core.config.editor.ConfigEntry;
 import rotp.core.config.editor.client.ConfigChecklist;
 import rotp.core.config.editor.client.ConfigChecklist.Item;
 import rotp.core.config.editor.client.ConfigStore;
 
 /**
- * A list whose items the server offers, as one tick box per item with its name and id. Nothing leaves the card until
- * Done; leaving with changes asks first. A long list gets a filter box; a ticked item the server no longer offers is
- * marked so and can be unticked.
+ * A list whose items the server offers, as one tick box per item with its icon, its name and its id; a marked list's items
+ * get one button for no prefix and one per prefix instead ({@link PaperMarkedList}). Nothing leaves the card until Done;
+ * leaving with changes asks first. A long list gets a filter box (name, id, {@code mod:}); an item the server no longer
+ * offers is marked so and can be unticked or have its prefix taken away.
  */
 final class ConfigChecklistScreen extends PaperDialog {
 	private static final String TEXT = "jojo_ripples.config.screen.";
 	// a list this long is easier to search than to scroll
 	private static final int FILTER_FROM = 9;
-	private static final int BOX = 11;
 
 	private final ConfigStore store;
 	private final String key;
@@ -45,7 +39,8 @@ final class ConfigChecklistScreen extends PaperDialog {
 	private @Nullable Component failure;
 	private boolean waitingForReply;
 	private boolean askingToDiscard;
-	private @Nullable TickList list;
+	private @Nullable PaperChecklist ticks;
+	private @Nullable PaperMarkedList marked;
 	private @Nullable JsonArray sent;
 	private int restartY = -1;
 	private int listY;
@@ -73,16 +68,31 @@ final class ConfigChecklistScreen extends PaperDialog {
 		return store.access() == ConfigStore.Access.EDITABLE;
 	}
 
+	private boolean live() {
+		return canEdit() && !waitingForReply;
+	}
+
 	private boolean hasFilter() {
 		return checklist.items().size() >= FILTER_FROM;
 	}
 
 	@Override
+	protected @Nullable PaperList<?> pagedList() {
+		return marked != null ? marked : ticks;
+	}
+
+	private @Nullable PaperList<?> list() {
+		return pagedList();
+	}
+
+	@Override
 	protected void init() {
 		super.init();
+		int rowHeight = checklist.isMarked() ? PaperMarkedList.ROW_HEIGHT : PaperChecklist.ROW_HEIGHT;
 		int rows = Math.max(3, Math.min(checklist.items().size(), 9));
 		int extra = (entry.restart() != ConfigEntry.Restart.NONE ? 13 : 0) + (hasFilter() ? 22 : 0);
-		placeCard(Math.max(240, Math.min(360, width - 40)), 72 + extra + rows * PaperUi.ROW_HEIGHT);
+		placeCard(Math.max(checklist.isMarked() ? 320 : 240, Math.min(checklist.isMarked() ? 420 : 360, width - 40)),
+				72 + extra + rows * rowHeight);
 		int y = cardY + 22;
 		restartY = -1;
 		if (entry.restart() != ConfigEntry.Restart.NONE) {
@@ -104,10 +114,52 @@ final class ConfigChecklistScreen extends PaperDialog {
 			y += 22;
 		}
 		int footerY = cardY + cardHeight - 24;
-		double scroll = list != null ? list.getScrollAmount() : 0;
+		PaperList<?> before = list();
+		double scroll = before != null ? before.getScrollAmount() : 0;
 		listY = y;
 		listBottom = footerY - 20;
-		list = addRenderableWidget(new TickList(minecraft, cardX + 3, listY, cardWidth - 6, Math.max(PaperUi.ROW_HEIGHT, listBottom - listY)));
+		int height = Math.max(rowHeight, listBottom - listY);
+		ticks = null;
+		marked = null;
+		if (checklist.isMarked()) {
+			marked = addRenderableWidget(new PaperMarkedList(minecraft, cardX + 3, listY, cardWidth - 6, height, checklist.marks(),
+					new PaperMarkedList.Marks() {
+						@Override
+						public @Nullable String markOf(String id) {
+							return checklist.markOf(id);
+						}
+
+						@Override
+						public void setMark(String id, @Nullable String prefix) {
+							checklist.setMark(id, prefix);
+							failure = null;
+						}
+
+						@Override
+						public boolean editable() {
+							return live();
+						}
+					}));
+		}
+		else {
+			ticks = addRenderableWidget(new PaperChecklist(minecraft, cardX + 3, listY, cardWidth - 6, height, new PaperChecklist.Ticks() {
+				@Override
+				public boolean isTicked(String id) {
+					return checklist.isTicked(id);
+				}
+
+				@Override
+				public void toggle(String id) {
+					checklist.toggle(id);
+					failure = null;
+				}
+
+				@Override
+				public boolean editable() {
+					return live();
+				}
+			}));
+		}
 		refill(scroll);
 
 		int gap = 6;
@@ -132,6 +184,7 @@ final class ConfigChecklistScreen extends PaperDialog {
 				Component.translatable(TEXT + "card.reset"), button -> {
 					checklist.setTo(entry.defaultValue());
 					failure = null;
+					PaperList<?> list = list();
 					refill(list != null ? list.getScrollAmount() : 0);
 				}));
 		reset.active = !waitingForReply;
@@ -143,11 +196,21 @@ final class ConfigChecklistScreen extends PaperDialog {
 	}
 
 	private void refill(double scroll) {
-		if (list == null) {
-			return;
+		List<Item> shown = checklist.shown(query, ConfigChecklistScreen::shownName);
+		if (marked != null) {
+			marked.fill(shown);
+			marked.setScrollAmount(scroll);
 		}
-		list.fill(checklist.shown(query, ConfigChecklistScreen::shownName).stream().map(TickRow::new).toList());
-		list.setScrollAmount(scroll);
+		else if (ticks != null) {
+			ticks.setItems(shown.stream().map(ConfigChecklistScreen::row).toList());
+			ticks.setScrollAmount(scroll);
+		}
+	}
+
+	private static PaperChecklist.Item row(Item item) {
+		Component detail = item.offered() ? Component.literal(item.id()) : Component.translatable(TEXT + "checklist.gone");
+		return new PaperChecklist.Item(item.id(), Component.literal(shownName(item)), detail, !item.offered(),
+				PaperChecklist.iconOf(item.icon(), item.id()), null);
 	}
 
 	private void save() {
@@ -180,7 +243,8 @@ final class ConfigChecklistScreen extends PaperDialog {
 				super.onClose();
 			}
 			else {
-				failure = Component.translatable(TEXT + "status.invalid_value");
+				String reason = store.refusal(key);
+				failure = Component.translatable(reason != null ? reason : TEXT + "status.invalid_value");
 				rebuildWidgets();
 			}
 		}
@@ -204,6 +268,18 @@ final class ConfigChecklistScreen extends PaperDialog {
 		super.onClose();
 	}
 
+	/** A marked list's count per prefix, then the total offered: "Allowed 1 · Excluded 1 · 312 in all". */
+	static String markSummary(List<Mark> marks, java.util.function.ToIntFunction<String> count, int offered) {
+		List<String> parts = new ArrayList<>();
+		for (Mark mark : marks) {
+			parts.add(Component.translatable(mark.summaryKey(), count.applyAsInt(mark.prefix())).getString());
+		}
+		if (offered >= 0) {
+			parts.add(Component.translatable(TEXT + "marked.total", offered).getString());
+		}
+		return String.join(" · ", parts);
+	}
+
 	@Override
 	protected void renderCard(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
 		heading(graphics, cardY + 8);
@@ -215,6 +291,7 @@ final class ConfigChecklistScreen extends PaperDialog {
 			PaperUi.glyph(graphics, Glyph.RESTART, lineX, restartY - 1, PaperUi.PENDING);
 			PaperUi.text(graphics, font, Component.literal(line), lineX + 12, restartY, PaperUi.PENDING);
 		}
+		PaperList<?> list = list();
 		if (list != null && list.children().isEmpty()) {
 			String empty = checklist.items().isEmpty() ? TEXT + "list.empty" : TEXT + "checklist.no_match";
 			centered(graphics, Component.translatable(empty).getString(), (listY + listBottom) / 2 - 4, PaperUi.INK_FAINT);
@@ -231,104 +308,12 @@ final class ConfigChecklistScreen extends PaperDialog {
 		else if (waitingForReply) {
 			centered(graphics, Component.translatable(TEXT + "status.waiting").getString(), messageY, PaperUi.PENDING);
 		}
+		else if (checklist.isMarked()) {
+			centered(graphics, markSummary(checklist.marks(), checklist::count, checklist.offeredCount()), messageY, PaperUi.INK_SOFT);
+		}
 		else {
 			centered(graphics, Component.translatable(TEXT + "checklist.summary", checklist.tickedCount(), checklist.offeredCount()).getString(),
 					messageY, PaperUi.INK_SOFT);
-		}
-	}
-
-	private static final class TickList extends PaperList<TickRow> {
-		TickList(Minecraft minecraft, int x, int y, int width, int height) {
-			super(minecraft, x, y, width, height, PaperUi.ROW_HEIGHT);
-		}
-
-		void fill(List<TickRow> rows) {
-			replaceEntries(rows);
-		}
-	}
-
-	private final class TickRow extends ContainerObjectSelectionList.Entry<TickRow> {
-		private final TickBox box;
-
-		TickRow(Item item) {
-			box = new TickBox(item);
-		}
-
-		@Override
-		public void render(GuiGraphics graphics, int rowIndex, int top, int left, int width, int height,
-				int mouseX, int mouseY, boolean hovering, float partialTick) {
-			box.setPosition(left, top);
-			box.setWidth(width);
-			box.render(graphics, mouseX, mouseY, partialTick);
-		}
-
-		@Override
-		public List<? extends GuiEventListener> children() {
-			return List.<AbstractWidget>of(box);
-		}
-
-		@Override
-		public List<? extends NarratableEntry> narratables() {
-			return List.<AbstractWidget>of(box);
-		}
-	}
-
-	/** The whole row is the tick box: a click or Space anywhere on it ticks or unticks its item. */
-	private final class TickBox extends AbstractButton {
-		private final Item item;
-
-		TickBox(Item item) {
-			super(0, 0, 100, PaperUi.ROW_HEIGHT - 1, Component.literal(shownName(item)));
-			this.item = item;
-		}
-
-		private boolean live() {
-			return canEdit() && !waitingForReply;
-		}
-
-		@Override
-		public void onPress() {
-			if (live()) {
-				checklist.toggle(item.id());
-				failure = null;
-			}
-		}
-
-		@Override
-		protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-			active = live();
-			boolean on = checklist.isTicked(item.id());
-			if (isHovered() && active) {
-				graphics.fill(getX(), getY(), getRight(), getBottom(), PaperUi.HOVER);
-			}
-			int boxX = getX() + 4;
-			int boxY = getY() + (height - BOX) / 2;
-			int edge = isFocused() || isHovered() && active ? PaperUi.INK : active ? PaperUi.INK_SOFT : PaperUi.LINE;
-			graphics.fill(boxX, boxY, boxX + BOX, boxY + BOX, edge);
-			graphics.fill(boxX + 1, boxY + 1, boxX + BOX - 1, boxY + BOX - 1, on ? (active ? PaperUi.ACCENT : PaperUi.LINE) : PaperUi.PAPER_LIGHT);
-			if (on) {
-				PaperUi.glyph(graphics, Glyph.CHECK, boxX + 1, boxY + 1, PaperUi.PAPER_LIGHT);
-			}
-			int textX = boxX + BOX + 6;
-			int room = getRight() - 4 - textX;
-			var font = Minecraft.getInstance().font;
-			String name = PaperUi.oneLine(font, getMessage().getString(), room);
-			PaperUi.text(graphics, font, Component.literal(name), textX, getY() + 2, item.offered() ? PaperUi.INK : PaperUi.INK_SOFT);
-			if (item.offered()) {
-				PaperUi.text(graphics, font, Component.literal(PaperUi.oneLine(font, item.id(), room)), textX, getY() + 12, PaperUi.INK_FAINT);
-			}
-			else {
-				String gone = PaperUi.oneLine(font, Component.translatable(TEXT + "checklist.gone").getString(), room);
-				PaperUi.text(graphics, font, Component.literal(gone), textX, getY() + 12, PaperUi.PENDING);
-			}
-			if (isFocused()) {
-				graphics.renderOutline(getX(), getY(), width, height, PaperUi.INK);
-			}
-		}
-
-		@Override
-		protected void updateWidgetNarration(NarrationElementOutput output) {
-			output.add(NarratedElementType.TITLE, CommonComponents.optionStatus(getMessage(), checklist.isTicked(item.id())));
 		}
 	}
 }

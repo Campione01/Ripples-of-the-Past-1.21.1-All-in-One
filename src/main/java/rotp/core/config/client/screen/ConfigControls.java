@@ -545,6 +545,14 @@ final class ConfigControls {
 		public void sync(ConfigEntry entry, @Nullable JsonElement pending, boolean editable) {
 			int size = entry.value().isJsonArray() ? entry.value().getAsJsonArray().size() : 0;
 			active = pending == null;
+			if (ConfigWidgetRules.isChecklist(entry) && entry.listMarks() != null) {
+				// a marked list counts each prefix, not the items it names: "Allowed 1 · Excluded 1"
+				var counts = ConfigChecklist.markCounts(entry);
+				setMessage(Component.literal(ConfigChecklistScreen.markSummary(entry.listMarks(),
+						prefix -> counts.entrySet().stream().filter(count -> count.getKey().prefix().equals(prefix))
+								.mapToInt(java.util.Map.Entry::getValue).sum(), -1)));
+				return;
+			}
 			if (ConfigWidgetRules.isChecklist(entry)) {
 				setMessage(Component.translatable("jojo_ripples.config.screen.checklist.summary",
 						ConfigChecklist.tickedCount(entry), ConfigChecklist.offeredCount(entry)));
@@ -572,13 +580,26 @@ final class ConfigControls {
 		}
 	}
 
-	/** The paper button; when it cannot be pressed it is only an outline, so a read-only page stays quiet to look at. */
+	/**
+	 * The paper button; when it cannot be pressed it is only an outline, so a read-only page stays quiet to look at. A button
+	 * that stands for the current choice of a few ({@link #setPressed}) is drawn sunken.
+	 */
 	static class PaperAction extends PaperButton {
 		private final Consumer<PaperAction> press;
+		private boolean pressed;
 
 		PaperAction(int x, int y, int width, int height, Component message, Consumer<PaperAction> press) {
 			super(x, y, width, height, message, button -> {});
 			this.press = press;
+		}
+
+		/** Draws the button sunken, the one chosen of its row (a mode); it still presses if active. */
+		public void setPressed(boolean pressed) {
+			this.pressed = pressed;
+		}
+
+		public boolean isPressed() {
+			return pressed;
 		}
 
 		@Override
@@ -600,7 +621,11 @@ final class ConfigControls {
 		@Override
 		public void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
 			Font font = Minecraft.getInstance().font;
-			if (active) {
+			if (pressed) {
+				PaperUi.pressable(graphics, getX(), getY(), width, height, PaperUi.Press.SUNKEN, false);
+				renderText(graphics, font, PaperUi.INK);
+			}
+			else if (active) {
 				graphics.blitSprite(PaperButton.ENABLED, getX(), getY(), width, height);
 				if (isHovered()) {
 					graphics.fill(getX() + 1, getY() + 1, getRight() - 1, getBottom() - 1, PaperUi.PANEL);

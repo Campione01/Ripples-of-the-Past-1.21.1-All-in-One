@@ -8,6 +8,7 @@ import rotp.core.client.ui.screen_jojomenu.PlaceholderScreen;
 import rotp.core.client.ui.screen_jojomenu.Tab;
 import rotp.core.client.ui.screen_jojomenu.TabCategory;
 import rotp.core.client.ui.utils.BlitFloat;
+import rotp.core.client.ui.utils.ScrollGrip;
 import rotp.core.client.ui.utils.Scrolling;
 import rotp.core.core.JojoMod;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -30,6 +31,7 @@ public class HamonIntroScreen extends PlaceholderScreen {
 	private static final int HAMON_COLOR = 0xFFFF00;
 
 	private final Scrolling scrolling = new Scrolling(CONTENT_HEIGHT, 0);
+	private final ScrollGrip grip = new ScrollGrip(scrolling, 12);
 	private boolean showStability;
 	private int stabilityToggleContentY = -1;
 
@@ -145,11 +147,16 @@ public class HamonIntroScreen extends PlaceholderScreen {
 		if (bounds != null) {
 			gui.fill(barX, top + bounds[0], barX + 2, top + bounds[1], 0xFFFFFFFF);
 		}
+		grip.bar(barX, top, 2, CONTENT_HEIGHT)
+				.area(windowX + CONTENT_X, top, windowX + CONTENT_X + CONTENT_WIDTH, top + CONTENT_HEIGHT);
 	}
 
 	@Override
 	public boolean mouseClicked(double mouseX, double mouseY, int button) {
 		if (clickTab(mouseX, mouseY, button, this)) {
+			return true;
+		}
+		if (grip.mouseClicked(mouseX, mouseY, button)) {
 			return true;
 		}
 		if (button == 0) {
@@ -175,5 +182,21 @@ public class HamonIntroScreen extends PlaceholderScreen {
 			return true;
 		}
 		return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+	}
+
+	@Override
+	public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
+		return grip.mouseDragged(mouseY, button) || super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+	}
+
+	@Override
+	public boolean mouseReleased(double mouseX, double mouseY, int button) {
+		boolean released = grip.mouseReleased(button);
+		return super.mouseReleased(mouseX, mouseY, button) || released;
+	}
+
+	@Override
+	public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+		return ScrollGrip.keyPressed(keyCode, grip) || super.keyPressed(keyCode, scanCode, modifiers);
 	}
 }

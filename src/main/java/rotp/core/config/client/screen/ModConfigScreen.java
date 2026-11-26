@@ -66,6 +66,8 @@ public final class ModConfigScreen extends Screen implements IJojoMenuScreen, Co
 	// the Stands page's search and part filter stay while the game runs, as the folds do
 	private static String standSearch = "";
 	private static @Nullable String standPart;
+	// the Client and Gameplay pages' searches, each its own
+	private static final Map<Page, String> PAGE_SEARCH = new java.util.EnumMap<>(Page.class);
 
 	private final @Nullable Screen lastScreen;
 	private final Map<Page, Double> scrollByPage = new HashMap<>();
@@ -213,8 +215,11 @@ public final class ModConfigScreen extends Screen implements IJojoMenuScreen, Co
 		partButton = null;
 		if (page == Page.STANDS) {
 			addStandsToolbar(x, listY);
-			listY += TOOLBAR;
 		}
+		else {
+			addSearchToolbar(x, listY);
+		}
+		listY += TOOLBAR;
 		int listHeight = Math.max(PaperUi.ROW_HEIGHT, y + windowHeight - FOOTER - listY);
 		list = addRenderableWidget(new ConfigRowList(minecraft, this, x + 2, listY, windowWidth - 4, listHeight));
 
@@ -243,8 +248,27 @@ public final class ModConfigScreen extends Screen implements IJojoMenuScreen, Co
 			}
 		}
 		else {
-			list.rebuild(page == Page.CLIENT ? ConfigEntry.Side.CLIENT : ConfigEntry.Side.SERVER, COLLAPSED, OPEN_BLOCKS);
+			list.rebuild(page == Page.CLIENT ? ConfigEntry.Side.CLIENT : ConfigEntry.Side.SERVER, COLLAPSED, OPEN_BLOCKS,
+					PAGE_SEARCH.getOrDefault(page, ""));
 		}
+	}
+
+	/** Above the Client and the Gameplay page's rows: a search by name, key or {@code mod:}, kept per page while the game runs. */
+	private void addSearchToolbar(int x, int y) {
+		ConfigControls.PaperField field = new ConfigControls.PaperField(font, Component.translatable(TEXT + "search.settings"), ConfigEntry.Kind.STRING);
+		field.setHint(Component.translatable(TEXT + "search.hint"));
+		field.setValue(PAGE_SEARCH.getOrDefault(page, ""));
+		field.place(x + 9, y + 2, windowWidth - 18, PaperUi.CONTROL_HEIGHT);
+		field.setResponder(text -> {
+			if (!text.equals(PAGE_SEARCH.getOrDefault(page, ""))) {
+				PAGE_SEARCH.put(page, text);
+				if (list != null) {
+					list.setScrollAmount(0);
+					rebuildRows();
+				}
+			}
+		});
+		searchBox = addRenderableWidget(field);
 	}
 
 	@Override
@@ -585,6 +609,9 @@ public final class ModConfigScreen extends Screen implements IJojoMenuScreen, Co
 	@Override
 	public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
 		if (keyCode == GLFW.GLFW_KEY_ESCAPE && list != null && list.dropFocusedEdit()) {
+			return true;
+		}
+		if (list != null && list.pageKey(keyCode, getFocused())) {
 			return true;
 		}
 		return super.keyPressed(keyCode, scanCode, modifiers);

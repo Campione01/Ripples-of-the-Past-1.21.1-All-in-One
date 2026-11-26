@@ -11,6 +11,7 @@ import rotp.core.client.ui.screen_jojomenu.PlaceholderScreen;
 import rotp.core.client.ui.screen_jojomenu.Tab;
 import rotp.core.client.ui.screen_jojomenu.TabCategory;
 import rotp.core.client.ui.utils.BlitFloat;
+import rotp.core.client.ui.utils.ScrollGrip;
 import rotp.core.client.ui.utils.Scrolling;
 import rotp.core.core.JojoMod;
 import rotp.core.init.ModItems;
@@ -60,6 +61,7 @@ public class HamonStatsScreen extends PlaceholderScreen {
     private static final int EXERCISES_TOTAL_X = 21;
 
     private final Scrolling scrolling = new Scrolling(CONTENT_HEIGHT, 0);
+    private final ScrollGrip grip = new ScrollGrip(scrolling, 12);
     private final int[] exerciseBarContentY = new int[HamonData.MAX_EXERCISES_NEEDED];
     private Button abandonButton;
     private Button confirmAbandonButton;
@@ -322,6 +324,8 @@ public class HamonStatsScreen extends PlaceholderScreen {
         if (bounds != null) {
             gui.fill(barX, top + bounds[0], barX + 2, top + bounds[1], TEXT_COLOR);
         }
+        grip.bar(barX, top, 2, CONTENT_HEIGHT)
+                .area(windowX + CONTENT_X, top, windowX + CONTENT_X + CONTENT_WIDTH, top + CONTENT_HEIGHT);
     }
 
     private void renderHamonTooltips(GuiGraphics gui, HamonData data, Player player,
@@ -631,6 +635,9 @@ public class HamonStatsScreen extends PlaceholderScreen {
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        if (!confirmAbandon && grip.mouseClicked(mouseX, mouseY, button)) {
+            return true;
+        }
         if (!confirmAbandon && button == 0 && mouseAtMeditationBar(mouseX, mouseY)) {
             PacketDistributor.sendToServer(new ClHamonMeditationPacket());
             onClose();
@@ -663,6 +670,9 @@ public class HamonStatsScreen extends PlaceholderScreen {
     @Override
     public boolean mouseDragged(double mouseX, double mouseY, int button,
             double dragX, double dragY) {
+        if (grip.mouseDragged(mouseY, button)) {
+            return true;
+        }
         int x = getWindowX(this) + CONTENT_X;
         int y = getWindowY(this) + CONTENT_Y;
         if (button == 0 && mouseX >= x && mouseX < x + CONTENT_WIDTH
@@ -671,6 +681,20 @@ public class HamonStatsScreen extends PlaceholderScreen {
             return true;
         }
         return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+    }
+
+    @Override
+    public boolean mouseReleased(double mouseX, double mouseY, int button) {
+        boolean released = grip.mouseReleased(button);
+        return super.mouseReleased(mouseX, mouseY, button) || released;
+    }
+
+    @Override
+    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if (!confirmAbandon && ScrollGrip.keyPressed(keyCode, grip)) {
+            return true;
+        }
+        return super.keyPressed(keyCode, scanCode, modifiers);
     }
 
     private void setAllButtonsVisible(boolean visible) {

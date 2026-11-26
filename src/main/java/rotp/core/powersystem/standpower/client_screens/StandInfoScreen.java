@@ -13,6 +13,8 @@ import rotp.core.client.ui.screen_jojomenu.JojoMenuTabs;
 import rotp.core.client.ui.screen_jojomenu.Tab;
 import rotp.core.client.ui.screen_jojomenu.TabCategory;
 import rotp.core.client.ui.utils.BlitFloat;
+import rotp.core.client.ui.utils.ScrollGrip;
+import rotp.core.client.ui.utils.ScrollingText;
 import rotp.core.client.ui.utils.tooltip.TooltipParams;
 import rotp.core.client.util.functions.ClientUtil;
 import rotp.core.client.util.functions.ShortenText;
@@ -48,6 +50,13 @@ public class StandInfoScreen extends Screen implements IJojoMenuScreen {
 	protected StandSkinsScreen.SkinView standRender;
 	protected int tickCount = 0;
 	public static int rand;
+	// the description's box under the model, its floor where the text always ended (y + 220)
+	private static final int DESCRIPTION_TOP = 160;
+	private static final int DESCRIPTION_HEIGHT = 61;
+	private static final int DESCRIPTION_WIDTH = 200;
+	private final ScrollingText description = new ScrollingText(0, 0, DESCRIPTION_WIDTH + 10, DESCRIPTION_HEIGHT);
+	private final ScrollGrip descriptionGrip = new ScrollGrip(description.scrolling, 6);
+	private String descriptionShown;
 
 	public StandInfoScreen(TabCategory category, Tab tab) {
 		this(category, tab,
@@ -215,24 +224,64 @@ public class StandInfoScreen extends Screen implements IJojoMenuScreen {
 		// stand description (optional: ported add-ons never shipped one, and the raw key must not be shown)
 		String descriptionKey = standData.getPowerType().getId().toLanguageKey("stand", "desc");
 		if (Language.getInstance().has(descriptionKey)) {
-			var description = minecraft.font.split(Component.translatable(descriptionKey), 200);
-			int lineX = x + 10;
-			int lineHeight = 9;
-			int lineY = y + 220 - description.size() * lineHeight;
-			for (var line : description) {
-				guiGraphics.drawString(minecraft.font, line, lineX, lineY, 0xFF000000, false);
-				lineY += lineHeight;
+			placeDescription(x, y);
+			if (!descriptionKey.equals(descriptionShown)) {
+				descriptionShown = descriptionKey;
+				var lines = minecraft.font.split(Component.translatable(descriptionKey), DESCRIPTION_WIDTH);
+				// a short one sits on the box's floor, as it always did; a long one starts at the top and scrolls.
+				// The offset is set after the text, as setText counts it above and below the lines.
+				description.yOffset = 1;
+				description.setText(lines);
+				description.yOffset = Math.max(1, DESCRIPTION_HEIGHT - 1 - lines.size() * description.lineHeight);
+				description.scrolling.setScrollOffset(0);
 			}
+			description.draw(description.xOffset, description.yOffset, guiGraphics, minecraft.font, 0xFF000000, false);
+			description.drawSmallScrollBar(guiGraphics);
 		}
+		else {
+			descriptionShown = null;
+			descriptionGrip.bar(0, 0, 0, 0);
+		}
+	}
+
+	// the box keeps its place on the window as the window moves with the screen's size
+	private void placeDescription(int x, int y) {
+		description.x = x + 6;
+		description.y = y + DESCRIPTION_TOP;
+		descriptionGrip.bar(description.x + description.width - 3, description.y, 1, description.height)
+				.area(description.x, description.y, description.x + description.width, description.y + description.height);
 	}
 
 	@Override
 	public boolean mouseClicked(double mouseX, double mouseY, int button) {
 		if (clickTab(mouseX, mouseY, button, this)) return true;
+		if (descriptionGrip.mouseClicked(mouseX, mouseY, button)) return true;
 		return super.mouseClicked(mouseX, mouseY, button);
 	}
-	
-	// XXX scrollable text box with the description
+
+	@Override
+	public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
+		return descriptionGrip.mouseDragged(mouseY, button) || super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+	}
+
+	@Override
+	public boolean mouseReleased(double mouseX, double mouseY, int button) {
+		boolean released = descriptionGrip.mouseReleased(button);
+		return super.mouseReleased(mouseX, mouseY, button) || released;
+	}
+
+	@Override
+	public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+		return descriptionShown != null && description.mouseScrolled(mouseX, mouseY, scrollX, scrollY)
+				|| super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+	}
+
+	@Override
+	public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+		return descriptionShown != null && ScrollGrip.keyPressed(keyCode, descriptionGrip)
+				|| super.keyPressed(keyCode, scanCode, modifiers);
+	}
+
 	@Deprecated
 	public static float spHairTmpCrutch(StandType standType) {
 		return standType == ModStands.STAR_PLATINUM.get() ? 0 : -10;

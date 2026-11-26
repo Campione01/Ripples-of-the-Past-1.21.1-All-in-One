@@ -1,6 +1,7 @@
 package rotp.core.config.client.screen;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
@@ -22,6 +23,8 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.FormattedCharSequence;
 import rotp.core.client.ui.utils.BlitFloat;
+import rotp.core.client.ui.utils.SearchQuery;
+import rotp.core.config.editor.AddonConfigKeys;
 import rotp.core.config.client.ClientModSettingsScreen;
 import rotp.core.config.client.screen.ConfigControls.Control;
 import rotp.core.config.client.screen.ConfigControls.GlyphButton;
@@ -54,40 +57,68 @@ public final class ConfigRowList extends PaperList<ConfigRowList.Row> {
 	}
 
 	public void rebuild(ConfigEntry.Side side, Set<String> collapsed, Set<String> openBlocks) {
+		rebuild(side, collapsed, openBlocks, "");
+	}
+
+	/**
+	 * The Client or the Gameplay page. A search ({@link SearchQuery}: the row's name or key, {@code mod:} for its mod) shows
+	 * only the rows it finds, under their sections and add-on blocks whatever their fold, and leaves out the presets; an
+	 * add-on whose name or id the search finds shows all its rows.
+	 */
+	public void rebuild(ConfigEntry.Side side, Set<String> collapsed, Set<String> openBlocks, String search) {
 		double scroll = getScrollAmount();
 		ConfigStore store = host.store();
+		SearchQuery query = SearchQuery.parse(search);
+		boolean searching = !query.isEmpty();
+		// while searching every fold shows what it found; the folds themselves stay as they were
+		Set<String> folds = searching ? new HashSet<>() : collapsed;
 		List<Row> rows = new ArrayList<>();
-		if (side == ConfigEntry.Side.SERVER && !store.entries().isEmpty()) {
+		if (side == ConfigEntry.Side.SERVER && !store.entries().isEmpty() && !searching) {
 			rows.add(new SectionRow(host, "presets", List.of(), collapsed));
 			if (!collapsed.contains("presets")) {
 				rows.add(new PresetRow(host));
 			}
 		}
 		for (Section section : ConfigWidgetRules.sections(side, store.entries())) {
+			List<ConfigEntry> found = section.entries().stream().filter(entry -> matches(query, entry, null)).toList();
+			if (found.isEmpty()) {
+				continue;
+			}
 			List<String> keys = section.entries().stream().map(ConfigEntry::key).toList();
-			rows.add(new SectionRow(host, section.id(), keys, collapsed));
-			if (!collapsed.contains(section.id())) {
-				section.entries().forEach(entry -> rows.add(new SettingRow(host, entry)));
+			rows.add(new SectionRow(host, section.id(), keys, folds));
+			if (!folds.contains(section.id())) {
+				found.forEach(entry -> rows.add(new SettingRow(host, entry)));
 			}
 		}
 		// an add-on that registered Stands has its settings in their blocks on the Stands page
 		Set<String> standMods = ConfigWidgetRules.standNamespaces(store.entries());
 		List<Block> blocks = ConfigWidgetRules.blocks(store.entries().stream()
 				.filter(entry -> !ConfigWidgetRules.isOnStandsPage(entry, standMods)).toList(), PaperUi::blockName);
-		if (!blocks.isEmpty()) {
-			rows.add(new DividerRow(host));
-		}
+		boolean divided = false;
 		for (Block block : blocks) {
+			String blockName = PaperUi.blockName(block.modId());
+			boolean wholeBlock = !searching || query.matches(List.of(blockName, block.modId()), List.of(block.modId(), blockName));
+			List<Group> groups = block.groups().stream()
+					.map(group -> new Group(group.path(), group.entries().stream()
+							.filter(entry -> wholeBlock || matches(query, entry, blockName)).toList()))
+					.filter(group -> !group.entries().isEmpty()).toList();
+			if (groups.isEmpty()) {
+				continue;
+			}
+			if (!divided) {
+				rows.add(new DividerRow(host));
+				divided = true;
+			}
 			// the same add-on's two pages have different owners, and each keeps its own fold
 			String id = side + "/" + block.modId();
-			rows.add(new SectionRow(host, Component.literal(PaperUi.blockName(block.modId())), block.keys(),
-					() -> openBlocks.contains(id), () -> {
-						if (!openBlocks.remove(id)) {
+			rows.add(new SectionRow(host, Component.literal(blockName), block.keys(),
+					() -> searching || openBlocks.contains(id), () -> {
+						if (!searching && !openBlocks.remove(id)) {
 							openBlocks.add(id);
 						}
 					}, id));
-			if (openBlocks.contains(id)) {
-				for (Group group : block.groups()) {
+			if (searching || openBlocks.contains(id)) {
+				for (Group group : groups) {
 					if (block.groups().size() > 1 && !group.path().isEmpty()) {
 						rows.add(new GroupRow(host, PaperUi.groupName(block.modId(), group.path())));
 					}
@@ -95,8 +126,24 @@ public final class ConfigRowList extends PaperList<ConfigRowList.Row> {
 				}
 			}
 		}
+		if (searching && rows.isEmpty()) {
+			rows.add(new MessageRow(host, Component.translatable("jojo_ripples.config.screen.checklist.no_match")));
+		}
 		replaceEntries(rows);
 		setScrollAmount(scroll);
+	}
+
+	/** Whether the search finds a setting: by its name, its key, or {@code mod:} its mod (the core's for a core setting). */
+	private static boolean matches(SearchQuery query, ConfigEntry entry, @Nullable String blockName) {
+		if (query.isEmpty()) {
+			return true;
+		}
+		String mod = ConfigWidgetRules.isAddon(entry) ? AddonConfigKeys.modId(entry.key()) : rotp.core.core.JojoMod.MOD_ID;
+		List<String> modTexts = new ArrayList<>(List.of(mod, SearchQuery.modName(mod)));
+		if (blockName != null) {
+			modTexts.add(blockName);
+		}
+		return query.matches(List.of(PaperUi.label(entry).getString(), entry.key()), modTexts);
 	}
 
 	/**

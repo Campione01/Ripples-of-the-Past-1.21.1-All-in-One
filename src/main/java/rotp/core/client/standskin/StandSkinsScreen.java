@@ -25,8 +25,10 @@ import rotp.core.client.ui.screen_jojomenu.Tab;
 import rotp.core.client.ui.screen_jojomenu.TabCategory;
 import rotp.core.client.ui.utils.BlitFloat;
 import rotp.core.client.ui.utils.GuiIcon;
+import rotp.core.client.ui.utils.ScrollGrip;
 import rotp.core.client.ui.utils.tooltip.TooltipParams;
 import rotp.core.client.util.functions.ClientUtil;
+import rotp.core.config.client.screen.PaperKit;
 import rotp.core.core.JojoMod;
 import rotp.core.network.c2s.ClSetStandSkinPacket;
 import rotp.core.powersystem.PowerClass;
@@ -110,7 +112,30 @@ public class StandSkinsScreen extends Screen implements IJojoMenuScreen {
 	
 	@Nullable
 	private SkinFullView skinFullView;
-	
+	// the skin the arrow keys are on; -1 until one is pressed
+	private int keyboardSkin = -1;
+	private final ScrollGrip grip = new ScrollGrip(new ScrollGrip.Target() {
+		@Override
+		public double amount() {
+			return scroll;
+		}
+
+		@Override
+		public double max() {
+			return getMaxScroll();
+		}
+
+		@Override
+		public double viewport() {
+			return WINDOW_INSIDE_HEIGHT;
+		}
+
+		@Override
+		public void scrollTo(double amount) {
+			setScroll((int) Math.round(amount));
+		}
+	}, 18);
+
 	public StandSkinsScreen(StandPower power) {
 		super(CommonComponents.EMPTY);
 		setStandCap(power);
@@ -248,17 +273,30 @@ public class StandSkinsScreen extends Screen implements IJojoMenuScreen {
 			gui.pose().translate(0, -scroll, 0);
 			Optional<SkinView> hoveredSkin = getSkinAt(mouseX, mouseY);
 			for (SkinView skin : skinsVisible) {
-				skin.render(gui, mouseX, mouseY, ticks, 
-						hoveredSkin.map(hovered -> skin == hovered).orElse(false));
+				skin.render(gui, mouseX, mouseY, ticks, isLit(skin, hoveredSkin));
 			}
 
 			for (SkinView skin : skinsVisible) {
-				skin.renderAdditional(gui, mouseX, mouseY, ticks, 
-						hoveredSkin.map(hovered -> skin == hovered).orElse(false));
+				skin.renderAdditional(gui, mouseX, mouseY, ticks, isLit(skin, hoveredSkin));
 			}
 		}
 		gui.disableScissor();
 		gui.pose().popPose();
+		if (skinFullView == null) {
+			// the paper bar in the window's right margin
+			grip.bar(x + WINDOW_INSIDE_WIDTH + 5, y, PaperKit.SCROLL_BAR_WIDTH, WINDOW_INSIDE_HEIGHT)
+					.area(x, y, x + WINDOW_INSIDE_WIDTH, y + WINDOW_INSIDE_HEIGHT)
+					.renderPaper(gui, mouseX, mouseY);
+		}
+		else {
+			grip.bar(0, 0, 0, 0);
+		}
+	}
+
+	// the box under the mouse, or the one the arrow keys are on, shows the skin's own colour
+	private boolean isLit(SkinView skin, Optional<SkinView> hoveredSkin) {
+		return hoveredSkin.map(hovered -> skin == hovered).orElse(false)
+				|| keyboardSkin >= 0 && keyboardSkin < skins.size() && skins.get(keyboardSkin) == skin;
 	}
 	
 	private Optional<SkinView> getSkinAt(int mouseX, int mouseY) {
@@ -292,7 +330,8 @@ public class StandSkinsScreen extends Screen implements IJojoMenuScreen {
 	@Override
 	public boolean mouseClicked(double mouseX, double mouseY, int mouseButton) {
 		if (clickTab(mouseX, mouseY, mouseButton, this)) return true;
-		
+		if (skinFullView == null && grip.mouseClicked(mouseX, mouseY, mouseButton)) return true;
+
 		Optional<SkinView> hoveredBox = getSkinAt((int) mouseX, (int) mouseY);
 		if (skinFullView == null) {
 			switch (mouseButton) {
@@ -332,7 +371,7 @@ public class StandSkinsScreen extends Screen implements IJojoMenuScreen {
 	
 	@Override
 	public boolean mouseDragged(double mouseX, double mouseY, int mouseButton, double dragX, double dragY) {
-		if (super.mouseDragged(mouseX, mouseY, mouseButton, dragX, dragY)) {
+		if (grip.mouseDragged(mouseY, mouseButton) || super.mouseDragged(mouseX, mouseY, mouseButton, dragX, dragY)) {
 			return true;
 		}
 		
@@ -350,30 +389,50 @@ public class StandSkinsScreen extends Screen implements IJojoMenuScreen {
 				selectSkin(skinFullView.skin);
 				return true;
 			}
-			else {
-				
+			else if (keyboardSkin >= 0 && keyboardSkin < skins.size()) {
+				selectSkin(skins.get(keyboardSkin).skin);
+				return true;
 			}
 		}
-		
+
 		else {
 			Direction2D arrowKey = InputHandler.getArrowKey(keyCode);
 			if (arrowKey != null) {
 				if (skinFullView != null) {
 					return skinFullView.keyPressed(arrowKey);
 				}
-				else {
-					switch (arrowKey) {
-						case RIGHT -> {}
-						case DOWN -> {}
-						case LEFT -> {}
-						case UP -> {}
-					}
+				else if (!skins.isEmpty()) {
+					keyboardSkin = keyboardSkin < 0 ? 0 : Mth.clamp(keyboardSkin + switch (arrowKey) {
+						case RIGHT -> 1;
+						case LEFT -> -1;
+						case DOWN -> SKINS_IN_ROW;
+						case UP -> -SKINS_IN_ROW;
+					}, 0, skins.size() - 1);
+					keepInSight(skins.get(keyboardSkin));
 					return true;
 				}
 			}
+			else if (skinFullView == null && grip.pageKey(keyCode, true)) {
+				return true;
+			}
 		}
-		
+
 		return super.keyPressed(keyCode, scanCode, modifiers);
+	}
+
+	@Override
+	public boolean mouseReleased(double mouseX, double mouseY, int mouseButton) {
+		boolean released = grip.mouseReleased(mouseButton);
+		return super.mouseReleased(mouseX, mouseY, mouseButton) || released;
+	}
+
+	private void keepInSight(SkinView skin) {
+		if (skin.y < scroll) {
+			setScroll(skin.y);
+		}
+		else if (skin.y + SkinView.boxHeight > scroll + WINDOW_INSIDE_HEIGHT) {
+			setScroll(skin.y + SkinView.boxHeight - WINDOW_INSIDE_HEIGHT);
+		}
 	}
 	
 	@Override

@@ -2,15 +2,21 @@ package rotp.core.powersystem.playerpower.client_screens;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.function.Supplier;
 
 import javax.annotation.Nullable;
 
+import rotp.core.client.standskin.StandSkinsLoader;
 import rotp.core.client.ui.screen_jojomenu.PaperButton;
 import rotp.core.client.ui.screen_jojomenu.PlaceholderScreen;
 import rotp.core.client.ui.screen_jojomenu.Tab;
 import rotp.core.client.ui.screen_jojomenu.TabCategory;
-import rotp.core.client.ui.utils.Scrolling;
+import rotp.core.client.ui.utils.BlitFloat;
+import rotp.core.client.ui.utils.ScrollGrip;
+import rotp.core.client.ui.utils.ScrollingText;
+import rotp.core.config.client.screen.PaperKit;
+import rotp.core.core.JojoMod;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.ability.condition.ConditionCheck;
@@ -19,38 +25,41 @@ import rotp.core.powersystem.playerpower.PlayerPowerData;
 import rotp.core.powersystem.playerpower.PlayerPowerType;
 import rotp.core.powersystem.unlockableskill.ClLearnSkillPacket;
 import rotp.core.powersystem.unlockableskill.UnlockableSkill;
+import com.mojang.blaze3d.systems.RenderSystem;
 
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.ContainerObjectSelectionList;
 import net.minecraft.client.gui.components.Tooltip;
+import net.minecraft.client.gui.components.events.GuiEventListener;
+import net.minecraft.client.gui.narration.NarratableEntry;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.entity.player.Player;
 import net.neoforged.neoforge.network.PacketDistributor;
 
+/**
+ * The skills of a player power (Vampirism, Pillar Man) on the JoJo menu's paper: the skills, or with none the abilities, as a
+ * paper list with each one's icon at the left, and what is selected at the right under a line, in the paper's ink. The window
+ * is the plain paper of the Stand pages (empty3); the list and the buttons are drawn after it, as the window would cover them.
+ */
 public class PlayerPowerSkillsScreen extends PlaceholderScreen {
-	private static final int TEXT_COLOR = 0xFF000000;
-	private static final int DIM_TEXT_COLOR = 0xFF606060;
-	private static final int LOCKED_COLOR = 0xFF902020;
-	private static final int LEARNED_COLOR = 0xFF207020;
-	private static final int PAPER_COLOR = 0xFFF4F0E6;
-	private static final int PANEL_COLOR = 0xFFE9E1D0;
-	private static final int BORDER_COLOR = 0xFF1D1A16;
-	private static final int HOVER_COLOR = 0xFFE0D6BE;
-	private static final int SELECTED_COLOR = 0xFFD1C29C;
-	private static final int LIST_X = 16;
-	private static final int LIST_Y = 48;
-	private static final int LIST_WIDTH = 88;
-	private static final int LIST_HEIGHT = 145;
-	private static final int DETAIL_X = 112;
-	private static final int DETAIL_Y = 48;
-	private static final int DETAIL_WIDTH = 101;
-	private static final int ROW_HEIGHT = 18;
+	public static final ResourceLocation WINDOW = JojoMod.resLoc("textures/gui/paper_style/empty3.png");
+	private static final int LIST_X = 10;
+	private static final int LIST_Y = 32;
+	private static final int LIST_WIDTH = 100;
+	private static final int LIST_HEIGHT = 164;
+	private static final int ROW_HEIGHT = 20;
+	private static final int DIVIDER_X = 112;
+	private static final int DETAIL_X = 116;
+	private static final int DETAIL_WIDTH = 102;
 
 	private final Supplier<? extends PlayerPowerType<?>> powerTypeSupplier;
-	private final Scrolling listScrolling = new Scrolling(LIST_HEIGHT, 0);
 	private final List<UnlockableSkill> skills = new ArrayList<>();
 	private final List<Ability> abilities = new ArrayList<>();
 	@Nullable private UnlockableSkill selectedSkill;
@@ -59,10 +68,15 @@ public class PlayerPowerSkillsScreen extends PlaceholderScreen {
 	private Button learnSkillButton;
 	private Button resetSkillsButton;
 	private Button learnAllSkillsButton;
+	private SkillList list;
+	private ScrollingText details;
+	private ScrollGrip detailsGrip;
+	@Nullable private String detailsShown;
+	@Nullable private PlayerPower shownPower;
 
 	public PlayerPowerSkillsScreen(Component title, TabCategory category, Tab tab,
 			Supplier<? extends PlayerPowerType<?>> powerTypeSupplier) {
-		super(title, category, tab);
+		super(title, category, tab, WINDOW);
 		this.powerTypeSupplier = powerTypeSupplier;
 	}
 
@@ -70,7 +84,8 @@ public class PlayerPowerSkillsScreen extends PlaceholderScreen {
 	protected void init() {
 		int x = getWindowX(this);
 		int y = getWindowY(this);
-		learnSkillButton = addRenderableWidget(new PaperButton(x + 144, y + 201, 80, 20,
+		// input only: the window is drawn over the widgets, so they are drawn again after it
+		learnSkillButton = addWidget(new PaperButton(x + 144, y + 201, 80, 20,
 				Component.translatable("jojo_ripples.stand_skills.learn"),
 				button -> {
 					PlayerPowerType<?> powerType = powerTypeSupplier.get();
@@ -79,7 +94,7 @@ public class PlayerPowerSkillsScreen extends PlaceholderScreen {
 								PowerClass.PLAYER_POWER, powerType.getId(), selectedSkill.skillName));
 					}
 				}));
-		resetSkillsButton = addRenderableWidget(new PaperButton(x + 154, y + 201, 70, 20,
+		resetSkillsButton = addWidget(new PaperButton(x + 154, y + 201, 70, 20,
 				Component.translatable("jojo_ripples.stand_skills.reset"),
 				button -> {
 					PlayerPowerType<?> powerType = powerTypeSupplier.get();
@@ -89,7 +104,7 @@ public class PlayerPowerSkillsScreen extends PlaceholderScreen {
 					}
 				}));
 		resetSkillsButton.setTooltip(Tooltip.create(Component.translatable("jojo_ripples.note.creative_only")));
-		learnAllSkillsButton = addRenderableWidget(new PaperButton(x + 80, y + 201, 70, 20,
+		learnAllSkillsButton = addWidget(new PaperButton(x + 80, y + 201, 70, 20,
 				Component.translatable("jojo_ripples.stand_skills.learn_all"),
 				button -> {
 					PlayerPowerType<?> powerType = powerTypeSupplier.get();
@@ -99,6 +114,14 @@ public class PlayerPowerSkillsScreen extends PlaceholderScreen {
 					}
 				}));
 		learnAllSkillsButton.setTooltip(Tooltip.create(Component.translatable("jojo_ripples.note.creative_only")));
+		list = addWidget(new SkillList(Minecraft.getInstance(), x + LIST_X, y + LIST_Y, LIST_WIDTH, LIST_HEIGHT));
+		details = new ScrollingText(x + DETAIL_X, y + LIST_Y, DETAIL_WIDTH, LIST_HEIGHT);
+		details.xOffset = 2;
+		detailsGrip = new ScrollGrip(details.scrolling, 6)
+				.bar(details.x + details.width - 3, details.y, 1, details.height)
+				.area(details.x, details.y, details.x + details.width, details.y + details.height);
+		detailsShown = null;
+		shownPower = null;
 	}
 
 	@Override
@@ -106,52 +129,36 @@ public class PlayerPowerSkillsScreen extends PlaceholderScreen {
 		super.render(gui, mouseX, mouseY, partialTick);
 		int x = getWindowX(this);
 		int y = getWindowY(this);
-		renderPanels(gui, x, y);
 
 		Player player = Minecraft.getInstance().player;
 		PlayerPower playerPower = player != null ? PlayerPower.get(player) : null;
 		PlayerPowerType<?> powerType = powerTypeSupplier.get();
 		PlayerPowerData data = playerPower != null && powerType != null && playerPower.getPowerType() == powerType
 				? (PlayerPowerData) playerPower.getCurTypeData() : null;
-		gui.drawString(font, Component.translatable("jojo_ripples.player_power.skills.title",
-				powerType != null ? powerType.getName(playerPower) : Component.empty()), x + 16, y + 18, TEXT_COLOR, false);
+		PaperKit.text(gui, font, Component.translatable("jojo_ripples.player_power.skills.title",
+				powerType != null ? powerType.getName(playerPower) : Component.empty()), x + 14, y + 16, PaperKit.INK);
 
 		if (data == null || playerPower == null) {
 			setButtonsVisible(false);
 			drawWrapped(gui, Component.translatable("jojo_ripples.hamon.stats.unavailable"),
-					x + 16, y + 52, getWindowWidth() - 32, DIM_TEXT_COLOR);
+					x + 14, y + LIST_Y + 4, getWindowWidth() - 28, PaperKit.INK_SOFT);
 			renderTabTooltip(gui, this, mouseX, mouseY);
 			return;
 		}
 
 		refreshSkills(data, playerPower);
 		updateButtons(data, playerPower, player);
-		if (abilityOverview) {
-			Ability hovered = getHoveredAbility(mouseX, mouseY);
-			renderAbilityList(gui, playerPower, hovered);
-			renderAbilityDetails(gui, playerPower);
+		gui.fill(x + DIVIDER_X, y + LIST_Y, x + DIVIDER_X + 1, y + LIST_Y + LIST_HEIGHT, PaperKit.LINE_SOFT);
+		list.render(gui, mouseX, mouseY, partialTick);
+		if (list.children().isEmpty()) {
+			drawWrapped(gui, Component.translatable(abilityOverview ? "jojo_ripples.player_power.skills.ability_overview.none"
+					: "jojo_ripples.player_power.skills.none"), x + LIST_X + 4, y + LIST_Y + 4, LIST_WIDTH - 12, PaperKit.INK_SOFT);
 		}
-		else {
-			UnlockableSkill hovered = getHoveredSkill(mouseX, mouseY);
-			renderSkillList(gui, data, hovered);
-			renderDetails(gui, data, playerPower, player);
+		renderDetails(gui, data, playerPower, player);
+		for (Button button : List.of(learnSkillButton, resetSkillsButton, learnAllSkillsButton)) {
+			button.render(gui, mouseX, mouseY, partialTick);
 		}
 		renderTabTooltip(gui, this, mouseX, mouseY);
-	}
-
-	private void renderPanels(GuiGraphics gui, int x, int y) {
-		gui.fill(x + 10, y + 10, x + getWindowWidth() - 10, y + 194, PAPER_COLOR);
-		drawBorder(gui, x + LIST_X - 4, y + LIST_Y - 5, LIST_WIDTH + 8, LIST_HEIGHT + 10);
-		gui.fill(x + LIST_X - 3, y + LIST_Y - 4, x + LIST_X + LIST_WIDTH + 3, y + LIST_Y + LIST_HEIGHT + 4, PANEL_COLOR);
-		drawBorder(gui, x + DETAIL_X - 4, y + DETAIL_Y - 5, DETAIL_WIDTH + 8, LIST_HEIGHT + 10);
-		gui.fill(x + DETAIL_X - 3, y + DETAIL_Y - 4, x + DETAIL_X + DETAIL_WIDTH + 3, y + DETAIL_Y + LIST_HEIGHT + 4, PANEL_COLOR);
-	}
-
-	private void drawBorder(GuiGraphics gui, int x, int y, int width, int height) {
-		gui.fill(x, y, x + width, y + 1, BORDER_COLOR);
-		gui.fill(x, y + height - 1, x + width, y + height, BORDER_COLOR);
-		gui.fill(x, y, x + 1, y + height, BORDER_COLOR);
-		gui.fill(x + width - 1, y, x + width, y + height, BORDER_COLOR);
 	}
 
 	private void setButtonsVisible(boolean visible) {
@@ -162,9 +169,8 @@ public class PlayerPowerSkillsScreen extends PlaceholderScreen {
 
 	private void refreshSkills(PlayerPowerData data, PlayerPower playerPower) {
 		boolean showAbilityOverview = data.getAllSkills().isEmpty();
-		if (abilityOverview != showAbilityOverview) {
-			listScrolling.setScrollOffset(0);
-		}
+		List<Object> before = new ArrayList<>(abilityOverview ? abilities : skills);
+		boolean overviewBefore = abilityOverview;
 		abilityOverview = showAbilityOverview;
 		skills.clear();
 		abilities.clear();
@@ -176,16 +182,23 @@ public class PlayerPowerSkillsScreen extends PlaceholderScreen {
 			if (!abilities.contains(selectedAbility)) {
 				selectedAbility = null;
 			}
-			listScrolling.setContentsHeight(abilities.size() * ROW_HEIGHT + 2);
-			return;
 		}
-		selectedAbility = null;
-		for (UnlockableSkill skill : data.getAllSkills().values()) {
-			if (!skill.hidden) {
-				skills.add(skill);
+		else {
+			selectedAbility = null;
+			for (UnlockableSkill skill : data.getAllSkills().values()) {
+				if (!skill.hidden) {
+					skills.add(skill);
+				}
 			}
 		}
-		listScrolling.setContentsHeight(skills.size() * ROW_HEIGHT + 2);
+		List<Object> now = new ArrayList<>(abilityOverview ? abilities : skills);
+		if (overviewBefore != abilityOverview || !before.equals(now) || shownPower != playerPower) {
+			shownPower = playerPower;
+			list.fill(now, playerPower);
+			if (overviewBefore != abilityOverview) {
+				list.setScrollAmount(0);
+			}
+		}
 	}
 
 	private void updateButtons(PlayerPowerData data, PlayerPower playerPower, Player player) {
@@ -209,88 +222,49 @@ public class PlayerPowerSkillsScreen extends PlaceholderScreen {
 		learnAllSkillsButton.visible = selectedSkill == null && creative && !skills.isEmpty();
 	}
 
-	private void renderSkillList(GuiGraphics gui, PlayerPowerData data, @Nullable UnlockableSkill hovered) {
-		int x = getWindowX(this) + LIST_X;
-		int y = getWindowY(this) + LIST_Y;
-		if (skills.isEmpty()) {
-			drawWrapped(gui, Component.translatable("jojo_ripples.player_power.skills.none"), x + 3, y + 5, LIST_WIDTH - 6, DIM_TEXT_COLOR);
-			return;
-		}
-		listScrolling.pushOffsetScissor(gui, y, x, x + LIST_WIDTH);
-		for (int i = 0; i < skills.size(); ++i) {
-			UnlockableSkill skill = skills.get(i);
-			int rowY = y + i * ROW_HEIGHT;
-			boolean selected = skill == selectedSkill;
-			boolean learned = data.isSkillUnlocked(skill.skillName);
-			gui.fill(x, rowY, x + LIST_WIDTH, rowY + ROW_HEIGHT - 1,
-					selected ? SELECTED_COLOR : skill == hovered ? HOVER_COLOR : PANEL_COLOR);
-			int color = learned ? LEARNED_COLOR : skill.implemented == UnlockableSkill.DevStatus.NYI ? DIM_TEXT_COLOR : TEXT_COLOR;
-			gui.drawString(font, trimToWidth(skill.textName, LIST_WIDTH - 8), x + 4, rowY + 5, color, false);
-		}
-		listScrolling.pop(gui);
-	}
-
-	private void renderAbilityList(GuiGraphics gui, PlayerPower playerPower, @Nullable Ability hovered) {
-		int x = getWindowX(this) + LIST_X;
-		int y = getWindowY(this) + LIST_Y;
-		if (abilities.isEmpty()) {
-			drawWrapped(gui, Component.translatable("jojo_ripples.player_power.skills.ability_overview.none"),
-					x + 3, y + 5, LIST_WIDTH - 6, DIM_TEXT_COLOR);
-			return;
-		}
-		listScrolling.pushOffsetScissor(gui, y, x, x + LIST_WIDTH);
-		for (int i = 0; i < abilities.size(); ++i) {
-			Ability ability = abilities.get(i);
-			int rowY = y + i * ROW_HEIGHT;
-			gui.fill(x, rowY, x + LIST_WIDTH, rowY + ROW_HEIGHT - 1,
-					ability == selectedAbility ? SELECTED_COLOR : ability == hovered ? HOVER_COLOR : PANEL_COLOR);
-			gui.drawString(font, trimToWidth(ability.getName(playerPower), LIST_WIDTH - 8),
-					x + 4, rowY + 5, TEXT_COLOR, false);
-		}
-		listScrolling.pop(gui);
-	}
-
-	private void renderAbilityDetails(GuiGraphics gui, PlayerPower playerPower) {
-		int x = getWindowX(this) + DETAIL_X;
-		int y = getWindowY(this) + DETAIL_Y;
-		if (selectedAbility != null) {
-			y = drawWrapped(gui, selectedAbility.getName(playerPower), x, y, DETAIL_WIDTH, TEXT_COLOR) + 4;
-		}
-		drawWrapped(gui, Component.translatable("jojo_ripples.player_power.skills.ability_overview"),
-				x, y, DETAIL_WIDTH, DIM_TEXT_COLOR);
-	}
-
+	// the right column: the selected one's name and what it says, scrolled in a box with the small bar of the Stand skills page
 	private void renderDetails(GuiGraphics gui, PlayerPowerData data, PlayerPower playerPower, Player player) {
-		int x = getWindowX(this) + DETAIL_X;
-		int y = getWindowY(this) + DETAIL_Y;
-		if (selectedSkill == null) {
-			drawWrapped(gui, Component.translatable("jojo_ripples.player_power.skills.not_selected"), x, y, DETAIL_WIDTH, DIM_TEXT_COLOR);
-			if (player != null && player.isCreative() && !skills.isEmpty()) {
-				drawWrapped(gui, Component.translatable("jojo_ripples.player_power.skills.creative_hint"), x, y + 28, DETAIL_WIDTH, DIM_TEXT_COLOR);
+		MutableComponent text = Component.empty();
+		if (abilityOverview) {
+			if (selectedAbility != null) {
+				text.append(selectedAbility.getName(playerPower).copy().withStyle(ChatFormatting.BOLD)).append("\n\n");
 			}
-			return;
+			text.append(Component.translatable("jojo_ripples.player_power.skills.ability_overview").withStyle(ChatFormatting.DARK_GRAY));
 		}
-		boolean learned = data.isSkillUnlocked(selectedSkill.skillName);
-		ConditionCheck canLearn = selectedSkill.canUnlockFromMenu(playerPower, data);
-		y = drawWrapped(gui, selectedSkill.textName, x, y, DETAIL_WIDTH, TEXT_COLOR) + 3;
-		gui.drawString(font, learned ? Component.translatable("jojo_ripples.hamon.skills.learned")
-				: canLearn.isPositive() ? Component.translatable("jojo_ripples.stand_skills.learn")
-						: Component.translatable("jojo_ripples.hamon.skills.locked"),
-				x, y, learned ? LEARNED_COLOR : canLearn.isPositive() ? TEXT_COLOR : LOCKED_COLOR, false);
-		y += 13;
-		y = drawWrapped(gui, selectedSkill.textDesc, x, y, DETAIL_WIDTH, TEXT_COLOR) + 4;
-		if (!selectedSkill.unlocksAbilities.isEmpty()) {
-			y = drawWrapped(gui, Component.translatable("jojo_ripples.hamon.skills.unlocks",
-					String.join(", ", selectedSkill.unlocksAbilities)), x, y, DETAIL_WIDTH, DIM_TEXT_COLOR) + 3;
+		else if (selectedSkill == null) {
+			text.append(Component.translatable("jojo_ripples.player_power.skills.not_selected").withStyle(ChatFormatting.DARK_GRAY));
+			if (player != null && player.isCreative() && !skills.isEmpty()) {
+				text.append("\n\n").append(Component.translatable("jojo_ripples.player_power.skills.creative_hint").withStyle(ChatFormatting.DARK_GRAY));
+			}
 		}
-		if (selectedSkill.textControls != null) {
-			y = drawWrapped(gui, Component.translatable("jojo_ripples.player_power.skills.controls",
-					selectedSkill.textControls), x, y, DETAIL_WIDTH, DIM_TEXT_COLOR) + 3;
+		else {
+			boolean learned = data.isSkillUnlocked(selectedSkill.skillName);
+			ConditionCheck canLearn = selectedSkill.canUnlockFromMenu(playerPower, data);
+			text.append(selectedSkill.textName.copy().withStyle(ChatFormatting.BOLD)).append("\n");
+			text.append(learned ? Component.translatable("jojo_ripples.hamon.skills.learned").withStyle(ChatFormatting.DARK_GREEN)
+					: canLearn.isPositive() ? Component.translatable("jojo_ripples.stand_skills.learn")
+							: Component.translatable("jojo_ripples.hamon.skills.locked").withStyle(ChatFormatting.DARK_RED));
+			text.append("\n\n").append(selectedSkill.textDesc);
+			if (!selectedSkill.unlocksAbilities.isEmpty()) {
+				text.append("\n\n").append(Component.translatable("jojo_ripples.hamon.skills.unlocks",
+						String.join(", ", selectedSkill.unlocksAbilities)).withStyle(ChatFormatting.DARK_GRAY));
+			}
+			if (selectedSkill.textControls != null) {
+				text.append("\n\n").append(Component.translatable("jojo_ripples.player_power.skills.controls",
+						selectedSkill.textControls).withStyle(ChatFormatting.DARK_GRAY));
+			}
+			Component warning = canLearn.getWarning();
+			if (!learned && warning != null && (player == null || !player.isCreative())) {
+				text.append("\n\n").append(warning.plainCopy().withStyle(ChatFormatting.DARK_RED));
+			}
 		}
-		Component warning = canLearn.getWarning();
-		if (!learned && warning != null && (player == null || !player.isCreative())) {
-			drawWrapped(gui, warning.plainCopy().withStyle(ChatFormatting.RED), x, y, DETAIL_WIDTH, LOCKED_COLOR);
+		String shown = text.getString();
+		if (!shown.equals(detailsShown)) {
+			detailsShown = shown;
+			details.setText(font.split(text, DETAIL_WIDTH - 8));
 		}
+		details.draw(details.xOffset, details.yOffset, gui, font, PaperKit.INK, false);
+		details.drawSmallScrollBar(gui);
 	}
 
 	private int drawWrapped(GuiGraphics gui, Component text, int x, int y, int width, int color) {
@@ -301,43 +275,18 @@ public class PlayerPowerSkillsScreen extends PlaceholderScreen {
 		return y;
 	}
 
-	private Component trimToWidth(Component text, int width) {
-		if (font.width(text) <= width) {
-			return text;
+	private void select(Object value) {
+		if (value instanceof UnlockableSkill skill) {
+			selectedSkill = skill;
 		}
-		String value = text.getString();
-		String trimmed = font.plainSubstrByWidth(value, Math.max(0, width - font.width("...")));
-		return Component.literal(trimmed + "...");
+		else if (value instanceof Ability ability) {
+			selectedAbility = ability;
+		}
+		details.scrolling.setScrollOffset(0);
 	}
 
-	@Nullable
-	private UnlockableSkill getHoveredSkill(double mouseX, double mouseY) {
-		int x = getWindowX(this) + LIST_X;
-		int y = getWindowY(this) + LIST_Y;
-		if (mouseX < x || mouseX > x + LIST_WIDTH) {
-			return null;
-		}
-		int rowY = listScrolling.getYHovered(y, (int) mouseY);
-		if (rowY < 0) {
-			return null;
-		}
-		int index = rowY / ROW_HEIGHT;
-		return index >= 0 && index < skills.size() ? skills.get(index) : null;
-	}
-
-	@Nullable
-	private Ability getHoveredAbility(double mouseX, double mouseY) {
-		int x = getWindowX(this) + LIST_X;
-		int y = getWindowY(this) + LIST_Y;
-		if (mouseX < x || mouseX > x + LIST_WIDTH) {
-			return null;
-		}
-		int rowY = listScrolling.getYHovered(y, (int) mouseY);
-		if (rowY < 0) {
-			return null;
-		}
-		int index = rowY / ROW_HEIGHT;
-		return index >= 0 && index < abilities.size() ? abilities.get(index) : null;
+	private boolean isSelected(Object value) {
+		return Objects.equals(value, selectedSkill) || Objects.equals(value, selectedAbility);
 	}
 
 	@Override
@@ -345,28 +294,120 @@ public class PlayerPowerSkillsScreen extends PlaceholderScreen {
 		if (clickTab(mouseX, mouseY, button, this)) {
 			return true;
 		}
-		if (button == 0) {
-			if (abilityOverview) {
-				Ability hovered = getHoveredAbility(mouseX, mouseY);
-				if (hovered != null) {
-					selectedAbility = hovered;
-					return true;
-				}
-			}
-			else {
-				UnlockableSkill hovered = getHoveredSkill(mouseX, mouseY);
-				if (hovered != null) {
-					selectedSkill = hovered;
-					return true;
-				}
-			}
+		if (detailsGrip.mouseClicked(mouseX, mouseY, button)) {
+			return true;
 		}
 		return super.mouseClicked(mouseX, mouseY, button);
 	}
 
 	@Override
+	public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
+		return detailsGrip.mouseDragged(mouseY, button) || super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+	}
+
+	@Override
+	public boolean mouseReleased(double mouseX, double mouseY, int button) {
+		boolean released = detailsGrip.mouseReleased(button);
+		return super.mouseReleased(mouseX, mouseY, button) || released;
+	}
+
+	@Override
 	public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-		listScrolling.scroll(scrollY);
-		return true;
+		if (details.mouseScrolled(mouseX, mouseY, scrollX, scrollY)) {
+			return true;
+		}
+		return list.isMouseOver(mouseX, mouseY) && list.mouseScrolled(mouseX, mouseY, scrollX, scrollY)
+				|| super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+	}
+
+	@Override
+	public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+		// the text under the mouse takes the paging keys, else the list
+		return ScrollGrip.keyPressed(keyCode, null, detailsGrip) || list.pageKey(keyCode, getFocused())
+				|| super.keyPressed(keyCode, scanCode, modifiers);
+	}
+
+	/** The skills, or the abilities, as rows of the paper list: the icon, the name, a light row under the mouse, an ink frame round the selected one. */
+	private final class SkillList extends PaperKit.PaperListBase<SkillList.Row> {
+		SkillList(Minecraft minecraft, int x, int y, int width, int height) {
+			super(minecraft, x, y, width, height, ROW_HEIGHT);
+		}
+
+		void fill(List<Object> values, PlayerPower power) {
+			double scroll = getScrollAmount();
+			replaceEntries(values.stream().map(value -> new Row(value, power)).toList());
+			setScrollAmount(scroll);
+		}
+
+		final class Row extends ContainerObjectSelectionList.Entry<Row> {
+			private final Object value;
+			private final PlayerPower power;
+
+			Row(Object value, PlayerPower power) {
+				this.value = value;
+				this.power = power;
+			}
+
+			@Nullable
+			private Ability ability() {
+				if (value instanceof Ability ability) {
+					return ability;
+				}
+				UnlockableSkill skill = (UnlockableSkill) value;
+				Ability own = power.getMoveset().getAbility(skill.skillName);
+				if (own != null || skill.unlocksAbilities.isEmpty()) {
+					return own;
+				}
+				return power.getMoveset().getAbility(skill.unlocksAbilities.getFirst());
+			}
+
+			private Component name() {
+				return value instanceof Ability ability ? ability.getName(power) : ((UnlockableSkill) value).textName;
+			}
+
+			@Override
+			public void render(GuiGraphics graphics, int index, int top, int left, int width, int height,
+					int mouseX, int mouseY, boolean hovering, float partialTick) {
+				if (hovering) {
+					graphics.fill(left - 2, top, left + width + 2, top + ROW_HEIGHT - 1, PaperKit.HOVER);
+				}
+				int textX = left + 2;
+				Ability ability = ability();
+				if (ability != null) {
+					TextureAtlasSprite icon = StandSkinsLoader.getInstance().abilityIcons.getAbilityIcon(ability, power, null);
+					RenderSystem.enableBlend();
+					BlitFloat.blit(graphics.pose(), Minecraft.getInstance(), icon, left + 1, top + 1, 16, 16, 0, BlitFloat.NO_TINT);
+					textX = left + 21;
+				}
+				boolean learned = value instanceof UnlockableSkill skill && power.getCurTypeData() instanceof PlayerPowerData data
+						&& data.isSkillUnlocked(skill.skillName);
+				String shown = PaperKit.oneLine(font, name().getString(), left + width - textX - 2);
+				boolean unfinished = value instanceof UnlockableSkill skill && skill.implemented == UnlockableSkill.DevStatus.NYI;
+				PaperKit.text(graphics, font, Component.literal(shown), textX, top + 5,
+						learned ? PaperKit.ON : unfinished ? PaperKit.INK_FAINT : PaperKit.INK);
+				if (isSelected(value)) {
+					graphics.renderOutline(left - 2, top, width + 4, ROW_HEIGHT - 1, PaperKit.INK);
+				}
+			}
+
+			@Override
+			public boolean mouseClicked(double mouseX, double mouseY, int button) {
+				if (button == 0) {
+					select(value);
+					return true;
+				}
+				return false;
+			}
+
+			@Override
+			public List<? extends GuiEventListener> children() {
+				return List.of();
+			}
+
+			@Override
+			public List<? extends NarratableEntry> narratables() {
+				return List.of();
+			}
+		}
 	}
 }

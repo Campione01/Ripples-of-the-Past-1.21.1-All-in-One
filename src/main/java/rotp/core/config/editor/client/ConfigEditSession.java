@@ -52,6 +52,7 @@ public final class ConfigEditSession implements ConfigStore {
 	private final Supplier<List<ConfigEntry>> localEntries;
 	private final Map<String, ConfigEntry> entries = new LinkedHashMap<>();
 	private final Map<String, JsonElement> pending = new HashMap<>();
+	private final Map<String, String> refusals = new HashMap<>();
 	private final Deque<Job> queue = new ArrayDeque<>();
 	private Access access = Access.LOADING;
 	private @Nullable Job inFlight;
@@ -255,6 +256,7 @@ public final class ConfigEditSession implements ConfigStore {
 		else if (result.status() == Status.OK) {
 			if (job.operation() != Operation.PREVIEW_PRESET) {
 				result.changes().forEach(this::accept);
+				job.pendingKeys().forEach(refusals::remove);
 			}
 			if (!job.silent()) {
 				notice = new Notice(Severity.OK, TEXT + "status.saved", List.of(), job.key());
@@ -265,7 +267,15 @@ public final class ConfigEditSession implements ConfigStore {
 				access = Access.READ_ONLY;
 				dropQueuedWrites();
 			}
-			refused(job, result.status());
+			job.pendingKeys().forEach(key -> {
+				if (result.reasonKey() != null) {
+					refusals.put(key, result.reasonKey());
+				}
+				else {
+					refusals.remove(key);
+				}
+			});
+			refused(job, result.status(), result.reasonKey());
 		}
 		if (job.done() != null) {
 			job.done().accept(result);
@@ -300,7 +310,18 @@ public final class ConfigEditSession implements ConfigStore {
 	}
 
 	private void refused(Job job, Status status) {
-		notice = new Notice(Severity.ERROR, TEXT + "status." + status.name().toLowerCase(Locale.ROOT), List.of(), flashKey(job));
+		refused(job, status, null);
+	}
+
+	// the server's own reason, when it gave one, says more than the status
+	private void refused(Job job, Status status, @Nullable String reasonKey) {
+		notice = new Notice(Severity.ERROR, reasonKey != null ? reasonKey : TEXT + "status." + status.name().toLowerCase(Locale.ROOT),
+				List.of(), flashKey(job));
+	}
+
+	@Override
+	public @Nullable String refusal(String key) {
+		return refusals.get(key);
 	}
 
 	private static @Nullable String flashKey(Job job) {
@@ -322,6 +343,6 @@ public final class ConfigEditSession implements ConfigStore {
 	private static ConfigEntry withValue(ConfigEntry entry, JsonElement value) {
 		return new ConfigEntry(entry.key(), entry.group(), entry.side(), entry.kind(), entry.elementKind(),
 				entry.defaultValue(), value, entry.bounds(), entry.listSize(), entry.choices(), entry.restart(),
-				entry.synced(), entry.translationKey(), entry.listChoices());
+				entry.synced(), entry.translationKey(), entry.listChoices(), entry.listMarks());
 	}
 }
