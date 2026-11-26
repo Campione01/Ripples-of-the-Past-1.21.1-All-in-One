@@ -5,11 +5,18 @@ import java.util.Set;
 
 import javax.annotation.Nullable;
 
+import rotp.core.core.JojoMod;
+
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 
 /** This client's player's squad (TrCreatureSquadPacket), by network id in the level it was sent in. */
+@EventBusSubscriber(modid = JojoMod.MOD_ID, value = Dist.CLIENT)
 public final class ClientCreatureSquad {
 	private static final Set<Integer> MEMBERS = new HashSet<>();
 	@Nullable private static Level sentIn;
@@ -22,6 +29,12 @@ public final class ClientCreatureSquad {
 			MEMBERS.add(id);
 		}
 		sentIn = Minecraft.getInstance().level;
+	}
+
+	@SubscribeEvent
+	public static void onLoggingOut(ClientPlayerNetworkEvent.LoggingOut event) {
+		MEMBERS.clear();
+		sentIn = null;
 	}
 
 	// network ids belong to one level: in another the squad shows nothing until the server sends it again

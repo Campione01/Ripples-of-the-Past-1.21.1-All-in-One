@@ -59,7 +59,9 @@ public final class FollowerRosters {
 		List<FollowerRow> sorted = new ArrayList<>(rows.values());
 		ResourceLocation here = level.dimension().location();
 		Vec3 from = owner.position();
-		sorted.sort(Comparator.comparing((FollowerRow row) -> !here.equals(row.dimension()))
+		sorted.sort(Comparator.comparing((FollowerRow row) -> !row.orderable())
+				.thenComparing(FollowerRow::permanent)
+				.thenComparing(row -> !here.equals(row.dimension()))
 				.thenComparingDouble(row -> row.pos().distanceToSqr(from)));
 		return sorted.size() > MAX_ROWS ? List.copyOf(sorted.subList(0, MAX_ROWS)) : List.copyOf(sorted);
 	}

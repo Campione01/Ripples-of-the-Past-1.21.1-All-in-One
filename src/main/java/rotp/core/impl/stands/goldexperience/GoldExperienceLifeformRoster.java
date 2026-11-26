@@ -62,17 +62,22 @@ public final class GoldExperienceLifeformRoster {
             @Nullable ResourceLocation dimension, @Nullable Vec3 pos, int entityId, long age, boolean counts, Place place) {}
 
     public static List<Row> rows(LivingEntity user) {
+        List<Row> rows = allRows(user);
+        rows.sort(nearestFirst(user.level().dimension().location(), user.position()));
+        return rows.size() > MAX_ROWS ? List.copyOf(rows.subList(0, MAX_ROWS)) : rows;
+    }
+
+    static List<Row> allRows(LivingEntity user) {
+        List<Row> rows = new ArrayList<>();
         StandPower standPower = StandPower.get(user);
         if (standPower == null) {
-            return List.of();
+            return rows;
         }
         long gameTime = user.level().getGameTime();
-        List<Row> rows = new ArrayList<>();
         standPower.userStandEffects.getEffectsOfType(ModStandAbilities.EFFECT_GE_CREATED_LIFEFORM.get())
                 .filter(effect -> !effect.isStopped() && effect.getTargetUUID() != null)
                 .forEach(effect -> rows.add(row(effect, user, gameTime)));
-        rows.sort(nearestFirst(user.level().dimension().location(), user.position()));
-        return rows.size() > MAX_ROWS ? List.copyOf(rows.subList(0, MAX_ROWS)) : rows;
+        return rows;
     }
 
     /** Nearest first in the player's dimension, then the rest, nearest first by their coordinates. */

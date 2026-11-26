@@ -3,6 +3,7 @@ package rotp.core.subsystems.mobcontrol;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
 
 import javax.annotation.Nullable;
@@ -50,6 +51,7 @@ public final class MobControlState {
 	public boolean bondDirty = true;
 	// CreatureMarks: the mark is computed again at the end of the mob's tick
 	public boolean markDirty = true;
+	@Nullable public UUID squadOwner;
 
 	private long traits;
 	private long traitsAt = Long.MIN_VALUE;

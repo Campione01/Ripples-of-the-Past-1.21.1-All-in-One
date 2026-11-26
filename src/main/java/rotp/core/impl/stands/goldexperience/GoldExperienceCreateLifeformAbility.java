@@ -926,6 +926,10 @@ public class GoldExperienceCreateLifeformAbility extends GoldExperienceChosenLif
     }
 
     public static float getStaminaCostTicking(StandPower standPower, @Nullable Entity lifeform) {
+        return getStaminaCostTicking(lifeform, LifeformTier.of(standPower));
+    }
+
+    static float getStaminaCostTicking(@Nullable Entity lifeform, LifeformTier tier) {
         if (lifeform != null) {
             double entityStrength = getAttackStrength(lifeform);
             float volume = getVolume(lifeform);
@@ -934,9 +938,9 @@ public class GoldExperienceCreateLifeformAbility extends GoldExperienceChosenLif
             if (entityStrength > 0.0) {
                 entityMultiplier *= Mth.clamp((float) entityStrength, 2.0F, 6.0F) * 0.45F + 0.3F;
             }
-            return STAMINA_COST_TICK * entityMultiplier * LifeformTier.of(standPower).tieStaminaFactor();
+            return STAMINA_COST_TICK * entityMultiplier * tier.tieStaminaFactor();
         }
-        return STAMINA_COST_TICK * LifeformTier.of(standPower).tieStaminaFactor();
+        return STAMINA_COST_TICK * tier.tieStaminaFactor();
     }
 
     public static float getVolume(Entity entity) {

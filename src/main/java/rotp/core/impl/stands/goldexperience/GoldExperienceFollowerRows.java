@@ -6,6 +6,8 @@ import java.util.UUID;
 
 import org.jetbrains.annotations.ApiStatus;
 
+import rotp.core.api.creature.CreatureBonds;
+import rotp.core.api.creature.CreaturePanels;
 import rotp.core.api.creature.FollowerMode;
 import rotp.core.api.creature.FollowerRow;
 import rotp.core.subsystems.creature.CoreBondProviders;
@@ -15,6 +17,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.phys.Vec3;
 
 /**
@@ -28,9 +31,16 @@ public final class GoldExperienceFollowerRows {
 
 	public static List<FollowerRow> rows(ServerPlayer owner) {
 		List<FollowerRow> rows = new ArrayList<>();
-		for (GoldExperienceLifeformRoster.Row row : GoldExperienceLifeformRoster.rows(owner)) {
-			Entity here = row.place() == GoldExperienceLifeformRoster.Place.HERE && row.entityId() >= 0
-					? owner.level().getEntity(row.entityId()) : null;
+		for (GoldExperienceLifeformRoster.Row row : GoldExperienceLifeformRoster.allRows(owner)) {
+			Entity here = owner.serverLevel().getEntity(row.id());
+			if (here != null && !here.isAlive()) {
+				here = null;
+			}
+			if (row.counts() && here instanceof Mob mob && CreatureBonds.isBondedTo(mob, owner.getUUID())
+					&& CreaturePanels.profileFor(owner, mob) != null) {
+				rows.add(CreaturePanels.rowOf(owner, mob));
+				continue;
+			}
 			ResourceLocation type = row.type() != null ? row.type()
 					: here != null ? BuiltInRegistries.ENTITY_TYPE.getKey(here.getType()) : null;
 			if (type == null) {
