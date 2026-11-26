@@ -2,11 +2,13 @@ package rotp.core.client.ui.screen_jojomenu;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 import javax.annotation.Nullable;
 
 import rotp.core.api.creature.BirthOrder;
 import rotp.core.api.creature.CommanderProfile;
+import rotp.core.api.creature.CoreOrders;
 import rotp.core.api.creature.CreatureOrderType;
 import rotp.core.api.creature.CreatureOrders;
 import rotp.core.api.creature.OrderParam;
@@ -32,16 +34,22 @@ import net.neoforged.neoforge.network.PacketDistributor;
 final class BirthOrderSlot extends PaperKit.Action {
     static final String TEXT = "jojo_ripples.birth_orders.";
     private static final int STEP_TICKS = 100;
-    private static final ResourceLocation PROFILE = GoldExperienceOrders.PROFILE;
+    private final CommanderProfile profile;
+    private final List<BirthOrderSlot> slots;
+    @Nullable private final StandPower power;
     private final List<BirthOrder> options = new ArrayList<>();
     private int index;
 
-    BirthOrderSlot(int x, int y, int width, int height) {
+    BirthOrderSlot(int x, int y, int width, int height, CommanderProfile profile, @Nullable StandPower power,
+            List<BirthOrderSlot> slots) {
         super(x, y, width, height, Component.empty(), () -> {});
+        this.profile = profile;
+        this.slots = slots;
+        this.power = power;
         options.add(null);
         options.addAll(choices());
-        List<BirthOrder> saved = ClientBirthPresets.get(PROFILE);
-        BirthOrder current = saved.isEmpty() ? null : saved.get(0);
+        List<BirthOrder> saved = ClientBirthPresets.get(profile.id());
+        BirthOrder current = slots.size() < saved.size() ? saved.get(slots.size()) : null;
         index = 0;
         for (int i = 1; current != null && i < options.size(); i++) {
             BirthOrder option = options.get(i);
@@ -52,11 +60,6 @@ final class BirthOrderSlot extends PaperKit.Action {
             }
         }
         refresh();
-    }
-
-    static boolean shown() {
-        CommanderProfile profile = CreatureOrders.profile(PROFILE);
-        return profile != null && profile.birthOrderSlots() > 0;
     }
 
     /** The longest label the slot shows, for its width. */
@@ -93,15 +96,24 @@ final class BirthOrderSlot extends PaperKit.Action {
     }
 
     private void step(int by) {
-        index = Math.floorMod(index + by, options.size());
+        do {
+            index = Math.floorMod(index + by, options.size());
+        } while (inAnotherSlot(options.get(index)));
         changed();
     }
 
+    private boolean inAnotherSlot(@Nullable BirthOrder order) {
+        return order != null && slots.stream().anyMatch(slot -> {
+            BirthOrder chosen = slot.options.get(slot.index);
+            return slot != this && chosen != null && chosen.orderId().equals(order.orderId());
+        });
+    }
+
     private void changed() {
-        BirthOrder chosen = options.get(index);
-        List<BirthOrder> orders = chosen != null ? List.of(chosen) : List.of();
-        ClientBirthPresets.set(PROFILE, orders);
-        PacketDistributor.sendToServer(new ClBirthPresetPacket(PROFILE, orders));
+        List<BirthOrder> orders = slots.stream().map(slot -> slot.options.get(slot.index))
+                .filter(Objects::nonNull).toList();
+        ClientBirthPresets.set(profile.id(), orders);
+        PacketDistributor.sendToServer(new ClBirthPresetPacket(profile.id(), orders));
         refresh();
     }
 
@@ -122,7 +134,8 @@ final class BirthOrderSlot extends PaperKit.Action {
         }
         else if (order.param().shape() == OrderParam.Shape.MODE) {
             name = Component.translatable(TEXT + "mode", typeOf(order).name(),
-                    Component.translatable("jojo_ripples.stance." + order.param().mode()));
+                    Component.translatable((order.orderId().equals(CoreOrders.STANCE.getId())
+                            ? "jojo_ripples.stance." : typeOf(order).translationKey() + ".mode.") + order.param().mode()));
         }
         else {
             name = typeOf(order).name();
@@ -135,12 +148,8 @@ final class BirthOrderSlot extends PaperKit.Action {
     }
 
     // what the profile offers at birth, each with its default parameter: a third of its longest time, every stance
-    private static List<BirthOrder> choices() {
+    private List<BirthOrder> choices() {
         List<BirthOrder> choices = new ArrayList<>();
-        CommanderProfile profile = CreatureOrders.profile(PROFILE);
-        if (profile == null) {
-            return choices;
-        }
         for (ResourceLocation id : profile.orderIds()) {
             CreatureOrderType type = CreatureOrders.type(id);
             if (type == null || !type.timing().atBirth()) {
@@ -151,9 +160,16 @@ final class BirthOrderSlot extends PaperKit.Action {
                 choices.add(new BirthOrder(id, OrderParam.ticks(Math.max(Math.min(STEP_TICKS, max), max / 3 / STEP_TICKS * STEP_TICKS))));
             }
             else if (type.param() == OrderParamKind.MODE) {
-                for (Stance stance : Stance.values()) {
-                    if (stance != Stance.NATURAL) {
-                        choices.add(new BirthOrder(id, OrderParam.mode(stance.id())));
+                if (id.equals(CoreOrders.STANCE.getId())) {
+                    for (Stance stance : Stance.values()) {
+                        if (stance != Stance.NATURAL) {
+                            choices.add(new BirthOrder(id, OrderParam.mode(stance.id())));
+                        }
+                    }
+                }
+                else {
+                    for (String mode : type.modes()) {
+                        choices.add(new BirthOrder(id, OrderParam.mode(mode)));
                     }
                 }
             }
@@ -164,9 +180,7 @@ final class BirthOrderSlot extends PaperKit.Action {
         return choices;
     }
 
-    private static int maxTicks(ResourceLocation id) {
-        Minecraft mc = Minecraft.getInstance();
-        StandPower power = mc.player != null ? StandPower.get(mc.player) : null;
+    private int maxTicks(ResourceLocation id) {
         return Math.max(20, GoldExperienceOrders.maxTicks(id, power));
     }
 
