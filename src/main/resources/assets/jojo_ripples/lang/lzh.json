@@ -2337,12 +2337,12 @@
   "jojo.config.vampiresAggroMobs.tooltip": "魔物敵視血妖玩家否",
   "jojo.config.vampirismCuringDuration": "血妖解時",
   "jojo.config.vampirismCuringDuration.tooltip": "解血妖詛需刻數",
-  "jojo.config.lifeformReturn.fluids": "Pour fluids",
-  "jojo.config.lifeformReturn.explosives": "Detonate explosives",
-  "jojo.config.lifeformReturn.igniters": "Light fires",
-  "jojo.config.lifeformReturn.potions": "Use potions",
-  "jojo.config.lifeformReturn.fireworks": "Launch fireworks",
-  "jojo.config.lifeformReturn.spawn_eggs": "Hatch spawn eggs",
-  "jojo.config.lifeformReturn.projectiles": "Launch projectiles",
-  "jojo.config.lifeformReturn.spells": "Cast scroll spells"
+  "jojo.config.lifeformReturn.fluids": "Fluids",
+  "jojo.config.lifeformReturn.explosives": "Explosives",
+  "jojo.config.lifeformReturn.igniters": "Fire",
+  "jojo.config.lifeformReturn.potions": "Potions",
+  "jojo.config.lifeformReturn.fireworks": "Fireworks",
+  "jojo.config.lifeformReturn.spawn_eggs": "Spawn eggs",
+  "jojo.config.lifeformReturn.projectiles": "Projectiles",
+  "jojo.config.lifeformReturn.spells": "Spell scrolls"
 }

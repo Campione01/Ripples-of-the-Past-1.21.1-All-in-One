@@ -2,11 +2,13 @@ package rotp.core.client.ui.screen_jojomenu;
 
 /**
  * Where Choose Lifeform's paper window puts its parts on a screen of a given size. The window narrows to 180 wide; a
- * short one drops the line under the title, and a narrow one gives the footer's buttons two rows.
+ * short one drops the line under the title, and a narrow one gives the footer's buttons two rows. The birth order
+ * slots (創生後指令) get a row of their own under the search when the window keeps two rows of choices with it;
+ * otherwise ({@link #birthRow} false) they sit at the end of the search row.
  */
 public record GoldExperienceChooseLifeformLayout(int x, int y, int width, int height, boolean summaryLine,
         int titleY, int searchY, int filterY, int listTop, int listBottom, boolean twoFooterRows, int footerTop,
-        int buttonsY, int lastButtonsY) {
+        int buttonsY, int lastButtonsY, boolean birthRow) {
     public static final int MAX_WIDTH = 340;
     public static final int MIN_WIDTH = 180;
     public static final int MAX_HEIGHT = 300;
@@ -25,7 +27,14 @@ public record GoldExperienceChooseLifeformLayout(int x, int y, int width, int he
         return forScreen(screenWidth, screenHeight, false);
     }
 
-    public static GoldExperienceChooseLifeformLayout forScreen(int screenWidth, int screenHeight, boolean birthRow) {
+    /** {@code birthSlots}: the player's Stand gives birth orders; the layout says where they went. */
+    public static GoldExperienceChooseLifeformLayout forScreen(int screenWidth, int screenHeight, boolean birthSlots) {
+        GoldExperienceChooseLifeformLayout layout = layOut(screenWidth, screenHeight, birthSlots);
+        return layout.birthRow && layout.listBottom - layout.listTop < 2 * LIST_ROW
+                ? layOut(screenWidth, screenHeight, false) : layout;
+    }
+
+    private static GoldExperienceChooseLifeformLayout layOut(int screenWidth, int screenHeight, boolean birthRow) {
         int width = Math.max(Math.min(MIN_WIDTH, screenWidth - 8), Math.min(MAX_WIDTH, screenWidth - 16));
         int height = Math.min(MAX_HEIGHT, screenHeight - 8);
         int x = (screenWidth - width) / 2;
@@ -41,7 +50,7 @@ public record GoldExperienceChooseLifeformLayout(int x, int y, int width, int he
         int buttonsY = footerTop + 5;
         int lastButtonsY = twoFooterRows ? buttonsY + CONTROL + GAP : buttonsY;
         return new GoldExperienceChooseLifeformLayout(x, y, width, height, summaryLine, titleY, searchY, filterY,
-                listTop, footerTop - 2, twoFooterRows, footerTop, buttonsY, lastButtonsY);
+                listTop, footerTop - 2, twoFooterRows, footerTop, buttonsY, lastButtonsY, birthRow);
     }
 
     public int left() {
@@ -58,6 +67,19 @@ public record GoldExperienceChooseLifeformLayout(int x, int y, int width, int he
 
     public int summaryY() {
         return titleY + 12;
+    }
+
+    /** The birth row's top, under the search; meaningful only with {@link #birthRow}. */
+    public int birthY() {
+        return searchY + CONTROL + GAP;
+    }
+
+    /**
+     * Whether a birth slot starts its label with "Birth:" (創生後：): only a slot alone in its row. Two side by side are
+     * half as wide, so they show the order alone and say what they are in their tooltip.
+     */
+    public static boolean slotSaysBirth(int slots) {
+        return slots < 2;
     }
 
     /** Tiles in one row of the grid, for a list whose rows are this wide. */

@@ -45,6 +45,8 @@ final class BirthOrderSlot extends PaperKit.Action {
     private final List<BirthOrder> options = new ArrayList<>();
     private final int fullWidth;
     private final VariantButton variants;
+    // "Birth:" before the order only when alone in its row; two half slots say it in their tooltip
+    private final boolean saysBirth;
     private int index;
 
     BirthOrderSlot(int x, int y, int width, int height, CommanderProfile profile, @Nullable StandPower power,
@@ -54,6 +56,7 @@ final class BirthOrderSlot extends PaperKit.Action {
         this.slots = slots;
         this.power = power;
         this.fullWidth = width;
+        this.saysBirth = GoldExperienceChooseLifeformLayout.slotSaysBirth(profile.birthOrderSlots());
         this.entries = OrderVariants.atBirth(profile.orderIds());
         this.variants = new VariantButton(this, x + width - height, y, height);
         options.add(null);
@@ -79,9 +82,9 @@ final class BirthOrderSlot extends PaperKit.Action {
         return variants;
     }
 
-    /** The longest label the slot shows, for its width. */
+    /** The longest label a slot alone in its row shows, for its width. */
     static Component widest() {
-        return label(new BirthOrder(GoldExperienceOrders.TOUCH_RETURN_TARGET.getId(), OrderParam.ticks(1200)));
+        return label(new BirthOrder(GoldExperienceOrders.TOUCH_RETURN_TARGET.getId(), OrderParam.ticks(1200)), true);
     }
 
     @Override
@@ -157,9 +160,10 @@ final class BirthOrderSlot extends PaperKit.Action {
 
     private void refresh() {
         BirthOrder chosen = options.get(index);
-        setMessage(label(chosen));
+        setMessage(label(chosen, saysBirth));
         Component what = chosen != null ? typeOf(chosen).description() : Component.translatable(TEXT + "none.desc");
-        setTooltip(Tooltip.create(Component.empty().append(what).append("\n").append(Component.translatable(TEXT + "hint"))));
+        setTooltip(Tooltip.create(Component.translatable(TEXT + "slot_title").append("\n").append(what).append("\n")
+                .append(Component.translatable(TEXT + "hint"))));
         // the chevron shows only for a stop with variants, and the slot gives it its room
         boolean grouped = chosen != null && grouped(chosen);
         setWidth(grouped ? fullWidth - getHeight() - 2 : fullWidth);
@@ -173,13 +177,14 @@ final class BirthOrderSlot extends PaperKit.Action {
         }
     }
 
-    private static Component label(@Nullable BirthOrder order) {
+    private static Component label(@Nullable BirthOrder order, boolean saysBirth) {
         Component name;
         if (order == null) {
             name = Component.translatable(TEXT + "none");
         }
         else {
-            Component orderName = nameOf(order);
+            // a variant shows its own name, the one its row and its notices use: Return on touch (trap)
+            Component orderName = typeOf(order).name();
             if (order.param().shape() == OrderParam.Shape.TICKS) {
                 name = Component.translatable(TEXT + "timed", orderName, order.param().ticks() / 20);
             }
@@ -192,16 +197,7 @@ final class BirthOrderSlot extends PaperKit.Action {
                 name = orderName;
             }
         }
-        return Component.translatable(TEXT + "slot", name);
-    }
-
-    // a variant goes by its stop's name and its own short name: Timed return · Trap
-    private static Component nameOf(BirthOrder order) {
-        ResourceLocation stop = OrderVariants.entryOf(order.orderId());
-        if (stop.equals(order.orderId())) {
-            return typeOf(order).name();
-        }
-        return Component.translatable(TEXT + "variant", CreatureOrders.type(stop).name(), variantName(typeOf(order)));
+        return saysBirth ? Component.translatable(TEXT + "slot", name) : name;
     }
 
     private static Component variantName(CreatureOrderType type) {

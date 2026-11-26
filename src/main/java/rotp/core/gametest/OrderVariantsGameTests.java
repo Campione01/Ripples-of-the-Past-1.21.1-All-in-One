@@ -181,7 +181,7 @@ public final class OrderVariantsGameTests {
 		for (String key : List.of("variants", "time", "give")) {
 			keys.add("jojo_ripples.followers." + key);
 		}
-		for (String key : List.of("variant", "variant_now", "variant_hint")) {
+		for (String key : List.of("slot_title", "variant_now", "variant_hint")) {
 			keys.add("jojo_ripples.birth_orders." + key);
 		}
 		List<String> problems = new ArrayList<>();
@@ -222,6 +222,34 @@ public final class OrderVariantsGameTests {
 		helper.assertTrue(shown.equals(List.of("定時", "觸碰攻擊目標", "觸碰指定對象", "陷阱"))
 				&& "定時還原".equals(string(taiwan, CreatureOrders.type(timed()).translationKey())),
 				"The zh_tw variant selector does not read 定時 / 觸碰攻擊目標 / 觸碰指定對象 / 陷阱 under 定時還原: " + shown);
+		helper.succeed();
+	}
+
+	// the frontend redo's terms: a Stand's name in 『』, each Chinese locale's own word for a lifeform, one name per order
+	@GameTest(template = "empty", batch = BATCH, timeoutTicks = 20)
+	public static void theCreatureSettingsAndSlotsKeepTheTermsOfTheirScreens(GameTestHelper helper) {
+		JsonObject english = readLang("en_us");
+		JsonObject taiwan = readLang("zh_tw");
+		JsonObject mainland = readLang("zh_cn");
+		String exceptions = "jojo.config.goldExperienceLifeformExceptions";
+		String taiwanName = string(taiwan, exceptions);
+		String mainlandName = string(mainland, exceptions);
+		helper.assertTrue(taiwanName != null && taiwanName.contains("『黃金體驗』") && taiwanName.contains("生命體")
+				&& !taiwanName.contains("生命形式"),
+				"zh_tw does not name the lifeform exceptions with 『黃金體驗』 and its own 生命體: " + taiwanName);
+		helper.assertTrue(mainlandName != null && mainlandName.contains("『黄金体验』") && mainlandName.contains("生命体"),
+				"zh_cn does not name the lifeform exceptions with 『黄金体验』 and 生命体: " + mainlandName);
+		// zh_cn's one word for a lifeform is 生命体, as zh_tw's is 生命體 (the coordinator's wording decision)
+		List<String> otherWord = mainland.keySet().stream().filter(key -> {
+			String text = string(mainland, key);
+			return text != null && (text.contains("生命形式") || text.contains("生物形式"));
+		}).toList();
+		helper.assertTrue(otherWord.isEmpty(), "zh_cn still calls a lifeform 生命形式 or 生物形式: " + otherWord);
+		// the birth slot shows a variant by its own name; the old "parent · variant" label is gone from every language
+		for (JsonObject lang : List.of(english, taiwan, mainland)) {
+			helper.assertTrue(string(lang, "jojo_ripples.birth_orders.variant") == null,
+					"A language still carries the birth slot's parent-and-variant label");
+		}
 		helper.succeed();
 	}
 
