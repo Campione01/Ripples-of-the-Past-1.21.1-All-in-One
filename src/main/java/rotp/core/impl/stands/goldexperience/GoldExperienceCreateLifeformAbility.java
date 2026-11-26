@@ -259,6 +259,9 @@ public class GoldExperienceCreateLifeformAbility extends GoldExperienceChosenLif
         }
 
         int ticks = getTicksToCreate(user, standPower, createdEntity);
+        if (sourceResult != null) {
+            ticks = LifeformSourceConversions.capFormationTicks(standPower, ticks);
+        }
         source.applyCustomName(createdEntity);
         LifeformFollowTarget followTarget = chooseFollowTarget(source, level, createdEntity, user, standPower);
 
