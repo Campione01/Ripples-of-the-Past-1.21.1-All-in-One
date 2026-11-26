@@ -14,6 +14,7 @@ import java.util.stream.Stream;
 import rotp.core.api.simulation.EntitySimulations;
 import rotp.core.JojoModConfig;
 import rotp.core.api.stand.StandArrowPoolOverrides;
+import rotp.core.api.stand.StandAwakeningOverrides;
 import rotp.core.command.configpack.PlayerStandAssignmentConfig;
 import rotp.core.core.JojoMod;
 import rotp.core.init.power.ModStands;
@@ -87,7 +88,45 @@ public class StandUtil {
 	/** The random roll's refusal when every Stand left is one other players hold (rule 2). */
 	public static final String ALL_STANDS_HELD = "jojo.arrow.all_stands_held";
 
+	/** Selects a Stand for a random player awakening, including registered overrides. */
 	public static Either<StandType, Component> randomStandOrError(Player player, RandomSource random) {
+		Either<StandType, Component> roll = unadjustedRandomStandOrError(player, random);
+		StandType rolled = roll.left().orElse(null);
+		StandType override = StandAwakeningOverrides.choose(player, rolled);
+		if (override == null) {
+			return roll;
+		}
+		return checkAwakeningOverride(player, override);
+	}
+
+	private static Either<StandType, Component> checkAwakeningOverride(Player player, StandType override) {
+		ResourceLocation id = override.getId();
+		StandType registered = StandType.fromId(id);
+		if (registered == null || !override.isEnabled() || isStandBanned(registered, false)) {
+			return Either.right(Component.translatable("jojo.arrow.no_stand_weights"));
+		}
+		List<ResourceLocation> assigned = PlayerStandAssignmentConfig.getAssignedStands(player);
+		if (assigned != null && !assigned.contains(id)) {
+			return Either.right(Component.translatable("jojo.arrow.assigned_banned", player.getName()));
+		}
+		StandRandomPoolFilter mode = JojoModConfig.getCommonConfigInstance(false).standArrowMode.get();
+		if (mode != StandRandomPoolFilter.NONE) {
+			List<StandType> candidates = new ArrayList<>(
+					PlayerStandAssignmentConfig.limitToAssignedStands(player, standsForPlayerArrow().toList()));
+			// The override explicitly adds its candidate, which may be outside the normal Arrow pool.
+			candidates.add(registered);
+			if (!limitStandPool(mode, player, candidates).contains(registered)) {
+				return Either.right(Component.translatable("jojo.arrow.all_stands_taken"));
+			}
+		}
+		if (player instanceof ServerPlayer serverPlayer && !StandUniqueness.canPlayerGain(serverPlayer, id)) {
+			return Either.right(Component.translatable(ALL_STANDS_HELD));
+		}
+		return Either.left(registered);
+	}
+
+	/** Selects from the ordinary random pool for administrative Stand and disc grants. */
+	public static Either<StandType, Component> unadjustedRandomStandOrError(Player player, RandomSource random) {
 		if (player.level().isClientSide()) {
 			throw new IllegalStateException("Can only use this function to get a random Stand on server side");
 		}

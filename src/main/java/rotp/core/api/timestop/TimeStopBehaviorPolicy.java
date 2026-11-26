@@ -3,9 +3,9 @@ package rotp.core.api.timestop;
 import javax.annotation.Nullable;
 
 /**
- * Stand-scoped time-stop behavior supplied by an addon. Implementations must
- * be side-effect free because startup-cost queries may run both during action
- * admission and immediately before the server commits a time stop.
+ * Stand-scoped time-stop behavior supplied by an addon. Policy queries must
+ * be side-effect free. Startup-cost queries may run both during action admission
+ * and immediately before the server commits a time stop.
  */
 public interface TimeStopBehaviorPolicy {
 	default TimeStopStartupCostDecision startupCost(
@@ -19,6 +19,12 @@ public interface TimeStopBehaviorPolicy {
 
 	@Nullable
 	default TimeStopProgressionPolicy progression() {
+		return null;
+	}
+
+	/** Opts new casts into a server-side overtime purchase at natural expiry. */
+	@Nullable
+	default TimeStopOvertimePolicy overtime() {
 		return null;
 	}
 }

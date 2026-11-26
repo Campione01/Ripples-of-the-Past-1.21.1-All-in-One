@@ -50,12 +50,13 @@ public final class TimeStopManualResumeSmokeTest {
 		String request = body(state, "publicbooleanrequestManualResume(intid)");
 		check(request.contains("intticks=manualResumeTicks(instance);")
 				&& request.contains("Instanceupdated=instance.withTicksLeft(ticks,true,forceResumeVoiceLine);")
-				&& !request.contains("withTicksLeft(0,"),
+				&& !request.contains("withTicksLeft(0,")
+				&& request.contains("booleandeferredAudio=!instance.ticksManuallySet()&&overtimeStops.containsKey(id);"),
 				"requestManualResume must set the 1.16 first-press ticks, not end the stop at once");
 		check(request.contains("booleanforceResumeVoiceLine=!instance.ticksManuallySet()"
-				+ "&&instance.ticksLeft()>Instance.TIME_RESUME_VOICELINE_TICKS&&ticks<Instance.TIME_RESUME_VOICELINE_TICKS;"),
+				+ "&&(deferredAudio||instance.ticksLeft()>Instance.TIME_RESUME_VOICELINE_TICKS&&ticks<Instance.TIME_RESUME_VOICELINE_TICKS);"),
 				"a stop first cut from over 30 ticks must still say its resume line (1.16 alwaysSayVoiceLine)");
-		check(request.contains("if(ticks<=0&&instance.ticksLeft()>Instance.TIME_RESUME_SOUND_TICKS){playResumeSound(updated,true);}")
+		check(request.contains("if(ticks<=0&&(deferredAudio||instance.ticksLeft()>Instance.TIME_RESUME_SOUND_TICKS)){playResumeSound(updated,true);}")
 				&& request.indexOf("playResumeSound(") == request.lastIndexOf("playResumeSound("),
 				"with 11 ticks left the resume sound must come on its tick, not twice at the press");
 		String ticks = body(state, "staticintmanualResumeTicks(Instanceinstance)");

@@ -58,7 +58,7 @@ public class StandDiscGiveCommand {
 		for (ServerPlayer player : targets) {
 			StandType standForPlayer = standType;
 			if (random) {
-				Either<StandType, Component> randomStandOrError = StandUtil.randomStandOrError(player, player.getRandom());
+				Either<StandType, Component> randomStandOrError = StandUtil.unadjustedRandomStandOrError(player, player.getRandom());
 				if (randomStandOrError.right().isPresent()) {
 					source.sendFailure(randomStandOrError.right().get());
 					continue;
