@@ -541,9 +541,8 @@ public final class RotpAddonApi {
 			"lifeform_tiers_v1";
 
 	/**
-	 * What a mob Stand AI asks at its think (rotp.core.api.creature.MobStandAI): a use policy per mob (DENY over ALLOW
-	 * over PASS), a Stand-only combat policy (the mob is never moved or turned), a target supplier asked before the mob's
-	 * own, and a mob's own combat move that may take the turn.
+	 * MobStandAI exposes a use policy (setUse), a Stand-only combat policy (setCombat), and a target supplier (setTargetSupplier).
+	 * Its think returns {@code DENIED} when use is denied and {@code PRESS} when it may proceed.
 	 */
 	public static final String FEATURE_MOB_STAND_AI_V1 =
 			"mob_stand_ai_v1";

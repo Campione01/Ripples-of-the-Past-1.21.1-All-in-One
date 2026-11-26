@@ -29,6 +29,7 @@ import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
+import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
 import net.neoforged.neoforge.event.entity.living.AnimalTameEvent;
 import net.neoforged.neoforge.event.entity.living.LivingChangeTargetEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
@@ -52,7 +53,7 @@ public final class CreatureEvents {
 
 	@SubscribeEvent
 	public static void onMobTicked(EntityTickEvent.Post event) {
-		if (!(event.getEntity() instanceof Mob mob) || !(mob.level() instanceof ServerLevel) || mob.isRemoved()) {
+		if (!(event.getEntity() instanceof Mob mob) || !(mob.level() instanceof ServerLevel level) || mob.isRemoved()) {
 			return;
 		}
 		OrderEngine.tick(mob);
@@ -67,6 +68,9 @@ public final class CreatureEvents {
 		}
 		MobControlTicks.afterTick(mob, state);
 		CreatureMarks.afterTick(mob, state);
+		if (state.squadOwner != null && !CreatureBonds.isBondedTo(mob, state.squadOwner)) {
+			CreatureSquadOrders.removeUnavailable(mob, level);
+		}
 	}
 
 	// its owner's click opens a follower's panel (CreaturePanels: sneak + empty hand, or an add-on's opener)
@@ -95,6 +99,13 @@ public final class CreatureEvents {
 	public static void onMobJoin(EntityJoinLevelEvent event) {
 		if (event.getEntity() instanceof Mob mob && event.getLevel() instanceof ServerLevel) {
 			MobControlTicks.onJoin(mob);
+		}
+	}
+
+	@SubscribeEvent
+	public static void onMobLeave(EntityLeaveLevelEvent event) {
+		if (event.getEntity() instanceof Mob mob && event.getLevel() instanceof ServerLevel level) {
+			CreatureSquadOrders.removeUnavailable(mob, level);
 		}
 	}
 
@@ -193,9 +204,24 @@ public final class CreatureEvents {
 	@SubscribeEvent
 	public static void onLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
 		if (event.getEntity() instanceof ServerPlayer player) {
+			CreatureOwnerNames.remember(player);
 			for (CommanderProfile profile : CreatureOrders.profiles()) {
 				OrderEngine.sendBirthPreset(player, profile.id());
 			}
+		}
+	}
+
+	@SubscribeEvent
+	public static void onPlayerChangedDimension(PlayerEvent.PlayerChangedDimensionEvent event) {
+		if (event.getEntity() instanceof ServerPlayer player) {
+			CreatureSquadOrders.clear(player, player.serverLevel().getServer().getLevel(event.getFrom()), true);
+		}
+	}
+
+	@SubscribeEvent
+	public static void onPlayerLoggedOut(PlayerEvent.PlayerLoggedOutEvent event) {
+		if (event.getEntity() instanceof ServerPlayer player) {
+			CreatureSquadOrders.clear(player, player.serverLevel(), false);
 		}
 	}
 

@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Predicate;
 
 import javax.annotation.Nullable;
 
@@ -21,6 +22,8 @@ import rotp.core.api.creature.OrderEndReason;
 import rotp.core.api.creature.OrderGroup;
 import rotp.core.api.creature.OrderView;
 import rotp.core.api.creature.Stance;
+import rotp.core.impl.stands.goldexperience.GECreatedLifeformEffect;
+import rotp.core.impl.stands.goldexperience.GoldExperienceBirthOrders;
 import rotp.core.init.ModDataAttachmentTypes;
 
 import net.minecraft.core.HolderLookup;
@@ -124,6 +127,9 @@ public final class CreatureOrderState implements INBTSerializable<CompoundTag> {
 				}
 			}
 		}
+		else if (!order.type.modes().isEmpty()) {
+			stopAll(OrderEndReason.REPLACED, held -> held.type == order.type);
+		}
 		orders.add(order);
 		run(order, false);
 		refreshStance();
@@ -141,7 +147,10 @@ public final class CreatureOrderState implements INBTSerializable<CompoundTag> {
 		ActiveOrder under = order.under;
 		order.under = null;
 		if (under != null) {
-			if (GIVE_BACK.contains(reason) && under.isAlive()) {
+			if (GoldExperienceBirthOrders.isLifeformProfile(under.profile) && GECreatedLifeformEffect.isPermanent(mob)) {
+				dropAside(under, OrderEndReason.UNBONDED);
+			}
+			else if (GIVE_BACK.contains(reason) && under.isAlive()) {
 				under.mob = mob;
 				orders.add(under);
 				run(under, true);
@@ -154,18 +163,44 @@ public final class CreatureOrderState implements INBTSerializable<CompoundTag> {
 	}
 
 	/** Ends every order (and every order put aside) that the filter takes. */
-	public void stopAll(OrderEndReason reason, java.util.function.Predicate<ActiveOrder> filter) {
+	public void stopAll(OrderEndReason reason, Predicate<ActiveOrder> filter) {
+		endMatching(reason, filter);
+	}
+
+	int endMatching(OrderEndReason reason, Predicate<ActiveOrder> filter) {
+		int ended = 0;
 		for (ActiveOrder order : List.copyOf(orders)) {
-			if (!orders.contains(order) || !filter.test(order)) {
+			if (!orders.contains(order)) {
 				continue;
 			}
-			ActiveOrder under = order.under;
-			if (under != null && filter.test(under)) {
-				order.under = null;
-				dropAside(under, reason);
+			ended += stopMatchingParked(order, reason, filter);
+			if (orders.contains(order) && filter.test(order)) {
+				stop(order, reason);
+				ended++;
 			}
-			stop(order, reason);
 		}
+		return ended;
+	}
+
+	private int stopMatchingParked(ActiveOrder active, OrderEndReason reason, Predicate<ActiveOrder> filter) {
+		List<ActiveOrder> matched = new ArrayList<>();
+		ActiveOrder above = active;
+		while (above.under != null) {
+			ActiveOrder aside = above.under;
+			if (filter.test(aside)) {
+				above.under = aside.under;
+				aside.under = null;
+				matched.add(aside);
+			}
+			else {
+				above = aside;
+			}
+		}
+		for (ActiveOrder aside : matched) {
+			aside.mob = mob;
+			finish(aside, reason);
+		}
+		return matched.size();
 	}
 
 	private void dropAside(ActiveOrder aside, OrderEndReason reason) {
@@ -221,6 +256,9 @@ public final class CreatureOrderState implements INBTSerializable<CompoundTag> {
 	void tick() {
 		if (mob == null || orders.isEmpty()) {
 			return;
+		}
+		if (GECreatedLifeformEffect.isPermanent(mob)) {
+			stopAll(OrderEndReason.UNBONDED, order -> GoldExperienceBirthOrders.isLifeformProfile(order.profile));
 		}
 		for (ActiveOrder order : List.copyOf(orders)) {
 			if (!orders.contains(order)) {

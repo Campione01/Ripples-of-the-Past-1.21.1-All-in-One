@@ -43,6 +43,9 @@ public abstract class StandEffectInstance extends EntityCustomEffect {
 		return removeOnStandChanged;
 	}
 
+	/** Called after a Stand change when this effect is retained. */
+	public void onStandChanged() {}
+
 	/**
 	 * Whether a Stand nullification (rotp.core.api.stand.StandNullificationEvent) ends it: true for what lasts only while
 	 * its Stand keeps it up, false for a finished result that stands on its own (owner decision 2, R773). It then ends as

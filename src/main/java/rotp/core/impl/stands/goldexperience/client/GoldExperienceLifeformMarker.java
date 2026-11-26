@@ -80,7 +80,8 @@ public class GoldExperienceLifeformMarker extends MarkerRenderer {
             UserStandEffects.getEffectsInRange(stand, ModStandAbilities.EFFECT_GE_CREATED_LIFEFORM.get(),
                     LIFEFORM_MARKER_RANGE, mc.player).forEach(effect -> list.add(new MarkerInstance(
                             entityMarkerPos(effect.getTarget(), partialTick),
-                            effect == aimed || ClientCreatureSquad.contains(effect.getTarget()), Optional.of(effect))));
+                            effect == aimed || effect.countsTowardLimit(mc.player.level().getGameTime())
+                                    && ClientCreatureSquad.contains(effect.getTarget()), Optional.of(effect))));
         }
 
         for (MarkerInstance marker : list) {

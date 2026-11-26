@@ -187,6 +187,9 @@ public class UserStandEffects extends EntityCustomEffectsMap<StandEffectInstance
 				onEffectRemoved(effect);
 				it.remove();
 			}
+			else {
+				effect.onStandChanged();
+			}
 		}
 	}
 

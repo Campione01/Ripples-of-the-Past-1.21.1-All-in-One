@@ -8,6 +8,8 @@ import javax.annotation.Nullable;
 
 import org.lwjgl.glfw.GLFW;
 
+import rotp.core.api.creature.CommanderProfile;
+import rotp.core.api.creature.CreatureOrders;
 import rotp.core.api.creature.LifeformCaps;
 import rotp.core.client.ClientProxy;
 import rotp.core.client.input.InputHandler;
@@ -16,7 +18,9 @@ import rotp.core.client.ui.ScreenLetsUseWASD;
 import rotp.core.client.ui.utils.tooltip.TooltipParams;
 import rotp.core.config.client.screen.PaperKit;
 import rotp.core.network.c2s.ClGELifeformUiPacket;
+import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.util.mc.entitysubtype.EntitySubtype;
+import rotp.core.impl.stands.goldexperience.GoldExperienceBirthOrders;
 import rotp.core.impl.stands.goldexperience.GoldExperienceLifeformState;
 import rotp.core.impl.stands.goldexperience.GoldExperienceLifeforms;
 import com.mojang.blaze3d.platform.InputConstants;
@@ -130,14 +134,21 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
     @Override
     protected void init() {
         super.init();
-        layout = GoldExperienceChooseLifeformLayout.forScreen(width, height);
+        StandPower power = minecraft.player != null ? StandPower.get(minecraft.player) : null;
+        CommanderProfile profile = CreatureOrders.profile(GoldExperienceBirthOrders.profileIdOf(power));
+        boolean birthRow = profile != null && profile.birthOrderSlots() > 1;
+        layout = GoldExperienceChooseLifeformLayout.forScreen(width, height, birthRow);
         GoldExperienceLifeformState state = playerState();
         if (!selectionDirty) {
             selectedLifeformId = state != null && Minecraft.getInstance().level != null
                     ? state.selectedOrFirstMetId(Minecraft.getInstance().level) : null;
         }
 
-        addSearchRow();
+        addSearchRow(profile, power);
+        if (birthRow) {
+            int birthY = layout.searchY() + PaperKit.CONTROL_HEIGHT + GoldExperienceChooseLifeformLayout.GAP;
+            addBirthSlots(profile, power, layout.left(), birthY, layout.inner());
+        }
         addFilterRow();
         double scroll = list != null ? list.getScrollAmount() : 0;
         list = addRenderableWidget(new GoldExperienceChooseLifeformList(minecraft, this, layout.x() + 2, layout.listTop(),
@@ -148,7 +159,7 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
         updateChoiceButtons();
     }
 
-    private void addSearchRow() {
+    private void addSearchRow(@Nullable CommanderProfile profile, @Nullable StandPower power) {
         int y = layout.searchY();
         int right = layout.right();
         Component unlockLabel = Component.translatable("jojo.ge_lifeform.unlock_all");
@@ -156,7 +167,7 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
         // only a creative player has it, as before; the search takes its room otherwise
         boolean unlockShown = creative();
         // the birth order its next lifeform is born with (創生後指令), between the search and Unlock all
-        boolean birthShown = BirthOrderSlot.shown();
+        boolean birthShown = profile != null && profile.birthOrderSlots() == 1;
         int birthWidth = birthShown ? Math.min(Math.max(70, font.width(BirthOrderSlot.widest()) + 14), layout.inner() / 3) : 0;
         int clearRight = (unlockShown ? right - unlockWidth - GoldExperienceChooseLifeformLayout.GAP : right)
                 - (birthShown ? birthWidth + GoldExperienceChooseLifeformLayout.GAP : 0);
@@ -182,8 +193,19 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
                 unlockLabel, this::unlockAll));
         unlockAllButton.visible = unlockShown;
         if (birthShown) {
-            addRenderableWidget(new BirthOrderSlot(clearRight + GoldExperienceChooseLifeformLayout.GAP, y, birthWidth,
-                    PaperKit.CONTROL_HEIGHT));
+            addBirthSlots(profile, power, clearRight + GoldExperienceChooseLifeformLayout.GAP, y, birthWidth);
+        }
+    }
+
+    private void addBirthSlots(CommanderProfile profile, @Nullable StandPower power, int x, int y, int width) {
+        List<BirthOrderSlot> slots = new ArrayList<>();
+        int count = profile.birthOrderSlots();
+        int gap = GoldExperienceChooseLifeformLayout.GAP;
+        int each = (width - (count - 1) * gap) / count;
+        for (int i = 0; i < count; i++) {
+            BirthOrderSlot slot = new BirthOrderSlot(x + i * (each + gap), y, each, PaperKit.CONTROL_HEIGHT,
+                    profile, power, slots);
+            slots.add(addRenderableWidget(slot));
         }
     }
 

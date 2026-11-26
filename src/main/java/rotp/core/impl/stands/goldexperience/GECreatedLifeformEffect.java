@@ -175,6 +175,17 @@ public class GECreatedLifeformEffect extends StandEffectInstance {
         return createdGameTime < 0 || gameTime - createdGameTime < COUNTED_TICKS;
     }
 
+    public static boolean hasBirthStamp(Entity creature) {
+        return creature.getPersistentData().contains(BORN_TAG, Tag.TAG_LONG);
+    }
+
+    /** The creature's own birth stamp survives unloading and removal of its roster record. */
+    public static boolean isPermanent(Entity creature) {
+        CompoundTag data = creature.getPersistentData();
+        return data.contains(BORN_TAG, Tag.TAG_LONG)
+                && creature.level().getGameTime() - data.getLong(BORN_TAG) >= COUNTED_TICKS;
+    }
+
     // as in 1.16 a lifeform that still counts turns back when its creator dies, leaves a published server or loses
     // his Stand (a Temp Disc's loan and return included); one past the 7 minutes is free of him and stays
     @Override
@@ -194,11 +205,22 @@ public class GECreatedLifeformEffect extends StandEffectInstance {
                 && GoldExperienceLifeformRoster.revertAbility(getUserPower()) == null;
     }
 
+    @Override
+    public void onStandChanged() {
+        rotp.core.api.creature.CreatureBonds.invalidate(getTarget());
+    }
+
     /**
      * The owner's permanence: a lifeform past its counting time can no longer be turned back, only taken off its
      * creator's panel, which ends the record and leaves the creature as it is.
      */
     public void forget() {
+        if (getTarget() == null && !level.isClientSide()) {
+            relocate();
+        }
+        if (getTarget() instanceof LivingEntity creature) {
+            stampBirth(creature);
+        }
         forgotten = true;
         remove();
     }
@@ -363,6 +385,13 @@ public class GECreatedLifeformEffect extends StandEffectInstance {
         }
     }
 
+    void detachOnLogout() {
+        remember(getTarget());
+        setTargetEntity(null);
+        // The normal login sync runs updateTarget and indexes the record again.
+        unindex();
+    }
+
     /**
      * A creature came into a level of the server, as its chunk loaded or it arrived from another dimension, maybe where
      * nobody has the chunk loaded: if it is a lifeform, its record learns where it is before it can be reached.
@@ -388,24 +417,27 @@ public class GECreatedLifeformEffect extends StandEffectInstance {
     protected void tick() {
         if (!level.isClientSide()) {
             Entity target = getTarget();
-            Entity lifeform = target instanceof GETransformationEntity transformation
-                    && transformation.getTransformationTarget() != null ? transformation.getTransformationTarget() : target;
             // 1.16 ties a lifeform to its creator while it still takes one of the 16 places: it costs him stamina every
             // tick and turns back when he has none, or when he is too far in its own dimension. Past the 7 minutes it is
             // free of him and goes on existing wherever he goes
             boolean tied = countsTowardLimit(level.getGameTime());
-            if (tied && userPower != null
-                    && !userPower.consumeStamina(GoldExperienceCreateLifeformAbility.getStaminaCostTicking(userPower, lifeform), true)) {
-                remove();
-                return;
+            if (tied) {
+                Entity lifeform = target instanceof GETransformationEntity transformation
+                        && transformation.getTransformationTarget() != null ? transformation.getTransformationTarget() : target;
+                LifeformTier tier = LifeformTier.of(userPower);
+                if (userPower != null
+                        && !userPower.consumeStamina(GoldExperienceCreateLifeformAbility.getStaminaCostTicking(lifeform, tier), true)) {
+                    remove();
+                    return;
+                }
+                double leash = tier.leash();
+                if (target != null && target.level() == getStandUser().level()
+                        && target.distanceToSqr(getStandUser()) > leash * leash) {
+                    remove();
+                    return;
+                }
             }
-            double leash = LifeformTier.of(userPower).leash();
-            if (target != null && tied && target.level() == getStandUser().level()
-                    && target.distanceToSqr(getStandUser()) > leash * leash) {
-                remove();
-                return;
-            }
-            if (target != null && followTarget != null && followTargetMode != null && target.level() instanceof ServerLevel serverLevel) {
+            if (tied && target != null && followTarget != null && followTargetMode != null && target.level() instanceof ServerLevel serverLevel) {
                 Entity followTargetEntity = serverLevel.getEntity(followTarget);
                 // the pigeon's letter has arrived: its way there is its automatic Follow of the addressee
                 if (followTargetMode == GETransformationEntity.FollowTargetMode.DELIVERY
@@ -468,7 +500,7 @@ public class GECreatedLifeformEffect extends StandEffectInstance {
         if (!level.isClientSide()) {
             unindex();
             Entity target = getTarget();
-            if (target != null && !forgotten) {
+            if (target != null && !forgotten && countsTowardLimit(level.getGameTime())) {
                 GETransformationEntity.restoreEntitySource(target, getStandUser(), sourceItem, sourceBlock,
                         sourceBlockEntityNbt, sourceEntityNbt, sourceEntityItemView);
             }

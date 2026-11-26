@@ -2,6 +2,7 @@ package rotp.core.impl.stands.goldexperience;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -9,6 +10,7 @@ import javax.annotation.Nullable;
 
 import rotp.core.api.creature.BirthOrder;
 import rotp.core.api.creature.LifeformCaps;
+import rotp.core.api.creature.LifeformSourceConversions;
 import rotp.core.api.creature.LifeformTier;
 import rotp.core.client.ClientProxy;
 import rotp.core.impl.stands._entitybase.StandEntityPunchAbility;
@@ -59,7 +61,9 @@ import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.Container;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.boss.enderdragon.EndCrystal;
 import net.minecraft.world.entity.item.PrimedTnt;
 import net.minecraft.world.entity.item.ItemEntity;
@@ -111,26 +115,43 @@ public class GoldExperienceCreateLifeformAbility extends GoldExperienceChosenLif
         if (user == null || standPower == null) {
             return ConditionCheck.NEGATIVE;
         }
-        if (user.level().isClientSide() && GoldExperienceLifeformState.get(user).selectedLifeformSubtype(user.level()).isEmpty()) {
+        Level level = user.level();
+        Map<Item, EntityType<?>> conversions = LifeformSourceConversions.forStand(standPower);
+        boolean needsChoice = level.isClientSide()
+                && GoldExperienceLifeformState.get(user).selectedLifeformSubtype(level).isEmpty();
+        if (needsChoice && conversions.isEmpty()) {
             return ConditionCheck.createNegative("choose_lifeform");
         }
 
         if (!canCreateMoreLifeforms(standPower)) {
             return ConditionCheck.createNegative("ge_too_many_mobs");
         }
-        ConditionCheck caps = capsCondition(user, null);
-        if (!caps.isPositive()) {
-            return caps;
+        ConditionCheck choice = needsChoice ? ConditionCheck.createNegative("choose_lifeform") : capsCondition(user, null);
+        if (!choice.isPositive() && conversions.isEmpty()) {
+            return choice;
         }
 
         ItemTracker markedItem = GoldExperienceMarkItemAbility.getTargetedMarkedItem(standPower, user);
-        if (isValidMarkedItem(markedItem)) {
-            return sourceConditions(context);
+        boolean marked = isValidMarkedItem(markedItem);
+        ActionTarget aimTarget = marked ? ActionTarget.EMPTY : findLifeformTarget(level, user, standPower);
+        boolean aimedEntity = aimTarget.getType() == ActionTarget.TargetType.ENTITY;
+        if (!choice.isPositive()) {
+            ItemStack material;
+            if (marked) {
+                material = markedItem.getItem();
+            }
+            else if (aimedEntity) {
+                material = aimTarget.getMainEntity() instanceof ItemEntity item ? item.getItem() : ItemStack.EMPTY;
+            }
+            else {
+                material = user.getOffhandItem();
+            }
+            if (!canGiveLifeTo(material) || !conversions.containsKey(material.getItem())) {
+                return choice;
+            }
         }
 
-        Level level = user.level();
-        ActionTarget aimTarget = findLifeformTarget(level, user, standPower);
-        if (aimTarget.getType() == ActionTarget.TargetType.ENTITY) {
+        if (marked || aimedEntity) {
             return sourceConditions(context);
         }
 
@@ -205,18 +226,25 @@ public class GoldExperienceCreateLifeformAbility extends GoldExperienceChosenLif
             return;
         }
 
-        Optional<EntitySubtype<?>> selectedLifeform = selectedLifeformSubtype(level, user, selectedLifeformInput);
-        if (selectedLifeform.isEmpty()) {
-            ConditionCheck.sendActionFailedMessage(this, ConditionCheck.createNegative("choose_lifeform"), user);
-            return;
+        EntityType<?> sourceResult = LifeformSourceConversions.forStand(standPower).get(source.conversionItem().getItem());
+        Entity createdEntity;
+        if (sourceResult != null) {
+            Entity converted = sourceResult.create(level);
+            createdEntity = converted instanceof Mob ? converted : null;
         }
-        ConditionCheck caps = capsCondition(user, selectedLifeformInput);
-        if (!caps.isPositive()) {
-            ConditionCheck.sendActionFailedMessage(this, caps, user);
-            return;
+        else {
+            Optional<EntitySubtype<?>> selectedLifeform = selectedLifeformSubtype(level, user, selectedLifeformInput);
+            if (selectedLifeform.isEmpty()) {
+                ConditionCheck.sendActionFailedMessage(this, ConditionCheck.createNegative("choose_lifeform"), user);
+                return;
+            }
+            ConditionCheck caps = capsCondition(user, selectedLifeformInput);
+            if (!caps.isPositive()) {
+                ConditionCheck.sendActionFailedMessage(this, caps, user);
+                return;
+            }
+            createdEntity = createLifeformEntity(level, user, selectedLifeform.get());
         }
-
-        Entity createdEntity = createLifeformEntity(level, user, selectedLifeform.get());
         if (createdEntity == null) {
             ConditionCheck.sendActionFailedMessage(this, ConditionCheck.createNegative("ge_lifeform_spawn"), user);
             return;
@@ -231,6 +259,9 @@ public class GoldExperienceCreateLifeformAbility extends GoldExperienceChosenLif
         }
 
         int ticks = getTicksToCreate(user, standPower, createdEntity);
+        if (sourceResult != null) {
+            ticks = LifeformSourceConversions.capFormationTicks(standPower, ticks);
+        }
         source.applyCustomName(createdEntity);
         LifeformFollowTarget followTarget = chooseFollowTarget(source, level, createdEntity, user, standPower);
 
@@ -898,6 +929,10 @@ public class GoldExperienceCreateLifeformAbility extends GoldExperienceChosenLif
     }
 
     public static float getStaminaCostTicking(StandPower standPower, @Nullable Entity lifeform) {
+        return getStaminaCostTicking(lifeform, LifeformTier.of(standPower));
+    }
+
+    static float getStaminaCostTicking(@Nullable Entity lifeform, LifeformTier tier) {
         if (lifeform != null) {
             double entityStrength = getAttackStrength(lifeform);
             float volume = getVolume(lifeform);
@@ -906,9 +941,9 @@ public class GoldExperienceCreateLifeformAbility extends GoldExperienceChosenLif
             if (entityStrength > 0.0) {
                 entityMultiplier *= Mth.clamp((float) entityStrength, 2.0F, 6.0F) * 0.45F + 0.3F;
             }
-            return STAMINA_COST_TICK * entityMultiplier * LifeformTier.of(standPower).tieStaminaFactor();
+            return STAMINA_COST_TICK * entityMultiplier * tier.tieStaminaFactor();
         }
-        return STAMINA_COST_TICK * LifeformTier.of(standPower).tieStaminaFactor();
+        return STAMINA_COST_TICK * tier.tieStaminaFactor();
     }
 
     public static float getVolume(Entity entity) {
@@ -937,6 +972,14 @@ public class GoldExperienceCreateLifeformAbility extends GoldExperienceChosenLif
             ItemStack sourceEntityItemView, @Nullable BlockPos sourceBlockPos, @Nullable ItemEntity sourceItemEntity,
             @Nullable Entity sourceEntity, @Nullable ItemTracker markedItemTracker,
             @Nullable LifeformFollowTarget followTarget, @Nullable LivingEntity stuckProjectileHolder) {
+        ItemStack conversionItem() {
+            return switch (type) {
+                case OFFHAND_ITEM, MARKED_ITEM -> sourceItem;
+                case ITEM_ENTITY, MARKED_ENTITY -> sourceEntityItemView;
+                default -> ItemStack.EMPTY;
+            };
+        }
+
         boolean canStillConsume(Level level, LivingEntity user) {
             return switch (type) {
                 case OFFHAND_ITEM -> {

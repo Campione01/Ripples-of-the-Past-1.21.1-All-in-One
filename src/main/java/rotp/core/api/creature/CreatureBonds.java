@@ -15,6 +15,7 @@ import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.creature.CoreBondProviders;
 import rotp.core.subsystems.creature.CreatureMarks;
 import rotp.core.subsystems.creature.CreatureOrderState;
+import rotp.core.subsystems.creature.CreatureOwnerNames;
 import rotp.core.subsystems.mobcontrol.MobControlState;
 
 import net.minecraft.resources.ResourceLocation;
@@ -26,6 +27,7 @@ import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.Projectile;
+import net.minecraft.world.scores.PlayerTeam;
 
 /**
  * Friend and foe of creatures that belong to someone: a Gold Experience lifeform, a tamed animal, a Hungry Zombie, an
@@ -153,8 +155,9 @@ public final class CreatureBonds {
 			return Relation.FRIEND;
 		}
 		LivingEntity ownerEntity = ownerEntity(level, owner);
-		if (ownerEntity instanceof Player ownerPlayer && otherUser instanceof Player otherPlayer
-				&& !ownerPlayer.canHarmPlayer(otherPlayer)) {
+		if (otherUser instanceof Player otherPlayer && (ownerEntity instanceof Player ownerPlayer
+				? !ownerPlayer.canHarmPlayer(otherPlayer)
+				: ownerEntity == null && offlineOwnerCannotHarm(level, owner, otherPlayer))) {
 			return Relation.FRIEND;
 		}
 		if (ownerEntity != null) {
@@ -292,6 +295,16 @@ public final class CreatureBonds {
 		}
 		Player player = level.getServer().getPlayerList().getPlayer(owner);
 		return player != null && player.isAlive() ? player : null;
+	}
+
+	private static boolean offlineOwnerCannotHarm(ServerLevel level, UUID owner, Player other) {
+		var server = level.getServer();
+		if (!server.isPvpAllowed()) {
+			return true;
+		}
+		String name = CreatureOwnerNames.nameOf(server, owner);
+		PlayerTeam team = name != null ? level.getScoreboard().getPlayersTeam(name) : null;
+		return team != null && !team.isAllowFriendlyFire() && team.isAlliedTo(other.getTeam());
 	}
 
 	private static boolean isOwnAttacker(Mob creature, LivingEntity target) {

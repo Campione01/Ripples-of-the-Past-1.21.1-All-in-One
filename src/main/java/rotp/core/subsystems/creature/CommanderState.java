@@ -8,6 +8,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
+import javax.annotation.Nullable;
+
 import org.jetbrains.annotations.ApiStatus;
 
 import rotp.core.api.creature.BirthOrder;
@@ -37,6 +39,8 @@ public final class CommanderState implements INBTSerializable<CompoundTag> {
 	private final Set<UUID> squad = new LinkedHashSet<>();
 	// not saved: when his follower panel last had its rows built
 	private long lastPanelAsk = NEVER;
+	@Nullable private UUID panelAim;
+	private long panelAimAt = NEVER;
 
 	public static CommanderState get(Player player) {
 		return player.getData(ModDataAttachmentTypes.CREATURE_COMMANDER);
@@ -54,6 +58,16 @@ public final class CommanderState implements INBTSerializable<CompoundTag> {
 		}
 		lastPanelAsk = now;
 		return true;
+	}
+
+	public void setPanelAim(@Nullable UUID entity, long now) {
+		panelAim = entity;
+		panelAimAt = now;
+	}
+
+	@Nullable
+	public UUID panelAim(long now) {
+		return now >= panelAimAt ? panelAim : null;
 	}
 
 	public long cooldownLeft(ResourceLocation orderId, long now) {

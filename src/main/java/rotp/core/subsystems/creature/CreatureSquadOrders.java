@@ -6,6 +6,8 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
+import javax.annotation.Nullable;
+
 import org.jetbrains.annotations.ApiStatus;
 
 import rotp.core.api.creature.CommanderProfile;
@@ -18,9 +20,11 @@ import rotp.core.api.creature.CreatureSquads;
 import rotp.core.api.creature.OrderParam;
 import rotp.core.api.creature.OrderResult;
 import rotp.core.network.s2c.TrCreatureSquadPacket;
+import rotp.core.subsystems.mobcontrol.MobControlState;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
@@ -36,22 +40,38 @@ public final class CreatureSquadOrders {
 	private CreatureSquadOrders() {}
 
 	public static List<Mob> members(ServerPlayer player) {
+		return members(player, false);
+	}
+
+	private static List<Mob> members(ServerPlayer player, boolean dropped) {
 		List<Mob> live = new ArrayList<>();
-		boolean dropped = false;
+		int limit = CreatureOrders.MAX_CREATURES_PER_ORDER;
 		for (Iterator<UUID> ids = CommanderState.get(player).squad().iterator(); ids.hasNext(); ) {
-			if (player.serverLevel().getEntity(ids.next()) instanceof Mob mob && mob.isAlive()
-					&& CreaturePanels.profileFor(player, mob) != null) {
-				live.add(mob);
+			Entity entity = player.serverLevel().getEntity(ids.next());
+			if (entity instanceof Mob mob && mob.isAlive()) {
+				CommanderProfile profile = CreaturePanels.profileFor(player, mob);
+				if (profile != null) {
+					if (live.isEmpty()) {
+						limit = capacity(player, profile);
+					}
+					if (live.size() < limit) {
+						live.add(mob);
+						continue;
+					}
+				}
 			}
-			else {
-				ids.remove();
-				dropped = true;
-			}
+			unlink(entity, player.getUUID());
+			ids.remove();
+			dropped = true;
 		}
 		if (dropped) {
 			sync(player, live);
 		}
 		return live;
+	}
+
+	private static int capacity(ServerPlayer player, CommanderProfile profile) {
+		return Math.min(CreatureOrders.MAX_CREATURES_PER_ORDER, profile.maxCreaturesPerOrder(player));
 	}
 
 	public static boolean toggle(ServerPlayer player, Mob creature) {
@@ -62,16 +82,18 @@ public final class CreatureSquadOrders {
 		List<Mob> live = members(player);
 		Set<UUID> squad = CommanderState.get(player).squad();
 		if (squad.remove(creature.getUUID())) {
+			unlink(creature, player.getUUID());
 			live.remove(creature);
 			tell(player, Component.translatable(CreatureSquads.REMOVED, creature.getDisplayName(), live.size()));
 		}
 		else {
-			int max = Math.min(CreatureOrders.MAX_CREATURES_PER_ORDER, profile.maxCreaturesPerOrder(player));
+			int max = capacity(player, live.isEmpty() ? profile : CreaturePanels.profileFor(player, live.getFirst()));
 			if (live.size() >= max) {
 				tell(player, OrderResult.refused(CreatureOrders.REFUSED_TOO_MANY).message());
 				return false;
 			}
 			squad.add(creature.getUUID());
+			MobControlState.get(creature).squadOwner = player.getUUID();
 			live.add(creature);
 			tell(player, Component.translatable(CreatureSquads.ADDED, creature.getDisplayName(), live.size(), max));
 		}
@@ -110,8 +132,42 @@ public final class CreatureSquadOrders {
 	}
 
 	public static void clear(ServerPlayer player) {
-		CommanderState.get(player).squad().clear();
-		sync(player, List.of());
+		clear(player, player.serverLevel(), true);
+	}
+
+	static void clear(ServerPlayer player, @Nullable ServerLevel previousLevel, boolean notify) {
+		Set<UUID> squad = CommanderState.get(player).squad();
+		if (previousLevel != null) {
+			for (UUID id : squad) {
+				unlink(previousLevel.getEntity(id), player.getUUID());
+			}
+		}
+		squad.clear();
+		if (notify) {
+			sync(player, List.of());
+		}
+	}
+
+	static void removeUnavailable(Mob mob, ServerLevel level) {
+		MobControlState state = MobControlState.existing(mob);
+		if (state == null || state.squadOwner == null) {
+			return;
+		}
+		UUID owner = state.squadOwner;
+		state.squadOwner = null;
+		if (CreatureBonds.ownerEntity(level, owner) instanceof ServerPlayer player
+				&& CommanderState.get(player).squad().remove(mob.getUUID())) {
+			members(player, true);
+		}
+	}
+
+	private static void unlink(@Nullable Entity member, UUID owner) {
+		if (member instanceof Mob mob) {
+			MobControlState state = MobControlState.existing(mob);
+			if (state != null && owner.equals(state.squadOwner)) {
+				state.squadOwner = null;
+			}
+		}
 	}
 
 	private static boolean order(ServerPlayer player, List<Mob> squad, CreatureOrderType type, OrderParam param) {

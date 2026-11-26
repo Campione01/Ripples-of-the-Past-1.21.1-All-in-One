@@ -2,6 +2,7 @@ package rotp.core.network.s2c;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 import javax.annotation.Nullable;
 
@@ -32,7 +33,8 @@ import net.neoforged.neoforge.network.handling.IPayloadContext;
  * first; else only those of the followers asked about or changed), and what became of what he asked, if he asked
  * something.
  */
-public record TrFollowerRosterPacket(boolean full, List<FollowerRow> rows, @Nullable Component notice, boolean refused)
+public record TrFollowerRosterPacket(boolean full, List<FollowerRow> rows, @Nullable Component notice, boolean refused,
+        @Nullable Aimed aimed)
         implements CustomPacketPayload {
     private static CustomPacketPayload.Type<TrFollowerRosterPacket> type;
 
@@ -40,6 +42,12 @@ public record TrFollowerRosterPacket(boolean full, List<FollowerRow> rows, @Null
         rows = List.copyOf(rows);
         NetworkPayloadValidation.requireOutboundCollectionSize(rows.size(), FollowerRosters.MAX_ROWS, "follower rows");
     }
+
+    public TrFollowerRosterPacket(boolean full, List<FollowerRow> rows, @Nullable Component notice, boolean refused) {
+        this(full, rows, notice, refused, null);
+    }
+
+    public record Aimed(UUID id, int entityId, ResourceLocation type, Component name) {}
 
     public static class Handler implements PacketsRegister.PacketCodecHandler<TrFollowerRosterPacket> {
         public Handler(ResourceLocation packetId) {
@@ -61,13 +69,14 @@ public record TrFollowerRosterPacket(boolean full, List<FollowerRow> rows, @Null
 
         @Override
         public void handle(TrFollowerRosterPacket payload, IPayloadContext context) {
-            ClientFollowerRoster.receive(payload.full, payload.rows, payload.notice, payload.refused);
+            ClientFollowerRoster.receive(payload.full, payload.rows, payload.notice, payload.refused, payload.aimed);
         }
     }
 
     public TrFollowerRosterPacket(RegistryFriendlyByteBuf buf) {
         this(buf.readBoolean(), NetworkUtil.readCollection(buf, TrFollowerRosterPacket::readRow, FollowerRosters.MAX_ROWS),
-                ComponentSerialization.TRUSTED_OPTIONAL_STREAM_CODEC.decode(buf).orElse(null), buf.readBoolean());
+                ComponentSerialization.TRUSTED_OPTIONAL_STREAM_CODEC.decode(buf).orElse(null), buf.readBoolean(),
+                NetworkUtil.readOptional(buf, TrFollowerRosterPacket::readAim).orElse(null));
     }
 
     public void write(RegistryFriendlyByteBuf buf) {
@@ -75,6 +84,19 @@ public record TrFollowerRosterPacket(boolean full, List<FollowerRow> rows, @Null
         NetworkUtil.writeCollection(buf, rows, TrFollowerRosterPacket::writeRow, FollowerRosters.MAX_ROWS);
         ComponentSerialization.TRUSTED_OPTIONAL_STREAM_CODEC.encode(buf, Optional.ofNullable(notice));
         buf.writeBoolean(refused);
+        NetworkUtil.writeOptionally(aimed, buf, TrFollowerRosterPacket::writeAim);
+    }
+
+    private static Aimed readAim(RegistryFriendlyByteBuf buf) {
+        return new Aimed(buf.readUUID(), buf.readVarInt(), buf.readResourceLocation(),
+                ComponentSerialization.TRUSTED_STREAM_CODEC.decode(buf));
+    }
+
+    private static void writeAim(RegistryFriendlyByteBuf buf, Aimed aimed) {
+        buf.writeUUID(aimed.id());
+        buf.writeVarInt(aimed.entityId());
+        buf.writeResourceLocation(aimed.type());
+        ComponentSerialization.TRUSTED_STREAM_CODEC.encode(buf, aimed.name());
     }
 
     private static void writeRow(RegistryFriendlyByteBuf buf, FollowerRow row) {

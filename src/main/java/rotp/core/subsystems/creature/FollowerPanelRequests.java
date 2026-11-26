@@ -9,6 +9,7 @@ import javax.annotation.Nullable;
 
 import org.jetbrains.annotations.ApiStatus;
 
+import rotp.core.api.creature.CreatureAim;
 import rotp.core.api.creature.CreatureBonds;
 import rotp.core.api.creature.CreatureOrderType;
 import rotp.core.api.creature.CreatureOrders;
@@ -17,12 +18,16 @@ import rotp.core.api.creature.FollowerMode;
 import rotp.core.api.creature.FollowerRow;
 import rotp.core.api.creature.OrderParam;
 import rotp.core.api.creature.OrderResult;
+import rotp.core.network.c2s.ClFollowerPanelPacket;
 import rotp.core.network.s2c.TrFollowerRosterPacket;
 
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.player.Player;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 /**
@@ -41,8 +46,19 @@ public final class FollowerPanelRequests {
 
 	/** His overall panel's rows, nearest first. */
 	public static void list(ServerPlayer player) {
-		if (CommanderState.get(player).askPanel(player.level().getGameTime(), ASK_INTERVAL)) {
-			answer(player, true, CreaturePanels.rowsOf(player), null, false);
+		list(player, ClFollowerPanelPacket.NO_AIM);
+	}
+
+	public static void list(ServerPlayer player, int aimedEntityId) {
+		long now = player.level().getGameTime();
+		CommanderState state = CommanderState.get(player);
+		Entity aimed = aimedEntityId != ClFollowerPanelPacket.NO_AIM ? player.serverLevel().getEntity(aimedEntityId) : null;
+		if (!CreatureAim.isPanelTarget(player, aimed)) {
+			aimed = null;
+		}
+		state.setPanelAim(aimed != null ? aimed.getUUID() : null, now);
+		if (state.askPanel(now, ASK_INTERVAL)) {
+			answer(player, true, CreaturePanels.rowsOf(player), null, false, aimed);
 		}
 	}
 
@@ -73,6 +89,14 @@ public final class FollowerPanelRequests {
 	}
 
 	public static void order(ServerPlayer player, Collection<UUID> creatures, CreatureOrderType type, OrderParam param) {
+		if (param.entityId() != null) {
+			Entity target = param.resolveEntity(player.serverLevel());
+			UUID aimed = CommanderState.get(player).panelAim(player.level().getGameTime());
+			if (!(target instanceof Player) && (!param.entityId().equals(aimed) || !CreatureAim.isPanelTarget(player, target))) {
+				refuse(player, CreatureOrders.REFUSED_NO_TARGET);
+				return;
+			}
+		}
 		List<Mob> found = loaded(player, creatures);
 		OrderResult result = CreatureOrders.issue(player, found, type, param);
 		answer(player, false, rowsOf(player, found), result.message(), !result.isOrdered());
@@ -125,6 +149,15 @@ public final class FollowerPanelRequests {
 
 	private static void answer(ServerPlayer player, boolean full, List<FollowerRow> rows, @Nullable Component notice,
 			boolean refused) {
-		PacketDistributor.sendToPlayer(player, new TrFollowerRosterPacket(full, rows, notice, refused));
+		UUID id = CommanderState.get(player).panelAim(player.level().getGameTime());
+		Entity aimed = id == null ? null : player.serverLevel().getEntity(id);
+		answer(player, full, rows, notice, refused, CreatureAim.isPanelTarget(player, aimed) ? aimed : null);
+	}
+
+	private static void answer(ServerPlayer player, boolean full, List<FollowerRow> rows, @Nullable Component notice,
+			boolean refused, @Nullable Entity aimed) {
+		TrFollowerRosterPacket.Aimed target = aimed == null ? null : new TrFollowerRosterPacket.Aimed(aimed.getUUID(),
+				aimed.getId(), BuiltInRegistries.ENTITY_TYPE.getKey(aimed.getType()), aimed.getName());
+		PacketDistributor.sendToPlayer(player, new TrFollowerRosterPacket(full, rows, notice, refused, target));
 	}
 }

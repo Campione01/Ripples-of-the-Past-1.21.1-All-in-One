@@ -5,16 +5,25 @@ import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
+import rotp.core.api.creature.BirthOrder;
 import rotp.core.api.creature.CoreOrders;
+import rotp.core.api.creature.CreatureAim;
+import rotp.core.api.creature.CreatureOrderType;
 import rotp.core.api.creature.CreatureOrders;
 import rotp.core.api.creature.CreatureOutlines;
 import rotp.core.api.creature.CreaturePanels;
 import rotp.core.api.creature.FollowerMode;
 import rotp.core.api.creature.FollowerRow;
 import rotp.core.api.creature.FollowerSettings;
+import rotp.core.api.creature.OrderGroup;
 import rotp.core.api.creature.OrderParam;
+import rotp.core.api.creature.OrderParamKind;
+import rotp.core.api.creature.OrderResult;
+import rotp.core.api.creature.OrderTiming;
 import rotp.core.api.creature.OrderView;
+import rotp.core.api.creature.Stance;
 import rotp.core.core.JojoMod;
+import rotp.core.core.JojoRegistries;
 import rotp.core.impl.stands.goldexperience.GECreatedLifeformEffect;
 import rotp.core.impl.stands.goldexperience.GoldExperienceLifeformRoster;
 import rotp.core.network.c2s.ClFollowerPanelPacket;
@@ -27,18 +36,30 @@ import rotp.core.subsystems.creature.FollowerPanelRequests;
 import io.netty.buffer.Unpooled;
 import io.netty.handler.codec.DecoderException;
 
+import net.minecraft.commands.arguments.EntityAnchorArgument;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.contents.TranslatableContents;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.entity.animal.Pig;
 import net.minecraft.world.entity.animal.Wolf;
+import net.minecraft.world.entity.monster.Zombie;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.EntityHitResult;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import net.neoforged.neoforge.registries.RegisterEvent;
 
 /**
  * The follower panels as the owner rules them (只有恐龍化有單獨可打開的揹包，創造生物只需要總面板): a lifeform has no page,
@@ -48,12 +69,190 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
  */
 @GameTestHolder(JojoMod.MOD_ID)
 @PrefixGameTestTemplate(false)
+@EventBusSubscriber(modid = JojoMod.MOD_ID)
 public final class CreatureFollowerPanelGameTests {
+	static final ResourceLocation NAMED_MODE_ORDER = JojoMod.resLoc("creature_test_named_mode");
+	static final ResourceLocation OPEN_MODE_ORDER = JojoMod.resLoc("creature_test_open_mode");
+	private static final List<String> MODES = List.of("on_use", "on_approach", "on_order");
 	private static final String BATCH = "jojo_ripples_creature_follower";
 	private static final String PERMANENCE_BATCH = "jojo_ripples_ge_permanence";
 	private static final int OLD_WORLD = GECreatedLifeformEffect.COUNTED_TICKS + 20;
 
 	private CreatureFollowerPanelGameTests() {}
+
+	@SubscribeEvent
+	public static void registerOrders(RegisterEvent event) {
+		if (Boolean.getBoolean("neoforge.gameTestServer")
+				&& JojoMod.MOD_ID.equals(System.getProperty("neoforge.enabledGameTestNamespaces"))) {
+			event.register(JojoRegistries.CREATURE_ORDERS_REG_KEY, orders -> {
+				orders.register(NAMED_MODE_ORDER, modeOrder().modes(MODES.toArray(String[]::new)).build());
+				orders.register(OPEN_MODE_ORDER, modeOrder().param(OrderParamKind.MODE).build());
+			});
+		}
+	}
+
+	private static CreatureOrderType.Builder modeOrder() {
+		return CreatureOrderType.builder(OrderGroup.MODIFIER,
+				(order, resumed) -> order.creature().addTag("creature_test_mode_" + order.param().mode()))
+				.timing(OrderTiming.BOTH);
+	}
+
+	@GameTest(template = "empty", batch = BATCH)
+	public static void anOrderTypesModesAreOfferedAndTheChosenModeTravelsWithTheOrder(GameTestHelper helper) {
+		CreatureScene scene = CreatureScene.open(helper, 192);
+		CreatureScene.TestPlayer owner = scene.player("NamedModeOwner", scene.at(0, 0));
+		Wolf wolf = scene.tamed(EntityType.WOLF, owner, scene.at(2, 0), false);
+		owner.recordPackets();
+
+		ClFollowerPanelPacket.list().handle(owner);
+		FollowerRow offered = find(last(owner).rows(), wolf.getUUID());
+		helper.assertTrue(offered != null && offered.offered().contains(NAMED_MODE_ORDER), "The named-mode order was not offered");
+		ClFollowerPanelPacket packet = ClFollowerPanelPacket.order(List.of(wolf.getUUID()), NAMED_MODE_ORDER,
+				OrderParam.mode("on_approach"));
+		roundTrip(scene, buf -> ClFollowerPanelPacket.Handler.STREAM_CODEC.encode(buf, packet),
+				ClFollowerPanelPacket.Handler.STREAM_CODEC::decode).handle(owner);
+		helper.assertTrue(wolf.getTags().contains("creature_test_mode_on_approach"), "The decoded mode did not reach the order");
+		assertMode(helper, CreatureOrders.active(wolf), NAMED_MODE_ORDER, "on_approach");
+		TrFollowerRosterPacket reply = last(owner);
+		TrFollowerRosterPacket decoded = roundTrip(scene, reply::write, TrFollowerRosterPacket::new);
+		FollowerRow changed = find(decoded.rows(), wolf.getUUID());
+		helper.assertTrue(changed != null && !decoded.refused(), "The panel did not receive the changed follower");
+		assertMode(helper, changed.orders(), NAMED_MODE_ORDER, "on_approach");
+
+		ClFollowerPanelPacket.order(List.of(wolf.getUUID()), NAMED_MODE_ORDER, OrderParam.mode("on_order")).handle(owner);
+		assertMode(helper, CreatureOrders.active(wolf), NAMED_MODE_ORDER, "on_order");
+		ClFollowerPanelPacket.order(List.of(wolf.getUUID()), NAMED_MODE_ORDER, OrderParam.mode("on_sneeze")).handle(owner);
+		assertRefused(helper, last(owner), CreatureOrders.REFUSED_BAD_PARAM);
+		assertMode(helper, CreatureOrders.active(wolf), NAMED_MODE_ORDER, "on_order");
+
+		BirthOrder valid = new BirthOrder(NAMED_MODE_ORDER, OrderParam.mode("on_use"));
+		BirthOrder invalid = new BirthOrder(NAMED_MODE_ORDER, OrderParam.mode("on_sneeze"));
+		helper.assertTrue(CreatureOrders.setBirthPreset(owner, CreatureScene.TEST_PROFILE, List.of(valid)) == null,
+				"A declared mode was refused at birth");
+		helper.assertTrue(CreatureOrders.REFUSED_BAD_PARAM.equals(
+				CreatureOrders.setBirthPreset(owner, CreatureScene.TEST_PROFILE, List.of(invalid))),
+				"An undeclared birth mode was accepted");
+		helper.assertTrue(CreatureOrders.birthPreset(owner, CreatureScene.TEST_PROFILE).equals(List.of(valid)),
+				"The invalid birth mode replaced the preset");
+		helper.assertTrue(MODES.equals(CreatureOrders.type(NAMED_MODE_ORDER).modes()),
+				"The declared modes are missing or out of order");
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", batch = BATCH)
+	public static void anOrderTypeWithoutModesTakesAModeAsBefore(GameTestHelper helper) {
+		CreatureScene scene = CreatureScene.open(helper, 193);
+		CreatureScene.TestPlayer owner = scene.player("OpenModeOwner", scene.at(0, 0));
+		Wolf wolf = scene.tamed(EntityType.WOLF, owner, scene.at(2, 0), false);
+		ClFollowerPanelPacket.order(List.of(wolf.getUUID()), OPEN_MODE_ORDER, OrderParam.mode("Custom Mode")).handle(owner);
+		assertMode(helper, CreatureOrders.active(wolf), OPEN_MODE_ORDER, "Custom Mode");
+		ClFollowerPanelPacket.order(List.of(wolf.getUUID()), CoreOrders.STANCE.getId(), OrderParam.mode(Stance.PASSIVE.id()))
+				.handle(owner);
+		assertMode(helper, CreatureOrders.active(wolf), CoreOrders.STANCE.getId(), Stance.PASSIVE.id());
+		helper.assertTrue(List.of().equals(CreatureOrders.type(OPEN_MODE_ORDER).modes()),
+				"A type without named modes did not publish an empty list");
+		helper.succeed();
+	}
+
+	private static void assertMode(GameTestHelper helper, List<OrderView> orders, ResourceLocation type, String mode) {
+		List<OrderView> matching = orders.stream().filter(order -> order.id().equals(type)).toList();
+		helper.assertTrue(matching.size() == 1 && mode.equals(matching.getFirst().param().mode()),
+				"Expected " + type + " with mode " + mode + ", got " + matching);
+	}
+
+	@GameTest(template = "empty", batch = BATCH)
+	public static void theEntityAimedAtWhenThePanelOpensIsOfferedAndTakesTheOrder(GameTestHelper helper) {
+		CreatureScene scene = CreatureScene.open(helper, 194);
+		CreatureScene.TestPlayer owner = scene.player("PanelAimOwner", scene.at(0, 0));
+		Wolf wolf = scene.tamed(EntityType.WOLF, owner, scene.at(0, 2), false);
+		Zombie target = scene.mob(EntityType.ZOMBIE, scene.at(6, 0), false);
+		Zombie next = scene.mob(EntityType.ZOMBIE, scene.at(0, -6), false);
+		target.setCustomName(Component.literal("First panel target"));
+		owner.recordPackets();
+
+		owner.lookAt(EntityAnchorArgument.Anchor.EYES, target.getEyePosition());
+		HitResult hit = CreatureAim.aim(owner);
+		helper.assertTrue(hit instanceof EntityHitResult entity && entity.getEntity() == target,
+				"The owner's look did not hit the panel target");
+		ClFollowerPanelPacket ask = ClFollowerPanelPacket.list(target.getId());
+		ClFollowerPanelPacket received = roundTrip(scene, buf -> ClFollowerPanelPacket.Handler.STREAM_CODEC.encode(buf, ask),
+				ClFollowerPanelPacket.Handler.STREAM_CODEC::decode);
+		received.handle(owner);
+		TrFollowerRosterPacket sent = last(owner);
+		TrFollowerRosterPacket read = roundTrip(scene, buf -> TrFollowerRosterPacket.Handler.STREAM_CODEC.encode(buf, sent),
+				TrFollowerRosterPacket.Handler.STREAM_CODEC::decode);
+		TrFollowerRosterPacket.Aimed expected = new TrFollowerRosterPacket.Aimed(target.getUUID(), target.getId(),
+				BuiltInRegistries.ENTITY_TYPE.getKey(EntityType.ZOMBIE), target.getName());
+		helper.assertTrue(received.aimedEntityId() == target.getId(), "The LIST codec lost the aimed entity ID");
+		helper.assertTrue(read.full() && expected.equals(read.aimed()), "The roster did not offer the entity under the crosshair");
+		assertPanelAttack(scene, owner, wolf, target);
+
+		int answers = owner.sent(TrFollowerRosterPacket.class).size();
+		ClFollowerPanelPacket.list(next.getId()).handle(owner);
+		helper.assertTrue(owner.sent(TrFollowerRosterPacket.class).size() == answers, "The second LIST was not rate limited");
+		ClFollowerPanelPacket.order(List.of(wolf.getUUID()), CoreOrders.ATTACK.getId(), OrderParam.entity(target)).handle(owner);
+		assertRefused(helper, last(owner), CreatureOrders.REFUSED_NO_TARGET);
+		assertPanelAttack(scene, owner, wolf, next);
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", batch = BATCH, timeoutTicks = 100)
+	public static void anAimedEntityOutOfReachOrSightIsNotOfferedNorOrdered(GameTestHelper helper) {
+		CreatureScene scene = CreatureScene.open(helper, 195);
+		CreatureScene.TestPlayer owner = scene.player("PanelAimLimits", scene.at(0, 0));
+		Wolf wolf = scene.tamed(EntityType.WOLF, owner, scene.at(0, -2), false);
+		Zombie blocked = scene.mob(EntityType.ZOMBIE, scene.at(6, 0), false);
+		Zombie visible = scene.mob(EntityType.ZOMBIE, scene.at(0, 6), false);
+		new GameTestChunkTickets(helper).holdChunk(new ChunkPos(scene.blockAt(-80, 0)));
+		Zombie far = scene.mob(EntityType.ZOMBIE, scene.at(-80, 0), false);
+		scene.block(scene.blockAt(3, 0), Blocks.STONE.defaultBlockState());
+		scene.block(scene.blockAt(3, 0).above(), Blocks.STONE.defaultBlockState());
+		helper.assertTrue(scene.level.getEntity(far.getId()) == far && owner.hasLineOfSight(far),
+				"The distant target must be loaded and visible");
+		helper.assertTrue(!owner.hasLineOfSight(blocked) && owner.hasLineOfSight(visible),
+				"The wall must block only the intended target");
+		owner.recordPackets();
+
+		ClFollowerPanelPacket.list(far.getId()).handle(owner);
+		helper.assertTrue(last(owner).full() && last(owner).aimed() == null, "The roster offered an out-of-reach target");
+		int interval = FollowerPanelRequests.ASK_INTERVAL + 1;
+		helper.runAfterDelay(interval, () -> {
+			ClFollowerPanelPacket.list(blocked.getId()).handle(owner);
+			helper.assertTrue(last(owner).full() && last(owner).aimed() == null, "The roster offered a target through the wall");
+			for (Zombie refused : List.of(blocked, visible)) {
+				ClFollowerPanelPacket.order(List.of(wolf.getUUID()), CoreOrders.ATTACK.getId(), OrderParam.entity(refused))
+						.handle(owner);
+				assertRefused(helper, last(owner), CreatureOrders.REFUSED_NO_TARGET);
+			}
+			helper.assertTrue(CreatureOrders.active(wolf).isEmpty(), "An unauthorized entity order reached the follower");
+		});
+		helper.runAfterDelay(2 * interval, () -> {
+			ClFollowerPanelPacket.list(visible.getId()).handle(owner);
+			helper.assertTrue(last(owner).aimed() != null, "A clear nearby aim was not offered");
+		});
+		helper.runAfterDelay(3 * interval, () -> {
+			ClFollowerPanelPacket.list().handle(owner);
+			helper.assertTrue(last(owner).full() && last(owner).aimed() == null, "A plain LIST retained the previous aim");
+			ClFollowerPanelPacket.order(List.of(wolf.getUUID()), CoreOrders.ATTACK.getId(), OrderParam.entity(visible))
+					.handle(owner);
+			assertRefused(helper, last(owner), CreatureOrders.REFUSED_NO_TARGET);
+			helper.succeed();
+		});
+	}
+
+	private static void assertPanelAttack(CreatureScene scene, CreatureScene.TestPlayer owner, Wolf wolf, Zombie target) {
+		ClFollowerPanelPacket.order(List.of(wolf.getUUID()), CoreOrders.ATTACK.getId(), OrderParam.entity(target)).handle(owner);
+		scene.helper.assertTrue(!last(owner).refused() && CreatureOrders.active(wolf).stream().anyMatch(
+				order -> order.id().equals(CoreOrders.ATTACK.getId()) && target.getUUID().equals(order.param().entityId())),
+				"The follower did not take the order with the aimed entity");
+	}
+
+	private static void assertRefused(GameTestHelper helper, TrFollowerRosterPacket answer, String reason) {
+		helper.assertTrue(answer.refused() && answer.notice() != null
+				&& answer.notice().getContents() instanceof TranslatableContents text
+				&& (OrderResult.REFUSAL_PREFIX + reason).equals(text.getKey()),
+				"Expected " + reason + ", got " + answer.notice());
+	}
 
 	@GameTest(template = "empty", batch = BATCH)
 	public static void aLifeformHasNoPageNorBackpackAndIsOrderedFromTheOverallPanel(GameTestHelper helper) {

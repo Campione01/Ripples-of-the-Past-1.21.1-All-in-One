@@ -93,6 +93,17 @@ public final class StandCombatEngine {
 		return state != null && state.standCombat.engaged;
 	}
 
+	public static void resetForModeChange(Mob mob) {
+		MobControlState state = MobControlState.existing(mob);
+		if (state != null) {
+			StandCombatState combat = state.standCombat;
+			combat.releaseAll();
+			combat.engaged = false;
+			combat.lastSwitch = Integer.MIN_VALUE;
+			combat.lastCall = Integer.MIN_VALUE;
+		}
+	}
+
 	/** A Stand AI that stopped asking lets go of the mob. */
 	static void afterTick(Mob mob, MobControlState state) {
 		StandCombatState combat = state.standCombat;

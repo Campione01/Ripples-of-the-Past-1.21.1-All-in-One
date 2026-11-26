@@ -17,10 +17,13 @@ import rotp.core.api.creature.FollowerMode;
 import rotp.core.api.creature.FollowerRow;
 import rotp.core.api.creature.FollowerRules;
 import rotp.core.api.creature.OrderParam;
+import rotp.core.api.creature.OrderParamKind;
 import rotp.core.api.creature.OrderView;
 import rotp.core.api.creature.Stance;
+import rotp.core.client.creature.ClientFollowerRoster;
 import rotp.core.config.client.screen.PaperKit;
 import rotp.core.network.c2s.ClFollowerPanelPacket;
+import rotp.core.network.s2c.TrFollowerRosterPacket.Aimed;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
@@ -35,7 +38,7 @@ import net.neoforged.neoforge.network.PacketDistributor;
 /**
  * The buttons both follower panels share, for the followers picked: their settings (as their profiles allow), the
  * orders all of them may take now and the cancel of his orders. An order that needs something first asks for it here: a
- * player by name (Attack, Hunt), a stance; an order to a place takes where its owner stands. The server checks all of it.
+ * target, a stance or a named mode. An order to a place takes where its owner stands.
  */
 final class FollowerControls {
 	static final String TEXT = "jojo_ripples.followers.";
@@ -51,10 +54,17 @@ final class FollowerControls {
 
 	/** What the buttons depend on, to build them again only when it changes. */
 	String key(List<FollowerRow> picked) {
-		StringBuilder key = new StringBuilder(choosing != null ? choosing.id().toString() : "-");
+		ResourceLocation chosenId = choosing == null ? null : choosing.id();
+		StringBuilder key = new StringBuilder(chosenId != null ? chosenId.toString() : "-");
+		if (choosing != null && (choosing.param() == OrderParamKind.ENTITY || choosing.param() == OrderParamKind.OPTIONAL_ENTITY)) {
+			key.append('|').append(ClientFollowerRoster.aimed());
+		}
 		for (FollowerRow row : picked) {
 			key.append('|').append(row.id()).append(row.rules()).append(row.offered()).append(row.orders().isEmpty())
 					.append(row.follow()).append(row.mode());
+			if (choosing != null && !choosing.modes().isEmpty()) {
+				key.append('|').append(modeOf(row, chosenId));
+			}
 		}
 		return key.toString();
 	}
@@ -121,12 +131,35 @@ final class FollowerControls {
 					}
 				}
 			}
-			else {
-				for (PlayerInfo info : players(minecraft)) {
-					widgets.add(button(font, Component.literal(info.getProfile().getName()),
-							() -> give(ids, type, OrderParam.entity(info.getProfile().getId()))));
+			else if (!type.modes().isEmpty()) {
+				ResourceLocation typeId = type.id();
+				for (String mode : type.modes()) {
+					String key = type.translationKey() + ".mode." + mode;
+					AbstractWidget choice = button(font, Component.translatable(key),
+							() -> give(ids, type, OrderParam.mode(mode)));
+					choice.setTooltip(Tooltip.create(Component.translatable(key + ".desc")));
+					choice.active = picked.stream().anyMatch(row -> !mode.equals(modeOf(row, typeId)));
+					widgets.add(choice);
 				}
-				if (widgets.isEmpty()) {
+			}
+			else {
+				Aimed aimed = ClientFollowerRoster.aimed();
+				if (aimed != null) {
+					widgets.add(button(font, Component.translatable(TEXT + "aimed", aimed.name()),
+							() -> give(ids, type, OrderParam.entity(aimed.id()))));
+				}
+				for (PlayerInfo info : players(minecraft)) {
+					UUID playerId = info.getProfile().getId();
+					if (aimed == null || !aimed.id().equals(playerId)) {
+						widgets.add(button(font, Component.literal(info.getProfile().getName()),
+								() -> give(ids, type, OrderParam.entity(playerId))));
+					}
+				}
+				if (type.param() == OrderParamKind.OPTIONAL_ENTITY) {
+					widgets.add(button(font, Component.translatable(TEXT + "without_target"),
+							() -> give(ids, type, OrderParam.NONE)));
+				}
+				else if (widgets.isEmpty()) {
 					AbstractWidget none = button(font, Component.translatable(TEXT + "no_players"), () -> {});
 					none.active = false;
 					widgets.add(none);
@@ -150,6 +183,16 @@ final class FollowerControls {
 		return widgets;
 	}
 
+	@Nullable
+	private static String modeOf(FollowerRow row, ResourceLocation type) {
+		for (OrderView order : row.orders()) {
+			if (order.id().equals(type)) {
+				return order.param().mode();
+			}
+		}
+		return null;
+	}
+
 	// the orders every one of the picked is offered, in the first one's order
 	private static List<ResourceLocation> common(List<FollowerRow> picked) {
 		List<ResourceLocation> common = new ArrayList<>(picked.get(0).offered());
@@ -159,18 +202,18 @@ final class FollowerControls {
 		return common;
 	}
 
-	/** Whether the panel can give the order: its parameter is none, a player, a stance or where its owner stands. */
+	/** Whether the panel can supply the order's parameter. */
 	static boolean fillable(CreatureOrderType type) {
 		return switch (type.param()) {
 			case NONE, OPTIONAL_ENTITY, OPTIONAL_POSITION, ENTITY, POSITION -> true;
-			case MODE -> type.id().equals(CoreOrders.STANCE.getId());
+			case MODE -> type.id().equals(CoreOrders.STANCE.getId()) || !type.modes().isEmpty();
 			case TICKS, HIDING_PLACE -> false;
 		};
 	}
 
 	private void pick(List<UUID> ids, CreatureOrderType type, Minecraft minecraft) {
 		switch (type.param()) {
-			case ENTITY, MODE -> {
+			case ENTITY, OPTIONAL_ENTITY, MODE -> {
 				choosing = type;
 				changed.run();
 			}

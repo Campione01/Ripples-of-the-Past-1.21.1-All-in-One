@@ -8,6 +8,7 @@ import java.util.UUID;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.creature.CreatureAim;
 import rotp.core.api.creature.CreatureOrders;
 import rotp.core.api.creature.CreaturePanels;
 import rotp.core.api.creature.FollowerRow;
@@ -31,6 +32,7 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.network.PacketDistributor;
 
@@ -67,6 +69,7 @@ public class FollowerRosterScreen extends Screen implements IJojoMenuScreen {
 	private int seenNotice;
 	private long noticeUntil;
 	private int ticks;
+	private int aimedEntityId = ClFollowerPanelPacket.NO_AIM;
 	private boolean answered;
 	private long forgetAskedAt;
 
@@ -168,12 +171,15 @@ public class FollowerRosterScreen extends Screen implements IJojoMenuScreen {
 			ClientFollowerRoster.clear();
 			seenVersion = ClientFollowerRoster.version();
 			seenNotice = ClientFollowerRoster.noticeVersion();
+			if (minecraft.player != null && CreatureAim.aim(minecraft.player) instanceof EntityHitResult hit) {
+				aimedEntityId = hit.getEntity().getId();
+			}
 			ask();
 		}
 	}
 
 	private void ask() {
-		PacketDistributor.sendToServer(ClFollowerPanelPacket.list());
+		PacketDistributor.sendToServer(ClFollowerPanelPacket.list(aimedEntityId));
 	}
 
 	/** The picked rows, as the server last told them, that still take orders (loaded). */

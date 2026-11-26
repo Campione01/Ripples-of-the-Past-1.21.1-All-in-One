@@ -22,6 +22,10 @@ public record GoldExperienceChooseLifeformLayout(int x, int y, int width, int he
     public static final int TILE_HEIGHT = 50;
 
     public static GoldExperienceChooseLifeformLayout forScreen(int screenWidth, int screenHeight) {
+        return forScreen(screenWidth, screenHeight, false);
+    }
+
+    public static GoldExperienceChooseLifeformLayout forScreen(int screenWidth, int screenHeight, boolean birthRow) {
         int width = Math.max(Math.min(MIN_WIDTH, screenWidth - 8), Math.min(MAX_WIDTH, screenWidth - 16));
         int height = Math.min(MAX_HEIGHT, screenHeight - 8);
         int x = (screenWidth - width) / 2;
@@ -29,7 +33,7 @@ public record GoldExperienceChooseLifeformLayout(int x, int y, int width, int he
         boolean summaryLine = height >= SUMMARY_LINE_FROM;
         int titleY = y + 7;
         int searchY = y + (summaryLine ? 32 : 20);
-        int filterY = searchY + CONTROL + GAP;
+        int filterY = searchY + (birthRow ? 2 : 1) * (CONTROL + GAP);
         int listTop = filterY + CONTROL + 6;
         boolean twoFooterRows = width < ONE_FOOTER_ROW_FROM;
         int footer = twoFooterRows ? 2 * CONTROL + GAP + 10 : CONTROL + 10;

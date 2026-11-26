@@ -1,6 +1,10 @@
 package rotp.core.api.creature;
 
+import java.util.HashSet;
+import java.util.List;
 import java.util.Objects;
+import java.util.Set;
+import java.util.regex.Pattern;
 
 import javax.annotation.Nullable;
 
@@ -15,11 +19,15 @@ import net.minecraft.resources.ResourceLocation;
  * {@code <namespace>.order.<path>} and {@code <namespace>.order.<path>.desc}.
  */
 public final class CreatureOrderType {
+	public static final int MAX_MODES = 8;
+	private static final Pattern MODE_NAME = Pattern.compile("[a-z0-9_]+");
+
 	private final OrderGroup group;
 	private final OrderTiming timing;
 	private final long requiredTraits;
 	private final long anyTraits;
 	private final OrderParamKind param;
+	private final List<String> modes;
 	private final OrderBehaviour behaviour;
 	private final boolean pushesMovement;
 	private final boolean anyDistance;
@@ -30,7 +38,8 @@ public final class CreatureOrderType {
 		this.timing = builder.timing;
 		this.requiredTraits = builder.requiredTraits;
 		this.anyTraits = builder.anyTraits;
-		this.param = builder.param;
+		this.modes = builder.modes;
+		this.param = modes.isEmpty() ? builder.param : OrderParamKind.MODE;
 		this.behaviour = builder.behaviour;
 		this.pushesMovement = builder.pushesMovement;
 		this.anyDistance = builder.anyDistance;
@@ -74,6 +83,11 @@ public final class CreatureOrderType {
 
 	public OrderParamKind param() {
 		return param;
+	}
+
+	/** Named modes in declaration order, with the default first. Empty for orders without named modes. */
+	public List<String> modes() {
+		return modes;
 	}
 
 	public OrderBehaviour behaviour() {
@@ -121,6 +135,7 @@ public final class CreatureOrderType {
 		private long requiredTraits;
 		private long anyTraits;
 		private OrderParamKind param = OrderParamKind.NONE;
+		private List<String> modes = List.of();
 		private boolean pushesMovement;
 		private boolean anyDistance;
 		@Nullable private ResourceLocation icon;
@@ -147,6 +162,22 @@ public final class CreatureOrderType {
 
 		public Builder param(OrderParamKind param) {
 			this.param = Objects.requireNonNull(param, "param");
+			return this;
+		}
+
+		/** Declares a MODE parameter with the default first. Use the order's translation key plus .mode.<name>. */
+		public Builder modes(String... modes) {
+			if (modes.length == 0 || modes.length > MAX_MODES) {
+				throw new IllegalArgumentException("Expected 1 to " + MAX_MODES + " creature order modes");
+			}
+			Set<String> seen = new HashSet<>();
+			for (String mode : modes) {
+				if (mode == null || mode.length() > OrderParam.MAX_MODE_LENGTH
+						|| !MODE_NAME.matcher(mode).matches() || !seen.add(mode)) {
+					throw new IllegalArgumentException("Invalid or duplicate creature order mode: " + mode);
+				}
+			}
+			this.modes = List.of(modes);
 			return this;
 		}
 
