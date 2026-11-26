@@ -28,6 +28,7 @@ import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.util.Mth;
 import net.minecraft.world.effect.MobEffectInstance;
@@ -49,6 +50,7 @@ import net.minecraft.world.level.block.BaseFireBlock;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.DirectionProperty;
 import net.minecraft.world.level.block.state.properties.Property;
 import net.minecraft.world.phys.Vec3;
@@ -81,6 +83,7 @@ public class GETransformationEntity extends Entity implements IEntityWithComplex
     @Nullable private UUID restoreOwnerId;
     @Nullable private Vec3 hostFollowOffset;
     private boolean sourceRestored;
+    private boolean keepReturnDropOutOfFire;
     private boolean turningBack;
     private boolean startSoundPlayed;
     private boolean revertSoundPlayed;
@@ -483,6 +486,13 @@ public class GETransformationEntity extends Entity implements IEntityWithComplex
     public static void restoreEntitySource(Entity entity, @Nullable LivingEntity owner, ItemStack sourceItem,
             @Nullable BlockState sourceBlock, @Nullable CompoundTag sourceBlockEntityNbt,
             @Nullable CompoundTag sourceEntityNbt, ItemStack sourceEntityItemView) {
+        restoreEntitySource(entity, owner, sourceItem, sourceBlock, sourceBlockEntityNbt, sourceEntityNbt,
+                sourceEntityItemView, false);
+    }
+
+    static void restoreEntitySource(Entity entity, @Nullable LivingEntity owner, ItemStack sourceItem,
+            @Nullable BlockState sourceBlock, @Nullable CompoundTag sourceBlockEntityNbt,
+            @Nullable CompoundTag sourceEntityNbt, ItemStack sourceEntityItemView, boolean keepDropOutOfFire) {
         if (GECreatedLifeformEffect.isPermanent(entity)) {
             return;
         }
@@ -494,6 +504,7 @@ public class GETransformationEntity extends Entity implements IEntityWithComplex
             GETransformationEntity reverse = ModEntityTypes.GE_LIFEFORM_TRANSFORMATION.get().create(entity.level());
             if (reverse != null) {
                 reverse.withTransformationTarget(entity).withDuration(TURN_BACK_TICKS);
+                reverse.keepReturnDropOutOfFire = keepDropOutOfFire;
                 if (!sourceItem.isEmpty()) {
                     reverse.withSourceItem(sourceItem);
                 }
@@ -512,7 +523,8 @@ public class GETransformationEntity extends Entity implements IEntityWithComplex
                     return;
                 }
             }
-            restoreSourceImmediately(entity, owner, sourceItem, sourceBlock, sourceBlockEntityNbt, sourceEntityNbt);
+            restoreSourceImmediately(entity, owner, sourceItem, sourceBlock, sourceBlockEntityNbt, sourceEntityNbt,
+                    keepDropOutOfFire);
         }
         dropRevertedEntityContents(entity);
         entity.discard();
@@ -581,7 +593,7 @@ public class GETransformationEntity extends Entity implements IEntityWithComplex
             sourceRestored = true;
         }
         else if (!sourceItem.isEmpty()) {
-            dropSourceItem(level(), getX(), getY(), getZ(), sourceItem);
+            dropSourceItem(level(), position(), sourceItem, keepReturnDropOutOfFire);
             sourceRestored = true;
         }
         else if (sourceBlock != null) {
@@ -602,20 +614,45 @@ public class GETransformationEntity extends Entity implements IEntityWithComplex
 
     private static void restoreSourceImmediately(Entity entity, @Nullable LivingEntity owner, ItemStack sourceItem,
             @Nullable BlockState sourceBlock, @Nullable CompoundTag sourceBlockEntityNbt,
-            @Nullable CompoundTag sourceEntityNbt) {
+            @Nullable CompoundTag sourceEntityNbt, boolean keepDropOutOfFire) {
         if (sourceEntityNbt != null) {
             restoreSourceEntity(entity, sourceEntityNbt);
         }
         else if (!sourceItem.isEmpty()) {
-            dropSourceItem(entity.level(), entity.getX(), entity.getY(), entity.getZ(), sourceItem);
+            dropSourceItem(entity.level(), entity.position(), sourceItem, keepDropOutOfFire);
         }
         else if (sourceBlock != null) {
             restoreSourceBlock(owner != null ? owner : entity, entity.level(), entity.blockPosition(), sourceBlock, sourceBlockEntityNbt);
         }
     }
 
-    private static void dropSourceItem(Level level, double x, double y, double z, ItemStack sourceItem) {
-        ItemEntity itemEntity = new ItemEntity(level, x, y, z, sourceItem.copy());
+    private static Vec3 safeReturnDrop(Level level, Vec3 origin) {
+        BlockPos center = BlockPos.containing(origin);
+        if (!isBurningDropPosition(level, center)) {
+            return origin;
+        }
+        for (Direction direction : Direction.Plane.HORIZONTAL) {
+            BlockPos side = center.relative(direction);
+            if (level.hasChunkAt(side) && level.isEmptyBlock(side) && !isBurningDropPosition(level, side)) {
+                return Vec3.atBottomCenterOf(side);
+            }
+        }
+        BlockPos above = center.above();
+        return level.isEmptyBlock(above) ? Vec3.atBottomCenterOf(above) : origin;
+    }
+
+    private static boolean isBurningDropPosition(Level level, BlockPos pos) {
+        BlockState state = level.getBlockState(pos);
+        return state.is(BlockTags.FIRE) || state.getFluidState().is(FluidTags.LAVA)
+                || state.is(BlockTags.CAMPFIRES) && state.getOptionalValue(BlockStateProperties.LIT).orElse(false);
+    }
+
+    private static void dropSourceItem(Level level, Vec3 origin, ItemStack sourceItem, boolean keepDropOutOfFire) {
+        Vec3 drop = keepDropOutOfFire ? safeReturnDrop(level, origin) : origin;
+        ItemEntity itemEntity = new ItemEntity(level, drop.x, drop.y, drop.z, sourceItem.copy());
+        if (drop != origin) {
+            itemEntity.setDeltaMovement(Vec3.ZERO);
+        }
         itemEntity.setNoPickUpDelay();
         level.addFreshEntity(itemEntity);
     }
@@ -906,6 +943,9 @@ public class GETransformationEntity extends Entity implements IEntityWithComplex
             nbt.put("GESourceBlockEntity", sourceBlockEntityNbt.copy());
         }
         nbt.putBoolean("GESourceRestored", sourceRestored);
+        if (keepReturnDropOutOfFire) {
+            nbt.putBoolean("GEReturnDropOutOfFire", true);
+        }
         nbt.putInt("GEActionCooldown", actionCooldown);
         if (followTarget != null && followTargetMode != null) {
             nbt.putUUID("GEFollowTarget", followTarget);
@@ -950,6 +990,7 @@ public class GETransformationEntity extends Entity implements IEntityWithComplex
         sourceBlockEntityNbt = nbt.contains("GESourceBlockEntity", Tag.TAG_COMPOUND)
                 ? nbt.getCompound("GESourceBlockEntity").copy() : null;
         sourceRestored = nbt.getBoolean("GESourceRestored");
+        keepReturnDropOutOfFire = nbt.getBoolean("GEReturnDropOutOfFire");
         actionCooldown = nbt.getInt("GEActionCooldown");
         followTarget = nbt.hasUUID("GEFollowTarget") ? nbt.getUUID("GEFollowTarget") : null;
         followTargetMode = null;

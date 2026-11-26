@@ -52,6 +52,7 @@ public final class ActiveOrder implements OrderContext {
 	@Nullable ActiveOrder under;
 	@Nullable Mob mob;
 	boolean running;
+	private long savedAt = Long.MIN_VALUE;
 	private final Map<ControlSlot, ControlHandle> handles = new EnumMap<>(ControlSlot.class);
 
 	ActiveOrder(CreatureOrderType type, UUID issuer, ResourceLocation profile, int ticks, OrderParam param,
@@ -201,6 +202,14 @@ public final class ActiveOrder implements OrderContext {
 		return new OrderView(type.id(), type.group(), issuer, profile, left, total, param, birth, implicit, sequence);
 	}
 
+	void resumeClock() {
+		if (savedAt != Long.MIN_VALUE && !isUnlimited()) {
+			long elapsed = Math.max(0, mob.level().getGameTime() - savedAt);
+			left = (int) Math.max(0, left - elapsed);
+			savedAt = Long.MIN_VALUE;
+		}
+	}
+
 	CompoundTag save() {
 		CompoundTag tag = new CompoundTag();
 		tag.putString("Id", type.id().toString());
@@ -209,6 +218,9 @@ public final class ActiveOrder implements OrderContext {
 		tag.putString("Profile", profile.toString());
 		tag.putInt("Left", left);
 		tag.putInt("Total", total);
+		if (!isUnlimited() && type.behaviour().ticksWhileUnloaded() && mob != null) {
+			tag.putLong("SavedAt", savedAt != Long.MIN_VALUE ? savedAt : mob.level().getGameTime());
+		}
 		tag.putBoolean("Birth", birth);
 		tag.putBoolean("Implicit", implicit);
 		tag.putLong("Seq", sequence);
@@ -235,6 +247,9 @@ public final class ActiveOrder implements OrderContext {
 		ActiveOrder order = new ActiveOrder(type, tag.getUUID("Issuer"), profile, tag.getInt("Left"), tag.getInt("Total"),
 				OrderParam.load(tag.getCompound("Param")), tag.getBoolean("Birth"), tag.getBoolean("Implicit"),
 				tag.getLong("Seq"), tag.contains("Data", Tag.TAG_COMPOUND) ? tag.getCompound("Data").copy() : new CompoundTag());
+		if (type.behaviour().ticksWhileUnloaded() && tag.contains("SavedAt", Tag.TAG_LONG)) {
+			order.savedAt = tag.getLong("SavedAt");
+		}
 		if (tag.contains("Under", Tag.TAG_COMPOUND)) {
 			order.under = load(tag.getCompound("Under"));
 		}

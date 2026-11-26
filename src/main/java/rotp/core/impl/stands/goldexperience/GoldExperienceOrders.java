@@ -19,6 +19,7 @@ import rotp.core.core.JojoRegistries;
 import rotp.core.impl.stands.goldexperience.orders.HomingOrder;
 import rotp.core.impl.stands.goldexperience.orders.LifeformModifiers;
 import rotp.core.impl.stands.goldexperience.orders.RideOrder;
+import rotp.core.impl.stands.goldexperience.orders.ReturnOrder;
 import rotp.core.impl.stands.goldexperience.orders.ScoutOrder;
 import rotp.core.impl.stands.goldexperience.orders.StandAssaultOrder;
 import rotp.core.init.power.ModStandAbilities;
@@ -85,7 +86,20 @@ public final class GoldExperienceOrders {
             () -> CreatureOrderType.builder(OrderGroup.TARGET, new StandAssaultOrder()).param(OrderParamKind.ENTITY)
                     .requires(CreatureTraits.HAS_STAND).build());
 
+    public static final DeferredHolder<CreatureOrderType, CreatureOrderType> TOUCH_RETURN_TARGET = touchReturn(
+            "touch_return_target", ReturnOrder.Trigger.ATTACK_TARGET, OrderParamKind.TICKS, OrderTiming.BOTH);
+    public static final DeferredHolder<CreatureOrderType, CreatureOrderType> TOUCH_RETURN_ENTITY = touchReturn(
+            "touch_return_entity", ReturnOrder.Trigger.CHOSEN_ENTITY, OrderParamKind.ENTITY, OrderTiming.ANY_TIME);
+    public static final DeferredHolder<CreatureOrderType, CreatureOrderType> TOUCH_RETURN_TRAP = touchReturn(
+            "touch_return_trap", ReturnOrder.Trigger.TRAP, OrderParamKind.TICKS, OrderTiming.BOTH);
+
     private GoldExperienceOrders() {}
+
+    private static DeferredHolder<CreatureOrderType, CreatureOrderType> touchReturn(String id, ReturnOrder.Trigger trigger,
+            OrderParamKind param, OrderTiming timing) {
+        return ORDERS.register(id, () -> CreatureOrderType.builder(OrderGroup.MODIFIER, new ReturnOrder(trigger))
+                .param(param).timing(timing).variantOf(TIMED_RETURN.getId()).build());
+    }
 
     public static CommanderProfile profile() {
         CommanderProfile.Builder builder = CommanderProfile.builder(PROFILE)
@@ -111,6 +125,10 @@ public final class GoldExperienceOrders {
         builder.order(HOMING.getId(), limits(StandSpecials.GE_ORDER_HOMING_SECONDS, 0, 0));
         builder.order(DELAYED_BIRTH.getId(), limits(StandSpecials.GE_ORDER_DELAYED_BIRTH_MAX_SECONDS, 0, 0));
         builder.order(TIMED_RETURN.getId(), limits(StandSpecials.GE_ORDER_TIMED_RETURN_MAX_SECONDS, 0, 0));
+        builder.order(TOUCH_RETURN_TARGET.getId(), limits(StandSpecials.GE_ORDER_TIMED_RETURN_MAX_SECONDS, 0, 0));
+        builder.order(TOUCH_RETURN_ENTITY.getId(), player ->
+                OrderLimits.of(maxTicks(TOUCH_RETURN_ENTITY.getId(), StandPower.get(player)), 0, 0));
+        builder.order(TOUCH_RETURN_TRAP.getId(), limits(StandSpecials.GE_ORDER_TIMED_RETURN_MAX_SECONDS, 0, 0));
         builder.order(VENOM.getId(), limits(StandSpecials.GE_ORDER_VENOM_SECONDS, 0, 0));
         builder.order(SCOUT.getId(), limits(StandSpecials.GE_ORDER_SCOUT_SECONDS, 20, 5));
         builder.order(RIDE.getId(), limits(StandSpecials.GE_ORDER_RIDE_SECONDS, 10, 5));
@@ -160,7 +178,8 @@ public final class GoldExperienceOrders {
         if (orderId.equals(DELAYED_BIRTH.getId())) {
             return StandSpecials.GE_ORDER_DELAYED_BIRTH_MAX_SECONDS;
         }
-        if (orderId.equals(TIMED_RETURN.getId())) {
+        if (orderId.equals(TIMED_RETURN.getId()) || orderId.equals(TOUCH_RETURN_TARGET.getId())
+                || orderId.equals(TOUCH_RETURN_ENTITY.getId()) || orderId.equals(TOUCH_RETURN_TRAP.getId())) {
             return StandSpecials.GE_ORDER_TIMED_RETURN_MAX_SECONDS;
         }
         if (orderId.equals(VENOM.getId())) {

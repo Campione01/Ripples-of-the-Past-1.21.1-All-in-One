@@ -13,6 +13,7 @@ import rotp.core.api.creature.BirthOrder;
 import rotp.core.api.creature.LifeformTier;
 import rotp.core.api.simulation.EntitySimulations;
 import rotp.core.core.JojoMod;
+import rotp.core.impl.stands.goldexperience.returneffect.LifeformReturnEffect;
 import rotp.core.customobjects.ObjectEntity;
 import rotp.core.entityattachment.custom_effect.EntityCustomEffectType;
 import rotp.core.powersystem.standpower.effect.StandEffectInstance;
@@ -77,6 +78,11 @@ public class GECreatedLifeformEffect extends StandEffectInstance {
     @Nullable private Component lifeformName;
     // taken off its creator's panel: the record ends and the creature stays as it is
     private boolean forgotten;
+    private boolean usingReturnSource;
+    private boolean returnedByOrder;
+    @Nullable private PendingReturnCast pendingReturnCast;
+
+    private record PendingReturnCast(Mob caster, LifeformReturnEffect.Cast cast) {}
     // the orders it is born with (GoldExperienceBirthOrders): given once, when the creature first stands there
     private final List<BirthOrder> birthOrders = new ArrayList<>();
     private boolean bornOrdersGiven;
@@ -495,12 +501,99 @@ public class GECreatedLifeformEffect extends StandEffectInstance {
         productEffectsApplied = true;
     }
 
+    @Nullable
+    public static GECreatedLifeformEffect returnRecord(Mob creature, UUID issuer) {
+        GECreatedLifeformEffect record = BY_CREATURE.get(creature.getUUID());
+        if (record == null || record.isStopped() || record.getStandUser() == null
+                || !record.getStandUser().getUUID().equals(issuer)
+                || record.level.getServer() != creature.level().getServer()
+                || !record.countsTowardLimit(creature.level().getGameTime()) || isPermanent(creature)) {
+            return null;
+        }
+        return record;
+    }
+
+    /** Returns true while a scroll is being cast and the creature must stay. */
+    public boolean useSourceAndReturn(Mob creature, @Nullable Entity returnTarget, boolean touched) {
+        if (usingReturnSource || returnedByOrder || isStopped()) {
+            return false;
+        }
+        if (pendingReturnCast != null) {
+            return true;
+        }
+        ItemStack item = sourceItem.isEmpty() ? sourceEntityItemView : sourceItem;
+        usingReturnSource = true;
+        try {
+            var result = LifeformReturnEffect.use(creature, getStandUser().getUUID(), returnTarget, touched, item);
+            if (result.cast() != null) {
+                pendingReturnCast = new PendingReturnCast(creature, result.cast());
+                if (result.cast().consumed()) {
+                    setReturnLeftover(ItemStack.EMPTY);
+                }
+                return true;
+            }
+            if (!item.isEmpty()) {
+                setReturnLeftover(result.leftover());
+            }
+            finishOrderReturn(creature);
+            return false;
+        } finally {
+            usingReturnSource = false;
+        }
+    }
+
+    public boolean tickReturnCast(Mob creature) {
+        PendingReturnCast pending = pendingReturnCast;
+        if (pending != null && pending.caster() == creature) {
+            LifeformReturnEffect.CastProgress progress = pending.cast().tick();
+            if (progress == LifeformReturnEffect.CastProgress.USED || pending.cast().consumed()) {
+                setReturnLeftover(ItemStack.EMPTY);
+            }
+            if (progress == LifeformReturnEffect.CastProgress.RUNNING) {
+                return false;
+            }
+            pendingReturnCast = null;
+        } else {
+            cancelReturnCast();
+        }
+        finishOrderReturn(creature);
+        return true;
+    }
+
+    public void cancelReturnCast() {
+        PendingReturnCast pending = pendingReturnCast;
+        pendingReturnCast = null;
+        if (pending != null) {
+            if (pending.cast().consumed()) {
+                setReturnLeftover(ItemStack.EMPTY);
+            }
+            pending.cast().cancel();
+        }
+    }
+
+    private void setReturnLeftover(ItemStack leftover) {
+        sourceItem = leftover;
+        sourceEntityNbt = null;
+        sourceEntityItemView = ItemStack.EMPTY;
+    }
+
+    private void finishOrderReturn(Mob creature) {
+        if (!returnedByOrder) {
+            returnedByOrder = true;
+            remove();
+            GETransformationEntity.restoreEntitySource(creature, getStandUser(), sourceItem, sourceBlock,
+                    sourceBlockEntityNbt, sourceEntityNbt, sourceEntityItemView, true);
+        }
+    }
+
     @Override
     protected void stop() {
         if (!level.isClientSide()) {
             unindex();
+            cancelReturnCast();
             Entity target = getTarget();
-            if (target != null && !forgotten && countsTowardLimit(level.getGameTime())) {
+            if (target != null && !forgotten && !usingReturnSource && !returnedByOrder
+                    && countsTowardLimit(level.getGameTime())) {
                 GETransformationEntity.restoreEntitySource(target, getStandUser(), sourceItem, sourceBlock,
                         sourceBlockEntityNbt, sourceEntityNbt, sourceEntityItemView);
             }

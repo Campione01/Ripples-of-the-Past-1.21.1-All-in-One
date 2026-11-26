@@ -206,6 +206,8 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
             BirthOrderSlot slot = new BirthOrderSlot(x + i * (each + gap), y, each, PaperKit.CONTROL_HEIGHT,
                     profile, power, slots);
             slots.add(addRenderableWidget(slot));
+            // its variant chevron, shown at its right end while the order picked has variants
+            addRenderableWidget(slot.variantButton());
         }
     }
 

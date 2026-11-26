@@ -18,27 +18,34 @@ import rotp.core.api.creature.FollowerRow;
 import rotp.core.api.creature.FollowerRules;
 import rotp.core.api.creature.OrderParam;
 import rotp.core.api.creature.OrderParamKind;
+import rotp.core.api.creature.OrderVariants;
 import rotp.core.api.creature.OrderView;
 import rotp.core.api.creature.Stance;
 import rotp.core.client.creature.ClientFollowerRoster;
 import rotp.core.config.client.screen.PaperKit;
+import rotp.core.impl.stands.goldexperience.GoldExperienceOrders;
 import rotp.core.network.c2s.ClFollowerPanelPacket;
 import rotp.core.network.s2c.TrFollowerRosterPacket.Aimed;
+import rotp.core.powersystem.standpower.StandPower;
 
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.player.Player;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 /**
  * The buttons both follower panels share, for the followers picked: their settings (as their profiles allow), the
  * orders all of them may take now and the cancel of his orders. An order that needs something first asks for it here: a
- * target, a stance or a named mode. An order to a place takes where its owner stands.
+ * target, a stance, a named mode or a time. An order to a place takes where its owner stands. An order and its variants
+ * (OrderVariants: Timed return and its touch returns) are one entry under the parent's name with a variant selector.
  */
 final class FollowerControls {
 	static final String TEXT = "jojo_ripples.followers.";
@@ -47,6 +54,10 @@ final class FollowerControls {
 	private final Runnable changed;
 	// an order that waits for its parameter
 	@Nullable private CreatureOrderType choosing;
+	// the entry it was picked from, when that has variants (its selector stays shown)
+	@Nullable private OrderVariants.Entry choosingEntry;
+	// the time a timed order is given for, kept across rebuilds while it is chosen
+	private int ticks;
 
 	FollowerControls(Runnable changed) {
 		this.changed = changed;
@@ -56,6 +67,9 @@ final class FollowerControls {
 	String key(List<FollowerRow> picked) {
 		ResourceLocation chosenId = choosing == null ? null : choosing.id();
 		StringBuilder key = new StringBuilder(chosenId != null ? chosenId.toString() : "-");
+		if (choosingEntry != null) {
+			key.append('@').append(choosingEntry.id());
+		}
 		if (choosing != null && (choosing.param() == OrderParamKind.ENTITY || choosing.param() == OrderParamKind.OPTIONAL_ENTITY)) {
 			key.append('|').append(ClientFollowerRoster.aimed());
 		}
@@ -70,8 +84,9 @@ final class FollowerControls {
 	}
 
 	void stopChoosing() {
-		if (choosing != null) {
+		if (choosing != null || choosingEntry != null) {
 			choosing = null;
+			choosingEntry = null;
 			changed.run();
 		}
 	}
@@ -123,7 +138,36 @@ final class FollowerControls {
 		}
 		if (choosing != null) {
 			CreatureOrderType type = choosing;
-			if (type.id().equals(CoreOrders.STANCE.getId())) {
+			if (choosingEntry != null && choosingEntry.grouped()) {
+				// the variant selector, the chosen one underlined; each variant keeps its own parameter below
+				for (ResourceLocation member : choosingEntry.members()) {
+					CreatureOrderType variant = CreatureOrders.type(member);
+					if (variant == null) {
+						continue;
+					}
+					Component name = variantName(variant);
+					AbstractWidget choice = button(font, variant == type ? name.copy().withStyle(ChatFormatting.UNDERLINE) : name,
+							() -> chooseVariant(variant, minecraft));
+					choice.setTooltip(Tooltip.create(variant.description()));
+					widgets.add(choice);
+				}
+			}
+			if (type.param() == OrderParamKind.TICKS) {
+				int max = maxTicks(type, minecraft);
+				FollowerTimeSlider time = new FollowerTimeSlider(Mth.clamp(ticks, Math.min(OrderVariants.TICKS_STEP, max), max),
+						max, chosen -> ticks = chosen);
+				time.setTooltip(Tooltip.create(type.description()));
+				widgets.add(time);
+				widgets.add(button(font, Component.translatable(TEXT + "give"), () -> give(ids, type, OrderParam.ticks(time.ticks()))));
+			}
+			else if (type.param() == OrderParamKind.POSITION) {
+				widgets.add(button(font, Component.translatable(TEXT + "give"), () -> pick(ids, type, minecraft)));
+			}
+			else if (type.param() != OrderParamKind.ENTITY && type.param() != OrderParamKind.OPTIONAL_ENTITY
+					&& type.param() != OrderParamKind.MODE) {
+				widgets.add(button(font, Component.translatable(TEXT + "give"), () -> give(ids, type, OrderParam.NONE)));
+			}
+			else if (type.id().equals(CoreOrders.STANCE.getId())) {
 				for (Stance stance : Stance.values()) {
 					if (stance != Stance.NATURAL) {
 						widgets.add(button(font, Component.translatable(stance.translationKey()),
@@ -143,6 +187,7 @@ final class FollowerControls {
 				}
 			}
 			else {
+				int targets = widgets.size();
 				Aimed aimed = ClientFollowerRoster.aimed();
 				if (aimed != null) {
 					widgets.add(button(font, Component.translatable(TEXT + "aimed", aimed.name()),
@@ -159,7 +204,7 @@ final class FollowerControls {
 					widgets.add(button(font, Component.translatable(TEXT + "without_target"),
 							() -> give(ids, type, OrderParam.NONE)));
 				}
-				else if (widgets.isEmpty()) {
+				else if (widgets.size() == targets) {
 					AbstractWidget none = button(font, Component.translatable(TEXT + "no_players"), () -> {});
 					none.active = false;
 					widgets.add(none);
@@ -168,11 +213,19 @@ final class FollowerControls {
 			widgets.add(button(font, Component.translatable(TEXT + "back"), this::stopChoosing));
 			return widgets;
 		}
-		for (ResourceLocation id : common(picked)) {
-			CreatureOrderType type = CreatureOrders.type(id);
-			if (type != null && fillable(type)) {
+		// an order and its variants are one entry under the parent's name (Timed return and its touch returns)
+		for (OrderVariants.Entry entry : OrderVariants.fillable(common(picked),
+				type -> OrderVariants.panelCanFill(type, maxTicks(type, minecraft)))) {
+			if (entry.grouped()) {
+				CreatureOrderType parent = CreatureOrders.type(entry.id());
+				AbstractWidget order = button(font, parent.name(), () -> pickEntry(entry, minecraft));
+				order.setTooltip(Tooltip.create(variantsText(entry)));
+				widgets.add(order);
+			}
+			else {
+				CreatureOrderType type = CreatureOrders.type(entry.first());
 				AbstractWidget order = button(font, type.name(), () -> pick(ids, type, minecraft));
-				order.setTooltip(Tooltip.create(Component.translatable(type.translationKey() + ".desc")));
+				order.setTooltip(Tooltip.create(type.description()));
 				widgets.add(order);
 			}
 		}
@@ -202,19 +255,61 @@ final class FollowerControls {
 		return common;
 	}
 
-	/** Whether the panel can supply the order's parameter. */
-	static boolean fillable(CreatureOrderType type) {
-		return switch (type.param()) {
-			case NONE, OPTIONAL_ENTITY, OPTIONAL_POSITION, ENTITY, POSITION -> true;
-			case MODE -> type.id().equals(CoreOrders.STANCE.getId()) || !type.modes().isEmpty();
-			case TICKS, HIDING_PLACE -> false;
-		};
+	// the longest time the panel offers for a timed order: Gold Experience's numbers for its user (0: not offered)
+	private static int maxTicks(CreatureOrderType type, Minecraft minecraft) {
+		if (type.param() != OrderParamKind.TICKS || minecraft.player == null) {
+			return 0;
+		}
+		return GoldExperienceOrders.maxTicks(type.id(), StandPower.get(minecraft.player));
+	}
+
+	// the selector's short name of a variant, its full name where none is written
+	private static Component variantName(CreatureOrderType type) {
+		return Component.translatableWithFallback(OrderVariants.variantKey(type), type.name().getString());
+	}
+
+	// an entry's tooltip: its variants by their short names
+	private static Component variantsText(OrderVariants.Entry entry) {
+		MutableComponent names = Component.empty();
+		for (ResourceLocation member : entry.members()) {
+			CreatureOrderType type = CreatureOrders.type(member);
+			if (type != null) {
+				if (!names.getSiblings().isEmpty()) {
+					names.append(" / ");
+				}
+				names.append(variantName(type));
+			}
+		}
+		return Component.translatable(TEXT + "variants", names);
+	}
+
+	private void pickEntry(OrderVariants.Entry entry, Minecraft minecraft) {
+		CreatureOrderType first = CreatureOrders.type(entry.first());
+		if (first != null) {
+			choosingEntry = entry;
+			choosing = first;
+			ticks = OrderVariants.defaultTicks(maxTicks(first, minecraft));
+			changed.run();
+		}
+	}
+
+	private void chooseVariant(CreatureOrderType variant, Minecraft minecraft) {
+		if (variant != choosing) {
+			int max = maxTicks(variant, minecraft);
+			// a time already set carries over to another timed variant
+			ticks = choosing != null && choosing.param() == OrderParamKind.TICKS && max > 0 ? Math.min(ticks, max)
+					: OrderVariants.defaultTicks(max);
+			choosing = variant;
+			changed.run();
+		}
 	}
 
 	private void pick(List<UUID> ids, CreatureOrderType type, Minecraft minecraft) {
 		switch (type.param()) {
-			case ENTITY, OPTIONAL_ENTITY, MODE -> {
+			case ENTITY, OPTIONAL_ENTITY, MODE, TICKS -> {
 				choosing = type;
+				choosingEntry = null;
+				ticks = OrderVariants.defaultTicks(maxTicks(type, minecraft));
 				changed.run();
 			}
 			case POSITION -> {

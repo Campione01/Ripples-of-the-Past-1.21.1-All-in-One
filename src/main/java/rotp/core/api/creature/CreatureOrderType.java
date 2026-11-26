@@ -32,6 +32,7 @@ public final class CreatureOrderType {
 	private final boolean pushesMovement;
 	private final boolean anyDistance;
 	@Nullable private final ResourceLocation icon;
+	@Nullable private final ResourceLocation variantOf;
 
 	private CreatureOrderType(Builder builder) {
 		this.group = builder.group;
@@ -44,6 +45,7 @@ public final class CreatureOrderType {
 		this.pushesMovement = builder.pushesMovement;
 		this.anyDistance = builder.anyDistance;
 		this.icon = builder.icon;
+		this.variantOf = builder.variantOf;
 	}
 
 	public static Builder builder(OrderGroup group, OrderBehaviour behaviour) {
@@ -109,6 +111,12 @@ public final class CreatureOrderType {
 		return icon;
 	}
 
+	/** The order under which the picker presents this variant. */
+	@Nullable
+	public ResourceLocation variantOf() {
+		return variantOf;
+	}
+
 	public String translationKey() {
 		ResourceLocation id = id();
 		return id.getNamespace() + ".order." + id.getPath();
@@ -139,6 +147,7 @@ public final class CreatureOrderType {
 		private boolean pushesMovement;
 		private boolean anyDistance;
 		@Nullable private ResourceLocation icon;
+		@Nullable private ResourceLocation variantOf;
 
 		private Builder(OrderGroup group, OrderBehaviour behaviour) {
 			this.group = Objects.requireNonNull(group, "group");
@@ -197,6 +206,11 @@ public final class CreatureOrderType {
 
 		public Builder icon(ResourceLocation icon) {
 			this.icon = icon;
+			return this;
+		}
+
+		public Builder variantOf(ResourceLocation orderId) {
+			this.variantOf = Objects.requireNonNull(orderId, "orderId");
 			return this;
 		}
 

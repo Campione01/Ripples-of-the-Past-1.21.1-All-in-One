@@ -266,6 +266,7 @@ public final class CreatureOrderState implements INBTSerializable<CompoundTag> {
 			}
 			order.mob = mob;
 			if (!order.running) {
+				order.resumeClock();
 				run(order, true);
 				refreshStance();
 				if (!orders.contains(order)) {
@@ -274,7 +275,17 @@ public final class CreatureOrderState implements INBTSerializable<CompoundTag> {
 			}
 			OrderEndReason reason;
 			try {
-				reason = order.type.behaviour().tick(order);
+				boolean expiredUnloaded = !order.isUnlimited() && order.left <= 0;
+				reason = expiredUnloaded ? order.type.behaviour().expire(order) : order.type.behaviour().tick(order);
+				if (reason == null && orders.contains(order) && !order.isUnlimited()
+						&& (expiredUnloaded || --order.left <= 0)) {
+					if (!expiredUnloaded) {
+						reason = order.type.behaviour().expire(order);
+					}
+					if (reason == null) {
+						order.left = 1;
+					}
+				}
 			}
 			catch (RuntimeException error) {
 				LOGGER.error("Creature order {} failed on {}", order.type, mob, error);
@@ -282,9 +293,6 @@ public final class CreatureOrderState implements INBTSerializable<CompoundTag> {
 			}
 			if (!orders.contains(order)) {
 				continue;
-			}
-			if (reason == null && !order.isUnlimited() && --order.left <= 0) {
-				reason = OrderEndReason.EXPIRED;
 			}
 			for (ActiveOrder aside = order.under; aside != null; aside = aside.under) {
 				if (!aside.isUnlimited()) {
