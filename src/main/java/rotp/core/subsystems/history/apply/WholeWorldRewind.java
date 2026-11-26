@@ -614,11 +614,14 @@ public final class WholeWorldRewind implements RewindTransaction {
 			PendingStore store = PendingStore.of(work.level());
 			store.putPatch(work.pos(), ChunkPatch.of(store.nextSequence(), session.id(),
 					work.level().getMinBuildHeight(), work.page(), work.image()));
-			if (work.page() != null) {
+			if (!request.respectsTimeImmunities()) {
+				session.dropPage(work.level().dimension(), work.pos());
+			}
+			else if (work.page() != null) {
 				session.settlePage(work.level().dimension(), work.pos(), work.page());
 			}
 			LevelImage image = session.levels.get(work.level().dimension());
-			if (image != null && work.image() == image.chunks.get(work.pos())) {
+			if (image != null && (!request.respectsTimeImmunities() || work.image() == image.chunks.get(work.pos()))) {
 				image.unloadedChanged.remove(work.pos());
 			}
 		}

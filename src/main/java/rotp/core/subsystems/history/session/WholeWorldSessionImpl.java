@@ -523,7 +523,8 @@ public final class WholeWorldSessionImpl extends AbstractSession implements Whol
 		}
 	}
 
-	private void dropPage(ResourceKey<Level> dimension, long chunk) {
+	/** Drops a chunk's page: the chunk is at the mark again, or a pending patch will put it there. */
+	public void dropPage(ResourceKey<Level> dimension, long chunk) {
 		var ofLevel = pages.get(dimension);
 		ChunkPage page = ofLevel != null ? ofLevel.remove(chunk) : null;
 		if (page != null) {
