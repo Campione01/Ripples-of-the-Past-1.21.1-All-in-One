@@ -166,7 +166,7 @@ public final class TimeStopPerAbilityLearningSmokeTest {
 		int starter = settle.indexOf("getStartingAbility(removed, power)");
 		check(starter >= 0 && starter < settle.indexOf("timeStopStarters.remove(removed.id());"),
 				"the starting time stop must be read before the starter is dropped");
-		check(settle.contains("settlement.timeStop(),\n                    settlement.effectiveTicksPassed());")
+		check(settle.contains("settlement.timeStop(),\n                    settlement.trainingTicks());")
 				&& settle.indexOf("refundUnusedTimeStopStartCost(") < settle.indexOf("TimeStopLearning.onTimeStopEnded("),
 				"learning must go to the starting time stop, after the refund is priced");
 		// the refund is a share of the start's own recorded charge: TimeStopRefundPolicySmokeTest

@@ -50,7 +50,10 @@ import rotp.core.api.temporal.TemporalSuspension.Action;
 import rotp.core.api.temporal.TemporalSuspension.Phase;
 import rotp.core.api.temporal.TemporalSuspension.Snapshot;
 import rotp.core.api.temporal.TemporalSuspensionInput.SlotIcons;
+import rotp.core.api.timestop.TimeStopBehaviorPolicies;
+import rotp.core.api.timestop.TimeStopBehaviorPolicy;
 import rotp.core.api.timestop.TimeStopLifecycleEvent;
+import rotp.core.api.timestop.TimeStopOvertimePolicy;
 import rotp.core.core.JojoMod;
 import rotp.core.core.JojoRegistries;
 import rotp.core.impl.stands.theworld.TimeStopAbility;
@@ -490,6 +493,48 @@ public final class TimeStopSuspensionGameTests {
 	@GameTest(template = "empty", timeoutTicks = 155, batch = GameTestBatches.TIME_STOP)
 	public static void swiftKeepsTheOriginalEndingVoiceEligibility(GameTestHelper helper) {
 		assertSwiftEnding(helper, 60, 1);
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 145, batch = GameTestBatches.TIME_STOP)
+	public static void swiftOvertimeTrainsOnlyTheOrdinaryTicksAcrossSuspensions(GameTestHelper helper) {
+		int baseTicks = 60;
+		int overtimeTicks = TimeStopOvertimePolicy.EXTENSION_TICKS;
+		Scene scene = new Scene(helper, 79, "the_world", baseTicks);
+		List<Integer> offers = new ArrayList<>();
+		Runnable restore = TimeStopBehaviorPolicies.overrideForGameTest(JojoMod.resLoc("the_world"), new TimeStopBehaviorPolicy() {
+			@Override public TimeStopOvertimePolicy overtime() {
+				return (owner, expires, index) -> {
+					if (owner != scene.user) return false;
+					offers.add(index);
+					return index < 2;
+				};
+			}
+		});
+		Snapshot opening;
+		try {
+			opening = scene.fullCharge();
+		}
+		finally {
+			restore.run();
+		}
+		scene.after(opening.openerTicksRemaining() + 1, () -> {
+			scene.suspend(scene.requireSnapshot());
+			Snapshot beforeOvertime = scene.requireSnapshot();
+			scene.swift(beforeOvertime);
+			scene.after(beforeOvertime.storedDurationTicks() + 3, () -> {
+				helper.assertTrue(offers.equals(List.of(0)), "Swift failed to purchase the first overtime chunk");
+				scene.suspend(scene.requireSnapshot());
+				Snapshot inOvertime = scene.requireSnapshot();
+				helper.assertTrue(inOvertime.phase() == Phase.SUSPENDED && inOvertime.storedDurationTicks() < overtimeTicks,
+						"Temporary Cancel did not store the partially used overtime chunk");
+				scene.swift(inOvertime);
+				scene.after(inOvertime.storedDurationTicks() + overtimeTicks + 1, () -> {
+					helper.assertTrue(offers.equals(List.of(0, 1, 2)), "Swift reset or repeated an overtime purchase");
+					scene.assertSettled(inOvertime, baseTicks + 2 * overtimeTicks, 60, baseTicks, 1F);
+					helper.succeed();
+				});
+			});
+		});
 	}
 
 	@GameTest(template = "empty", timeoutTicks = 155, batch = GameTestBatches.TIME_STOP)
@@ -964,14 +1009,18 @@ public final class TimeStopSuspensionGameTests {
 		}
 
 		private int assertSettled(Snapshot held, int usedTicks, int surcharge, float trainingMultiplier) {
+			return assertSettled(held, usedTicks, surcharge, usedTicks, trainingMultiplier);
+		}
+
+		private int assertSettled(Snapshot held, int usedTicks, int surcharge, int trainingTicks, float trainingMultiplier) {
 			assertCleared(held);
 			int expectedCooldown = power.getAbilityCooldownShare(TimeStopCooldowns.timeStopCooldown(power, usedTicks)) + surcharge;
 			TrStandAbilityCooldownPacket packet = assertCooldownSettlement(TIME_STOP, expectedCooldown);
 			float expectedPoints = Math.min(TimeStopLearning.getMaxTrainingPoints(power),
-					initialPoints + TimeStopLearning.learningPerTick(power) * usedTicks * trainingMultiplier);
+					initialPoints + TimeStopLearning.learningPerTick(power) * trainingTicks * trainingMultiplier);
 			float actualPoints = points();
 			helper.assertTrue(Math.abs(actualPoints - expectedPoints) < 0.01F,
-					"Wrong final learning for " + usedTicks + " active ticks at " + trainingMultiplier
+					"Wrong final learning for " + trainingTicks + " training ticks at " + trainingMultiplier
 							+ "x: expected " + expectedPoints + " points, got " + actualPoints);
 			return packet.totalCooldown();
 		}

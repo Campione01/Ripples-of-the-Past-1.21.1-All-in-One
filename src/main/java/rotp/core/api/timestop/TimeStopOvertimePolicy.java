@@ -11,17 +11,19 @@ public interface TimeStopOvertimePolicy {
 
 	/**
 	 * A side-effect-free check at the committed cast's start. Only eligible casts
-	 * can buy overtime and defer their natural resume audio until they end.
+	 * can buy overtime and defer their natural resume audio until they end. See
+	 * {@link TimeStopState#getCommittedStartingAbility(int)} for the exact starter.
 	 */
 	default boolean eligibleAtStart(LivingEntity owner, TimeStopState.Instance initial) {
 		return true;
 	}
 
 	/**
-	 * Called on the server at natural expiry, after the owner's normal tick
-	 * cost has been settled. {@code expiring} has zero ticks left and includes
-	 * the tick just completed. {@code priorExtensions} counts successful
-	 * purchases in this activation, including before a temporary suspension.
+	 * Called on the server at most once per natural expiry, after the owner's
+	 * normal tick cost has been settled. {@code expiring} has zero ticks left
+	 * and includes the tick just completed. {@code priorExtensions} counts
+	 * successful purchases in this activation, including before a temporary
+	 * suspension.
 	 *
 	 * <p>Return true after paying for the next segment. Return false without
 	 * payment to end the stop. The core manages the time-stop lifecycle and

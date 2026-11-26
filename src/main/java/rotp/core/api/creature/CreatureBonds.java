@@ -51,7 +51,7 @@ public final class CreatureBonds {
 
 	private CreatureBonds() {}
 
-	private record Entry(ResourceLocation id, BondProvider provider) {}
+	private record Entry(ResourceLocation id, BondProvider provider, boolean override) {}
 
 	/**
 	 * Adds a provider; the providers are asked in the order they were registered (the core's Gold Experience, tamed
@@ -60,6 +60,18 @@ public final class CreatureBonds {
 	 * @throws IllegalStateException for an id already registered
 	 */
 	public static synchronized void registerProvider(ResourceLocation id, BondProvider provider) {
+		registerProvider(id, provider, false);
+	}
+
+	/**
+	 * Adds a provider for a temporary or reversible change of bond. Override providers are asked before the
+	 * ordinary providers, in their registration order. A null answer preserves the ordinary bond.
+	 */
+	public static synchronized void registerOverrideProvider(ResourceLocation id, BondProvider provider) {
+		registerProvider(id, provider, true);
+	}
+
+	private static void registerProvider(ResourceLocation id, BondProvider provider, boolean override) {
 		Objects.requireNonNull(id, "id");
 		Objects.requireNonNull(provider, "provider");
 		for (Entry entry : PROVIDERS) {
@@ -67,7 +79,16 @@ public final class CreatureBonds {
 				throw new IllegalStateException("Duplicate creature bond provider: " + id);
 			}
 		}
-		PROVIDERS.add(new Entry(id, provider));
+		if (override) {
+			int index = 0;
+			while (index < PROVIDERS.size() && PROVIDERS.get(index).override()) {
+				index++;
+			}
+			PROVIDERS.add(index, new Entry(id, provider, true));
+		}
+		else {
+			PROVIDERS.add(new Entry(id, provider, false));
+		}
 	}
 
 	public static List<ResourceLocation> providerIds() {
