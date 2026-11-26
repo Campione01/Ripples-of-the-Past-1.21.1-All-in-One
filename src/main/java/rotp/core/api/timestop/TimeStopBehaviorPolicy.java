@@ -27,4 +27,9 @@ public interface TimeStopBehaviorPolicy {
 	default TimeStopOvertimePolicy overtime() {
 		return null;
 	}
+
+	/** Keeps this Stand's time stops and their owner's movement effect through ordinary Stand nullification. */
+	default boolean resistsStandNullification() {
+		return false;
+	}
 }

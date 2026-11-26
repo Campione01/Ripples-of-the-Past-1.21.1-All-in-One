@@ -32,11 +32,11 @@ import net.neoforged.neoforge.common.NeoForge;
  *
  * <p>{@link #post} keeps this order, which is the contract:</p>
  * <ol>
- * <li>The core ends every time stop of another user whose chunks meet the range, as an interrupted stop ends
- * (TimeStopLifecycleEvent.RemovalReason.INTERRUPTED): its cooldown and its training come, the early-end refund does not
- * (owner Q5).</li>
+ * <li>The core ends every unprotected time stop of another user whose chunks meet the range, as an interrupted stop
+ * ends (TimeStopLifecycleEvent.RemovalReason.INTERRUPTED): its cooldown and its training come, the early-end refund
+ * does not (owner Q5). A Stand's time-stop behavior policy may protect its stops.</li>
  * <li>{@link Time} is posted, for the time answers: time erases and skips, accelerations, slowed or quickened fields,
- * marks that a rewind would return to. Every answer after it sees a world at normal speed.</li>
+ * marks that a rewind would return to.</li>
  * <li>{@link Others} is posted, for every other answer.</li>
  * <li>The core gives its generic answers. It ends the Stand effects of every other user whose affected thing is in range
  * (StandPower#userStandEffects, through each effect's own stop(); StandEffectInstance#endsOnNullification keeps a finished
@@ -44,7 +44,8 @@ import net.neoforged.neoforge.common.NeoForge;
  * (every DamagingEntity, whose own remove() lets go of what it holds; the types in the entity type tag
  * jojo_ripples:nullification_exempt, those of the non-Stand powers, stay). It answers the core's own Stands, then clears
  * every status effect of the players in range but the caster's, and the beneficial ones of the hostile creatures in range
- * (owner decisions 1 and 3). A creature the core lets go of high in the air gets Slow Falling to land.</li>
+ * (owner decisions 1 and 3). Owners of protected time stops keep their time-stop movement effect. A creature the core
+ * lets go of high in the air gets Slow Falling to land.</li>
  * </ol>
  *
  * <p>An add-on answers by subscribing to the phase its states belong to, on the game bus, and ending each state of its
@@ -224,7 +225,7 @@ public abstract class StandNullificationEvent extends Event {
 		return Collections.unmodifiableSet(landings);
 	}
 
-	/** The time answers, posted first, once the core has ended the time stops of other users. */
+	/** The time answers, posted first, after the core's time-stop interruptions. */
 	public static final class Time extends StandNullificationEvent {
 		public Time(LivingEntity caster, ServerLevel level, Vec3 centre, double radius, ResourceLocation source) {
 			super(caster, level, centre, radius, source);

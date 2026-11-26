@@ -33,6 +33,8 @@ import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.EventPriority;
@@ -50,7 +52,10 @@ import rotp.core.api.temporal.TemporalSuspension.Action;
 import rotp.core.api.temporal.TemporalSuspension.Phase;
 import rotp.core.api.temporal.TemporalSuspension.Snapshot;
 import rotp.core.api.temporal.TemporalSuspensionInput.SlotIcons;
+import rotp.core.api.timestop.TimeStopBehaviorPolicies;
+import rotp.core.api.timestop.TimeStopBehaviorPolicy;
 import rotp.core.api.timestop.TimeStopLifecycleEvent;
+import rotp.core.api.timestop.TimeStopOvertimePolicy;
 import rotp.core.core.JojoMod;
 import rotp.core.core.JojoRegistries;
 import rotp.core.impl.stands.theworld.TimeStopAbility;
@@ -431,6 +436,57 @@ public final class TimeStopSuspensionGameTests {
 		});
 	}
 
+	@GameTest(template = "empty", timeoutTicks = 100, batch = GameTestBatches.TIME_STOP)
+	public static void protectedTimeStopSurvivesOrdinaryStandNullification(GameTestHelper helper) {
+		Scene protectedStop = new Scene(helper);
+		Scene ordinaryStop = new Scene(helper, 46, "the_world", TRAINED);
+		ordinaryStop.footprint = protectedStop.footprint;
+		var caster = helper.spawn(EntityType.PIG, new Vec3(2.5D, 2.0D, 1.5D));
+		var source = JojoMod.resLoc("time_stop_policy_nullification_gametest");
+		int opening = Math.max(protectedStop.fullCharge().openerTicksRemaining(), ordinaryStop.fullCharge().openerTicksRemaining());
+		protectedStop.after(opening + 2, () -> {
+			Runnable restore = TimeStopBehaviorPolicies.overrideForGameTest(protectedStop.type.getId(), new TimeStopBehaviorPolicy() {
+				@Override
+				public boolean resistsStandNullification() {
+					return true;
+				}
+			});
+			try {
+				var active = protectedStop.requireInstance();
+				var movement = protectedStop.user.getEffect(ModStatusEffects.TIME_STOP);
+				helper.assertTrue(active.isActive() && ordinaryStop.requireInstance().isActive() && movement != null
+						&& ordinaryStop.user.hasEffect(ModStatusEffects.TIME_STOP), "Both stops must be active with their movement effect");
+				protectedStop.user.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SPEED, 100));
+				StandNullificationEvent.post(caster, protectedStop.user.position(), 2.0D, source);
+				helper.assertTrue(protectedStop.user.getEffect(ModStatusEffects.TIME_STOP) == movement
+						&& !protectedStop.user.hasEffect(MobEffects.MOVEMENT_SPEED)
+						&& !ordinaryStop.user.hasEffect(ModStatusEffects.TIME_STOP),
+						"The status clear must preserve only the protected owner's time-stop movement effect");
+
+				ordinaryStop.suspend(ordinaryStop.requireSnapshot());
+				Snapshot ordinaryHold = ordinaryStop.requireSnapshot();
+				helper.assertTrue(ordinaryHold.phase() == Phase.SUSPENDED, "The ordinary stop must be suspended before nullification");
+				Vec3 centre = new Vec3(active.centerPos().getMiddleBlockX() + 0.5D, protectedStop.user.getY(),
+						active.centerPos().getMiddleBlockZ() + 0.5D);
+				StandNullificationEvent.post(caster, centre, 8.0D, source);
+				ordinaryStop.assertCleared(ordinaryHold);
+				helper.assertTrue(protectedStop.instance() == active, "Nullification interrupted the protected active stop");
+
+				protectedStop.suspend(protectedStop.requireSnapshot());
+				Snapshot protectedHold = protectedStop.requireSnapshot();
+				helper.assertTrue(protectedHold.phase() == Phase.SUSPENDED, "The protected stop must be suspended before nullification");
+				StandNullificationEvent.post(caster, centre, 8.0D, source);
+				helper.assertTrue(protectedHold.equals(protectedStop.snapshot()), "Nullification changed the protected suspended stop");
+				protectedStop.swift(protectedHold);
+				helper.assertTrue(protectedStop.requireSnapshot().phase() == Phase.ACTIVE, "Swift could not resume after nullification");
+			}
+			finally {
+				restore.run();
+			}
+			helper.succeed();
+		});
+	}
+
 	@GameTest(template = "empty", timeoutTicks = 120, batch = GameTestBatches.TIME_STOP)
 	public static void twoSwiftSegmentsRestoreOriginalCancelAndItsNativeTail(GameTestHelper helper) {
 		Scene scene = new Scene(helper, 44);
@@ -490,6 +546,48 @@ public final class TimeStopSuspensionGameTests {
 	@GameTest(template = "empty", timeoutTicks = 155, batch = GameTestBatches.TIME_STOP)
 	public static void swiftKeepsTheOriginalEndingVoiceEligibility(GameTestHelper helper) {
 		assertSwiftEnding(helper, 60, 1);
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 145, batch = GameTestBatches.TIME_STOP)
+	public static void swiftOvertimeTrainsOnlyTheOrdinaryTicksAcrossSuspensions(GameTestHelper helper) {
+		int baseTicks = 60;
+		int overtimeTicks = TimeStopOvertimePolicy.EXTENSION_TICKS;
+		Scene scene = new Scene(helper, 79, "the_world", baseTicks);
+		List<Integer> offers = new ArrayList<>();
+		Runnable restore = TimeStopBehaviorPolicies.overrideForGameTest(JojoMod.resLoc("the_world"), new TimeStopBehaviorPolicy() {
+			@Override public TimeStopOvertimePolicy overtime() {
+				return (owner, expires, index) -> {
+					if (owner != scene.user) return false;
+					offers.add(index);
+					return index < 2;
+				};
+			}
+		});
+		Snapshot opening;
+		try {
+			opening = scene.fullCharge();
+		}
+		finally {
+			restore.run();
+		}
+		scene.after(opening.openerTicksRemaining() + 1, () -> {
+			scene.suspend(scene.requireSnapshot());
+			Snapshot beforeOvertime = scene.requireSnapshot();
+			scene.swift(beforeOvertime);
+			scene.after(beforeOvertime.storedDurationTicks() + 3, () -> {
+				helper.assertTrue(offers.equals(List.of(0)), "Swift failed to purchase the first overtime chunk");
+				scene.suspend(scene.requireSnapshot());
+				Snapshot inOvertime = scene.requireSnapshot();
+				helper.assertTrue(inOvertime.phase() == Phase.SUSPENDED && inOvertime.storedDurationTicks() < overtimeTicks,
+						"Temporary Cancel did not store the partially used overtime chunk");
+				scene.swift(inOvertime);
+				scene.after(inOvertime.storedDurationTicks() + overtimeTicks + 1, () -> {
+					helper.assertTrue(offers.equals(List.of(0, 1, 2)), "Swift reset or repeated an overtime purchase");
+					scene.assertSettled(inOvertime, baseTicks + 2 * overtimeTicks, 60, baseTicks, 1F);
+					helper.succeed();
+				});
+			});
+		});
 	}
 
 	@GameTest(template = "empty", timeoutTicks = 155, batch = GameTestBatches.TIME_STOP)
@@ -964,14 +1062,18 @@ public final class TimeStopSuspensionGameTests {
 		}
 
 		private int assertSettled(Snapshot held, int usedTicks, int surcharge, float trainingMultiplier) {
+			return assertSettled(held, usedTicks, surcharge, usedTicks, trainingMultiplier);
+		}
+
+		private int assertSettled(Snapshot held, int usedTicks, int surcharge, int trainingTicks, float trainingMultiplier) {
 			assertCleared(held);
 			int expectedCooldown = power.getAbilityCooldownShare(TimeStopCooldowns.timeStopCooldown(power, usedTicks)) + surcharge;
 			TrStandAbilityCooldownPacket packet = assertCooldownSettlement(TIME_STOP, expectedCooldown);
 			float expectedPoints = Math.min(TimeStopLearning.getMaxTrainingPoints(power),
-					initialPoints + TimeStopLearning.learningPerTick(power) * usedTicks * trainingMultiplier);
+					initialPoints + TimeStopLearning.learningPerTick(power) * trainingTicks * trainingMultiplier);
 			float actualPoints = points();
 			helper.assertTrue(Math.abs(actualPoints - expectedPoints) < 0.01F,
-					"Wrong final learning for " + usedTicks + " active ticks at " + trainingMultiplier
+					"Wrong final learning for " + trainingTicks + " training ticks at " + trainingMultiplier
 							+ "x: expected " + expectedPoints + " points, got " + actualPoints);
 			return packet.totalCooldown();
 		}

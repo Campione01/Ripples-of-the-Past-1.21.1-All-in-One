@@ -5,6 +5,8 @@ import java.util.List;
 import java.util.UUID;
 import java.util.function.Consumer;
 
+import javax.annotation.Nullable;
+
 import com.mojang.authlib.GameProfile;
 
 import io.netty.channel.embedded.EmbeddedChannel;
@@ -34,6 +36,7 @@ import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.event.PlayLevelSoundEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import rotp.core.api.RotpAddonApi;
 import rotp.core.api.power.PowerSkillUnlocks;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.api.timestop.TimeStopBehaviorPolicies;
@@ -49,8 +52,10 @@ import rotp.core.init.ModSoundEvents;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.network.s2c.TrTimeStopInstancePacket;
 import rotp.core.powersystem.PowerClass;
+import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.subsystems.timestop.TimeStopCooldowns;
 import rotp.core.subsystems.timestop.TimeStopLearning;
 import rotp.core.subsystems.timestop.TimeStopState;
 
@@ -63,6 +68,36 @@ public final class TimeStopOvertimeGameTests {
 	private static final int CHUNK_TICKS = TimeStopOvertimePolicy.EXTENSION_TICKS;
 
 	private TimeStopOvertimeGameTests() {}
+
+	@GameTest(template = "empty", batch = GameTestBatches.TIME_STOP)
+	public static void theWorldWithoutOvertimeEndsAfterItsOriginalDuration(GameTestHelper helper) {
+		ServerLevel level = helper.getLevel();
+		TimeStopState state = new TimeStopState(level);
+		Player owner = GameTestPlayers.makeServerMockPlayer(helper, GameType.SURVIVAL);
+		owner.setPos(Vec3.atBottomCenterOf(helper.absolutePos(new BlockPos(0, 2, 0))));
+		try {
+			helper.assertTrue(level.addFreshEntity(owner), "Could not add The World's user");
+			StandPower power = grantTimeStop(helper, owner);
+			helper.assertTrue(RotpAddonApi.supportsFeature("time_stop_overtime_v1"), "The overtime feature is not advertised");
+			int duration = 45;
+			start(helper, state, owner, power, duration, 0.0F, 0.0F, null);
+			for (int elapsed = 1; elapsed < duration; elapsed++) {
+				state.tickLifecycle();
+				TimeStopState.Instance active = state.getInstance(owner.getId()).orElseThrow();
+				helper.assertTrue(active.ticksLeft() == duration - elapsed && active.totalTicks() == duration,
+						"The World's native countdown changed at elapsed tick " + elapsed);
+			}
+			state.tickLifecycle();
+			helper.assertTrue(state.getInstance(owner.getId()).isEmpty()
+					&& state.getCommittedStartingAbility(owner.getId()).isEmpty(),
+					"The World remained stopped after its original duration");
+		}
+		finally {
+			state.removeInstance(owner.getId());
+			owner.discard();
+		}
+		helper.succeed();
+	}
 
 	@GameTest(template = "empty", timeoutTicks = 165, batch = GameTestBatches.TIME_STOP)
 	public static void naturalExpiryBuysInPlaceAndSettlesOnlyAfterDecline(GameTestHelper helper) {
@@ -80,6 +115,7 @@ public final class TimeStopOvertimeGameTests {
 		List<Integer> offers = new ArrayList<>();
 		List<Integer> elapsed = new ArrayList<>();
 		List<Integer> resumeAtOffer = new ArrayList<>();
+		List<Integer> resumeVoiceAtOffer = new ArrayList<>();
 		Consumer<TimeStopLifecycleEvent.Added> onAdded = event -> {
 			if (event.getLevel() == level && event.getInstance().userId() == owner.getId()) added.add(event);
 		};
@@ -88,8 +124,13 @@ public final class TimeStopOvertimeGameTests {
 		};
 		Consumer<PlayLevelSoundEvent.AtPosition> onSound = event -> {
 			if (event.getLevel() == level && event.getPosition().distanceToSqr(owner.position()) < 1.0D
-					&& event.getSound() != null && event.getSound().value() == ModSoundEvents.THE_WORLD_TIME_RESUME.value()) {
-				resumeAtOffer.add(offers.size());
+					&& event.getSound() != null) {
+				if (event.getSound().value() == ModSoundEvents.THE_WORLD_TIME_RESUME.value()) {
+					resumeAtOffer.add(offers.size());
+				}
+				else if (event.getSound().value() == ModSoundEvents.DIO_TIMES_UP.value()) {
+					resumeVoiceAtOffer.add(offers.size());
+				}
 			}
 		};
 		NeoForge.EVENT_BUS.addListener(onAdded);
@@ -116,6 +157,9 @@ public final class TimeStopOvertimeGameTests {
 		});
 		helper.assertTrue(level.addFreshEntity(owner) && level.players().contains(owner), "Could not track the overtime owner");
 		StandPower power = grantTimeStop(helper, owner);
+		int maxPoints = TimeStopLearning.getMaxTrainingPoints(power);
+		float startingPoints = maxPoints - TimeStopLearning.learningPerTick(power) * (BASE_TICKS + CHUNK_TICKS);
+		power.getCurTypeData().setAbilityLearningProgressPoints(TimeStopLearning.TIME_STOP, startingPoints, maxPoints, power);
 		owner.addEffect(new MobEffectInstance(ModStatusEffects.TIME_STOP, BASE_TICKS, 0, false, false, true));
 		start(helper, state, owner, power, BASE_TICKS, 0.0F, 0.0F, (user, expiring, priorExtensions) -> {
 			offers.add(priorExtensions);
@@ -133,13 +177,15 @@ public final class TimeStopOvertimeGameTests {
 			helper.assertTrue(offers.equals(List.of(0, 1, 2))
 					&& elapsed.equals(List.of(BASE_TICKS, BASE_TICKS + CHUNK_TICKS, BASE_TICKS + 2 * CHUNK_TICKS)),
 					"Expected one offer at each natural boundary and consecutive ordinals: " + offers + " at " + elapsed);
-			helper.assertTrue(resumeAtOffer.equals(List.of(3)), "Resume sound fired before the actual end or repeated: " + resumeAtOffer);
+			helper.assertTrue(resumeAtOffer.equals(List.of(3)) && resumeVoiceAtOffer.equals(List.of(3)),
+					"Resume audio fired before the actual end or repeated: " + resumeAtOffer + ", " + resumeVoiceAtOffer);
 			helper.assertTrue(added.size() == 1 && removed.size() == 1 && removed.getFirst().getReason() == RemovalReason.EXPIRED
 					&& removed.getFirst().getInstance().ticksPassed() == BASE_TICKS + 2 * CHUNK_TICKS,
 					"Overtime did not settle the original cast once at the final expiry");
 			helper.assertTrue(state.getInstance(owner.getId()).isEmpty() && !owner.hasEffect(ModStatusEffects.TIME_STOP)
 					&& !TimeStopState.hasTimeStopMovement(owner) && owner.updates.stream().filter(TrTimeStopInstancePacket::remove).count() == 1,
 					"The final expiry left time stopped or failed to sync removal");
+			assertSettlement(helper, power, startingPoints, BASE_TICKS, BASE_TICKS + 2 * CHUNK_TICKS);
 			helper.succeed();
 		});
 	}
@@ -162,9 +208,16 @@ public final class TimeStopOvertimeGameTests {
 			float barBefore = power.getStamina();
 			float cost = 30.0F;
 			List<Float> barsAtPurchase = new ArrayList<>();
-			TimeStopOvertimePolicy policy = (user, expires, index) -> {
-				barsAtPurchase.add(power.getStamina());
-				return power.consumeStamina(cost);
+			var ability = power.getAbility(TimeStopLearning.TIME_STOP);
+			TimeStopOvertimePolicy policy = new TimeStopOvertimePolicy() {
+				@Override public boolean eligibleAtStart(LivingEntity user, TimeStopState.Instance initial) {
+					return state.getCommittedStartingAbility(initial.id()).filter(ability.getAbilityId()::equals).isPresent();
+				}
+
+				@Override public boolean payForExtension(LivingEntity user, TimeStopState.Instance expires, int index) {
+					barsAtPurchase.add(power.getStamina());
+					return power.consumeStamina(cost);
+				}
 			};
 			start(helper, state, owner, power, 1, 4.0F, 4.0F, policy);
 			state.tickLifecycle();
@@ -174,26 +227,19 @@ public final class TimeStopOvertimeGameTests {
 					&& Math.abs(barsAtPurchase.getFirst() - barAfter - power.getStaminaCostShare(cost)) < 0.01F
 					&& overtime.ticksLeft() == CHUNK_TICKS && overtime.staminaCostTick() == 0.0F,
 					"One prepaid chunk must see the last ordinary tick's settled cost and carry no extra tick cost");
-			helper.assertTrue(state.requestManualResume(owner.getId()) && state.requestManualResume(owner.getId()),
-					"Both manual resume presses must be accepted during overtime");
-			state.tickLifecycle();
+			helper.assertTrue(state.requestManualResume(owner.getId()), "A manual resume press must be accepted during overtime");
+			int manualTicks = TimeStopState.Instance.TIME_RESUME_FIRST_CLICK_TICKS;
+			for (int remaining = manualTicks; remaining > 0; remaining--) {
+				state.tickLifecycle();
+			}
 			helper.assertTrue(reasons.equals(List.of(RemovalReason.MANUAL_RESUME)) && barsAtPurchase.size() == 1
 					&& Math.abs(power.getStamina() - barAfter) < 0.01F,
-					"Manual resume bought another segment or refunded the consumed base duration");
+					"Manual resume exceeded 11 ticks, bought another segment, or refunded the consumed base duration");
 
-			TimeStopOvertimePolicy shortRelease = new TimeStopOvertimePolicy() {
-				@Override public boolean eligibleAtStart(LivingEntity user, TimeStopState.Instance initial) {
-					return false;
-				}
-
-				@Override public boolean payForExtension(LivingEntity user, TimeStopState.Instance expires, int index) {
-					return policy.payForExtension(user, expires, index);
-				}
-			};
-			start(helper, state, owner, power, 1, 0.0F, 0.0F, shortRelease);
+			start(helper, state, owner, power, 1, 0.0F, 0.0F, policy, null);
 			state.tickLifecycle();
 			helper.assertTrue(reasons.equals(List.of(RemovalReason.MANUAL_RESUME, RemovalReason.EXPIRED))
-					&& barsAtPurchase.size() == 1, "An ineligible release reached the purchase policy");
+					&& barsAtPurchase.size() == 1, "A stop without a committed ability reached the purchase policy");
 
 			start(helper, state, owner, power, 1, 0.0F, 0.0F, policy);
 			owner.discard();
@@ -222,21 +268,38 @@ public final class TimeStopOvertimeGameTests {
 	}
 
 	private static void start(GameTestHelper helper, TimeStopState state, Player owner, StandPower power, int duration,
-			float tickCost, float startupCost, TimeStopOvertimePolicy policy) {
-		Runnable restore = TimeStopBehaviorPolicies.overrideForGameTest(JojoMod.resLoc("the_world"), new TimeStopBehaviorPolicy() {
+			float tickCost, float startupCost, @Nullable TimeStopOvertimePolicy policy) {
+		var ability = power.getAbility(TimeStopLearning.TIME_STOP);
+		helper.assertTrue(ability != null && ability.isAbilityUnlocked(power), "The overtime test needs an unlocked Time Stop");
+		start(helper, state, owner, power, duration, tickCost, startupCost, policy, ability);
+	}
+
+	private static void start(GameTestHelper helper, TimeStopState state, Player owner, StandPower power, int duration,
+			float tickCost, float startupCost, @Nullable TimeStopOvertimePolicy policy, @Nullable Ability ability) {
+		var behavior = policy == null ? new TimeStopBehaviorPolicy() {} : new TimeStopBehaviorPolicy() {
 			@Override public TimeStopOvertimePolicy overtime() { return policy; }
-		});
+		};
+		Runnable restore = TimeStopBehaviorPolicies.overrideForGameTest(JojoMod.resLoc("the_world"), behavior);
 		try {
 			var instance = new TimeStopState.Instance(owner.getId(), duration, duration, owner.chunkPosition(), 2,
 					owner.getId(), "the_world_time_stop", tickCost).withStandSkin(power).withArea(owner.chunkPosition(), 1);
-			var ability = power.getAbility(TimeStopLearning.TIME_STOP);
-			helper.assertTrue(ability != null && ability.isAbilityUnlocked(power)
-					&& state.commitPreStart(ModEventHooks.onTimeStopPreStart(helper.getLevel(), instance), ability, startupCost),
+			helper.assertTrue(state.commitPreStart(ModEventHooks.onTimeStopPreStart(helper.getLevel(), instance), ability, startupCost),
 					"The overtime test stop was refused");
 		}
 		finally {
 			restore.run();
 		}
+	}
+
+	private static void assertSettlement(GameTestHelper helper, StandPower power, float startingPoints, int ordinaryTicks, int elapsedTicks) {
+		float points = power.getCurTypeData().getAbilityLearningProgressPoints(TimeStopLearning.TIME_STOP);
+		float expectedPoints = startingPoints + TimeStopLearning.learningPerTick(power) * ordinaryTicks;
+		helper.assertTrue(Math.abs(points - expectedPoints) < 0.01F
+				&& TimeStopLearning.getSavedTimeStopTicks(power) <= TimeStopLearning.getMaxTimeStopTicks(power),
+				"Time Stop trained beyond its ordinary duration");
+		int cooldown = power.getAbilityCooldownShare(TimeStopCooldowns.timeStopCooldown(power, elapsedTicks));
+		helper.assertTrue(power.getAbilityCooldownTotal(TimeStopLearning.TIME_STOP) == cooldown,
+				"Time Stop cooldown did not include the full active duration");
 	}
 
 	private static void checkActiveExtension(GameTestHelper helper, TimeStopState state, RecordingPlayer owner, int number,

@@ -19,6 +19,7 @@ import rotp.core.subsystems.mobcontrol.MobControlState;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.damagesource.DamageTypes;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -27,6 +28,7 @@ import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.entity.animal.Pig;
 import net.minecraft.world.entity.monster.Husk;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
@@ -169,6 +171,50 @@ public final class MobControlArbiterGameTests {
 			helper.succeed();
 		});
 	}
+	@GameTest(template = "empty", batch = "jojo_ripples_enrage_pig", timeoutTicks = 100)
+	public static void enragedPigHitsAPlayerWithoutAttackDamage(GameTestHelper helper) {
+		assertFallbackMelee(helper, 631, EntityType.PIG, 2.0F);
+	}
+
+	@GameTest(template = "empty", batch = "jojo_ripples_enrage_cow", timeoutTicks = 100)
+	public static void enragedCowHitsAPlayerWithoutAttackDamage(GameTestHelper helper) {
+		assertFallbackMelee(helper, 632, EntityType.COW, 3.0F);
+	}
+
+	@GameTest(template = "empty", batch = "jojo_ripples_enrage_chicken", timeoutTicks = 100)
+	public static void enragedChickenHitsAPlayerWithoutAttackDamage(GameTestHelper helper) {
+		assertFallbackMelee(helper, 633, EntityType.CHICKEN, 1.0F);
+	}
+
+	private static void assertFallbackMelee(GameTestHelper helper, int lane, EntityType<? extends Mob> type, float expected) {
+		CreatureScene scene = CreatureScene.open(helper, lane);
+		Mob attacker = scene.mob(type, scene.at(0, 0), true);
+		var target = scene.player("EnrageTarget", scene.at(1, 0));
+		float initialHealth = target.getHealth();
+		helper.assertTrue(!attacker.getAttributes().hasAttribute(Attributes.ATTACK_DAMAGE),
+				"CREATURE premise: fallback fixture already has ATTACK_DAMAGE: " + type);
+
+		AtomicReference<Float> incoming = new AtomicReference<>();
+		scene.listen(LivingIncomingDamageEvent.class, event -> {
+			if (event.getEntity() != target || event.getSource().getEntity() != attacker) {
+				return;
+			}
+			helper.assertTrue(event.getSource().is(DamageTypes.MOB_ATTACK)
+							&& event.getSource().getDirectEntity() == attacker,
+					"CREATURE: fallback did not use the vanilla mob attack source");
+			incoming.compareAndSet(null, event.getOriginalAmount());
+		});
+		ControlledMobBehaviorLeases.AcquireResult acquired = leaseOwner().acquire(
+				attacker, MobBehaviorMode.AGGRESSIVE_NEAREST_8, UUID.randomUUID());
+		helper.assertTrue(acquired.succeeded(), "CREATURE premise: no enrage lease: " + acquired.status());
+		scene.onClose(() -> leaseOwner().release(acquired.lease()));
+		helper.succeedWhen(() -> {
+			Float raw = incoming.get();
+			helper.assertTrue(raw != null && raw == expected && target.getHealth() < initialHealth,
+					"CREATURE: " + type + " did not land " + expected + " vanilla mob-attack damage on the player");
+		});
+	}
+
 	private static synchronized ControlledMobBehaviorLeases.Owner leaseOwner() {
 		if (leaseOwner == null) {
 			leaseOwner = ControlledMobBehaviorLeases.register(JojoMod.resLoc("mob_control_test_lease"));

@@ -162,6 +162,14 @@ public class TimeStopState {
         return Optional.ofNullable(instances.get(id));
     }
 
+    /**
+     * The exact ability recorded for this server-side stop, available during overtime eligibility.
+     * Stops committed without an ability have no recorded starter.
+     */
+    public Optional<AbilityId> getCommittedStartingAbility(int instanceId) {
+        return Optional.ofNullable(timeStopStarters.get(instanceId));
+    }
+
     public Optional<Instance> getLongestInstanceIn(ChunkPos chunkPos) {
         return instances.values().stream()
                 .filter(Instance::isActive)
@@ -451,12 +459,13 @@ public class TimeStopState {
             return;
         }
         suspensions.remove(stop.owner.getId(), stop);
-        overtimeStops.remove(stop.original.id());
         int used = stop.flow.usedTicks();
+        int trainingTicks = getTrainingTicks(stop.original.id(), used);
+        overtimeStops.remove(stop.original.id());
         if (ended == null || ended.refundUnusedStartCost()) {
             refundUnusedTimeStopStartCost(stop.power, stop.original, used, stop.startCharge);
         }
-        TimeStopLearning.onTimeStopEnded(stop.power, stop.ability, used);
+        TimeStopLearning.onTimeStopEnded(stop.power, stop.ability, trainingTicks);
         TimeStopCooldowns.setSuspendedTimeStopCooldown(stop.power, stop.ability, used, stop.flow.surchargeTicks());
         publishSuspension(stop);
     }
@@ -1020,9 +1029,6 @@ public class TimeStopState {
         Instance removed = instances.remove(id);
         movementSegments.remove(id);
         heldWithoutUser.remove(id);
-        if (reason != RemovalReason.SUSPENDED) {
-            overtimeStops.remove(id);
-        }
         if (removed != null) {
             if (reason == RemovalReason.SUSPENDED) {
                 timeStopStarters.remove(id);
@@ -1192,11 +1198,14 @@ public class TimeStopState {
 
     private boolean canOfferOvertime(Instance instance, OvertimeStop overtime) {
         int limit = TimeStopLifecycleEvent.MAX_TOTAL_TICKS - TimeStopOvertimePolicy.EXTENSION_TICKS;
-        SuspensibleStop stop = suspensions.get(instance.id());
-        long elapsed = (long) instance.ticksPassed() + (stop != null ? stop.flow.usedTicks() : 0);
         ResourceLocation standType = instance.standTypeId().orElse(null);
-        return instance.totalTicks() <= limit && elapsed <= limit && standType != null
+        return instance.totalTicks() <= limit && elapsedSessionTicks(instance) <= limit && standType != null
                 && isOvertimeOwner(overtime.owner, instance.userId(), standType);
+    }
+
+    private long elapsedSessionTicks(Instance instance) {
+        SuspensibleStop stop = suspensions.get(instance.id());
+        return (long) instance.ticksPassed() + (stop != null ? stop.flow.usedTicks() : 0);
     }
 
     private void resolveOvertime(PendingOvertime pending, List<PendingRemoval> pendingRemovals) {
@@ -1221,6 +1230,9 @@ public class TimeStopState {
         if (paid && canOfferOvertime(expired, overtime)) {
             int ticks = TimeStopOvertimePolicy.EXTENSION_TICKS;
             Instance extended = expired.withTiming(ticks, expired.totalTicks() + ticks).withStaminaCostTick(0.0F);
+            if (overtime.priorExtensions == 0) {
+                overtime.trainingTickLimit = (int) elapsedSessionTicks(expired);
+            }
             overtime.priorExtensions++;
             instances.put(id, extended);
             renewOvertimeMovement(overtime.owner, ticks);
@@ -1274,7 +1286,6 @@ public class TimeStopState {
     private PendingRemoval tickRemoval(Instance expired, boolean interrupted) {
         heldWithoutUser.remove(expired.id());
         movementSegments.remove(expired.id());
-        overtimeStops.remove(expired.id());
         RemovalReason reason = interrupted ? RemovalReason.INTERRUPTED
                 : expired.ticksManuallySet() ? RemovalReason.MANUAL_RESUME : RemovalReason.EXPIRED;
         return new PendingRemoval(expired, reason);
@@ -1552,6 +1563,11 @@ public class TimeStopState {
         applyTimeStopCooldowns(List.of(removed));
     }
 
+    private int getTrainingTicks(int instanceId, int ticksPassed) {
+        OvertimeStop overtime = overtimeStops.get(instanceId);
+        return overtime != null ? Math.min(ticksPassed, overtime.trainingTickLimit) : ticksPassed;
+    }
+
     private void applyTimeStopCooldowns(List<Instance> removedInstances) {
         List<TimeStopSettlement> settlements =
                 new ArrayList<>(removedInstances.size());
@@ -1576,6 +1592,7 @@ public class TimeStopState {
                         Math.max(removed.ticksPassed(), 0);
                 settlements.add(new TimeStopSettlement(
                         power, removed, effectiveTicksPassed,
+                        getTrainingTicks(removed.id(), effectiveTicksPassed),
                         getStartingAbility(removed, power),
                         timeStopStartCharges.get(removed.id())));
                 Integer previousTicks = cooldownTicks.get(power);
@@ -1594,6 +1611,7 @@ public class TimeStopState {
         }
         for (Instance removed : removedInstances) {
             if (!instances.containsKey(removed.id())) {
+                overtimeStops.remove(removed.id());
                 timeStopStarters.remove(removed.id());
                 timeStopStartCharges.remove(removed.id());
                 timeStopStartTimes.remove(removed.id());
@@ -1611,7 +1629,7 @@ public class TimeStopState {
             TimeStopLearning.onTimeStopEnded(
                     settlement.power(),
                     settlement.timeStop(),
-                    settlement.effectiveTicksPassed());
+                    settlement.trainingTicks());
         }
         for (Map.Entry<StandPower, Integer> cooldown
                 : cooldownTicks.entrySet()) {
@@ -2459,6 +2477,7 @@ public class TimeStopState {
             StandPower power,
             Instance instance,
             int effectiveTicksPassed,
+            int trainingTicks,
             @Nullable Ability timeStop,
             @Nullable StartCharge startCharge) {}
 
@@ -2470,6 +2489,8 @@ public class TimeStopState {
         final LivingEntity owner;
         final TimeStopOvertimePolicy policy;
         int priorExtensions;
+        // The first purchase records the ordinary ticks across all segments of this activation.
+        int trainingTickLimit = Integer.MAX_VALUE;
 
         private OvertimeStop(LivingEntity owner, TimeStopOvertimePolicy policy) {
             this.owner = owner;

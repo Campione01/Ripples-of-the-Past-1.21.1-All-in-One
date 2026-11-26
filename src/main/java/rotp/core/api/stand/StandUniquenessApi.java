@@ -93,6 +93,11 @@ public final class StandUniquenessApi {
 		return StandUniqueness.refusal(player, standId);
 	}
 
+	/** Rule 2 for an exact destination form, even when the player already holds its family. */
+	public static Optional<Component> exactStandRefusal(ServerPlayer player, ResourceLocation standId) {
+		return StandUniqueness.exactStandRefusal(player, standId);
+	}
+
 	public static <T> List<T> filterForPlayer(ServerPlayer player, List<T> pool, Function<T, ResourceLocation> standId) {
 		return StandUniqueness.filterForPlayer(player, pool, standId);
 	}

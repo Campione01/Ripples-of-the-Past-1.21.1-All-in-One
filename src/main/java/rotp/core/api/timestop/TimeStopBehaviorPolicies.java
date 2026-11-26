@@ -130,6 +130,21 @@ public final class TimeStopBehaviorPolicies {
 		}
 	}
 
+	@ApiStatus.Internal
+	public static boolean resistsStandNullification(@Nullable ResourceLocation standType) {
+		TimeStopBehaviorPolicy policy = find(standType);
+		if (policy == null) {
+			return false;
+		}
+		try {
+			return policy.resistsStandNullification();
+		}
+		catch (RuntimeException error) {
+			logFailure(standType, "Stand nullification", error);
+			return false;
+		}
+	}
+
 	@Nullable
 	private static TimeStopBehaviorPolicy find(@Nullable StandPower power) {
 		if (power == null || power.getPowerType() == null) {
