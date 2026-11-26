@@ -10,7 +10,6 @@ import java.util.function.Supplier;
 
 import rotp.core.core.JojoMod;
 import rotp.core.powersystem.Power;
-import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.PowerType;
 import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.powersystem.playerpower.PlayerPowerType;
@@ -34,19 +33,19 @@ public final class RpsCheatRegistrations {
 	private RpsCheatRegistrations() {}
 
 	public static void registerStand(ResourceLocation owner, Supplier<? extends StandType> standType, RpsCheatSpec spec) {
-		register(owner, PowerClass.STAND, standType, spec);
+		register(owner, PowerKind.STAND, standType, spec);
 	}
 
 	public static void registerPlayerPower(ResourceLocation owner, Supplier<? extends PlayerPowerType<?>> powerType, RpsCheatSpec spec) {
-		register(owner, PowerClass.PLAYER_POWER, powerType, spec);
+		register(owner, PowerKind.PLAYER_POWER, powerType, spec);
 	}
 
-	private static synchronized void register(ResourceLocation owner, PowerClass<?> powerClass,
+	private static synchronized void register(ResourceLocation owner, PowerKind powerKind,
 			Supplier<? extends PowerType> powerType, RpsCheatSpec spec) {
 		Objects.requireNonNull(owner, "owner");
 		Objects.requireNonNull(powerType, "powerType");
 		Objects.requireNonNull(spec, "spec");
-		Registration registration = new Registration(owner, powerClass, powerType, spec);
+		Registration registration = new Registration(owner, powerKind, powerType, spec);
 		if (REGISTRATIONS.putIfAbsent(owner, registration) != null) {
 			throw new IllegalStateException(
 					"Duplicate RPS cheat registration owner: " + owner);
@@ -56,22 +55,21 @@ public final class RpsCheatRegistrations {
 	}
 
 	public static Optional<RpsCheatRegistration> find(StandPower power) {
-		return findPower(power);
+		return findPower(power, PowerKind.STAND);
 	}
 
 	public static Optional<RpsCheatRegistration> findPlayerPower(PlayerPower power) {
-		return findPower(power);
+		return findPower(power, PowerKind.PLAYER_POWER);
 	}
 
-	private static Optional<RpsCheatRegistration> findPower(Power<?> power) {
+	private static Optional<RpsCheatRegistration> findPower(Power<?> power, PowerKind powerKind) {
 		if (power == null || !power.hasPower()) {
 			return Optional.empty();
 		}
 		PowerType actualType = power.getPowerType();
-		PowerClass<?> powerClass = power.getPowerClass();
 		RpsCheatRegistration match = null;
 		for (Registration registration : snapshot) {
-			if (powerClass != registration.powerClass()) {
+			if (powerKind != registration.powerKind()) {
 				continue;
 			}
 			PowerType registeredType;
@@ -112,9 +110,11 @@ public final class RpsCheatRegistrations {
 		snapshot = List.of();
 	}
 
+	private enum PowerKind { STAND, PLAYER_POWER }
+
 	private record Registration(
 			ResourceLocation owner,
-			PowerClass<?> powerClass,
+			PowerKind powerKind,
 			Supplier<? extends PowerType> powerType,
 			RpsCheatSpec spec) {}
 }

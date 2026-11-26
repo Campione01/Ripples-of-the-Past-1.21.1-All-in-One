@@ -511,15 +511,15 @@ public class LivingComponentAction implements SynchronizablePlayerData, TickingE
 	
 	@Override
 	public void tick() {
+		if (entity.level().isClientSide()) {
+			getClientRebuffTail(0);
+		}
 		try (var scope = PowerAbilitySources.open(action)) {
 			tickScoped();
 		}
 	}
 
 	private void tickScoped() {
-		if (entity.level().isClientSide()) {
-			getClientRebuffTail(0);
-		}
 		boolean summonLocked = entity instanceof StandEntity standEntity && standEntity.takeSummonLockedTick();
 		if (action != null) {
 			if (summonLocked && action.isHeldBackBySummonLock()) {
