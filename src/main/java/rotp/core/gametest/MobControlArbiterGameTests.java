@@ -3,6 +3,7 @@ package rotp.core.gametest;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 
 import rotp.core.api.control.ControlledMobBehaviorLeases;
 import rotp.core.api.control.MobBehaviorMode;
@@ -20,6 +21,7 @@ import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.damagesource.DamageTypes;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -28,6 +30,7 @@ import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.entity.animal.Pig;
 import net.minecraft.world.entity.monster.Husk;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.event.entity.living.LivingChangeTargetEvent;
 import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -184,6 +187,57 @@ public final class MobControlArbiterGameTests {
 	@GameTest(template = "empty", batch = "jojo_ripples_enrage_chicken", timeoutTicks = 100)
 	public static void enragedChickenHitsAPlayerWithoutAttackDamage(GameTestHelper helper) {
 		assertFallbackMelee(helper, 633, EntityType.CHICKEN, 1.0F);
+	}
+
+	@GameTest(template = "empty", batch = "jojo_ripples_enrage_unload", timeoutTicks = 100)
+	public static void enragedMobClearsOwnedTargetOnUnload(GameTestHelper helper) {
+		assertEnrageCleanup(helper, 634, mob -> mob.remove(Entity.RemovalReason.UNLOADED_TO_CHUNK));
+	}
+
+	@GameTest(template = "empty", batch = "jojo_ripples_enrage_death", timeoutTicks = 100)
+	public static void enragedMobClearsOwnedTargetOnDeath(GameTestHelper helper) {
+		assertEnrageCleanup(helper, 635, Mob::kill);
+	}
+
+	@GameTest(template = "empty", batch = "jojo_ripples_enrage_discard", timeoutTicks = 100)
+	public static void enragedMobClearsOwnedTargetOnDiscard(GameTestHelper helper) {
+		assertEnrageCleanup(helper, 636, Entity::discard);
+	}
+
+	private static void assertEnrageCleanup(GameTestHelper helper, int lane, Consumer<Mob> invalidate) {
+		CreatureScene scene = CreatureScene.open(helper, lane);
+		Cow cow = scene.mob(EntityType.COW, scene.at(0, 0), true);
+		Pig target = scene.mob(EntityType.PIG, scene.at(2, 0), false);
+		int originalGoals = cow.goalSelector.getAvailableGoals().size();
+		int originalTargetGoals = cow.targetSelector.getAvailableGoals().size();
+		UUID leaseId = UUID.randomUUID();
+		ControlledMobBehaviorLeases.Owner owner = leaseOwner();
+		ControlledMobBehaviorLeases.AcquireResult acquired = owner.acquire(cow, MobBehaviorMode.AGGRESSIVE_NEAREST_8, leaseId);
+		helper.assertTrue(acquired.succeeded(), "CREATURE premise: no enrage lease: " + acquired.status());
+		ControlledMobBehaviorLeases.Lease lease = acquired.lease();
+		scene.onClose(() -> owner.release(lease));
+		AtomicBoolean clearedAfterDetach = new AtomicBoolean();
+		scene.listen(LivingChangeTargetEvent.class, event -> {
+			if (event.getEntity() == cow && event.getNewAboutToBeSetTarget() == null && !lease.isActive()) {
+				clearedAfterDetach.set(true);
+			}
+		});
+		helper.startSequence()
+				.thenWaitUntil(() -> helper.assertTrue(cow.getTarget() == target, "CREATURE premise: the enraged cow has no target"))
+				.thenExecute(() -> {
+					invalidate.accept(cow);
+					helper.assertTrue(!cow.isAlive(), "CREATURE premise: the enraged cow is still active");
+					helper.assertTrue(clearedAfterDetach.get() && cow.getTarget() == null,
+							"CREATURE: the cow's enrage lease was still active while clearing its target");
+					helper.assertTrue(cow.goalSelector.getAvailableGoals().size() == originalGoals
+									&& cow.targetSelector.getAvailableGoals().size() == originalTargetGoals,
+							"CREATURE: the cow retained enrage goals after cleanup");
+					ControlledMobBehaviorLeases.AcquireResult reused = owner.acquire(target, MobBehaviorMode.AGGRESSIVE_NEAREST_8, leaseId);
+					helper.assertTrue(reused.status() == ControlledMobBehaviorLeases.AcquireStatus.ACQUIRED,
+							"CREATURE: enrage cleanup retained the released lease ID: " + reused.status());
+					owner.release(reused.lease());
+				})
+				.thenSucceed();
 	}
 
 	private static void assertFallbackMelee(GameTestHelper helper, int lane, EntityType<? extends Mob> type, float expected) {
