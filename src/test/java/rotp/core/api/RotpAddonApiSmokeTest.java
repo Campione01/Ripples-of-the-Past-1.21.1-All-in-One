@@ -479,6 +479,8 @@ public final class RotpAddonApiSmokeTest {
 				&& "stand_progression_v1".equals(RotpAddonApi.FEATURE_STAND_PROGRESSION_V1), "Stand progression feature missing");
 		check(RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_STAND_SLOTS_V1)
 				&& "stand_slots_v1".equals(RotpAddonApi.FEATURE_STAND_SLOTS_V1), "Stand slots feature missing");
+		check(RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_WINDUP_BREAK_V1)
+				&& "windup_break_v1".equals(RotpAddonApi.FEATURE_WINDUP_BREAK_V1), "Windup break feature missing");
 		AbilityType<Ability> addonType = new AbilityType<>(
 				id("rotp_test", "freeze"), Ability::new);
 		Ability addonAbility = addonType.createInstance(new AbilityId(

@@ -2265,6 +2265,8 @@
   "jojo.config.timeStopDamageMultiplier.tooltip": "Multiplicador de daño para entidades congeladas en el tiempo.",
   "jojo.config.timeStopChargeSeconds": "Tiempo de carga de la Detención del tiempo (segundos)",
   "jojo.config.timeStopChargeSeconds.tooltip": "Cuánto tarda en cargarse la Detención del tiempo de Star Platinum y The World, de 0,5 a 5 segundos. The World solo necesita dos tercios desde el nivel de Resolución 4.",
+  "jojo.config.timeStopWindupPush": "Empuje que interrumpe la carga de la Detención del tiempo",
+  "jojo.config.timeStopWindupPush.tooltip": "Fuerza de empuje necesaria para interrumpir la carga de la Detención del tiempo de Star Platinum (y las cargas de complementos que siguen la misma regla), en bloques por tick tras la resistencia al empuje. No cuenta el empuje que trae todo golpe. Interrumpida antes de la liberación mínima, no pasa nada; después, el tiempo se detiene al instante. El golpe fuerte de un Stand la interrumpe; un golpe normal, no.",
   "jojo.config.frozenPlayersCanSee": "Los jugadores congelados pueden ver",
   "jojo.config.timeStopMaxSuspensions": "Máximo de cancelaciones temporales",
   "jojo.config.timeStopTempCancelOpenerTicks": "Espera inicial para la cancelación temporal (ticks)",

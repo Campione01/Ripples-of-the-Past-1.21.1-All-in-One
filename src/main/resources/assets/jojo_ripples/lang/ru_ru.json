@@ -2296,6 +2296,8 @@
   "jojo.config.timeStopDamageMultiplier.tooltip": "Damage multiplier for entities frozen in time.",
   "jojo.config.timeStopChargeSeconds": "Время заряда остановки времени (сек.)",
   "jojo.config.timeStopChargeSeconds.tooltip": "Сколько заряжается остановка времени Star Platinum и The World: от 0,5 до 5 секунд. The World с 4 уровня решимости нужно две трети этого времени.",
+  "jojo.config.timeStopWindupPush": "Толчок, прерывающий заряд остановки времени",
+  "jojo.config.timeStopWindupPush.tooltip": "Насколько сильным должен быть толчок, чтобы прервать заряд остановки времени Star Platinum (и заряды дополнений с тем же правилом), в блоках за тик после сопротивления отбрасыванию. Отбрасывание, которое несёт любой удар, не считается. Прерванный до минимального отпускания заряд ничего не даёт; позже время останавливается сразу. Тяжёлый удар стенда прерывает его, обычный удар — нет.",
   "jojo.config.frozenPlayersCanSee": "Замороженные игроки могут видеть",
   "jojo.config.timeStopMaxSuspensions": "Максимум временных отмен",
   "jojo.config.timeStopTempCancelOpenerTicks": "Задержка перед временной отменой (тики)",

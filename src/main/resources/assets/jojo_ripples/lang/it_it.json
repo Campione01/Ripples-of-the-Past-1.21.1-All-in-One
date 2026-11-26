@@ -2256,6 +2256,8 @@
   "jojo.config.timeStopDamageMultiplier.tooltip": "Moltiplicatore del danno che viene subito alle entità in Congelamento del Tempo",
   "jojo.config.timeStopChargeSeconds": "Tempo di carica del Congelamento del Tempo (secondi)",
   "jojo.config.timeStopChargeSeconds.tooltip": "Quanto impiega a caricarsi il Congelamento del Tempo di Star Platinum e The World, da 0,5 a 5 secondi. The World ne impiega due terzi dal livello di Risolutezza 4.",
+  "jojo.config.timeStopWindupPush": "Spinta che interrompe la carica del Congelamento del Tempo",
+  "jojo.config.timeStopWindupPush.tooltip": "Forza della spinta necessaria per interrompere la carica del Congelamento del Tempo di Star Platinum (e le cariche degli addon che seguono la stessa regola), in blocchi per tick dopo la resistenza al contraccolpo. Non conta il contraccolpo di ogni colpo. Interrotta prima del rilascio minimo, non succede nulla; dopo, il tempo si ferma subito. Il pugno pesante di uno Stand la interrompe; un colpo normale no.",
   "jojo.config.frozenPlayersCanSee": "I giocatori congelati possono vedere",
   "jojo.config.timeStopMaxSuspensions": "Numero massimo di annullamenti temporanei",
   "jojo.config.timeStopTempCancelOpenerTicks": "Attesa iniziale per l'annullamento temporaneo (tick)",

@@ -2265,6 +2265,8 @@
   "jojo.config.timeStopDamageMultiplier.tooltip": "時止中物受創倍",
   "jojo.config.timeStopChargeSeconds": "時止蓄力之時（秒）",
   "jojo.config.timeStopChargeSeconds.tooltip": "『白金之星』與『世界』時止蓄力之時，可設半秒至五秒。覺悟等級四以上，『世界』僅需其三之二。",
+  "jojo.config.timeStopWindupPush": "破時止蓄力之推",
+  "jojo.config.timeStopWindupPush.tooltip": "推之力至幾何，方破『白金之星』時止之蓄（及從此例之附屬），以每刻方塊計，已除擊退之抗；凡受擊所帶之退不計。未及最短放手而破者，無所成；既及而破者，時即止。替身重拳破之，常擊不破。",
   "jojo.config.frozenPlayersCanSee": "受時止者得見",
   "jojo.config.timeStopMaxSuspensions": "暫解時止之限數",
   "jojo.config.timeStopTempCancelOpenerTicks": "暫解時止前之候時（刻）",

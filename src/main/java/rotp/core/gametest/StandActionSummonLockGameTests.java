@@ -73,9 +73,11 @@ public final class StandActionSummonLockGameTests {
 	/*
 	 * Star Platinum's time stop held with Star Platinum not out (the real auto-summon), with no summon lock and with its
 	 * lock made 45; pressed in the tick Star Platinum was summoned with the lock 45; and with the lock 45 and its user
-	 * stunned at once. Each starts the stop in tick 30, as 1.16's power performed it, the user's client's copy of it is
-	 * not held back by the lock either, the lock counts down from 45 through the stun as the summon fade-in, and a punch
-	 * pressed after the stop, a Stand task, first ticks in tick 46, the tick after the lock ran out (with no lock: 32).
+	 * stunned at once. Each but the stunned one starts the stop in tick 30, as 1.16's power performed it, the user's
+	 * client's copy of it is not held back by the lock either, and a punch pressed after the stop, a Stand task, first
+	 * ticks in tick 46, the tick after the lock ran out (with no lock: 32). The stun breaks the charge in its wind-up, so
+	 * it starts no stop (the owner, 2026-11-26: "眩暈都會打斷"; 1.16's time stop ignored it); the lock still counts down
+	 * from 45 through the stun as the summon fade-in.
 	 */
 	@GameTest(template = "empty", timeoutTicks = 100, batch = GameTestBatches.TIME_STOP)
 	public static void aTimeStopTicksThroughItsStandsSummonLockAsIn116WhileTheStandsNextTaskWaitsForIt(GameTestHelper helper) {
@@ -259,12 +261,13 @@ public final class StandActionSummonLockGameTests {
 						+ stand.summonLockTicks);
 				stand.summonLockTicks = LOCK;
 			}
+			// the client's copy is of the held charge, which the stun below ends
+			copyHeldBack = clientCopyOf(helper, action, stand).isHeldBackBySummonLock();
 			if (row == Row.STUNNED) {
 				user.addEffect(new MobEffectInstance(ModStatusEffects.STUN, 100));
 				helper.assertTrue(ModStatusEffects.isStunned(stand), "Fixture: stunning its user did not stun Star Platinum");
 			}
 			lock = stand.summonLockTicks;
-			copyHeldBack = clientCopyOf(helper, action, stand).isHeldBackBySummonLock();
 			// after the Stand's tick and its action's (EntityTickEvent.Post)
 			Consumer<EntityTickEvent.Post> ticked = event -> {
 				if (closed || event.getEntity() != stand) {
@@ -307,7 +310,9 @@ public final class StandActionSummonLockGameTests {
 		}
 
 		boolean asIn116() {
-			if (standTicks < WATCHED_TICKS || startTick != CHARGE || copyHeldBack || lock != (row == Row.NO_LOCK ? 0 : LOCK)) {
+			int expectedStart = row == Row.STUNNED ? -1 : CHARGE;
+			if (standTicks < WATCHED_TICKS || startTick != expectedStart || copyHeldBack
+					|| lock != (row == Row.NO_LOCK ? 0 : LOCK)) {
 				return false;
 			}
 			for (int k = 1; k <= standTicks; k++) {
@@ -316,15 +321,16 @@ public final class StandActionSummonLockGameTests {
 				}
 			}
 			if (row == Row.STUNNED) {
-				return stunnedAtStart;
+				return action.isOver();
 			}
 			return punch != null && punchCopyHeldBack && punchFirstTick == (lock > 0 ? lock + 1 : PUNCH_PRESS_TICK + 1);
 		}
 
 		String describe() {
 			return "Star Platinum's time stop " + name() + " (the summon lock " + lock + "): the stop started in tick "
-					+ startTick + " (1.16: " + CHARGE + ")" + (row == Row.STUNNED ? ", its Stand stunned then " + stunnedAtStart
-							: "") + ", the user's client's copy held back by the lock " + copyHeldBack + ", the lock after each"
+					+ startTick + (row == Row.STUNNED ? " (the stun breaks the charge: none), the charge over " + action.isOver()
+							: " (1.16: " + CHARGE + ")") + ", the user's client's copy held back by the lock " + copyHeldBack
+					+ ", the lock after each"
 					+ " tick " + locks + (row == Row.STUNNED ? "" : ", a punch pressed after tick " + PUNCH_PRESS_TICK
 							+ (punch == null ? " was not set" : " first ticked in tick " + punchFirstTick + " (1.16: "
 									+ (lock > 0 ? lock + 1 : PUNCH_PRESS_TICK + 1) + "), its client's copy held back by the"

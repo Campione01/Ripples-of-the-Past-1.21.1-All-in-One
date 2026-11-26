@@ -130,6 +130,7 @@ import net.neoforged.neoforge.event.entity.living.LivingFallEvent;
 import net.neoforged.neoforge.event.entity.living.LivingHealEvent;
 import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import net.neoforged.neoforge.event.entity.living.LivingKnockBackEvent;
+import net.neoforged.neoforge.event.level.ExplosionKnockbackEvent;
 import net.neoforged.neoforge.event.entity.living.LivingEntityUseItemEvent;
 import net.neoforged.neoforge.event.entity.living.MobEffectEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
@@ -437,6 +438,24 @@ public class EventHandler {
 	@SubscribeEvent(priority = EventPriority.LOWEST)
 	public static void cancelHeldActionsOnGettingAttacked(LivingDamageEvent.Post event) {
 		EntityActionAbility.onUserGettingAttacked(event);
+		EntityActionAbility.onUserHurtInWindup(event);
+	}
+
+	// the owner, 2026-11-26: a push breaks a time stop's charge (EntityActionAbility#setWindupBreak); after every change
+	// to the knockback (the core's own at HIGHEST, a frozen target's at LOW) and only when it is not cancelled
+	@SubscribeEvent(priority = EventPriority.LOWEST)
+	public static void breakChargesOnPush(LivingKnockBackEvent event) {
+		EntityActionAbility.onUserPushedInWindup(event);
+	}
+
+	@SubscribeEvent(priority = EventPriority.LOWEST)
+	public static void breakChargesOnBlast(ExplosionKnockbackEvent event) {
+		EntityActionAbility.onUserBlastInWindup(event);
+	}
+
+	@SubscribeEvent
+	public static void breakChargesOnStun(MobEffectEvent.Added event) {
+		EntityActionAbility.onStunnedInWindup(event);
 	}
 
 	@SubscribeEvent(priority = EventPriority.HIGHEST)
