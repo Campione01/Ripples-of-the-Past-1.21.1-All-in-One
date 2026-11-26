@@ -327,6 +327,10 @@ public class PacketsRegister {
 		registerPacket(registrar, PayloadRegistrar::playToClient, new rotp.core.network.s2c.TrStandSlotPacket.Handler(JojoMod.resLoc("standslot")));
 		registerPacket(registrar, PayloadRegistrar::playToClient, new rotp.core.network.s2c.SimpleTagSyncPacket.Handler(JojoMod.resLoc("simpletags")));
 		registerPacket(registrar, PayloadRegistrar::playToClient, new rotp.core.network.s2c.TrCreatureSquadPacket.Handler(JojoMod.resLoc("creature_squad")));
+		registerPacket(registrar, PayloadRegistrar::playToServer, new rotp.core.network.c2s.ClGELifeformPointQueryPacket.Handler(JojoMod.resLoc("cl_ge_lifeform_point_query")));
+		registerPacket(registrar, PayloadRegistrar::playToServer, new rotp.core.network.c2s.ClGELifeformGenePacket.Handler(JojoMod.resLoc("cl_ge_lifeform_gene")));
+		registerPacket(registrar, PayloadRegistrar::playToClient, new rotp.core.network.s2c.TrGELifeformPointDetailPacket.Handler(JojoMod.resLoc("ge_lifeform_point_detail")));
+		registerPacket(registrar, PayloadRegistrar::playToClient, new rotp.core.network.s2c.TrGELifeformGenesPacket.Handler(JojoMod.resLoc("ge_lifeform_genes")));
 	}
 
 	

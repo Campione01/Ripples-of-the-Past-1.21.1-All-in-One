@@ -28,8 +28,13 @@ public class GoldExperienceChooseLifeformAbility extends GoldExperienceUtilityAb
             }
         }
         else if (user instanceof ServerPlayer player) {
-            GoldExperienceLifeformState.get(player).syncToPlayer(player);
+            GoldExperienceLifeformState.get(player).openRoster(player);
         }
+    }
+
+    @Override
+    public void onProgressionSkipped(StandPower power, boolean administrative) {
+        if (administrative) onProgressionSkipped(power);
     }
 
     @Override

@@ -2,11 +2,14 @@ package rotp.core.network.c2s;
 
 import rotp.core.PacketsRegister;
 import rotp.core.impl.stands.goldexperience.GoldExperienceLifeformState;
+import rotp.core.impl.stands.goldexperience.GoldExperienceCreateLifeformAbility;
+import rotp.core.powersystem.standpower.StandPower;
 
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 
@@ -57,11 +60,15 @@ public record ClGELifeformUiPacket(Action action, String lifeformId) implements 
                 case ADD_FAVORITE -> state.addFavoriteLifeform(payload.lifeformId);
                 case REMOVE_FAVORITE -> state.removeFavoriteLifeform(payload.lifeformId);
                 case CLEAR_UNSEEN -> state.clearNewUnseenLifeforms();
-                case UNLOCK_ALL -> {
-                    if (player.getAbilities().instabuild) {
-                        state.learnAllValidLifeforms(player.level());
+                case UNLOCK_ALL -> {}
+                case OPEN -> {
+                    StandPower power = StandPower.get(player);
+                    if (player instanceof ServerPlayer serverPlayer && !player.isSpectator() && power != null
+                            && power.getAbility("create_lifeform") instanceof GoldExperienceCreateLifeformAbility) {
+                        state.openRoster(serverPlayer);
                     }
                 }
+                case CLOSE -> state.closeRoster();
             }
         }
     }
@@ -84,6 +91,8 @@ public record ClGELifeformUiPacket(Action action, String lifeformId) implements 
         ADD_FAVORITE,
         REMOVE_FAVORITE,
         CLEAR_UNSEEN,
-        UNLOCK_ALL
+        UNLOCK_ALL,
+        OPEN,
+        CLOSE
     }
 }

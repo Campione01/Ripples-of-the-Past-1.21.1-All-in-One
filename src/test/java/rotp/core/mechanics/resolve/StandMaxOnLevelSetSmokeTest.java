@@ -31,7 +31,9 @@ public final class StandMaxOnLevelSetSmokeTest {
 				"STAND_MAX must be checked after the level is set, whether it changed or not, as in 1.16");
 		check(!changedBlock.contains("onResolveLevelSet"), "STAND_MAX must not depend on the level changing");
 
-		String skip = body(power, "publicvoidskipProgression()");
+		check(body(power, "publicvoidskipProgression()").equals("{skipProgression(true);}"),
+				"the public progression skip must use the shared implementation");
+		String skip = body(power, "privatevoidskipProgression(booleanadministrative)");
 		check(skip.contains("setResolveLevel(getMaxResolveLevel(),false);") && !skip.contains("setResolveLevel(getMaxResolveLevel());"),
 				"skipping progression must not grant stand_max, as in 1.16");
 

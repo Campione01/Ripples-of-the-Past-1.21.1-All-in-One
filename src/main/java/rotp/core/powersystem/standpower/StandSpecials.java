@@ -108,18 +108,13 @@ public final class StandSpecials {
 	public static final Special GE_LIFESHOT_SECONDS = decimal(GOLD_EXPERIENCE, "lifeshotSeconds", 5, 0.25, 60);
 	public static final Special GE_LIFESHOT_REACH = decimal(GOLD_EXPERIENCE, "lifeshotReach", 8, 1, 32);
 	public static final Special GE_HEAL_REGEN_SECONDS = decimal(GOLD_EXPERIENCE, "healRegenSeconds", 300, 1, 3600);
-	// the kinds Gold Experience can give life to: the small line at its first Resolve level, the full one at its last
-	// (api.creature.LifeformCaps)
-	public static final Special GE_LIFEFORM_SMALL_WIDTH = decimal(GOLD_EXPERIENCE, "lifeformSmallWidth", 1.0, 0.1, 16);
-	public static final Special GE_LIFEFORM_SMALL_HEIGHT = decimal(GOLD_EXPERIENCE, "lifeformSmallHeight", 1.5, 0.1, 16);
-	public static final Special GE_LIFEFORM_SMALL_HEALTH = decimal(GOLD_EXPERIENCE, "lifeformSmallHealth", 30, 1, 1024);
-	// a frog's kind hits for 10 (it eats slimes): the small line holds it
-	public static final Special GE_LIFEFORM_SMALL_ATTACK = decimal(GOLD_EXPERIENCE, "lifeformSmallAttack", 10, 0, 1024);
-	public static final Special GE_LIFEFORM_FULL_WIDTH = decimal(GOLD_EXPERIENCE, "lifeformFullWidth", 1.4, 0.1, 16);
-	public static final Special GE_LIFEFORM_FULL_HEIGHT = decimal(GOLD_EXPERIENCE, "lifeformFullHeight", 2.0, 0.1, 16);
-	// a horse's, a donkey's and a llama's kind has 53 (each one born rolls less): the medium line holds them
-	public static final Special GE_LIFEFORM_FULL_HEALTH = decimal(GOLD_EXPERIENCE, "lifeformFullHealth", 60, 1, 1024);
-	public static final Special GE_LIFEFORM_FULL_ATTACK = decimal(GOLD_EXPERIENCE, "lifeformFullAttack", 12, 0, 1024);
+	public static final Special GE_LIFEFORM_POINTS_FIRST = integer(GOLD_EXPERIENCE, "lifeformPointsAtFirst", 4, 1, 256);
+	public static final Special GE_LIFEFORM_POINTS_FULL = integer(GOLD_EXPERIENCE, "lifeformPointsAtFull", 12, 1, 256);
+	public static final Special GE_GENE_LIBRARY = integer(GOLD_EXPERIENCE, "geneLibrary", 16, 1, 32);
+	public static final Special GE_GENE_COPY_HEALTH = decimal(GOLD_EXPERIENCE, "geneCopyHealth", 0.5, 0.01, 1.0);
+	public static final Special GE_GENE_COPY_ATTACK = decimal(GOLD_EXPERIENCE, "geneCopyAttack", 0.5, 0.0, 1.0);
+	public static final Special GE_GENE_COPY_STAND_STATS = decimal(GOLD_EXPERIENCE, "geneCopyStandStats", 0.6, 0.01, 1.0);
+	public static final Special GE_GENE_COPY_BASE_SECONDS = decimal(GOLD_EXPERIENCE, "geneCopyBaseSeconds", 60, 1, 300);
 	// its orders to its lifeforms (GoldExperienceOrders): the longest time of each in seconds, then their scales
 	public static final Special GE_ORDER_FOLLOW_SECONDS = decimal(GOLD_EXPERIENCE, "orderFollowSeconds", 600, 1, 36000);
 	public static final Special GE_ORDER_STAY_SECONDS = decimal(GOLD_EXPERIENCE, "orderStaySeconds", 300, 1, 36000);

@@ -3,6 +3,8 @@ package rotp.core.network.c2s;
 import java.util.UUID;
 
 import rotp.core.PacketsRegister;
+import rotp.core.api.creature.LifeformBudgets;
+import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.impl.stands.goldexperience.GoldExperienceLifeformRoster;
 import rotp.core.impl.stands.goldexperience.GoldExperienceLifeformRoster.Answer;
 import rotp.core.network.s2c.TrGELifeformRosterPacket;
@@ -77,7 +79,7 @@ public record ClGELifeformRosterPacket(Action action, UUID lifeformId) implement
                         : GoldExperienceLifeformRoster.forget(player, payload.lifeformId);
             }
             PacketDistributor.sendToPlayer(player, new TrGELifeformRosterPacket(
-                    GoldExperienceLifeformRoster.rows(player), answer, subject));
+                    GoldExperienceLifeformRoster.rows(player), answer, subject, LifeformBudgets.of(StandPower.get(player))));
         }
     }
 

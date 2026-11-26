@@ -3,9 +3,7 @@ package rotp.core.impl.stands.goldexperience;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
-import java.util.Locale;
 import java.util.Optional;
-import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
@@ -14,17 +12,26 @@ import javax.annotation.Nullable;
 
 import rotp.core.JojoModConfig;
 import rotp.core.api.creature.LifeformCaps;
+import rotp.core.api.creature.LifeformBudgets;
+import rotp.core.api.creature.LifeformPoints;
+import rotp.core.api.creature.LifeformTier;
+import rotp.core.api.creature.LifeformKindRule;
+import rotp.core.api.creature.LifeformKindRules;
 import rotp.core.api.entity.BossLikeEntities;
+import rotp.core.api.entity.Humanoids;
+import rotp.core.api.entity.LifeClassifier;
+import rotp.core.api.entity.LifeClassifier.Verdict;
 import rotp.core.core.JojoMod;
 import rotp.core.customobjects.EntityStandVisibility;
 import rotp.core.init.ModEntityTypes;
 import rotp.core.init.power.ModStandAbilities;
 import rotp.core.init.power.ModStands;
 import rotp.core.powersystem.PowerClass;
+import rotp.core.powersystem.ability.condition.ConditionCheck;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.type.SummonedStand;
 import rotp.core.powersystem.standpower.effect.UserStandEffects;
-import rotp.core.subsystems.creature.LifeClassification;
+import rotp.core.subsystems.entity_playerwrapper.EntityAsPlayerWrapper;
 import rotp.core.util.functions.AttributeUtil;
 import rotp.core.util.mc.entitysubtype.EntitySubtype;
 import rotp.core.util.mc.entitysubtype.EntityTypeToInstance;
@@ -33,43 +40,31 @@ import rotp.core.util.mc.entitysubtype.SubtypeResourceLocation;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.registries.Registries;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.tags.EntityTypeTags;
-import net.minecraft.tags.TagKey;
 import net.minecraft.world.entity.AgeableMob;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
-import net.minecraft.world.entity.FlyingMob;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.entity.MobSpawnType;
 import net.minecraft.world.entity.SpawnPlacements;
 import net.minecraft.world.entity.SpawnPlacementTypes;
-import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.entity.ai.attributes.Attributes;
-import net.minecraft.world.entity.ambient.AmbientCreature;
-import net.minecraft.world.entity.animal.AbstractGolem;
 import net.minecraft.world.entity.animal.horse.AbstractHorse;
-import net.minecraft.world.entity.monster.Blaze;
-import net.minecraft.world.entity.monster.Creeper;
-import net.minecraft.world.entity.monster.EnderMan;
-import net.minecraft.world.entity.monster.Ghast;
-import net.minecraft.world.entity.monster.Guardian;
-import net.minecraft.world.entity.monster.PatrollingMonster;
 import net.minecraft.world.entity.monster.Slime;
-import net.minecraft.world.entity.monster.Vex;
-import net.minecraft.world.entity.monster.piglin.AbstractPiglin;
-import net.minecraft.world.entity.npc.Npc;
-import net.minecraft.world.entity.raid.Raider;
+import net.minecraft.world.entity.npc.VillagerDataHolder;
+import net.minecraft.world.entity.npc.VillagerProfession;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.ShearsItem;
 import net.minecraft.world.item.trading.Merchant;
+import net.minecraft.world.item.trading.MerchantOffers;
 import net.minecraft.world.level.Level;
 import net.minecraft.util.RandomSource;
 import net.neoforged.neoforge.common.IShearable;
@@ -78,40 +73,7 @@ import net.neoforged.neoforge.entity.PartEntity;
 
 public final class GoldExperienceLifeforms {
     private static final String COCO_JUMBO_STAND_SUBTYPE = "stand";
-    private static final TagKey<EntityType<?>> EXCLUDED = TagKey.create(
-            Registries.ENTITY_TYPE, JojoMod.resLoc("gold_experience_excluded"));
     private static boolean extraSubtypesRegistered;
-
-    private static final Set<String> DISABLED_NAMESPACES = Set.of("rotp_zbc", "rotp_harvest");
-    private static final Set<ResourceLocation> DISABLED_TYPES = Set.of(
-            id("twilightforest", "quest_ram"),
-            id("twilightforest", "wraith"),
-            id("twilightforest", "redcap"),
-            id("twilightforest", "redcap_sapper"),
-            id("twilightforest", "death_tome"),
-            id("twilightforest", "minoshroom"),
-            id("twilightforest", "minotaur"),
-            id("twilightforest", "maze_slime"),
-            id("twilightforest", "mist_wolf"),
-            id("twilightforest", "tower_golem"),
-            id("twilightforest", "blockchain_goblin"),
-            id("twilightforest", "goblin_knight_upper"),
-            id("twilightforest", "goblin_knight_lower"),
-            id("twilightforest", "knight_phantom"),
-            id("twilightforest", "yeti"),
-            id("twilightforest", "snow_guardian"),
-            id("twilightforest", "stable_ice_core"),
-            id("twilightforest", "unstable_ice_core"),
-            id("twilightforest", "snow_queen"),
-            id("twilightforest", "ice_crystal"),
-            id("twilightforest", "troll"),
-            id("twilightforest", "adherent"),
-            id("twilightforest", "roving_cube"),
-            id("twilightforest", "plateau_boss"),
-            id("alexsmobs", "centipede_head"),
-            id("alexsmobs", "guster"),
-            id("alexsmobs", "enderiophage"),
-            id("alexsmobs", "mimicube"));
 
     private GoldExperienceLifeforms() {
     }
@@ -185,106 +147,104 @@ public final class GoldExperienceLifeforms {
         return subtypeFromId(id).filter(subtype -> isValidLifeform(subtype, level)).isPresent();
     }
 
-    /**
-     * Whether Gold Experience records the kind: whatever its size, all but its hard exclusions (bosses among them).
-     * Whether the user can create it now is {@link #capExcess} against his Stand's caps (LifeformCaps).
-     */
     public static boolean isValidLifeform(EntitySubtype<?> entitySubtype, Level level) {
-        return level instanceof ServerLevel serverLevel
-                && isValidLifeform(entitySubtype, serverLevel, type -> LifeClassification.biomeSpawns(serverLevel).contains(type));
+        return level instanceof ServerLevel serverLevel && admission(entitySubtype, serverLevel).allowed();
     }
 
-    /**
-     * The cap of the user's Stand that a recorded kind is over (the owner: the larger kinds wait for more Resolve, or for
-     * Requiem), or null when he can create it.
-     */
-    @Nullable
-    public static LifeformCaps.Excess capExcess(EntitySubtype<?> entitySubtype, Level level, LifeformCaps caps) {
-        if (caps.isUnlimited()) {
-            return null;
-        }
-        Entity entity = EntityTypeToInstance.getEntityInstance(entitySubtype, level);
-        return entity instanceof Mob mob ? caps.excess(mob) : null;
-    }
-
-    @Nullable
-    public static LifeformCaps.Excess capExcess(EntitySubtype<?> entitySubtype, Level level, LivingEntity user) {
-        return capExcess(entitySubtype, level, LifeformCaps.of(StandPower.get(user)));
-    }
-
-    /** The cap a kind is over, in words: "width 1.7 > 1.4". */
     public static Component capText(LifeformCaps.Excess excess) {
-        return Component.translatable("jojo_ripples.lifeform.locked.cap." + excess.cap().name().toLowerCase(Locale.ROOT),
-                shortNumber(excess.value()), shortNumber(excess.limit()));
+        return excess.cap() == LifeformCaps.Cap.HUMANOID ? Component.translatable("jojo_ripples.lifeform.humanoid")
+                : Component.translatable("jojo_ripples.lifeform.points_lock", (int) excess.value(), (int) excess.limit());
     }
 
-    private static String shortNumber(double value) {
-        double rounded = Math.round(value * 10.0D) / 10.0D;
-        return rounded == Math.rint(rounded) ? Long.toString((long) rounded) : Double.toString(rounded);
+    public static ConditionCheck creatable(EntitySubtype<?> kind, ServerLevel level, @Nullable StandPower power) {
+        Admission admission = admission(kind, level);
+        if (!admission.allowed()) {
+            return ConditionCheck.createNegative(admission == Admission.BORN_WITH_ABILITY ? "ge_lifeform_born_with_ability" : "ge_lifeform_spawn");
+        }
+        if (admission == Admission.HUMANOID && !LifeformTier.of(power).createsHumanoids()) {
+            return humanoidRefusal(kind.getDescription());
+        }
+        LifeformBudgets.Refusal refusal = LifeformBudgets.refusal(LifeformBudgets.of(power), LifeformPoints.of(kind, level));
+        return refusal != null ? ConditionCheck.createNegative(refusal.message(kind.getDescription())) : ConditionCheck.POSITIVE;
+    }
+
+    public static ConditionCheck humanoidRefusal(Component name) {
+        return ConditionCheck.createNegative(Component.translatable("jojo.message.action_condition.ge_lifeform_humanoid", name));
     }
 
     private static Predicate<EntitySubtype<?>> rosterFilter(Level level) {
-        if (!(level instanceof ServerLevel serverLevel)) {
-            return subtype -> false;
-        }
-        Set<EntityType<?>> naturalSpawns = LifeClassification.biomeSpawns(serverLevel);
-        return subtype -> isValidLifeform(subtype, serverLevel, naturalSpawns::contains);
+        return level instanceof ServerLevel serverLevel ? kind -> admission(kind, serverLevel).allowed() : kind -> false;
     }
 
-    private static boolean isValidLifeform(EntitySubtype<?> entitySubtype, ServerLevel level,
-            Predicate<EntityType<?>> hasBiomeSpawn) {
-        EntityType<?> entityType = entitySubtype.vanillaType;
-        ResourceLocation typeId = EntityType.getKey(entityType);
-        List<? extends String> exceptions = JojoModConfig.getCommonConfigInstance(false).goldExperienceLifeformExceptions.get();
-        if (entityType.is(EXCLUDED)
-                || BossLikeEntities.is(entityType)
-                || entityType.getCategory() == MobCategory.MISC
-                || exceptions.contains("-" + typeId)
-                || DISABLED_NAMESPACES.contains(typeId.getNamespace())
-                || DISABLED_TYPES.contains(typeId)
-                || entityType.is(EntityTypeTags.UNDEAD)
-                || entityType == EntityType.TRADER_LLAMA
-                || !entityType.canSummon()
-                || entityType == ModEntityTypes.COCO_JUMBO_TURTLE.get()
-                        && COCO_JUMBO_STAND_SUBTYPE.equals(entitySubtype.getId().getSubtypeId())) {
-            return false;
-        }
-        if (!"minecraft".equals(typeId.getNamespace()) && !entityType.is(LifeClassification.ORDINARY_SPAWN)
-                && !exceptions.contains("+" + typeId) && !hasBiomeSpawn.test(entityType)) {
-            return false;
-        }
-        Entity entity = EntityTypeToInstance.getEntityInstance(entitySubtype, level);
-        if (isStandBodyOrPart(entity) || !(entity instanceof Mob mob) || hasStand(mob) || mob instanceof Raider) {
-            return false;
-        }
+    public enum Admission {
+        LIFE, HUMANOID, PLAYER, STAND, UNDEAD, BOSS, BORN_WITH_ABILITY, KIND_RULE, CANNOT_SPAWN, EXCLUDED, CONSTRUCT, NOT_LIVING;
 
-        if (entityType == EntityType.SLIME || entityType == EntityType.MAGMA_CUBE) {
-            return false;
+        public boolean allowed() {
+            return this == LIFE || this == HUMANOID;
         }
-
-        if (!(mob instanceof AmbientCreature || mob instanceof PathfinderMob || mob instanceof FlyingMob || mob instanceof Slime)) {
-            return false;
-        }
-
-        if (mob instanceof Npc || mob instanceof Merchant
-                || mob instanceof AbstractGolem || mob instanceof PatrollingMonster
-                || mob instanceof Ghast || mob instanceof Blaze || mob instanceof Vex
-                || mob instanceof Creeper || mob instanceof EnderMan
-                || mob instanceof AbstractPiglin || mob instanceof Guardian) {
-            return false;
-        }
-
-        // no size or health line here: a kind too big for the user's Stand is recorded and waits for it (capExcess)
-        return true;
     }
 
-    static boolean isStandBodyOrPart(Entity entity) {
+    public enum InnateAbility { NONE, B1, B2, B3, B4 }
+
+    public static Admission admission(EntitySubtype<?> kind, ServerLevel level) {
+        return admission(kind, level, JojoModConfig.getCommonConfigInstance(false).goldExperienceLifeformExceptions.get());
+    }
+
+    private static Admission admission(EntitySubtype<?> kind, ServerLevel level, List<? extends String> exceptions) {
+        EntityType<?> type = kind.vanillaType;
+        LifeClassifier.Signs signs = LifeClassifier.signs(type, level);
+        Verdict verdict = signs.verdict();
+        if (verdict == Verdict.PLAYER) return Admission.PLAYER;
+        Entity probe = EntityTypeToInstance.getEntityInstance(kind, level);
+        if (verdict == Verdict.STAND || isStandBodyOrPart(probe)) return Admission.STAND;
+        if (type.is(EntityTypeTags.UNDEAD)) return Admission.UNDEAD;
+        if (BossLikeEntities.is(type)) return Admission.BOSS;
+        if (innateAbility(kind, level, probe) != InnateAbility.NONE) return Admission.BORN_WITH_ABILITY;
+        LifeformKindRule rule = LifeformKindRules.ruleFor(type);
+        if (signs.decisiveRow().equals("SCARY_PENDING") || rule != null && !rule.listable(kind)) return Admission.KIND_RULE;
+        if (verdict == Verdict.NOT_LIVING) return Admission.NOT_LIVING;
+        if (!(probe instanceof Mob) || !type.canSummon()) return Admission.CANNOT_SPAWN;
+        ResourceLocation id = EntityType.getKey(type);
+        if (exceptions.contains("-" + id)) return Admission.EXCLUDED;
+        if (verdict == Verdict.CONSTRUCT && !exceptions.contains("+" + id)) return Admission.CONSTRUCT;
+        return Humanoids.signal(kind, level).humanoid() ? Admission.HUMANOID : Admission.LIFE;
+    }
+
+    public static InnateAbility innateAbility(EntitySubtype<?> kind, ServerLevel level) {
+        return innateAbility(kind, level, EntityTypeToInstance.getEntityInstance(kind, level));
+    }
+
+    private static InnateAbility innateAbility(EntitySubtype<?> kind, ServerLevel level, @Nullable Entity probe) {
+        if (probe instanceof LivingEntity living && hasPower(living)) return InnateAbility.B1;
+        if (probe instanceof EntityAsPlayerWrapper) return InnateAbility.B2;
+        LifeformKindRule rule = LifeformKindRules.ruleFor(kind.vanillaType);
+        if (rule != null && rule.bornWithAbility()) return InnateAbility.B3;
+        return BornWithAbilityKinds.contains(kind, level) ? InnateAbility.B4 : InnateAbility.NONE;
+    }
+
+    public record ExceptionChoice(ResourceLocation id, Component name, Admission admission, boolean allowInclude, boolean allowExclude) {}
+
+    public static List<ExceptionChoice> exceptionChoices(ServerLevel level) {
+        return BuiltInRegistries.ENTITY_TYPE.stream()
+                .filter(type -> EntityTypeToInstance.getEntityInstance(EntitySubtype.base(type), level) instanceof Mob)
+                .sorted(Comparator.comparing((EntityType<?> type) -> !EntityType.getKey(type).getNamespace().equals("minecraft"))
+                        .thenComparing(type -> EntityType.getKey(type).getNamespace())
+                        .thenComparing(type -> type.getDescription().getString())
+                        .thenComparing(EntityType::getKey))
+                .limit(1024)
+                .map(type -> {
+                    Admission admission = admission(EntitySubtype.base(type), level, List.of());
+                    return new ExceptionChoice(EntityType.getKey(type), type.getDescription(), admission,
+                            admission == Admission.CONSTRUCT, admission.allowed());
+                }).toList();
+    }
+
+    static boolean isStandBodyOrPart(@Nullable Entity entity) {
         return entity instanceof SummonedStand || entity instanceof PartEntity<?> || entity instanceof EntityStandVisibility;
     }
 
-    private static boolean hasStand(LivingEntity entity) {
-        StandPower power = StandPower.get(entity);
-        return power != null && power.hasPower();
+    private static boolean hasPower(LivingEntity entity) {
+        return Stream.of(PowerClass.values()).anyMatch(powerClass -> powerClass.getOptional(entity).filter(power -> power.hasPower()).isPresent());
     }
 
     private static boolean isCocoJumboStandSubtype(Entity entity) {
@@ -304,10 +264,19 @@ public final class GoldExperienceLifeforms {
 
     @Nullable
     public static Entity createEntity(EntitySubtype<?> type, Level level, LivingEntity user) {
-        if (!isValidLifeform(type, level) || capExcess(type, level, user) != null) {
+        if (!(level instanceof ServerLevel server) || !creatable(type, server, StandPower.get(user)).isPositive()) {
             return null;
         }
+        return createMob(type, server, user, false);
+    }
 
+    @Nullable
+    static Mob createCopyBody(EntitySubtype<?> type, ServerLevel level, LivingEntity user) {
+        return createMob(type, level, user, true);
+    }
+
+    @Nullable
+    private static Mob createMob(EntitySubtype<?> type, ServerLevel level, LivingEntity user, boolean copy) {
         Entity lifeFormCreated;
         try {
             lifeFormCreated = type.create(level);
@@ -321,7 +290,7 @@ public final class GoldExperienceLifeforms {
         if (!(lifeFormCreated instanceof Mob mob) || isStandBodyOrPart(mob)) {
             return null;
         }
-        if (hasStand(mob)) {
+        if (!copy && hasPower(mob)) {
             mob.discard();
             return null;
         }
@@ -333,18 +302,23 @@ public final class GoldExperienceLifeforms {
         }
         lifeFormCreated.load(nbt);
 
-        if (level instanceof ServerLevel serverLevel) {
-            mob.finalizeSpawn(serverLevel, serverLevel.getCurrentDifficultyAt(user.blockPosition()),
-                    MobSpawnType.COMMAND, null);
-            if (hasStand(mob)) {
-                mob.discard();
-                return null;
+        mob.finalizeSpawn(level, level.getCurrentDifficultyAt(user.blockPosition()), MobSpawnType.COMMAND, null);
+        if (!copy && hasPower(mob)) {
+            BornWithAbilityKinds.remember(type, level);
+            mob.discard();
+            return null;
+        }
+        if (mob instanceof VillagerDataHolder villager) {
+            villager.setVillagerData(villager.getVillagerData().setProfession(VillagerProfession.NONE).setLevel(1));
+            if (mob instanceof Merchant merchant) {
+                merchant.overrideXp(0);
+                merchant.overrideOffers(new MerchantOffers());
             }
-            mob.setPersistenceRequired();
-            for (EquipmentSlot slot : EquipmentSlot.values()) {
-                mob.setItemSlot(slot, ItemStack.EMPTY);
-            }
+        }
+        mob.setPersistenceRequired();
+        for (EquipmentSlot slot : EquipmentSlot.values()) mob.setItemSlot(slot, ItemStack.EMPTY);
 
+        if (!copy) {
             if (mob instanceof AgeableMob ageable) {
                 int ageCooldown = GoldExperienceLifeformState.get(user).addAnimalAgeCooldown(3000);
                 ageable.setAge(Math.max(ageCooldown - 3000, 0));
@@ -357,7 +331,7 @@ public final class GoldExperienceLifeforms {
             }
         }
 
-        return lifeFormCreated;
+        return mob;
     }
 
     public static Component displayName(@Nullable String lifeformId) {
@@ -424,7 +398,4 @@ public final class GoldExperienceLifeforms {
                 pos, RandomSource.create(0L));
     }
 
-    private static ResourceLocation id(String namespace, String path) {
-        return ResourceLocation.fromNamespaceAndPath(namespace, path);
-    }
 }

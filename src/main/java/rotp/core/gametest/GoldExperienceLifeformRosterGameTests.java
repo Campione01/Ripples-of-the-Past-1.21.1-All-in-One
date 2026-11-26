@@ -14,6 +14,7 @@ import rotp.core.entityattachment.custom_effect.EntityCustomEffect;
 import rotp.core.impl.stands.goldexperience.GECreatedLifeformEffect;
 import rotp.core.impl.stands.goldexperience.GETransformationEntity;
 import rotp.core.impl.stands.goldexperience.GoldExperienceCreateLifeformAbility;
+import rotp.core.api.creature.LifeformBudgets;
 import rotp.core.impl.stands.goldexperience.GoldExperienceLifeformRoster;
 import rotp.core.impl.stands.goldexperience.GoldExperienceLifeformRoster.Answer;
 import rotp.core.impl.stands.goldexperience.GoldExperienceLifeformRoster.Place;
@@ -91,22 +92,21 @@ public final class GoldExperienceLifeformRosterGameTests {
 				scene.open(true);
 				Pig pig = scene.pig(0.0D, 4.0D);
 				long now = scene.level.getGameTime();
-				for (int i = 0; i < GoldExperienceCreateLifeformAbility.MAX_CREATED_LIFEFORMS - 1; i++) {
-					scene.lifeform(pig);
+				int cap = LifeformBudgets.of(scene.power).cap();
+				for (int i = 0; i < cap - 1; i++) {
+					scene.lifeform(pig).setLifeformPoints("minecraft:pig", 1);
 				}
-				GECreatedLifeformEffect old = scene.lifeformCreatedAt(pig, now - GECreatedLifeformEffect.COUNTED_TICKS - 1);
-				helper.assertTrue(old.getCreatedGameTime() == now - GECreatedLifeformEffect.COUNTED_TICKS - 1,
+				GECreatedLifeformEffect old = scene.lifeformCreatedAt(pig, now - GECreatedLifeformEffect.COUNTED_TICKS);
+				old.setLifeformPoints("minecraft:pig", 1);
+				helper.assertTrue(old.getCreatedGameTime() == now - GECreatedLifeformEffect.COUNTED_TICKS,
 						"GE-LIFE premise: the record made from saved data lost its creation time");
-				helper.assertTrue(GoldExperienceCreateLifeformAbility.countedLifeforms(scene.power) == 15
-						&& GoldExperienceCreateLifeformAbility.canCreateMoreLifeforms(scene.power),
-						"GE-LIFE: a lifeform 7 minutes and a tick old still takes one of the 16 places ("
-								+ GoldExperienceCreateLifeformAbility.countedLifeforms(scene.power) + " counted)");
+				helper.assertTrue(LifeformBudgets.of(scene.power).used() == cap - 1 && LifeformBudgets.refusal(scene.power, 1) == null,
+						"A lifeform must free its points on the permanence tick");
 
 				scene.power.userStandEffects.removeEffect(old);
-				scene.lifeformCreatedAt(pig, now - GECreatedLifeformEffect.COUNTED_TICKS + 1);
-				helper.assertTrue(GoldExperienceCreateLifeformAbility.countedLifeforms(scene.power) == 16
-						&& !GoldExperienceCreateLifeformAbility.canCreateMoreLifeforms(scene.power),
-						"GE-LIFE: a lifeform a tick short of 7 minutes must still count; 16 of them leave no place");
+				scene.lifeformCreatedAt(pig, now - GECreatedLifeformEffect.COUNTED_TICKS + 1).setLifeformPoints("minecraft:pig", 1);
+				helper.assertTrue(LifeformBudgets.of(scene.power).used() == cap && LifeformBudgets.refusal(scene.power, 1) != null,
+						"A lifeform one tick short of permanence must still reserve its points");
 
 				GECreatedLifeformEffect fresh = scene.lifeform(pig);
 				helper.assertTrue(fresh.getCreatedGameTime() == now,

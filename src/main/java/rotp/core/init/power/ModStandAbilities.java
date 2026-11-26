@@ -43,6 +43,7 @@ import rotp.core.impl.stands.goldexperience.GEItemMarkEffect;
 import rotp.core.impl.stands.goldexperience.GoldExperienceBoneMealAbility;
 import rotp.core.impl.stands.goldexperience.GoldExperienceChooseLifeformAbility;
 import rotp.core.impl.stands.goldexperience.GoldExperienceCreateLifeformAbility;
+import rotp.core.impl.stands.goldexperience.GoldExperienceExtractGeneAbility;
 import rotp.core.impl.stands.goldexperience.GoldExperienceEntityLifeshotAbility;
 import rotp.core.impl.stands.goldexperience.GoldExperienceHealAbility;
 import rotp.core.impl.stands.goldexperience.GoldExperienceHealOtherAbility;
@@ -277,6 +278,9 @@ public final class ModStandAbilities {
 
 	public static final DeferredHolder<AbilityType<?>, AbilityType<GoldExperienceChooseLifeformAbility>> GE_CHOOSE_LIFEFORM = ABILITY_TYPES.register(
 			"ge_choose_lifeform", key -> new AbilityType<>(key, GoldExperienceChooseLifeformAbility::new));
+
+	public static final DeferredHolder<AbilityType<?>, AbilityType<GoldExperienceExtractGeneAbility>> GE_EXTRACT_GENE = ABILITY_TYPES.register(
+			"ge_extract_gene", key -> new AbilityType<>(key, GoldExperienceExtractGeneAbility::new));
 
 	public static final DeferredHolder<AbilityType<?>, AbilityType<GoldExperienceCreateLifeformAbility>> GE_CREATE_LIFEFORM = ABILITY_TYPES.register(
 			"ge_create_lifeform", key -> new AbilityType<>(key, GoldExperienceCreateLifeformAbility::new));

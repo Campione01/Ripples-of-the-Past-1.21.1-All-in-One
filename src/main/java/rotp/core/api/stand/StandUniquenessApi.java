@@ -65,7 +65,12 @@ public final class StandUniquenessApi {
 		ARROW,
 		SPAWN,
 		RANDOM_COMMAND,
-		STAND_ABILITY
+		STAND_ABILITY,
+		LIFEFORM_COPY
+	}
+
+	public static boolean isLifeformCopy(LivingEntity entity) {
+		return rotp.core.api.creature.LifeformCopies.isCopy(entity);
 	}
 
 	private StandUniquenessApi() {}

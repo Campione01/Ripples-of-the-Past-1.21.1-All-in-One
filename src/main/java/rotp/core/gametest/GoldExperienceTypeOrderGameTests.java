@@ -10,6 +10,7 @@ import rotp.core.api.creature.OrderResult;
 import rotp.core.core.JojoMod;
 import rotp.core.impl.stands.goldexperience.GECreatedLifeformEffect;
 import rotp.core.impl.stands.goldexperience.GoldExperienceCreateLifeformAbility;
+import rotp.core.api.creature.LifeformBudgets;
 import rotp.core.impl.stands.goldexperience.GoldExperienceOrders;
 import rotp.core.impl.stands.goldexperience.orders.LifeformModifiers;
 import rotp.core.impl.stands.goldexperience.orders.ScoutOrder;
@@ -89,12 +90,13 @@ public final class GoldExperienceTypeOrderGameTests {
 		StandPower power = scene.goldExperience(owner, false);
 		Pig pig = scene.mob(EntityType.PIG, scene.at(2, 1), false);
 		GECreatedLifeformEffect record = scene.lifeform(power, pig);
-		helper.assertTrue(GoldExperienceCreateLifeformAbility.countedLifeforms(power) == 1, "CREATURE premise: the pig does not count");
+		record.setLifeformPoints("minecraft:pig", 2);
+		helper.assertTrue(LifeformBudgets.of(power).used() == 2, "The pig did not reserve two points");
 		helper.assertTrue(CreatureOrders.impose(pig, GoldExperienceOrders.TIMED_RETURN.get(), OrderParam.ticks(20), owner.getUUID(),
 				GoldExperienceOrders.PROFILE, 20, true, false) != null, "CREATURE premise: the Timed return did not begin");
 		helper.runAfterDelay(25, () -> {
 			power.userStandEffects.tick();
-			helper.assertTrue(record.isStopped() && GoldExperienceCreateLifeformAbility.countedLifeforms(power) == 0,
+			helper.assertTrue(record.isStopped() && LifeformBudgets.of(power).used() == 0,
 					"CREATURE: a Timed return's end did not turn the pig back and free its place");
 			helper.succeed();
 		});

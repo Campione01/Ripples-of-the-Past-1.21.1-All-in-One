@@ -51,11 +51,13 @@ public final class GoldExperienceFollowerRows {
 			float maxHealth = here instanceof LivingEntity living ? living.getMaxHealth() : 0.0F;
 			ResourceLocation dimension = row.dimension() != null ? row.dimension() : owner.level().dimension().location();
 			Vec3 pos = row.pos() != null ? row.pos() : owner.position();
-			long bondLeft = permanent ? -1L : Math.max(0L, GECreatedLifeformEffect.COUNTED_TICKS - row.age());
+			long bondLeft = permanent ? -1L : row.geneCopyTicksLeft() >= 0 ? row.geneCopyTicksLeft()
+					: Math.max(0L, GECreatedLifeformEffect.COUNTED_TICKS - row.age());
 			// a counting one listed here is one the panel cannot order now; a permanent one is never ordered
 			rows.add(new FollowerRow(row.id(), here != null ? here.getId() : -1, type, row.name(),
 					CoreBondProviders.GOLD_EXPERIENCE, health, maxHealth, dimension, pos, permanent && here != null, false,
-					FollowerMode.IDLE, null, List.of(), List.of(), 0, false, row.age(), bondLeft, permanent));
+					FollowerMode.IDLE, null, List.of(), List.of(), 0, false, row.age(), bondLeft, permanent,
+					row.standId(), row.standResolveLevel(), row.geneCopyTicksLeft(), row.lifeformPoints()));
 		}
 		return rows;
 	}

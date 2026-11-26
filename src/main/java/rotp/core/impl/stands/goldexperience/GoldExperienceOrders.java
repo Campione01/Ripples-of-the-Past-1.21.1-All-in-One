@@ -22,6 +22,7 @@ import rotp.core.impl.stands.goldexperience.orders.RideOrder;
 import rotp.core.impl.stands.goldexperience.orders.ReturnOrder;
 import rotp.core.impl.stands.goldexperience.orders.ScoutOrder;
 import rotp.core.impl.stands.goldexperience.orders.StandAssaultOrder;
+import rotp.core.impl.stands.goldexperience.orders.PresidentRoomOrder;
 import rotp.core.init.power.ModStandAbilities;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.StandSpecials;
@@ -86,6 +87,10 @@ public final class GoldExperienceOrders {
             () -> CreatureOrderType.builder(OrderGroup.TARGET, new StandAssaultOrder()).param(OrderParamKind.ENTITY)
                     .requires(CreatureTraits.HAS_STAND).build());
 
+    public static final DeferredHolder<CreatureOrderType, CreatureOrderType> PRESIDENT_ROOM = ORDERS.register("president_room",
+            () -> CreatureOrderType.builder(OrderGroup.TARGET, new PresidentRoomOrder()).param(OrderParamKind.ENTITY)
+                    .requires(CreatureTraits.MR_PRESIDENT).build());
+
     public static final DeferredHolder<CreatureOrderType, CreatureOrderType> TOUCH_RETURN_TARGET = touchReturn(
             "touch_return_target", ReturnOrder.Trigger.ATTACK_TARGET, OrderParamKind.TICKS, OrderTiming.BOTH);
     public static final DeferredHolder<CreatureOrderType, CreatureOrderType> TOUCH_RETURN_ENTITY = touchReturn(
@@ -135,6 +140,7 @@ public final class GoldExperienceOrders {
         builder.order(GROW.getId(), limits(null, 30, 5));
         builder.order(FRENZY.getId(), limits(StandSpecials.GE_ORDER_FRENZY_SECONDS, 60, 15));
         builder.order(STAND_ASSAULT.getId(), limits(StandSpecials.GE_ORDER_STAND_ASSAULT_SECONDS, 5, 10));
+        builder.order(PRESIDENT_ROOM.getId(), OrderLimits.of(GECreatedLifeformEffect.COUNTED_TICKS, 0, 0));
         return builder.build();
     }
 

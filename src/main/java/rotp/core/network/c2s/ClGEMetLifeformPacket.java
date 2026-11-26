@@ -38,8 +38,9 @@ public record ClGEMetLifeformPacket(int entityId) implements CustomPacketPayload
         @Override
         public void handle(ClGEMetLifeformPacket payload, IPayloadContext context) {
             Player player = context.player();
+            if (player.isCreative() || player.isSpectator()) return;
             Entity entity = player.level().getEntity(payload.entityId);
-            if (entity != null && entity.distanceToSqr(player) <= MAX_DISTANCE_SQR) {
+            if (entity != null && entity.isAlive() && entity.distanceToSqr(player) <= MAX_DISTANCE_SQR && player.hasLineOfSight(entity)) {
                 GoldExperienceLifeformState.get(player).learnLifeformsForEntity(entity, player.level());
             }
         }

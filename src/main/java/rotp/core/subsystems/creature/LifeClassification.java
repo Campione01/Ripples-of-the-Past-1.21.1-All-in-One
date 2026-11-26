@@ -43,11 +43,14 @@ import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import rotp.core.JojoModConfig;
 import rotp.core.api.creature.LifeformKindRule;
 import rotp.core.api.creature.LifeformKindRules;
+import rotp.core.api.creature.LifeformPoints;
 import rotp.core.api.entity.BossLikeEntities;
+import rotp.core.api.entity.Humanoids;
 import rotp.core.api.entity.LifeClassifier.Signs;
 import rotp.core.api.entity.LifeClassifier.Verdict;
 import rotp.core.core.JojoMod;
 import rotp.core.core.JojoRegistries;
+import rotp.core.impl.stands.goldexperience.GoldExperienceLifeforms;
 import rotp.core.powersystem.standpower.datapack.DataDrivenStandsLoader;
 import rotp.core.powersystem.standpower.type.SummonedStand;
 import rotp.core.util.mc.entitysubtype.EntitySubtype;
@@ -71,6 +74,10 @@ public final class LifeClassification {
 
 	public static void invalidate() {
 		REVISION.incrementAndGet();
+	}
+
+	public static long revision() {
+		return REVISION.get();
 	}
 
 	@SubscribeEvent(priority = EventPriority.LOWEST)
@@ -277,17 +284,22 @@ public final class LifeClassification {
 		text.append("# STAND bodies: ").append(stands).append('\n');
 		current.summonTagSizes().entrySet().stream().sorted(Map.Entry.comparingByKey()).forEach(entry ->
 				text.append("# SUMMONS tag ").append(entry.getKey()).append('\t').append(entry.getValue()).append('\n'));
-		text.append("# type\tverdict\tdeciding_row\tmatching_rows\treview_flags\n");
+		text.append("# type\tverdict\tdeciding_row\tmatching_rows\treview_flags\tadmission\thumanoid\tinnate_ability\tpoints\n");
 		BuiltInRegistries.ENTITY_TYPE.entrySet().stream()
 				.sorted(Comparator.comparing(entry -> entry.getKey().location().toString()))
-				.forEach(entry -> appendReportRow(text, entry.getKey().location(), entry.getValue(), current.entries().get(entry.getValue()).signs()));
+				.forEach(entry -> appendReportRow(text, EntitySubtype.base(entry.getValue()), current.entries().get(entry.getValue()).signs(), level));
+		GoldExperienceLifeforms.ensureExtraEntitySubtypesRegistered();
+		EntitySubtype.values().filter(kind -> kind.getId().getSubtypeId() != null)
+				.sorted(Comparator.comparing(kind -> kind.getId().toString()))
+				.forEach(kind -> appendReportRow(text, kind, current.entries().get(kind.vanillaType).signs(), level));
 		return text.toString();
 	}
 
-	private static void appendReportRow(StringBuilder text, ResourceLocation id, EntityType<?> type, Signs signs) {
+	private static void appendReportRow(StringBuilder text, EntitySubtype<?> kind, Signs signs, ServerLevel level) {
 		if (signs.verdict() == Verdict.STAND) {
 			return;
 		}
+		EntityType<?> type = kind.vanillaType;
 		List<String> flags = new ArrayList<>();
 		boolean hasEgg = signs.matchingRows().contains(Row.EGG.label);
 		if (signs.decisiveRow().equals(Row.STAND_NAMESPACE.label) && type.getCategory() != MobCategory.MISC) {
@@ -302,9 +314,19 @@ public final class LifeClassification {
 		if (signs.verdict() == Verdict.LIFE && signs.matchingRows().stream().filter(LIFE_SIGNS::contains).count() == 1) {
 			flags.add("LIFE_ONE_SIGN");
 		}
-		text.append(id).append('\t').append(signs.verdict()).append('\t').append(signs.decisiveRow())
+		if (Humanoids.unclassifiedHostile(type, level)) flags.add("HUMANOID_CANDIDATE");
+		text.append(kind.getId()).append('\t').append(signs.verdict()).append('\t').append(signs.decisiveRow())
 				.append('\t').append(signs.matchingRows().isEmpty() ? "-" : String.join(",", signs.matchingRows()))
-				.append('\t').append(flags.isEmpty() ? "-" : String.join(",", flags)).append('\n');
+				.append('\t').append(flags.isEmpty() ? "-" : String.join(",", flags));
+		if (signs.verdict() == Verdict.NOT_LIVING) {
+			text.append("\t-\t-\t-\t-\n");
+			return;
+		}
+		text.append('\t').append(GoldExperienceLifeforms.admission(kind, level)).append('\t').append(Humanoids.signal(kind, level))
+				.append('\t').append(GoldExperienceLifeforms.innateAbility(kind, level)).append('\t');
+		if (EntityTypeToInstance.getEntityInstance(kind, level) instanceof Mob) text.append(LifeformPoints.of(kind, level));
+		else text.append('-');
+		text.append('\n');
 	}
 
 	private enum Row {
