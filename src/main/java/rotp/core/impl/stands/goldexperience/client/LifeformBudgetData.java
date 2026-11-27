@@ -28,6 +28,9 @@ public interface LifeformBudgetData {
     /** Whether the kinds listed are the creative list (every kind the game has) instead of the kinds met. */
     boolean creativeList();
 
+    /** Whether this kind is undead and listed only because the server allows undead lifeforms (its tooltip says so). */
+    boolean allowedUndead(String lifeformId);
+
     /** Size, health, attack and traits of a kind for its tooltip; null while not known. */
     @Nullable
     KindFacts facts(String lifeformId);
