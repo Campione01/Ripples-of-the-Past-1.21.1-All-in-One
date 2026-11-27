@@ -2,8 +2,12 @@ package rotp.core.client.entityrender.stand.aura;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
+import rotp.core.api.client.render.StandAuraFx;
 import rotp.core.config.client.ClientModSettings;
 import rotp.core.config.client.StandAuraSettings;
 
@@ -15,13 +19,21 @@ public final class StandAuraFxIntegrationSmokeTest {
         verifyModeAndSanitization();
         verifyPersistence();
         verifyIdentityQueue();
+        verifyMistRequests();
         verifySkinOptOut();
-        verifyProductionWiring(Path.of(requiredProperty(
-                "standAuraProjectDir")));
+        verifyMistParameters();
+        verifyMistPuffParity();
+        verifyMistPuffPlacement();
+        verifyQuadRecorder();
+        verifyMistTexture();
+        Path root = Path.of(requiredProperty("standAuraProjectDir"));
+        verifyProductionWiring(root);
+        verifyMistWiring(root);
+        verifyMistShaderContract(root);
         System.out.println(
                 "Stand Aura FX integration smoke test passed: "
                         + "upstreamMode=AUTO, parameters=23, "
-                        + "persistentPanel=true, coreMask=true.");
+                        + "persistentPanel=true, coreMask=true, mist=true.");
     }
 
     private static void verifyDefaults() {
@@ -119,6 +131,40 @@ public final class StandAuraFxIntegrationSmokeTest {
                 "frame request leaked after cleanup");
     }
 
+    // R773 TWOH armament (ADDENDUM-52 2, gate A rulings): renderAura(entity, color, Style.MIST). A frame's explicit
+    // request carries its style; a default request never replaces it; the decision keeps the style it was asked for.
+    private static void verifyMistRequests() {
+        FrameRequestQueue<EqualTarget> queue = new FrameRequestQueue<>();
+        EqualTarget body = new EqualTarget("body");
+        queue.queue(body, 0xFFE3A0, StandAuraFx.Style.MIST);
+        queue.queue(body, null, StandAuraFx.Style.NORMAL);
+        FrameRequestQueue.Request kept = queue.consume(body);
+        check(kept.color() == 0xFFE3A0 && kept.style() == StandAuraFx.Style.MIST,
+                "a default request replaced an explicit mist request");
+        queue.queue(body, 0x111111, StandAuraFx.Style.MIST);
+        queue.queue(body, 0x222222, StandAuraFx.Style.NORMAL);
+        FrameRequestQueue.Request replaced = queue.consume(body);
+        check(replaced.color() == 0x222222 && replaced.style() == StandAuraFx.Style.NORMAL,
+                "a later explicit request did not replace the earlier style");
+        queue.queue(body, null);
+        check(queue.consume(body).style() == StandAuraFx.Style.NORMAL,
+                "a default request asked for something other than the normal aura");
+        queue.queue(body, 0x123456);
+        check(queue.consume(body).style() == StandAuraFx.Style.NORMAL,
+                "the colour-only request lost the normal style");
+        check(List.of(StandAuraFx.Style.values()).equals(
+                        List.of(StandAuraFx.Style.NORMAL, StandAuraFx.Style.MIST)),
+                "the public aura styles changed");
+        StandAuraRenderRequests.Decision mist =
+                new StandAuraRenderRequests.Decision(true, 0xFFE3A0, StandAuraFx.Style.MIST);
+        check(mist.mist() && StandAuraRenderRequests.withSkinOptOut(mist, true).mist(),
+                "a mist decision lost its style");
+        check(!StandAuraRenderRequests.withSkinOptOut(mist, false).render(),
+                "a skin with no aura still got a mist");
+        check(!new StandAuraRenderRequests.Decision(true, 0x123456).mist(),
+                "the two-value decision is not the normal aura");
+    }
+
     private static void verifySkinOptOut() {
         StandAuraRenderRequests.Decision wanted =
                 new StandAuraRenderRequests.Decision(true, 0x123456);
@@ -136,6 +182,336 @@ public final class StandAuraFxIntegrationSmokeTest {
                 "the opt-out gate turned an aura on");
         check(!StandAuraRenderRequests.decisionFor(null, false).render(),
                 "a skin with no aura drew one for an unqueued entity");
+    }
+
+    private static void verifyMistParameters() {
+        StandAuraSettings settings = new StandAuraSettings();
+        check(close(StandAuraMist.widthBlocks(settings), 0.30F, 1.0E-6F)
+                        && close(StandAuraMist.reachBlocks(settings), 0.69F, 1.0E-6F),
+                "the mist's width at the default thickness is not the gated 0.30 block (reach 0.69)");
+        settings.auraThickness = 0.9F;
+        check(close(StandAuraMist.widthBlocks(settings), 0.60F, 1.0E-6F),
+                "the mist does not follow the aura thickness setting");
+        settings.auraThickness = 0.45F;
+        check(close(StandAuraMist.shapePadding(5.0F, 1.4281F, settings), 0.69F * 1.4281F / 5.0F + 0.02F, 1.0E-6F)
+                        && StandAuraMist.shapePadding(0.1F, 1.4281F, settings) == 1.0F
+                        && StandAuraMist.shapePadding(200.0F, 1.4281F, settings) == 0.08F
+                        && StandAuraMist.shapePadding(5.0F, Float.NaN, settings)
+                                == StandAuraMist.shapePadding(5.0F, 1.4281F, settings),
+                "the mist's clip padding does not follow its reach at the entity's distance");
+        check(StandAuraMist.noiseTime(12000 + 7, 0.25F) == 7.25F
+                        && StandAuraMist.noiseTime(-3, 0.5F) == 11997.5F,
+                "the mist's noise time does not wrap");
+        check(StandAuraMist.PUFFS_PER_TICK == 28 && StandAuraMist.PUFF_LIFE == 22
+                        && StandAuraMist.PUFF_OUT == 0.02F && StandAuraMist.PUFF_OUT_SPAN == 0.06F
+                        && StandAuraMist.PUFF_START_RADIUS == 0.07F && StandAuraMist.PUFF_END_RADIUS == 0.15F
+                        && StandAuraMist.PUFF_ALPHA == 0.1F && StandAuraMist.PUFF_RISE == 0.011F
+                        && StandAuraMist.PUFF_TOP_DAMPING == 0.7F,
+                "the shader-pack mist drifted from gate A's ruling (smaller, more, fainter, nearer)");
+    }
+
+    // The puffs are the gated prototype's (realm work realfx lane-electric tools/core_aura.py puffs, PUFF after ruling
+    // 4; reference from tools/mist_puff_ref.py): a unit box at (0, 1, 0), the eye at (0.4, 1.3, 6), tick 1234, seed 7,
+    // seen at 1235.
+    private static void verifyMistPuffParity() {
+        StandAuraMist.Quads box = recordBox();
+        List<float[]> puffs = new ArrayList<>();
+        StandAuraMist.emit(box, 0.4D, 1.3D, 6.0D, 1234, 7,
+                (x, y, z, driftX, driftY, driftZ, birth, seed) -> {
+                    float age = 1235.0F - birth;
+                    puffs.add(new float[] {
+                            (float) (x + driftX * age), (float) (y + driftY * age), (float) (z + driftZ * age),
+                            birth, seed});
+                });
+        float[][] reference = {
+                {-0.538213490F, 1.034161015F, 0.023034280F},
+                {0.347923644F, 0.453587655F, -0.153522838F},
+                {-0.491999028F, 0.470510254F, 0.303066656F}};
+        check(puffs.size() == StandAuraMist.PUFFS_PER_TICK,
+                "a tick did not give " + StandAuraMist.PUFFS_PER_TICK + " puffs: " + puffs.size());
+        for (int index = 0; index < reference.length; index++) {
+            float[] puff = puffs.get(index);
+            check(close(puff[0], reference[index][0], 2.0E-5F) && close(puff[1], reference[index][1], 2.0E-5F)
+                            && close(puff[2], reference[index][2], 2.0E-5F)
+                            && puff[4] == 7 * 31 + 1234 * 7 + index,
+                    "puff " + index + " is not the gated prototype's: " + puff[0] + ", " + puff[1] + ", " + puff[2]);
+        }
+    }
+
+    private static void verifyMistPuffPlacement() {
+        StandAuraMist.Quads box = recordBox();
+        int[] byFace = new int[6];
+        int[] perTick = new int[400];
+        float[] offsetRange = {Float.MAX_VALUE, -Float.MAX_VALUE};
+        boolean[] ordered = {true};
+        List<Double> first = new ArrayList<>();
+        for (int tick = 0; tick < 400; tick++) {
+            int current = tick;
+            StandAuraMist.emit(box, 0.0D, 1.0D, 10.0D, tick, 41,
+                    (x, y, z, driftX, driftY, driftZ, birth, seed) -> {
+                        perTick[current]++;
+                        double[] local = {x, y - 1.0D, z};
+                        int axis = 0;
+                        for (int k = 1; k < 3; k++) {
+                            if (Math.abs(local[k]) > Math.abs(local[axis])) {
+                                axis = k;
+                            }
+                        }
+                        byFace[axis * 2 + (local[axis] > 0.0D ? 0 : 1)]++;
+                        float out = (float) (Math.abs(local[axis]) - 0.5D);
+                        offsetRange[0] = Math.min(offsetRange[0], out);
+                        offsetRange[1] = Math.max(offsetRange[1], out);
+                        ordered[0] &= birth >= current && birth < current + 1
+                                && driftY >= 0.011F * 0.8F - 1.0E-7F && driftY <= 0.011F * 1.2F + 1.0E-7F
+                                && Math.abs(driftX) <= 0.003F && Math.abs(driftZ) <= 0.003F;
+                        if (current == 0) {
+                            first.add(x);
+                        }
+                    });
+        }
+        for (int count : perTick) {
+            check(count == 28, "a tick gave " + count + " puffs instead of 28");
+        }
+        check(ordered[0], "a puff was born outside its tick or drifts outside 0.0088-0.0132 up, 0.003 sideways");
+        check(offsetRange[0] >= 0.02F - 1.0E-5F && offsetRange[1] <= 0.08F + 1.0E-5F
+                        && offsetRange[0] < 0.025F && offsetRange[1] > 0.075F,
+                "puffs are not born 0.02 to 0.08 out along their face's normal: "
+                        + offsetRange[0] + " to " + offsetRange[1]);
+        // byFace: +x, -x, +y (top), -y, +z (toward the eye), -z
+        double side = (byFace[0] + byFace[1]) / 2.0D;
+        check(byFace[4] < 0.08D * side,
+                "a face seen square-on got as many puffs as the edge-on sides: " + byFace[4] + " vs " + side);
+        check(byFace[2] > 0.22D * side && byFace[2] < 0.38D * side,
+                "the top face is not damped to about 0.3 of an equally edge-on side: " + byFace[2] + " vs " + side);
+        check(byFace[3] > 0.8D * side && byFace[3] < 1.2D * side,
+                "the bottom face, as edge-on as the sides, is not weighted like them: " + byFace[3] + " vs " + side);
+        // From a diagonal eye the +x face is seen at about 46 degrees (edge 0.31) and the top almost edge-on (0.96):
+        // with the weight's edge cubed, +x gets about a quarter of the damped top's puffs (edge squared: 0.47; plain: 1.16).
+        int[] diagonal = new int[2];
+        for (int tick = 0; tick < 400; tick++) {
+            StandAuraMist.emit(box, 10.0D, 1.0D, 10.0D, tick, 43,
+                    (x, y, z, driftX, driftY, driftZ, birth, seed) -> {
+                        if (x > 0.5D && Math.abs(y - 1.0D) <= 0.5D && Math.abs(z) <= 0.5D) {
+                            diagonal[0]++;
+                        }
+                        else if (y > 1.5D && Math.abs(x) <= 0.5D && Math.abs(z) <= 0.5D) {
+                            diagonal[1]++;
+                        }
+                    });
+        }
+        double ratio = diagonal[0] / (double) Math.max(diagonal[1], 1);
+        check(ratio > 0.17D && ratio < 0.33D,
+                "a face's share does not follow its edge-on part cubed: +x / top = " + ratio);
+        List<Double> again = new ArrayList<>();
+        StandAuraMist.emit(box, 0.0D, 1.0D, 10.0D, 0, 41, (x, y, z, a, b, c, birth, seed) -> again.add(x));
+        check(again.equals(first), "the same tick and seed gave other puffs");
+        List<Double> other = new ArrayList<>();
+        StandAuraMist.emit(box, 0.0D, 1.0D, 10.0D, 0, 42, (x, y, z, a, b, c, birth, seed) -> other.add(x));
+        check(!other.equals(first), "another entity got the same puffs");
+    }
+
+    private static void verifyQuadRecorder() {
+        StandAuraMist.QuadRecorder recorder = new StandAuraMist.QuadRecorder();
+        // A renderer that sends no normal: the face's own, from its corners.
+        recorder.addVertex(0.0F, 0.0F, 0.0F).setNormal(0.0F, 0.0F, 0.0F);
+        recorder.addVertex(1.0F, 0.0F, 0.0F).setNormal(0.0F, 0.0F, 0.0F);
+        recorder.addVertex(1.0F, 1.0F, 0.0F).setNormal(0.0F, 0.0F, 0.0F);
+        recorder.addVertex(0.0F, 1.0F, 0.0F).setNormal(0.0F, 0.0F, 0.0F);
+        recorder.addVertex(0.0F, 0.0F, 2.0F).setNormal(0.0F, 3.0F, 0.0F);
+        recorder.addVertex(1.0F, 0.0F, 2.0F).setNormal(0.0F, 3.0F, 0.0F);
+        recorder.addVertex(1.0F, 0.0F, 3.0F).setNormal(0.0F, 3.0F, 0.0F);
+        recorder.addVertex(0.0F, 0.0F, 3.0F).setNormal(0.0F, 3.0F, 0.0F);
+        recorder.addVertex(9.0F, 9.0F, 9.0F);
+        StandAuraMist.Quads quads = recorder.finish();
+        check(quads.size() == 2, "the recorder kept a partial quad or lost one: " + quads.size());
+        check(close(Math.abs(quads.normals[2]), 1.0F, 1.0E-6F) && close(quads.normals[4], 1.0F, 1.0E-6F)
+                        && quads.points[12 + 8] == 3.0F,
+                "recorded normals are not unit length, or a missing normal was not rebuilt from the corners");
+        StandAuraMist.QuadRecorder many = new StandAuraMist.QuadRecorder();
+        for (int quad = 0; quad < StandAuraMist.MAX_QUADS + 10; quad++) {
+            for (int corner = 0; corner < 4; corner++) {
+                many.addVertex(quad, corner & 1, corner >> 1).setNormal(0.0F, 0.0F, 1.0F);
+            }
+        }
+        check(many.finish().size() == StandAuraMist.MAX_QUADS, "the recorder is not capped");
+    }
+
+    private static void verifyMistTexture() {
+        float peak = 0.0F;
+        for (int tile = 0; tile < 4; tile++) {
+            double inner = 0.0D;
+            double outer = 0.0D;
+            for (int step = 0; step < 64; step++) {
+                double angle = step * Math.PI / 32.0D;
+                inner += StandAuraMistTexture.alpha(tile, (float) (0.2D * Math.cos(angle)), (float) (0.2D * Math.sin(angle)));
+                outer += StandAuraMistTexture.alpha(tile, (float) (0.8D * Math.cos(angle)), (float) (0.8D * Math.sin(angle)));
+            }
+            check(inner > 4.0D * outer, "a puff tile is not soft-edged (" + inner + " vs " + outer + ")");
+            check(StandAuraMistTexture.alpha(tile, 1.0F, 0.0F) == 0.0F
+                            && StandAuraMistTexture.alpha(tile, 0.75F, 0.75F) == 0.0F,
+                    "a puff tile draws outside its disc");
+            int seed = tile * 31 + 7;
+            for (float[] at : new float[][] {{0.0F, 0.0F}, {0.3F, -0.2F}, {-0.55F, 0.4F}}) {
+                double radius = Math.sqrt(at[0] * at[0] + at[1] * at[1]);
+                double expected = Math.exp(-(1.9D * radius) * (1.9D * radius))
+                        * (0.55D + 0.7D * StandAuraMistTexture.noise(at[0] * 1.1D + (seed % 97) * 0.37D,
+                                at[1] * 1.1D + (seed % 89) * 0.53D)) / 1.25D;
+                check(Math.abs(StandAuraMistTexture.alpha(tile, at[0], at[1]) - expected) < 1.0E-6D,
+                        "the puff texture is not the gated shape exp(-(1.9 r)^2) (0.55 + 0.7 noise) over its peak");
+            }
+            for (float du = -1.0F; du <= 1.0F; du += 0.05F) {
+                for (float dv = -1.0F; dv <= 1.0F; dv += 0.05F) {
+                    peak = Math.max(peak, StandAuraMistTexture.alpha(tile, du, dv));
+                }
+            }
+            float[] corners = StandAuraMistTexture.tileCorners(tile);
+            float u0 = (tile & 1) * 0.5F;
+            float v0 = (tile >> 1) * 0.5F;
+            for (int corner = 0; corner < 4; corner++) {
+                float u = corners[corner * 2];
+                float v = corners[corner * 2 + 1];
+                float nu = corners[((corner + 1) & 3) * 2];
+                float nv = corners[((corner + 1) & 3) * 2 + 1];
+                check((u == u0 || u == u0 + 0.5F) && (v == v0 || v == v0 + 0.5F)
+                                && ((u == nu) != (v == nv)),
+                        "puff texture corners leave their tile or skip across it");
+            }
+        }
+        check(peak <= 1.0F && peak > 0.5F, "the puff texture is not its shape over its peak: " + peak);
+        check(StandAuraMistTexture.PEAK == 1.25F, "the puff texture's peak is not 0.55 + 0.7");
+        for (int seed = 0; seed < 32; seed++) {
+            float[] corners = StandAuraMistTexture.tileCorners(seed);
+            check(corners.length == 8, "puff texture corners are not four");
+        }
+    }
+
+    private static StandAuraMist.Quads recordBox() {
+        float[][][] faces = {
+                {{0.5F, 0.5F, -0.5F}, {0.5F, 1.5F, -0.5F}, {0.5F, 1.5F, 0.5F}, {0.5F, 0.5F, 0.5F}, {1.0F, 0.0F, 0.0F}},
+                {{-0.5F, 0.5F, -0.5F}, {-0.5F, 1.5F, -0.5F}, {-0.5F, 1.5F, 0.5F}, {-0.5F, 0.5F, 0.5F}, {-1.0F, 0.0F, 0.0F}},
+                {{-0.5F, 1.5F, -0.5F}, {-0.5F, 1.5F, 0.5F}, {0.5F, 1.5F, 0.5F}, {0.5F, 1.5F, -0.5F}, {0.0F, 1.0F, 0.0F}},
+                {{-0.5F, 0.5F, -0.5F}, {-0.5F, 0.5F, 0.5F}, {0.5F, 0.5F, 0.5F}, {0.5F, 0.5F, -0.5F}, {0.0F, -1.0F, 0.0F}},
+                {{-0.5F, 0.5F, 0.5F}, {0.5F, 0.5F, 0.5F}, {0.5F, 1.5F, 0.5F}, {-0.5F, 1.5F, 0.5F}, {0.0F, 0.0F, 1.0F}},
+                {{-0.5F, 0.5F, -0.5F}, {0.5F, 0.5F, -0.5F}, {0.5F, 1.5F, -0.5F}, {-0.5F, 1.5F, -0.5F}, {0.0F, 0.0F, -1.0F}}};
+        StandAuraMist.QuadRecorder recorder = new StandAuraMist.QuadRecorder();
+        for (float[][] face : faces) {
+            for (int corner = 0; corner < 4; corner++) {
+                recorder.addVertex(face[corner][0], face[corner][1], face[corner][2])
+                        .setColor(255, 255, 255, 255)
+                        .setUv(0.0F, 0.0F)
+                        .setOverlay(0)
+                        .setLight(0xF000F0)
+                        .setNormal(face[4][0], face[4][1], face[4][2]);
+            }
+        }
+        StandAuraMist.Quads quads = recorder.finish();
+        check(quads.size() == 6, "the box did not record six faces");
+        return quads;
+    }
+
+    private static boolean close(float a, float b, float tolerance) {
+        return Math.abs(a - b) <= tolerance;
+    }
+
+    private static void verifyMistWiring(Path root) throws Exception {
+        String api = read(root, "src/main/java/rotp/core/api/client/render/StandAuraFx.java");
+        String layer = read(root, "src/main/java/rotp/core/client/entityrender/stand/aura/StandAuraLayer.java");
+        String livingLayer = read(root,
+                "src/main/java/rotp/core/client/entityrender/stand/aura/LivingAuraLayer.java");
+        String shell = read(root,
+                "src/main/java/rotp/core/client/entityrender/stand/aura/EntityAuraShellRenderer.java");
+        String compositor = read(root,
+                "src/main/java/rotp/core/client/entityrender/stand/aura/StandAuraMaskCompositor.java");
+        String requests = read(root,
+                "src/main/java/rotp/core/client/entityrender/stand/aura/StandAuraRenderRequests.java");
+        String mist = read(root, "src/main/java/rotp/core/client/entityrender/stand/aura/StandAuraMist.java");
+        String shaders = read(root, "src/main/java/rotp/core/client/entityrender/stand/aura/StandAuraShaders.java");
+
+        require(api, "public static void renderAura(Entity entity, int auraColor, Style style)");
+        require(api, "StandAuraFxClient.queue(entity, auraColor & 0xFFFFFF, Objects.requireNonNull(style, \"style\"));");
+        require(api, "StandAuraFxClient.queue(entity, null, Style.NORMAL);");
+        require(requests, "return new Decision(true, request.color(), request.style());");
+        require(requests, "StandAuraMist.endFrame();");
+        require(requests, "StandAuraMist.clear();");
+        requireOrder(compositor, "boolean mist = style == StandAuraFx.Style.MIST;",
+                "? StandAuraShaders.mist()", "mist ? StandAuraFx.Style.MIST : StandAuraFx.Style.NORMAL),");
+        require(compositor, "mist ? mistPadding(entity, settings) : shapePadding(settings));");
+        require(compositor, "private record AuraGroup(int color, int alphaBits, StandAuraFx.Style style)");
+        requireOrder(compositor, "boolean mist = group.style() == StandAuraFx.Style.MIST;",
+                "StandAuraShaders.applyMistUniforms(", "StandAuraShaders.applyCompositeUniforms(");
+        require(compact(compositor), "if(mist){StandAuraShaders.applyMistUniforms(activeShader,activeContext,"
+                + "group.color(),group.alpha());}else{StandAuraShaders.applyCompositeUniforms(");
+        require(compact(compositor), "ShaderInstanceshader=mist?StandAuraShaders.mist():StandAuraShaders.composite();"
+                + "if(shader==null){return;}");
+        require(shell, "StandAuraMaskCompositor.queue(entity, color, 1.0F, decision.style());");
+        requireOrder(layer, "entity, color, alpha, decision.style())) {", "if (decision.mist()) {",
+                "StandAuraMist.render(");
+        requireOrder(layer, "StandAuraMist.render(", "return;", "ModRenderTypes.standTranslucent(texture)");
+        requireOrder(livingLayer, "entity, color, 1.0F, decision.style())) {", "if (decision.mist()) {",
+                "StandAuraMist.render(");
+        requireOrder(livingLayer, "StandAuraMist.render(", "return;", "ModRenderTypes.standTranslucent(texture(entity))");
+        requireOrder(mist, "if (EntityMaskPostEffect.isCapturePass()", "|| ClientRenderCompatibility.isIrisShadowPass()",
+                "return;");
+        // Under a pack the puffs go the Stands' way (the core's private target, composited after the pack's final
+        // image): ITRP's beacon beam discards alpha under 0.9 and its entities ignore vertex alpha.
+        String compactMist = compact(mist);
+        require(compactMist,
+                "buffers.apply(ModRenderTypes.standTranslucentNoDepthWrite(StandAuraMistTexture.id()));");
+        require(compactMist, "float[]rgb={(color>>16&0xFF)/255.0F,(color>>8&0xFF)/255.0F,(color&0xFF)/255.0F};");
+        require(compactMist, ".setOverlay(OverlayTexture.NO_OVERLAY).setLight(ClientUtil.MAX_LIGHT)"
+                + ".setNormal(0.0F,1.0F,0.0F);");
+        require(mist, "* StandAuraMistTexture.PEAK;");
+        require(shaders, "JojoMod.resLoc(\"stand_aura_mist\")");
+        require(shaders, "StandAuraMist.widthBlocks(settings) * blockScale);");
+        require(shaders, "StandAuraMist.ALPHA * settings.globalAlpha * alpha);");
+    }
+
+    private static void verifyMistShaderContract(Path root) throws Exception {
+        String fragment = read(root, "src/main/resources/assets/jojo_ripples/shaders/core/stand_aura_mist.fsh");
+        String json = read(root, "src/main/resources/assets/jojo_ripples/shaders/core/stand_aura_mist.json");
+        String shaders = read(root, "src/main/java/rotp/core/client/entityrender/stand/aura/StandAuraShaders.java");
+        require(json, "\"vertex\": \"jojo_ripples:stand_aura_composite\"");
+        require(json, "\"fragment\": \"jojo_ripples:stand_aura_mist\"");
+        Matcher declared = Pattern.compile("\"name\": \"(u[A-Za-z]+)\"").matcher(json);
+        List<String> names = new ArrayList<>();
+        while (declared.find()) {
+            names.add(declared.group(1));
+        }
+        check(names.size() == 19, "the mist shader declares " + names.size() + " samplers and uniforms, not 19");
+        for (String name : names) {
+            check(Pattern.compile("uniform \\w+ " + name + ";").matcher(fragment).find()
+                            && fragment.split("\\b" + name + "\\b", -1).length > 2,
+                    "mist shader input " + name + " is declared in the JSON but not used by the fragment shader");
+        }
+        int mistUniforms = shaders.indexOf("static void applyMistUniforms(");
+        int mistUniformsEnd = shaders.indexOf("static void applyCompositeUniforms(", mistUniforms);
+        check(mistUniforms >= 0 && mistUniformsEnd > mistUniforms, "the mist uniforms are missing");
+        Matcher set = Pattern.compile("safeGetUniform\\(\"(u[A-Za-z]+)\"\\)").matcher(
+                shaders.substring(mistUniforms, mistUniformsEnd));
+        int setCount = 0;
+        while (set.find()) {
+            setCount++;
+            check(names.contains(set.group(1)), "the mist sets uniform " + set.group(1) + " that its JSON lacks");
+        }
+        check(setCount == 12, "the mist sets " + setCount + " of its own uniforms, not 12");
+        require(fragment, "const int DIRECTION_COUNT = 16;");
+        require(fragment, "const int STEP_COUNT = 20;");
+        require(fragment, "const int BISECTIONS = 4;");
+        require(fragment, "float limit = inside ? width * uInner * 1.2 : width * (1.0 + uPlume);");
+        require(fragment, "((float(directionIndex) + turn) / float(DIRECTION_COUNT))");
+        require(fragment, "(blocks.y - uTime * uRise) * uFreq");
+        require(fragment, "? exp(-1.8 * outward) * (1.0 - smoothstep(0.55, 1.0, outward))");
+        require(fragment, ": smoothstep(-uInner, 0.0, u);");
+        require(fragment, "coverage * (0.22 + 0.78 * smoothstep(0.25, 0.85, flow)) * uAlpha,");
+        require(fragment, "&& sceneDepth\n                < nearestEntityDepth - DEPTH_BIAS) {\n        discard;");
+        require(fragment, "gl_FragDepth = alpha >= max(uDepthWriteAlpha, uDepthWriteFloor)");
+        // No bright outer edge: nothing here brightens the outside of the band.
+        check(!fragment.contains("uEdge") && !fragment.contains("uRim") && !fragment.contains("tongue"),
+                "the mist picked up the band's bright edge, rim or flame tongues");
+    }
+
+    private static String compact(String text) {
+        return text.replaceAll("\\s+", "");
     }
 
     private static void verifyPersistence() throws Exception {
@@ -383,7 +759,12 @@ public final class StandAuraFxIntegrationSmokeTest {
                 livingLayer,
                 "if (StandAuraMaskCompositor.queue(",
                 "return;",
-                "RenderType.entityTranslucent(texture(entity))");
+                "ModRenderTypes.standTranslucent(texture(entity))");
+        // Under a shader pack a living body's shells drew nothing (MakeUp: Iris's 0.1 test on alpha 22/255) or drew
+        // opaque (ITRP's entity program ignores vertex alpha): they go the Stands' way, as the Stand's shells do.
+        check(!livingLayer.contains("RenderType.entityTranslucent(")
+                        && !layer.contains("RenderType.entityTranslucent("),
+                "an aura shell went back to the shader pack's entity program");
         require(fragment, "const int DIRECTION_COUNT = 16;");
         require(fragment, "const int STEP_COUNT = 48;");
         require(fragment, "uniform sampler2D uSceneDepthTex;");

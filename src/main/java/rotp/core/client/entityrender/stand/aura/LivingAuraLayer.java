@@ -3,6 +3,7 @@ package rotp.core.client.entityrender.stand.aura;
 import rotp.core.api.client.render.EntityMaskPostEffect;
 import rotp.core.api.client.render.LivingEntityRenderLayerContext;
 import rotp.core.api.client.render.LivingEntityRenderLayerProvider;
+import rotp.core.client.rendertype.ModRenderTypes;
 import rotp.core.client.util.functions.ClientUtil;
 import rotp.core.config.client.ClientModSettings;
 import rotp.core.config.client.StandAuraSettings;
@@ -11,7 +12,6 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.ResourceLocation;
@@ -38,7 +38,22 @@ final class LivingAuraLayer
 
         int color = StandAuraColors.forLiving(
                 entity, decision.color());
-        if (StandAuraMaskCompositor.queue(entity, color, 1.0F)) {
+        if (StandAuraMaskCompositor.queue(
+                entity, color, 1.0F, decision.style())) {
+            return;
+        }
+        if (decision.mist()) {
+            StandAuraMist.render(
+                    entity,
+                    color,
+                    1.0F,
+                    context::getBuffer,
+                    context.partialTick(),
+                    vertices -> context.renderModel(
+                            vertices,
+                            ClientUtil.MAX_LIGHT,
+                            OverlayTexture.NO_OVERLAY,
+                            -1));
             return;
         }
 
@@ -46,8 +61,10 @@ final class LivingAuraLayer
         float width = StandAuraShellStyle.width(
                 entity, context.partialTick());
         PoseStack poseStack = context.poseStack();
+        // The Stands' path, composited after a shader pack's final image: a pack's entity program drops this
+        // faint vertex alpha (Iris's 0.1 test) or ignores it and draws the shells opaque.
         VertexConsumer consumer = context.getBuffer(
-                RenderType.entityTranslucent(texture(entity)));
+                ModRenderTypes.standTranslucent(texture(entity)));
         int fallbackAlpha = Math.round(
                 Math.min(settings.globalAlpha, 1.0F)
                         * 72.0F / passes);

@@ -406,6 +406,9 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 								group.entities(),
 								group.requests().getFirst().partialTick(),
 								group.auraThicknessScale(),
+								group.blockScale(),
+								group.anchorX(),
+								group.anchorY(),
 								group.bounds().minU(),
 								group.bounds().minV(),
 								group.bounds().maxU(),
@@ -654,7 +657,11 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 		RenderTarget scene = context.sceneTarget();
 		WorldTarget worldTarget = compositeIntoWorld;
 		RenderSystem.enableBlend();
-		RenderSystem.defaultBlendFunc();
+		// A straight-alpha shader into the cleared target leaves premultiplied colour over its coverage; the coverage
+		// accumulates as "over" so that a later group does not replace an earlier one's.
+		RenderSystem.blendFuncSeparate(
+				GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA,
+				GlStateManager.SourceFactor.ONE, GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA);
 		if (worldTarget != null) {
 			// Joining the world: each texel keeps its entity's depth in the aura target, nearest group first.
 			RenderSystem.enableDepthTest();
@@ -702,7 +709,7 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 			RenderTarget aura,
 			RenderTarget mainTarget) {
 		RenderSystem.enableBlend();
-		RenderSystem.defaultBlendFunc();
+		blendPremultiplied();
 		RenderSystem.disableDepthTest();
 		RenderSystem.depthMask(false);
 		RenderSystem.disableCull();
@@ -731,16 +738,9 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 			RenderTarget aura,
 			WorldTarget worldTarget) {
 		RenderTarget target = worldTarget.target();
+		// Fabulous's transparency pass reads its item-entity layer as premultiplied colour over coverage, as the aura is.
 		RenderSystem.enableBlend();
-		if (worldTarget.entityLayer()) {
-			// Fabulous's transparency pass reads this layer as premultiplied colour over coverage.
-			RenderSystem.blendFuncSeparate(
-					GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA,
-					GlStateManager.SourceFactor.ONE, GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA);
-		}
-		else {
-			RenderSystem.defaultBlendFunc();
-		}
+		blendPremultiplied();
 		RenderSystem.disableDepthTest();
 		RenderSystem.depthMask(false);
 		RenderSystem.disableCull();
@@ -770,6 +770,16 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 		finally {
 			RenderSystem.colorMask(true, true, true, true);
 		}
+	}
+
+	/**
+	 * The aura target holds premultiplied colour (see drawComposite): its colour is added as it is, never multiplied by
+	 * its alpha a second time (which drew colour x alpha^2, a band darker than the sky behind a light aura by day).
+	 */
+	private static void blendPremultiplied() {
+		RenderSystem.blendFuncSeparate(
+				GlStateManager.SourceFactor.ONE, GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA,
+				GlStateManager.SourceFactor.ONE, GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA);
 	}
 
 	private static void drawClipQuad(
@@ -860,6 +870,16 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 				new ProjectionBounds();
 		Vec3 camera = event.getCamera().getPosition();
 		Matrix4f projection = event.getProjectionMatrix();
+		float aspectRatio = (float) Math.max(width, 1) / Math.max(height, 1);
+		Vec3 centre = box.getCenter();
+		Vector4f projectedCentre = projectPosition(centre.x, centre.y, centre.z, camera, modelView, projection);
+		float blockScale = shapeUnitsPerBlock(projection, projectedCentre.w);
+		float anchorX = 0.0F;
+		float anchorY = 0.0F;
+		if (projectedCentre.w > 0.0001F) {
+			anchorX = projectedCentre.x / projectedCentre.w * aspectRatio;
+			anchorY = projectedCentre.y / projectedCentre.w;
+		}
 		double[] xs = {box.minX, box.maxX};
 		double[] ys = {box.minY, box.maxY};
 		double[] zs = {box.minZ, box.maxZ};
@@ -877,14 +897,15 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 						return new ProjectedBounds(
 								ScreenRect.full(),
 								estimateThicknessByDistance(
-										box, camera));
+										box, camera),
+								blockScale, anchorX, anchorY);
 					}
 				}
 			}
 		}
 		if (!projectionBounds.hasProjectedPoint) {
 			return new ProjectedBounds(
-					ScreenRect.empty(), 1.0F);
+					ScreenRect.empty(), 1.0F, blockScale, anchorX, anchorY);
 		}
 
 		float sourceWidth = Math.max(width, 1);
@@ -917,7 +938,16 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 						projectionBounds.minV - paddingV,
 						projectionBounds.maxU + paddingU,
 						projectionBounds.maxV + paddingV),
-				thicknessScale);
+				thicknessScale,
+				blockScale, anchorX, anchorY);
+	}
+
+	/**
+	 * Shape units (half the source height = 1) per world block at a point whose clip-space w is {@code clipW}: the
+	 * projection's vertical scale over the depth, unclamped (the aura thickness scale clamps a box-based estimate).
+	 */
+	static float shapeUnitsPerBlock(Matrix4f projection, float clipW) {
+		return projection.m11() / Math.max(clipW, 0.05F);
 	}
 
 	private static boolean projectCorner(
@@ -1189,7 +1219,10 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 			List<PreparedRequest> requests,
 			List<Entity> entities,
 			ScreenRect bounds,
-			float auraThicknessScale) {}
+			float auraThicknessScale,
+			float blockScale,
+			float anchorX,
+			float anchorY) {}
 
 	private static final class MutableRenderGroup {
 		private final Object key;
@@ -1197,6 +1230,9 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 				new ArrayList<>();
 		private ScreenRect bounds = ScreenRect.empty();
 		private float auraThicknessScale = 0.18F;
+		private float blockScale;
+		private float anchorX;
+		private float anchorY;
 
 		private MutableRenderGroup(Object key) {
 			this.key = key;
@@ -1205,11 +1241,16 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 		private void add(
 				PreparedRequest request,
 				ProjectedBounds projected) {
+			if (requests.isEmpty()) {
+				anchorX = projected.anchorX();
+				anchorY = projected.anchorY();
+			}
 			requests.add(request);
 			bounds = bounds.union(projected.bounds());
 			auraThicknessScale = Math.max(
 					auraThicknessScale,
 					projected.auraThicknessScale());
+			blockScale = Math.max(blockScale, projected.blockScale());
 		}
 
 		private RenderGroup freeze() {
@@ -1221,13 +1262,19 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 					List.copyOf(requests),
 					entities,
 					bounds,
-					auraThicknessScale);
+					auraThicknessScale,
+					blockScale,
+					anchorX,
+					anchorY);
 		}
 	}
 
 	private record ProjectedBounds(
 			ScreenRect bounds,
-			float auraThicknessScale) {}
+			float auraThicknessScale,
+			float blockScale,
+			float anchorX,
+			float anchorY) {}
 
 	static final class FailureEpisodeLatch {
 		private boolean reported;

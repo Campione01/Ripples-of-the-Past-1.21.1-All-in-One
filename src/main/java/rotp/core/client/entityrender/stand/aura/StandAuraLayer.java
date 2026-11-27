@@ -77,12 +77,27 @@ public final class StandAuraLayer<
                         ? state.skin.getColor() & 0xFFFFFF
                         : StandAuraSettings.FALLBACK_COLOR;
         if (StandAuraMaskCompositor.queue(
-                entity, color, alpha)) {
+                entity, color, alpha, decision.style())) {
             return;
         }
 
-        S typedState = (S) state;
         M model = getParentModel();
+        if (decision.mist()) {
+            StandAuraMist.render(
+                    entity,
+                    color,
+                    alpha,
+                    buffer::getBuffer,
+                    partialTick,
+                    vertices -> model.renderClassicLayerToBuffer(
+                            poseStack,
+                            vertices,
+                            ClientUtil.MAX_LIGHT,
+                            OverlayTexture.NO_OVERLAY,
+                            0xFFFFFFFF));
+            return;
+        }
+        S typedState = (S) state;
         ResourceLocation texture =
                 renderer.getTextureLocation(typedState);
         int passes = StandAuraShellStyle.passCount();
