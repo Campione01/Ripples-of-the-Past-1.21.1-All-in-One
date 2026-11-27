@@ -6,11 +6,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-import rotp.core.api.creature.FollowerMode;
 import rotp.core.api.creature.FollowerRow;
-import rotp.core.api.creature.OrderView;
+import rotp.core.client.ui.screen_jojomenu.PaperButton;
 import rotp.core.config.client.screen.PaperKit;
 import rotp.core.impl.stands.goldexperience.client.GoldExperienceLifeformText;
+import rotp.core.impl.stands.goldexperience.client.LifeformFrame;
 import rotp.core.impl.stands.goldexperience.client.LifeformPortrait;
 
 import net.minecraft.client.Minecraft;
@@ -36,9 +36,10 @@ import net.minecraft.world.phys.Vec3;
  */
 final class FollowerRosterList extends PaperKit.PaperListBase<FollowerRosterList.Entry> {
 	static final int ROW_HEIGHT = 30;
-	private static final int PORTRAIT = 24;
-	private static final int TEXT_X = PORTRAIT + 7;
-	private static final int TILE = 0xFFE4E7EC;
+	// the 1.16 lifeform frame, its well holding the portrait
+	static final int FRAME = 26;
+	static final int PORTRAIT = FRAME - 2 * LifeformFrame.RIM;
+	private static final int TEXT_X = FRAME + 5;
 	private static final int PAGE_BUTTON = 14;
 	private static final String TEXT = FollowerRosterScreen.TEXT;
 
@@ -110,18 +111,23 @@ final class FollowerRosterList extends PaperKit.PaperListBase<FollowerRosterList
 			page.setRectangle(PAGE_BUTTON, PAGE_BUTTON, rowRight - PAGE_BUTTON - 1, top + 6);
 			forget.visible = row.permanent();
 			forget.setRectangle(PAGE_BUTTON, PAGE_BUTTON, rowRight - PAGE_BUTTON - 1, top + 6);
-			if (picked) {
-				graphics.fill(left - 2, top - 2, rowRight + 2, top + ROW_HEIGHT - 4, PaperKit.ACCENT_FILL);
-				graphics.renderOutline(left - 2, top - 2, width + 4, ROW_HEIGHT - 2, PaperKit.ACCENT);
-			}
-			else if (hovering && row.orderable()) {
+			if (hovering && row.orderable()) {
 				graphics.fill(left - 2, top - 2, rowRight + 2, top + ROW_HEIGHT - 4, PaperKit.HOVER);
 			}
-			int tileX = left + 1;
-			graphics.fill(tileX - 1, top - 1, tileX + PORTRAIT + 1, top + PORTRAIT + 1, PaperKit.LINE_SOFT);
-			graphics.fill(tileX, top, tileX + PORTRAIT, top + PORTRAIT, TILE);
-			LifeformPortrait.render(graphics, screen.liveEntity(row), row.type(), tileX, top, PORTRAIT, !row.loaded(),
+			// picked: the frame's white ring; away from its owner: sunk into its slot
+			FollowerRosterLine.Look look = FollowerRosterLine.look(picked, row.loaded());
+			int frameX = left;
+			int frameY = top - 1;
+			int portraitX = frameX + LifeformFrame.RIM;
+			int portraitY = frameY + LifeformFrame.RIM;
+			LifeformFrame.frame(graphics, frameX, frameY, FRAME, FRAME, false);
+			LifeformPortrait.render(graphics, screen.liveEntity(row), row.type(), portraitX, portraitY, PORTRAIT, false,
 					partialTick);
+			if (look.faded()) {
+				LifeformFrame.fade(graphics, frameX, frameY, FRAME, FRAME, false, portraitX, portraitY,
+						portraitX + PORTRAIT, portraitY + PORTRAIT);
+			}
+			LifeformFrame.rings(graphics, frameX, frameY, FRAME, FRAME, look.chosenRing(), false);
 			int textX = left + TEXT_X;
 			int lineOne = top + 3;
 			int lineTwo = top + 14;
@@ -143,33 +149,19 @@ final class FollowerRosterList extends PaperKit.PaperListBase<FollowerRosterList
 			String name = PaperKit.oneLine(font, title(row).getString(), oneRight - textX);
 			PaperKit.text(graphics, font, Component.literal(name), textX, lineOne, strong);
 
-			// line two: its age, how long it still counts, its orders and settings
+			// line two, in plain words: its age, how long it still counts, its orders and settings
+			List<FollowerRosterLine.Segment> segments = FollowerRosterLine.segments(row, elapsed, strong, soft);
+			int[] widths = segments.stream().mapToInt(segment -> font.width(segment.text())).toArray();
+			int separator = font.width(FollowerRosterLine.SEPARATOR);
+			int shown = FollowerRosterLine.fitting(widths, textX, right, separator);
 			int x = textX;
-			if (row.age() >= 0) {
-				String age = Component.translatable(TEXT + "age", GoldExperienceLifeformText.age(row.age() + elapsed)).getString();
-				PaperKit.text(graphics, font, Component.literal(age), x, lineTwo, soft);
-				x += font.width(age) + 5;
-			}
-			if (row.bondLeft() >= 0) {
-				long counting = Math.max(0L, row.bondLeft() - elapsed);
-				x = pill(graphics, font, x, lineTwo, right, Component.translatable(TEXT + "counts",
-						GoldExperienceLifeformText.age(counting)), PaperKit.ACCENT_FILL, PaperKit.ACCENT);
-			}
-			if (row.permanent()) {
-				x = pill(graphics, font, x, lineTwo, right, Component.translatable(TEXT + "permanent"), PaperKit.LINE_SOFT,
-						PaperKit.INK_SOFT);
-			}
-			for (OrderView order : row.orders()) {
-				x = pill(graphics, font, x, lineTwo, right, FollowerControls.orderText(order, elapsed), PaperKit.LINE_SOFT,
-						PaperKit.INK);
-			}
-			if (row.follow()) {
-				x = pill(graphics, font, x, lineTwo, right, Component.translatable(TEXT + "following"), PaperKit.LINE_SOFT,
-						PaperKit.INK_SOFT);
-			}
-			if (row.mode() != FollowerMode.IDLE) {
-				pill(graphics, font, x, lineTwo, right, Component.translatable(row.mode().translationKey()), PaperKit.LINE_SOFT,
-						PaperKit.INK_SOFT);
+			for (int i = 0; i < shown; i++) {
+				if (i > 0) {
+					PaperKit.text(graphics, font, Component.literal(FollowerRosterLine.SEPARATOR), x, lineTwo, PaperKit.INK_FAINT);
+					x += separator;
+				}
+				PaperKit.text(graphics, font, segments.get(i).text(), x, lineTwo, segments.get(i).color());
+				x += widths[i];
 			}
 			if (hasPage) {
 				page.render(graphics, mouseX, mouseY, partialTick);
@@ -180,16 +172,6 @@ final class FollowerRosterList extends PaperKit.PaperListBase<FollowerRosterList
 			if (button.isFocused()) {
 				graphics.renderOutline(left - 2, top - 2, width + 4, ROW_HEIGHT - 2, PaperKit.INK);
 			}
-		}
-
-		private int pill(GuiGraphics graphics, Font font, int x, int y, int right, Component text, int fill, int ink) {
-			int pillWidth = font.width(text) + 6;
-			if (x + pillWidth > right) {
-				return right;
-			}
-			graphics.fill(x, y - 2, x + pillWidth, y + 9, fill);
-			PaperKit.text(graphics, font, text, x + 3, y, ink);
-			return x + pillWidth + 4;
 		}
 
 		@Override
@@ -229,9 +211,9 @@ final class FollowerRosterList extends PaperKit.PaperListBase<FollowerRosterList
 		}
 
 		// a permanent lifeform's one action: off the panel, the creature left as it is
-		private final class ForgetButton extends AbstractButton {
+		private final class ForgetButton extends PaperButton {
 			private ForgetButton() {
-				super(0, 0, PAGE_BUTTON, PAGE_BUTTON, Component.translatable(TEXT + "forget"));
+				super(0, 0, PAGE_BUTTON, PAGE_BUTTON, Component.translatable(TEXT + "forget"), button -> {});
 			}
 
 			@Override
@@ -239,25 +221,17 @@ final class FollowerRosterList extends PaperKit.PaperListBase<FollowerRosterList
 				screen.forget(row);
 			}
 
+			// the paper button's own face; a cross instead of its long name (the tooltip says it)
 			@Override
-			protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-				int fill = isHoveredOrFocused() ? PaperKit.ACCENT_FILL : PaperKit.PANEL;
-				graphics.fill(getX(), getY(), getRight(), getBottom(), fill);
-				graphics.renderOutline(getX(), getY(), getWidth(), getHeight(), PaperKit.LINE);
+			public void renderString(GuiGraphics graphics, Font font, int color) {
 				Component cross = Component.literal("×");
-				PaperKit.text(graphics, screen.font(), cross, getX() + (getWidth() - screen.font().width(cross)) / 2 + 1,
-						getY() + 3, PaperKit.INK);
-			}
-
-			@Override
-			protected void updateWidgetNarration(NarrationElementOutput output) {
-				defaultButtonNarrationText(output);
+				PaperKit.text(graphics, font, cross, getX() + (getWidth() - font.width(cross)) / 2 + 1, getY() + 3, PaperKit.INK);
 			}
 		}
 
-		private final class PageButton extends AbstractButton {
+		private final class PageButton extends PaperButton {
 			private PageButton() {
-				super(0, 0, PAGE_BUTTON, PAGE_BUTTON, Component.translatable(TEXT + "open_page"));
+				super(0, 0, PAGE_BUTTON, PAGE_BUTTON, Component.translatable(TEXT + "open_page"), button -> {});
 			}
 
 			@Override
@@ -265,21 +239,11 @@ final class FollowerRosterList extends PaperKit.PaperListBase<FollowerRosterList
 				screen.openPage(row);
 			}
 
+			// the paper button's own face; the settings' chevron instead of its long name
 			@Override
-			protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-				int fill = isHoveredOrFocused() ? PaperKit.ACCENT_FILL : PaperKit.PANEL;
-				graphics.fill(getX(), getY(), getRight(), getBottom(), fill);
-				graphics.renderOutline(getX(), getY(), getWidth(), getHeight(), PaperKit.LINE);
-				// three lines: a page
-				for (int i = 0; i < 3; i++) {
-					int lineY = getY() + 4 + i * 3;
-					graphics.fill(getX() + 4, lineY, getRight() - 4, lineY + 1, PaperKit.INK);
-				}
-			}
-
-			@Override
-			protected void updateWidgetNarration(NarrationElementOutput output) {
-				defaultButtonNarrationText(output);
+			public void renderString(GuiGraphics graphics, Font font, int color) {
+				PaperKit.glyph(graphics, PaperKit.Glyph.CHEVRON_RIGHT, getX() + (getWidth() - 9) / 2 + 1,
+						getY() + (getHeight() - 9) / 2, PaperKit.INK);
 			}
 		}
 	}

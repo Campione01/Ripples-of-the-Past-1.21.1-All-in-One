@@ -1,5 +1,6 @@
 package rotp.core.client;
 
+import rotp.core.client.render.creature.CreatureHidingMarker;
 import rotp.core.client.ui.marker.MarkerRenderer;
 import rotp.core.client.ui.marker.StandAimMarker;
 import rotp.core.impl.stands.crazydiamond.client.CrazyDBloodHomingMarker;
@@ -26,5 +27,6 @@ public class ModMarkers {
 		MarkerRenderer.registerMarkerRenderer(new GoldExperienceMarkedItemMarker(mc));
 		MarkerRenderer.registerMarkerRenderer(new HierophantGreenBarrierDetectionMarker(mc));
 		MarkerRenderer.registerMarkerRenderer(new HierophantPuppetMarker(mc));
+		MarkerRenderer.registerMarkerRenderer(new CreatureHidingMarker(mc));
 	}
 }

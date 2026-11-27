@@ -26,20 +26,21 @@ import net.minecraft.client.gui.components.ContainerObjectSelectionList;
 import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.narration.NarratableEntry;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
-import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.phys.Vec3;
 
-/** The rows of the lifeform menu: one a lifeform, nearest first, with its portrait, where it is and how old it is. */
+/**
+ * The rows of the lifeform menu: one a lifeform, nearest first, with its portrait in ROTP's slot frame, where it is, how
+ * old it is, and while it counts the time it still holds its points (a gene copy: until it turns back into its item).
+ */
 final class GoldExperienceLifeformList extends PaperKit.PaperListBase<GoldExperienceLifeformList.Entry> {
-    static final int ROW_HEIGHT = 30;
-    private static final int PORTRAIT = 24;
-    private static final int TEXT_X = PORTRAIT + 7;
+    static final int ROW_HEIGHT = 26;
+    private static final int PORTRAIT = 16;
+    private static final int TEXT_X = PaperKit.SLOT_FRAME + 6;
     private static final String TEXT = GoldExperienceLifeformText.TEXT;
-    private static final int TILE = 0xFFE4E7EC;
     // narrower than this, a row drops the words around its numbers
     private static final int ROOMY_WIDTH = 236;
 
@@ -167,16 +168,22 @@ final class GoldExperienceLifeformList extends PaperKit.PaperListBase<GoldExperi
                 graphics.fill(left - 2, top - 2, rowRight + 2, top + ROW_HEIGHT - 4, PaperKit.HOVER);
             }
 
-            int tileX = left + 1;
-            graphics.fill(tileX - 1, top - 1, tileX + PORTRAIT + 1, top + PORTRAIT + 1, PaperKit.LINE_SOFT);
-            graphics.fill(tileX, top, tileX + PORTRAIT, top + PORTRAIT, TILE);
-            LifeformPortrait.render(graphics, screen.liveEntity(row), row.type(), tileX, top, PORTRAIT,
-                    !row.place().revertible(), partialTick);
+            // the portrait in ROTP's slot frame; one that cannot be reverted from where the user is sinks into the slot
+            int frameY = top - 1;
+            int portraitX = left + 2;
+            int portraitY = frameY + 2;
+            PaperKit.slotFrame(graphics, left, frameY);
+            LifeformPortrait.render(graphics, screen.liveEntity(row), row.type(), portraitX, portraitY, PORTRAIT, false,
+                    partialTick);
+            if (!row.place().revertible()) {
+                LifeformFrame.fade(graphics, left, frameY, PaperKit.SLOT_FRAME, PaperKit.SLOT_FRAME, false, portraitX, portraitY,
+                        portraitX + PORTRAIT, portraitY + PORTRAIT);
+            }
 
             boolean roomy = width >= ROOMY_WIDTH;
             int textX = left + TEXT_X;
-            int lineOne = top + 3;
-            int lineTwo = top + 14;
+            int lineOne = top + 1;
+            int lineTwo = top + 12;
             int strong = revertible ? PaperKit.INK : PaperKit.INK_SOFT;
             int soft = revertible ? PaperKit.INK_SOFT : PaperKit.INK_FAINT;
 
@@ -205,22 +212,32 @@ final class GoldExperienceLifeformList extends PaperKit.PaperListBase<GoldExperi
                 PaperKit.text(graphics, font, Component.literal(dimension), oneRight - font.width(dimension), lineOne, soft);
                 oneRight -= font.width(dimension) + 6;
             }
-            drawTitle(graphics, font, textX, lineOne, oneRight - textX, strong, soft);
+            // a gene copy's Stand after its name: the Stand's head and name, when there is room for them
+            ResourceLocation stand = screen.standId(row);
+            String standName = stand != null ? LifeformStandHead.name(stand).getString() : null;
+            int standWidth = standName != null ? 11 + font.width(standName) : 0;
+            boolean standShown = standName != null && oneRight - textX - standWidth - 6 >= 40;
+            int titleEnd = drawTitle(graphics, font, textX, lineOne,
+                    oneRight - textX - (standShown ? standWidth + 6 : 0), strong, soft);
+            if (standShown) {
+                int standX = titleEnd + 6;
+                LifeformStandHead.render(graphics, stand, standX, lineOne - 1, 9);
+                PaperKit.text(graphics, font, Component.literal(standName), standX + 11, lineOne, soft);
+            }
 
             int twoRight = rowRight - 3;
             String age = roomy
                     ? Component.translatable(TEXT + "age", GoldExperienceLifeformText.age(screen.liveAge(row))).getString()
                     : GoldExperienceLifeformText.age(screen.liveAge(row));
             PaperKit.text(graphics, font, Component.literal(age), twoRight - font.width(age), lineTwo, soft);
-            twoRight -= font.width(age) + 5;
-            if (screen.liveCounts(row)) {
-                String counts = Component.translatable(TEXT + "counts").getString();
-                int pillWidth = font.width(counts) + 6;
-                graphics.fill(twoRight - pillWidth, lineTwo - 2, twoRight, lineTwo + 9,
-                        revertible ? PaperKit.ACCENT_FILL : PaperKit.LINE_SOFT);
-                PaperKit.text(graphics, font, Component.literal(counts), twoRight - pillWidth + 3, lineTwo,
-                        revertible ? PaperKit.ACCENT : PaperKit.INK_FAINT);
-                twoRight -= pillWidth + 5;
+            twoRight -= font.width(age) + 6;
+            // while it holds points: the time icon, how long, and how many; purple while it can be reverted
+            Component holds = screen.holdsText(row, roomy);
+            if (holds != null) {
+                boolean holding = screen.liveCounts(row) || screen.copyTicksLeft(row) >= 0;
+                PaperKit.text(graphics, font, holds, twoRight - font.width(holds), lineTwo,
+                        holding && revertible ? PaperKit.ACCENT : PaperKit.INK_FAINT);
+                twoRight -= font.width(holds) + 6;
             }
             String place = PaperKit.oneLine(font, placeText(pos).getString(), twoRight - textX);
             PaperKit.text(graphics, font, Component.literal(place), textX, lineTwo, soft);
@@ -230,11 +247,12 @@ final class GoldExperienceLifeformList extends PaperKit.PaperListBase<GoldExperi
             }
         }
 
-        private void drawTitle(GuiGraphics graphics, Font font, int x, int y, int room, int strong, int soft) {
+        // the name, then the kind if there is room; where the text ends
+        private int drawTitle(GuiGraphics graphics, Font font, int x, int y, int room, int strong, int soft) {
             if (row.name() == null) {
                 String kind = PaperKit.oneLine(font, kind().getString(), room);
                 PaperKit.text(graphics, font, Component.literal(kind), x, y, strong);
-                return;
+                return x + font.width(kind);
             }
             String name = PaperKit.oneLine(font, row.name().getString(), room);
             PaperKit.text(graphics, font, Component.literal(name), x, y, strong);
@@ -242,7 +260,9 @@ final class GoldExperienceLifeformList extends PaperKit.PaperListBase<GoldExperi
             if (room - (kindX - x) > 20) {
                 String kind = PaperKit.oneLine(font, kind().getString(), room - (kindX - x));
                 PaperKit.text(graphics, font, Component.literal(kind), kindX, y, soft);
+                return kindX + font.width(kind);
             }
+            return x + font.width(name);
         }
 
         private Component placeText(@Nullable Vec3 pos) {
@@ -272,16 +292,13 @@ final class GoldExperienceLifeformList extends PaperKit.PaperListBase<GoldExperi
                 case ELSEWHERE -> Component.translatable(TEXT + "tooltip.elsewhere", dimension, coordinates);
                 case UNLOADED -> Component.translatable(TEXT + "tooltip.unloaded", dimension, coordinates);
             });
-            long age = screen.liveAge(row);
-            lines.add(screen.liveCounts(row)
-                    ? Component.translatable(TEXT + "tooltip.counts",
-                            GoldExperienceLifeformText.age(GECreatedLifeformEffect.COUNTED_TICKS - age))
-                    : Component.translatable(TEXT + "tooltip.free"));
+            lines.add(GoldExperienceLifeformsScreen.holdsLine(screen.copyTicksLeft(row), screen.liveCounts(row),
+                    GECreatedLifeformEffect.COUNTED_TICKS - screen.liveAge(row), row.lifeformPoints()));
             if (revertible()) {
                 lines.add(Component.translatable(TEXT + "tooltip.revert"));
             }
             else if (permanent()) {
-                lines.add(Component.translatable(TEXT + "tooltip.permanent"));
+                lines.add(GoldExperienceLifeformsScreen.forgetHint());
             }
             return lines;
         }
@@ -311,7 +328,8 @@ final class GoldExperienceLifeformList extends PaperKit.PaperListBase<GoldExperi
                 if (revertible()) {
                     screen.requestRevert(row);
                 }
-                else if (permanent() && Screen.hasShiftDown()) {
+                // the core's variation key, not a fixed Shift: the controls rule keeps every modifier rebindable
+                else if (permanent() && screen.variationHeld()) {
                     screen.requestForget(row);
                 }
             }

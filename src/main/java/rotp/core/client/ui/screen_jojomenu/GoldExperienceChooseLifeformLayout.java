@@ -4,7 +4,8 @@ package rotp.core.client.ui.screen_jojomenu;
  * Where Choose Lifeform's paper window puts its parts on a screen of a given size. The window narrows to 180 wide; a
  * short one drops the line under the title, and a narrow one gives the footer's buttons two rows. The birth order
  * slots (創生後指令) get a row of their own under the search when the window keeps two rows of choices with it;
- * otherwise ({@link #birthRow} false) they sit at the end of the search row.
+ * otherwise ({@link #birthRow} false) they sit at the end of the search row. The filter row ends in the grid and list view
+ * buttons; the life points meter ends the line under the title, or the title row itself in a short window.
  */
 public record GoldExperienceChooseLifeformLayout(int x, int y, int width, int height, boolean summaryLine,
         int titleY, int searchY, int filterY, int listTop, int listBottom, boolean twoFooterRows, int footerTop,
@@ -22,6 +23,20 @@ public record GoldExperienceChooseLifeformLayout(int x, int y, int width, int he
     public static final int LIST_ROW = 26;
     public static final int TILE_WIDTH = 52;
     public static final int TILE_HEIGHT = 50;
+    /** A gene's tile: a line more under its frame for the copy's time. */
+    public static final int GENE_TILE_HEIGHT = 62;
+    /** The 1.16 frame on a tile, the portrait in its well, and the name's line under it. */
+    public static final int TILE_FRAME_WIDTH = 44;
+    public static final int TILE_FRAME_HEIGHT = 36;
+    public static final int TILE_PORTRAIT = 28;
+    public static final int TILE_NAME_Y = TILE_FRAME_HEIGHT + 2;
+    /** The frame and portrait at a list row's left. */
+    public static final int ROW_FRAME = 24;
+    public static final int ROW_PORTRAIT = 18;
+    /** The line under the title keeps at least this much for "Selected: ..." beside the meter's label; else no label. */
+    public static final int SUMMARY_MIN = 80;
+    /** The chosen one's name is shortened down to this before its status, then its points, are dropped. */
+    public static final int NAME_MIN = 24;
 
     public static GoldExperienceChooseLifeformLayout forScreen(int screenWidth, int screenHeight) {
         return forScreen(screenWidth, screenHeight, false);
@@ -85,5 +100,61 @@ public record GoldExperienceChooseLifeformLayout(int x, int y, int width, int he
     /** Tiles in one row of the grid, for a list whose rows are this wide. */
     public static int columns(int rowWidth) {
         return Math.max(1, rowWidth / TILE_WIDTH);
+    }
+
+    /** The left of the grid view's square button (the list view's is right of it): both end the filter row. */
+    public int viewButtonX(boolean list) {
+        return list ? right() - CONTROL : right() - 2 * CONTROL - GAP;
+    }
+
+    /** The left of the filter button {@code index} of {@code count} (All, Favourites, New, and Genes when it shows). */
+    public int filterX(int index, int count) {
+        return left() + index * (filterRoom() / count);
+    }
+
+    /** The width of the filter button {@code index} of {@code count}: the last one takes what the division leaves. */
+    public int filterWidth(int index, int count) {
+        int each = filterRoom() / count;
+        return index == count - 1 ? filterRoom() - index * each : each;
+    }
+
+    private int filterRoom() {
+        return viewButtonX(false) - GAP - left();
+    }
+
+    /**
+     * Whether the meter keeps its "Life points" label on the line under the title: only when "Selected: ..." keeps
+     * {@link #SUMMARY_MIN} beside it. Over the title row (a short window) the meter never has its label.
+     */
+    public boolean meterLabel(int meterWithLabel) {
+        return summaryLine && inner() - meterWithLabel - GAP >= SUMMARY_MIN;
+    }
+
+    /**
+     * {@link #meterLabel(int)}, and the chosen one's status still fits beside the labelled meter (see {@link #summary}):
+     * whether the choice fits says more than the meter's name, so the label goes first.
+     */
+    public boolean meterLabel(int meterWithLabel, int prefix, int name, int points, int status) {
+        return meterLabel(meterWithLabel)
+                && (status == 0 || summary(inner() - meterWithLabel - GAP, prefix, name, points, status).status());
+    }
+
+    /**
+     * What of "Selected: name · points  status" fits in {@code room}: the name shortened first (to {@link #NAME_MIN}), then
+     * the status dropped, then the points; the name's width is what is left for it.
+     */
+    public record Summary(int nameWidth, boolean points, boolean status) {}
+
+    public static Summary summary(int room, int prefix, int name, int points, int status) {
+        if (prefix + name + points + status <= room) {
+            return new Summary(name, true, true);
+        }
+        if (room - prefix - points - status >= NAME_MIN) {
+            return new Summary(room - prefix - points - status, true, true);
+        }
+        if (room - prefix - points >= NAME_MIN) {
+            return new Summary(Math.min(name, room - prefix - points), true, false);
+        }
+        return new Summary(Math.max(0, Math.min(name, room - prefix)), false, false);
     }
 }

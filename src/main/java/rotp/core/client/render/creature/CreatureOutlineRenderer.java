@@ -47,9 +47,6 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.resources.ResourceProvider;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
-import net.minecraft.world.item.SpawnEggItem;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
@@ -63,8 +60,8 @@ import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 
 /**
  * The owner's view of his creatures (CreatureOutlines): each creature marked for the local player is drawn with an
- * outline of its theme colour through walls; a creature hiding in a disguise shows its icon over its hiding place
- * instead. The way of Scary Monsters' Dinosaur Form outline, made shared:
+ * outline of its theme colour through walls; a creature hiding in a disguise is not ({@link CreatureHidingMarker} marks
+ * its hiding place). The way of Scary Monsters' Dinosaur Form outline, made shared:
  * <ol>
  * <li>At AFTER_ENTITIES the world's camera matrices are kept.</li>
  * <li>In a GUI layer under all others, so after the world is finished (by an Iris shader pack too, which owns the
@@ -142,10 +139,10 @@ public final class CreatureOutlineRenderer {
 	}
 
 	/**
-	 * The local player's marked creatures in his level and the beings marked for him, by colour, and the disguised
-	 * creatures; drops stale entries.
+	 * The local player's marked creatures in his level that are not hiding, and the beings marked for him, by colour;
+	 * drops stale entries.
 	 */
-	private static Map<Integer, List<Entity>> outlinedByColour(Minecraft minecraft, List<Entity> disguised) {
+	private static Map<Integer, List<Entity>> outlinedByColour(Minecraft minecraft) {
 		Map<Integer, List<Entity>> byColour = new LinkedHashMap<>();
 		UUID self = minecraft.player.getUUID();
 		Vec3 eyes = minecraft.player.getEyePosition();
@@ -159,10 +156,7 @@ public final class CreatureOutlineRenderer {
 					|| entity.position().distanceToSqr(eyes) > MAX_DISTANCE * MAX_DISTANCE) {
 				continue;
 			}
-			if (mark.disguised()) {
-				disguised.add(entity);
-			}
-			else {
+			if (!mark.disguised()) {
 				byColour.computeIfAbsent(mark.rgb(), rgb -> new ArrayList<>()).add(entity);
 			}
 		}
@@ -184,13 +178,9 @@ public final class CreatureOutlineRenderer {
 			}
 			return;
 		}
-		List<Entity> disguised = new ArrayList<>();
-		Map<Integer, List<Entity>> byColour = outlinedByColour(minecraft, disguised);
+		Map<Integer, List<Entity>> byColour = outlinedByColour(minecraft);
 		if (!byColour.isEmpty() && shader != null) {
 			drawOutlines(graphics, minecraft, byColour, deltaTracker);
-		}
-		if (!disguised.isEmpty()) {
-			drawHidingIcons(graphics, minecraft, disguised, deltaTracker);
 		}
 	}
 
@@ -227,60 +217,6 @@ public final class CreatureOutlineRenderer {
 			RenderSystem.restoreGlState(state);
 			RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
 		}
-	}
-
-	// the creature's spawn egg (an eye for a kind without one) in a frame of its colour, over its hiding place
-	private static void drawHidingIcons(GuiGraphics graphics, Minecraft minecraft, List<Entity> disguised,
-			DeltaTracker deltaTracker) {
-		int guiWidth = graphics.guiWidth();
-		int guiHeight = graphics.guiHeight();
-		for (Entity entity : disguised) {
-			CreatureMark mark = entity.getExistingDataOrNull(ModDataAttachmentTypes.CREATURE_MARK);
-			if (mark == null) {
-				continue;
-			}
-			Vec3 over = iconPoint(minecraft, entity, mark, deltaTracker);
-			Vector4f projected = new Vector4f((float) (over.x - camera.x), (float) (over.y - camera.y),
-					(float) (over.z - camera.z), 1.0F);
-			VIEW.transform(projected);
-			PROJECTION.transform(projected);
-			if (projected.w <= 1.0E-4F) {
-				continue;
-			}
-			float u = projected.x / projected.w * 0.5F + 0.5F;
-			float v = projected.y / projected.w * 0.5F + 0.5F;
-			if (u < 0.0F || u > 1.0F || v < 0.0F || v > 1.0F) {
-				continue;
-			}
-			int x = Math.round(u * guiWidth) - 8;
-			int y = Math.round((1.0F - v) * guiHeight) - 8;
-			int frame = 0xFF000000 | mark.rgb();
-			graphics.fill(x - 2, y - 2, x + 18, y - 1, frame);
-			graphics.fill(x - 2, y + 17, x + 18, y + 18, frame);
-			graphics.fill(x - 2, y - 1, x - 1, y + 17, frame);
-			graphics.fill(x + 17, y - 1, x + 18, y + 17, frame);
-			graphics.fill(x - 1, y - 1, x + 17, y + 17, 0x80000000);
-			graphics.renderItem(icon(entity), x, y);
-		}
-	}
-
-	private static Vec3 iconPoint(Minecraft minecraft, Entity entity, CreatureMark mark, DeltaTracker deltaTracker) {
-		if (mark.hidingEntity() >= 0) {
-			Entity place = minecraft.level.getEntity(mark.hidingEntity());
-			if (place != null) {
-				float partialTick = deltaTracker.getGameTimeDeltaPartialTick(true);
-				return place.getPosition(partialTick).add(0.0D, place.getBbHeight() + 0.6D, 0.0D);
-			}
-		}
-		if (mark.hidingBlock() != null) {
-			return Vec3.atBottomCenterOf(mark.hidingBlock()).add(0.0D, 1.6D, 0.0D);
-		}
-		return entity.position().add(0.0D, entity.getBbHeight() + 0.6D, 0.0D);
-	}
-
-	private static ItemStack icon(Entity entity) {
-		SpawnEggItem egg = SpawnEggItem.byId(entity.getType());
-		return new ItemStack(egg != null ? egg : Items.ENDER_EYE);
 	}
 
 	private static TextureTarget silhouettes(int width, int height) {
