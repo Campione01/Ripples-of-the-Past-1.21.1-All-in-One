@@ -14,6 +14,7 @@ public final class LifeformBudgetConfig {
 	}
 
 	public static LifeformBudgetConfig get() { return VALUES; }
+	public final ModConfigSpec.BooleanValue lifeformAllowUndead;
 	public final ModConfigSpec.DoubleValue humanoidWidth;
 	public final ModConfigSpec.DoubleValue humanoidMinHeight;
 	public final ModConfigSpec.DoubleValue humanoidMaxHeight;
@@ -28,8 +29,11 @@ public final class LifeformBudgetConfig {
 	public final ModConfigSpec.DoubleValue explosiveFactor;
 	public final ModConfigSpec.DoubleValue standFactor;
 
+	public boolean allowsUndead() { return lifeformAllowUndead.get(); }
+
 	private LifeformBudgetConfig(ModConfigSpec.Builder builder) {
 		builder.push("goldExperience");
+		lifeformAllowUndead = builder.translation(label("lifeformAllowUndead")).define("lifeformAllowUndead", false);
 		builder.push("humanoidBody");
 		humanoidWidth = number(builder, "maxWidth", 0.8, 0.1, 16);
 		humanoidMinHeight = number(builder, "minHeight", 1.2, 0.1, 16);

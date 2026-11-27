@@ -16,6 +16,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.EntityTypeTags;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.boss.enderdragon.EnderDragon;
@@ -34,6 +35,7 @@ import rotp.core.api.stand.StandUniquenessApi;
 import rotp.core.core.JojoMod;
 import rotp.core.impl.stands.goldexperience.GECreatedLifeformEffect;
 import rotp.core.impl.stands.goldexperience.GoldExperienceLifeforms;
+import rotp.core.impl.stands.goldexperience.LifeformBudgetConfig;
 import rotp.core.init.ModEntityAttributes;
 import rotp.core.modcompat.MobStandWeightCompat;
 import rotp.core.powersystem.PowerClass;
@@ -152,6 +154,16 @@ public final class LifeformCopies {
 		return Double.isFinite(weight) ? Math.max(0, weight) : 0;
 	}
 
+	static boolean refusesUndead(EntityType<?> type, boolean boss, boolean hasStand) {
+		return type.is(EntityTypeTags.UNDEAD) && (boss ? hasStand : !LifeformBudgetConfig.get().allowsUndead());
+	}
+
+	public static boolean allowsUndeadGene(LifeformGene gene) {
+		return GoldExperienceLifeforms.subtypeFromId(gene.subtypeId())
+				.map(kind -> !refusesUndead(kind.vanillaType, BossLikeEntities.is(kind.vanillaType), gene.standId() != null))
+				.orElse(true);
+	}
+
 	public static ConditionCheck creationCondition(StandPower power, Plan plan) {
 		String unavailable = availabilityRefusal(power);
 		if (unavailable != null) return ConditionCheck.createNegative(unavailable);
@@ -160,7 +172,7 @@ public final class LifeformCopies {
 		var rule = LifeformKindRules.ruleFor(type);
 		var signs = LifeClassifier.signs(type, level);
 		var excluded = JojoModConfig.getCommonConfigInstance(false).goldExperienceLifeformExceptions.get();
-		boolean refusedUndead = type.is(EntityTypeTags.UNDEAD) && (!plan.boss() || plan.gene().standId() != null);
+		boolean refusedUndead = refusesUndead(type, plan.boss(), plan.gene().standId() != null);
 		if (!type.canSummon() || refusedUndead || signs.verdict() != LifeClassifier.Verdict.LIFE
 				|| signs.decisiveRow().equals("SCARY_PENDING") || rule != null && !rule.listable(plan.kind())
 				|| excluded.contains("-" + net.minecraft.world.entity.EntityType.getKey(type))) {

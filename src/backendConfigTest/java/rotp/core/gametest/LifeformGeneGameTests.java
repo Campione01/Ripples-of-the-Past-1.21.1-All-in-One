@@ -24,6 +24,7 @@ import rotp.core.api.creature.LifeformBudgets;
 import rotp.core.api.creature.LifeformCopies;
 import rotp.core.api.creature.LifeformGene;
 import rotp.core.api.creature.LifeformGenes;
+import rotp.core.api.creature.LifeformPoints;
 import rotp.core.api.creature.LifeformTier;
 import rotp.core.api.creature.OrderParam;
 import rotp.core.api.stand.StandPowerTransitions;
@@ -35,11 +36,14 @@ import rotp.core.impl.stands.goldexperience.GoldExperienceCreateLifeformAbility;
 import rotp.core.impl.stands.goldexperience.GoldExperienceLifeformState;
 import rotp.core.impl.stands.goldexperience.GoldExperienceLifeforms;
 import rotp.core.impl.stands.goldexperience.GoldExperienceOrders;
+import rotp.core.impl.stands.goldexperience.LifeformBudgetConfig;
 import rotp.core.init.ModEntityAttributes;
 import rotp.core.init.ModEntityTypes;
 import rotp.core.init.ModItems;
 import rotp.core.init.power.ModStands;
 import rotp.core.mrpresident.MrPresidentRoomStateOwner;
+import rotp.core.network.s2c.TrGELifeformGenesPacket;
+import rotp.core.network.s2c.TrGELifeformStatePacket;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.controls.InputMethod;
 import rotp.core.powersystem.ability.input.AbilityInput;
@@ -56,9 +60,160 @@ import rotp.core.subsystems.target.ActionTarget;
 @PrefixGameTestTemplate(false)
 public final class LifeformGeneGameTests {
 	private static final String BATCH = "ge_genes";
+	private static final String UNDEAD_BATCH = "ge_undead_option";
+	private static final String ZOMBIE = "minecraft:zombie";
 	private static final ResourceLocation REQUIEM = JojoMod.resLoc("silver_chariot");
 
 	private LifeformGeneGameTests() {}
+
+	@GameTest(template = "empty", batch = UNDEAD_BATCH)
+	public static void geUndeadObservationSurvivesCreationSetting(GameTestHelper helper) {
+		CreatureScene scene = CreatureScene.open(helper, 283);
+		var owner = scene.player("UndeadRoster", scene.at(0, 0));
+		var power = scene.goldExperience(owner, false);
+		power.setResolveLevel(power.getMaxResolveLevel());
+		owner.recordPackets();
+		var state = GoldExperienceLifeformState.get(owner);
+		var zombie = scene.mob(EntityType.ZOMBIE, scene.at(2, 1), false);
+		var rabbit = scene.mob(EntityType.RABBIT, scene.at(2, 2), false);
+		var option = LifeformBudgetConfig.get().lifeformAllowUndead;
+		boolean previous = option.get();
+		helper.assertFalse(option.getDefault(), "Undead creation must default to off");
+		try {
+			option.set(false);
+			helper.assertTrue(state.learnLifeformsForEntity(zombie, scene.level) && state.hasMetLifeform(ZOMBIE),
+					"Encounter did not record the zombie with creation off");
+			helper.assertFalse(GoldExperienceCreateLifeformAbility.creationCondition(owner, ZOMBIE).isPositive(),
+					"Zombie creation was allowed with the setting off");
+			state.learnLifeformsForEntity(rabbit, scene.level);
+			state.setSelected("minecraft:rabbit");
+			state.setSelected(ZOMBIE);
+			state.openRoster(owner);
+			var off = owner.sent(TrGELifeformStatePacket.class).getLast();
+			helper.assertTrue(!off.lifeformAllowUndead() && "minecraft:rabbit".equals(off.selectedLifeformId())
+					&& !off.metLifeformIds().contains(ZOMBIE),
+					"Disabled zombie was sent in the roster or accepted as a selection");
+
+			option.set(true);
+			state.syncToPlayer(owner);
+			var on = owner.sent(TrGELifeformStatePacket.class).getLast();
+			int row = on.metLifeformIds().indexOf(ZOMBIE);
+			var kind = GoldExperienceLifeforms.subtypeFromId(ZOMBIE).orElseThrow();
+			helper.assertTrue(on.lifeformAllowUndead() && row >= 0 && on.kindCosts().get(row).points() == LifeformPoints.of(kind, scene.level),
+					"Enabled zombie did not appear at its normal point cost without another encounter");
+			state.setSelected(ZOMBIE);
+			helper.assertTrue(ZOMBIE.equals(state.selectedLifeformId()), "Enabled zombie could not be selected");
+			Entity created = GoldExperienceCreateLifeformAbility.createSelectedLifeformEntity(scene.level, owner);
+			helper.assertTrue(created != null && created.getType() == EntityType.ZOMBIE, "Enabled zombie could not be created");
+			created.discard();
+
+			option.set(false);
+			state.deserializeNBT(scene.level.registryAccess(), state.serializeNBT(scene.level.registryAccess()));
+			state.syncToPlayer(owner);
+			var disabledAgain = owner.sent(TrGELifeformStatePacket.class).getLast();
+			helper.assertTrue(state.hasMetLifeform(ZOMBIE) && !disabledAgain.lifeformAllowUndead() && !disabledAgain.metLifeformIds().contains(ZOMBIE)
+					&& "minecraft:rabbit".equals(disabledAgain.selectedLifeformId())
+					&& !GoldExperienceCreateLifeformAbility.creationCondition(owner, ZOMBIE).isPositive(),
+					"Disabling again lost history or kept the zombie eligible");
+		}
+		finally {
+			option.set(previous);
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", batch = UNDEAD_BATCH)
+	public static void geUndeadGenesFollowCreationSetting(GameTestHelper helper) {
+		CreatureScene scene = CreatureScene.open(helper, 284);
+		var owner = scene.player("UndeadGene", scene.at(0, 0));
+		var power = scene.goldExperience(owner, false);
+		power.setResolveLevel(power.getMaxResolveLevel());
+		owner.recordPackets();
+		var state = GoldExperienceLifeformState.get(owner);
+		var zombie = scene.mob(EntityType.ZOMBIE, scene.at(2, 1), false);
+		PowerClass.STAND.attachGet(zombie).setStand(ModStands.STAR_PLATINUM.get());
+		var option = LifeformBudgetConfig.get().lifeformAllowUndead;
+		boolean previous = option.get();
+		try {
+			option.set(false);
+			helper.assertTrue(LifeformGenes.extract(owner, zombie).isEmpty(), "Disabled undead yielded a gene");
+			option.set(true);
+			helper.assertTrue(LifeformGenes.refusal(owner, zombie) == null, "Enabled undead Stand user was refused");
+			var gene = LifeformGenes.extract(owner, zombie).orElseThrow();
+			var copy = LifeformCopies.plan(power, gene).orElseThrow();
+			helper.assertTrue(ModStands.STAR_PLATINUM.getId().equals(gene.standId())
+					&& copy.points() == LifeformPoints.copyPoints(LifeformPoints.of(copy.kind(), scene.level), true)
+					&& LifeformCopies.creationCondition(power, copy).isPositive(), "Enabled undead copy was refused or mispriced");
+			state.openRoster(owner);
+			helper.assertTrue(state.selectGene(gene.id()), "Enabled undead gene could not be selected");
+			option.set(false);
+			state.syncToPlayer(owner);
+			helper.assertTrue(state.gene(gene.id()) != null && !state.selectGene(gene.id())
+					&& !LifeformCopies.creationCondition(power, copy).isPositive()
+					&& owner.sent(TrGELifeformGenesPacket.class).getLast().genes().isEmpty()
+					&& owner.sent(TrGELifeformStatePacket.class).getLast().selectedGeneId() == null,
+					"Disabled undead gene was lost, selectable, visible, or remained selected");
+			option.set(true);
+			state.syncToPlayer(owner);
+			helper.assertTrue(owner.sent(TrGELifeformGenesPacket.class).getLast().genes().stream()
+					.anyMatch(row -> row.gene().id().equals(gene.id())), "Re-enabling did not restore the saved gene row");
+		}
+		finally {
+			option.set(previous);
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", batch = UNDEAD_BATCH)
+	public static void gerUndeadBossRetainsItsGeneException(GameTestHelper helper) {
+		CreatureScene scene = CreatureScene.open(helper, 285);
+		var owner = scene.player("UndeadBoss", scene.at(0, 0));
+		var geOwner = scene.player("UndeadBossGE", scene.at(0, 2));
+		var power = mockRequiem(scene, owner);
+		var ge = scene.goldExperience(geOwner, false);
+		ge.setResolveLevel(ge.getMaxResolveLevel());
+		var wither = EntityType.WITHER.create(scene.level);
+		var poweredWither = EntityType.WITHER.create(scene.level);
+		var dragon = EntityType.ENDER_DRAGON.create(scene.level);
+		PowerClass.STAND.attachGet(poweredWither).setStand(ModStands.STAR_PLATINUM.get());
+		var option = LifeformBudgetConfig.get().lifeformAllowUndead;
+		boolean previous = option.get();
+		try {
+			for (boolean allowUndead : new boolean[] {false, true}) {
+				option.set(allowUndead);
+				var state = GoldExperienceLifeformState.get(owner);
+				helper.assertFalse(state.learnLifeformsForEntity(wither, scene.level)
+						|| state.learnLifeformsForEntity(dragon, scene.level)
+						|| GoldExperienceLifeforms.isValidLifeformId("minecraft:wither", scene.level)
+						|| GoldExperienceLifeforms.isValidLifeformId("minecraft:ender_dragon", scene.level),
+						"Setting changed ordinary admission for a boss");
+				for (var boss : List.of(wither, dragon)) {
+					helper.assertTrue(LifeformGenes.refusal(owner, boss) == null,
+							"Requiem lost the gene exception for " + boss.getType() + " with the setting " + allowUndead);
+					var gene = LifeformGenes.extract(owner, boss).orElseThrow();
+					var copy = LifeformCopies.plan(power, gene).orElseThrow();
+					helper.assertTrue(copy.boss() && copy.points() == LifeformTier.of(power).pointCap()
+							&& LifeformCopies.creationCondition(power, copy).isPositive(), "Boss copy exception or full-budget cost changed");
+				}
+				helper.assertTrue("ge_gene_boss".equals(LifeformGenes.refusal(geOwner, wither))
+						&& "ge_gene_boss".equals(LifeformGenes.refusal(geOwner, dragon)), "GE gained access to a boss gene");
+				helper.assertTrue("ge_gene_undead".equals(LifeformGenes.refusal(owner, poweredWither)),
+						"An undead boss with a Stand yielded a gene");
+				var saved = new LifeformGene(UUID.randomUUID(), "minecraft:wither", poweredWither.getName(),
+						ModStands.STAR_PLATINUM.getId(), 0, new CompoundTag(), 0);
+				var rejectedCopy = LifeformCopies.plan(power, saved).orElseThrow();
+				helper.assertFalse(LifeformCopies.creationCondition(power, rejectedCopy).isPositive(),
+						"An undead boss gene with a Stand was accepted");
+			}
+		}
+		finally {
+			option.set(previous);
+			wither.discard();
+			poweredWither.discard();
+			dragon.discard();
+		}
+		helper.succeed();
+	}
 
 	@GameTest(template = "empty", batch = BATCH)
 	public static void extractionRequiresResolveAndRejectsUndeadAndCopies(GameTestHelper helper) {

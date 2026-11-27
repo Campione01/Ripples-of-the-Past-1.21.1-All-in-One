@@ -106,6 +106,13 @@ public final class NetworkProtocolNegotiationSmokeTest {
 		check(matching.isEmpty(),
 				"matching current peers must negotiate the required play payload");
 
+		var noUndeadSetting = NetworkComponentNegotiator.validateComponent(
+				requiredComponent(PacketsRegister.NETWORK_PROTOCOL_VERSION),
+				requiredComponent("24"),
+				"client");
+		check(noUndeadSetting.isPresent() && !noUndeadSetting.get().success(),
+				"a v24 peer must fail negotiation before it reads the longer lifeform roster payload");
+
 		var noJojoPose = NetworkComponentNegotiator.validateComponent(
 				requiredComponent(PacketsRegister.NETWORK_PROTOCOL_VERSION),
 				requiredComponent("17"),

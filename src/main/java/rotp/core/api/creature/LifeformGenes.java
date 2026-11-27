@@ -11,7 +11,6 @@ import net.minecraft.nbt.NumericTag;
 import net.minecraft.nbt.StringTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.tags.EntityTypeTags;
 import net.minecraft.world.entity.AgeableMob;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
@@ -43,7 +42,7 @@ public final class LifeformGenes {
 		if (!(target instanceof Mob mob) || !mob.isAlive() || mob.level() != level || mob == user) return "ge_gene_target";
 		boolean boss = BossLikeEntities.is(mob);
 		StandPower targetPower = StandPower.get(mob);
-		if (mob.getType().is(EntityTypeTags.UNDEAD) && (!boss || targetPower != null && targetPower.hasPower())) return "ge_gene_undead";
+		if (LifeformCopies.refusesUndead(mob.getType(), boss, targetPower != null && targetPower.hasPower())) return "ge_gene_undead";
 		if (LifeformCopies.isCopy(mob) || GECreatedLifeformEffect.hasBirthStamp(mob)
 				|| UserStandEffects.isTargetedBy(mob, ModStandAbilities.EFFECT_GE_CREATED_LIFEFORM.get())) return "ge_gene_copy_target";
 		var signs = LifeClassifier.signs(mob.getType(), level);
