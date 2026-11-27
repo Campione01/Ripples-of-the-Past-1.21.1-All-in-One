@@ -1,18 +1,9 @@
 package rotp.core.client;
 
-import rotp.core.JojoModConfig;
-import rotp.core.customobjects.entity_projectile.KnifeEntity;
-import rotp.core.customobjects.entity_projectile.OwnerBoundProjectileEntity;
-import rotp.core.customobjects.entity_projectile.SpaceRipperStingyEyesEntity;
 import rotp.core.client.shader.ModShaders;
-import rotp.core.init.ModStatusEffects;
 import rotp.core.mixin.client.timestop.MinecraftTimeStopAccessor;
-import rotp.core.modcompat.ModInteractionUtil;
-import rotp.core.powersystem.standpower.entity.StandEntity;
-import rotp.core.subsystems.soul.SoulEntity;
 import rotp.core.subsystems.timestop.TimeStopClientAwareness;
 import rotp.core.subsystems.timestop.TimeStopState;
-import rotp.core.subsystems.timestop.TimeStopVehicles;
 
 import com.mojang.blaze3d.platform.InputConstants;
 
@@ -23,12 +14,12 @@ import net.minecraft.client.resources.sounds.SoundInstance;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.ChunkPos;
 
 public final class ClientTimeStopHandler {
 	private static boolean timeStopped;
 	private static boolean lastCanMove = true;
+	private static boolean canMoveWithoutTargetRelease = true;
 	private static float partialTickStoppedAt;
 	private static int timeStopTicks;
 	private static int timeStopLength;
@@ -85,6 +76,7 @@ public final class ClientTimeStopHandler {
 	public static void reset() {
 		timeStopped = false;
 		lastCanMove = true;
+		canMoveWithoutTargetRelease = true;
 		partialTickStoppedAt = 0.0F;
 		timeStopTicks = 0;
 		timeStopLength = 0;
@@ -114,12 +106,19 @@ public final class ClientTimeStopHandler {
 
 	public static void setTimeStopClientState(boolean canSee, boolean canMove) {
 		alignAwarenessLevel(Minecraft.getInstance().level);
+		canMoveWithoutTargetRelease = canSee && canMove;
 		TimeStopClientAwareness.apply(canSee, canMove);
 		applyTimeStopClientState(canSee, canMove);
 	}
 
 	public static void setTimeStopClientState(boolean canSee, boolean canMove, boolean frozenView) {
+		setTimeStopClientState(canSee, canMove, frozenView, canSee && canMove);
+	}
+
+	public static void setTimeStopClientState(boolean canSee, boolean canMove, boolean frozenView,
+			boolean canMoveWithoutRelease) {
 		alignAwarenessLevel(Minecraft.getInstance().level);
+		canMoveWithoutTargetRelease = canMoveWithoutRelease;
 		TimeStopClientAwareness.apply(canSee, canMove, frozenView);
 		applyTimeStopClientState(canSee, canMove);
 	}
@@ -218,50 +217,8 @@ public final class ClientTimeStopHandler {
 		if (entity == null || entity.isRemoved()) {
 			return false;
 		}
-		Boolean absoluteMove = TimeStopState.absoluteClientMovement(entity);
-		if (absoluteMove != null) {
-			return !absoluteMove;
-		}
-		// 1.16 OwnerBoundProjectileEntity.canUpdate: a bound eye beam is stopped exactly when its owner is
-		if (entity instanceof SpaceRipperStingyEyesEntity eyeBeam && eyeBeam.getOwnerBoundTo() != null) {
-			return isEntityVisuallyFrozen(eyeBeam.getOwnerBoundTo());
-		}
-		if (!TimeStopState.isClientPhysicsCovered(entity.level(), entity.chunkPosition())) {
-			return false;
-		}
-		Minecraft mc = Minecraft.getInstance();
-		if (entity == mc.player) {
-			return !TimeStopClientAwareness.canMove();
-		}
-		if (entity instanceof StandEntity stand) {
-			LivingEntity user = stand.getUser();
-			return user == null || isEntityVisuallyFrozen(user);
-		}
-		if (entity instanceof SoulEntity soul) {
-			LivingEntity origin = soul.getOriginEntity();
-			return origin == null || isEntityVisuallyFrozen(origin);
-		}
-		if (TimeStopVehicles.canMoveOnClient(entity)) {
-			return false;
-		}
-		if (entity instanceof KnifeEntity knife) {
-			return !knife.canMoveInStoppedTime();
-		}
-		if (entity instanceof OwnerBoundProjectileEntity ownerBound) {
-			if (ownerBound.canTickInStoppedTime()) {
-				return false;
-			}
-			LivingEntity owner = ownerBound.getOwner();
-			return owner == null || isEntityVisuallyFrozen(owner);
-		}
-		if (entity instanceof Player player && TimeStopState.gameModeIgnoresTimeStop(player)) {
-			return false;
-		}
-		if (JojoModConfig.getCommonConfigInstance(entity.level().isClientSide()).endermenBeyondTimeSpace.get()
-				&& ModInteractionUtil.isEntityEnderman(entity)) {
-			return false;
-		}
-		return !(entity instanceof LivingEntity living && living.hasEffect(ModStatusEffects.TIME_STOP));
+		return TimeStopState.shouldFreezeClientPresentation(entity, Minecraft.getInstance().player,
+				canMoveWithoutTargetRelease);
 	}
 
 	public static void refreshMovementInTimeStop(Entity entity, ChunkPos chunkPos, boolean canMove) {
@@ -269,10 +226,11 @@ public final class ClientTimeStopHandler {
 			return;
 		}
 		Minecraft mc = Minecraft.getInstance();
-		if (entity == mc.player) {
+		if (entity == mc.player && !TimeStopState.isClientTargetReleased(entity)) {
 			Boolean absoluteMove = TimeStopState.absoluteClientMovement(entity);
 			boolean effectiveCanMove = TimeStopClientAwareness.canSee()
 					&& (absoluteMove != null ? absoluteMove : canMove);
+			canMoveWithoutTargetRelease = effectiveCanMove;
 			TimeStopClientAwareness.apply(TimeStopClientAwareness.canSee(), effectiveCanMove);
 			setCanMoveInStoppedTime(effectiveCanMove);
 			partialTickStoppedAt = effectiveCanMove ? mc.getTimer().getGameTimeDeltaPartialTick(true) : 0.0F;

@@ -30,6 +30,7 @@ import rotp.core.impl.stands.crazydiamond.MisshapenEffect;
 import rotp.core.impl.stands.goldexperience.GELifeshotEffect;
 import rotp.core.impl.stands.goldexperience.GELifeshotState;
 import rotp.core.mrpresident.MrPresidentTurtleFormEffect;
+import rotp.core.subsystems.nullification.StandStatusOrigins;
 
 import net.minecraft.core.Holder;
 import net.minecraft.core.registries.Registries;
@@ -183,7 +184,7 @@ public class ModStatusEffects {
 		if (isEffectSharedFromUser(effectInstance.getEffect())) {
 			StandEntity stand = summonedStandOf(user);
 			if (stand != null) {
-				stand.addEffect(new MobEffectInstance(effectInstance));
+				StandStatusOrigins.applyMirror(user, stand, effectInstance);
 			}
 		}
 	}
@@ -193,7 +194,17 @@ public class ModStatusEffects {
 		if (effect != null && isEffectSharedFromUser(effect)) {
 			StandEntity stand = summonedStandOf(user);
 			if (stand != null) {
-				stand.removeEffect(effect);
+				StandStatusOrigins.clearMirror(user, stand, effect);
+			}
+		}
+	}
+
+	@ApiStatus.Internal
+	public static void refreshSharedEffect(LivingEntity user, MobEffectInstance effect) {
+		if (isEffectSharedFromUser(effect.getEffect())) {
+			StandEntity stand = summonedStandOf(user);
+			if (stand != null) {
+				StandStatusOrigins.refreshMirror(user, stand, effect);
 			}
 		}
 	}

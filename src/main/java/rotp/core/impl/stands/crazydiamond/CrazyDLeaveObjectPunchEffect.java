@@ -1,5 +1,9 @@
 package rotp.core.impl.stands.crazydiamond;
 
+import java.util.UUID;
+
+import javax.annotation.Nullable;
+
 import rotp.core.api.stand.StandProofItems;
 import rotp.core.api.power.PowerEffectImmunity;
 import rotp.core.api.power.PowerEffectImmunity.Kind;
@@ -15,6 +19,7 @@ import rotp.core.modcompat.ModInteractionUtil;
 import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.effect.StandEffectInstance;
+import rotp.core.subsystems.nullification.StandStatusOrigins;
 import rotp.core.util.functions.DamageUtil;
 import rotp.core.impl.powers.vampirism.VampirismData;
 
@@ -159,7 +164,7 @@ public class CrazyDLeaveObjectPunchEffect extends StandEffectInstance {
 			return enderEyeFlight(target, item, user);
 		}
 		else if (item.is(Items.FIREWORK_ROCKET)) {
-			fireworkFlight(target, item);
+			fireworkFlight(target, item, user);
 		}
 		else if (item.is(Items.SNOWBALL)) {
 			return applyEmbeddedState(target, user, new MobEffectInstance(ModStatusEffects.FREEZE, 40, 0, false, false, true));
@@ -226,14 +231,14 @@ public class CrazyDLeaveObjectPunchEffect extends StandEffectInstance {
 
 	private static boolean applyEmbeddedState(LivingEntity target, LivingEntity user, MobEffectInstance effect) {
 		if (!PowerEffectImmunity.isProtected(target)) {
-			target.addEffect(effect);
+			StandStatusOrigins.apply(target, effect, user);
 			return true;
 		}
 		if (PowerEffectImmunity.isImmune(target, user, PowerClass.STAND,
 				ModStandAbilities.EFFECT_CD_PUNCH_LEAVE_OBJECT.getId(), Kind.STATE)) {
 			return false;
 		}
-		PowerEffectImmunity.runAfterPass(target, Kind.STATE, () -> target.addEffect(effect));
+		PowerEffectImmunity.runAfterPass(target, Kind.STATE, () -> StandStatusOrigins.apply(target, effect, user));
 		return true;
 	}
 
@@ -314,6 +319,7 @@ public class CrazyDLeaveObjectPunchEffect extends StandEffectInstance {
 			return false;
 		}
 		CrazyDEyeOfEnderInsideEntity eyeOfEnder = new CrazyDEyeOfEnderInsideEntity(serverLevel, target);
+		rememberCarrierOwner(eyeOfEnder, user);
 		eyeOfEnder.setItem(item.copyWithCount(1));
 		eyeOfEnder.signalTo(strongholdPos);
 		serverLevel.playSound(null, target.getX(), target.getY(), target.getZ(), SoundEvents.ENDER_EYE_LAUNCH,
@@ -329,9 +335,22 @@ public class CrazyDLeaveObjectPunchEffect extends StandEffectInstance {
 		return true;
 	}
 
-	private static void fireworkFlight(LivingEntity target, ItemStack item) {
+	private static void fireworkFlight(LivingEntity target, ItemStack item, LivingEntity user) {
 		FireworkRocketEntity firework = new CrazyDFireworkInsideEntity(target.level(), item.copyWithCount(1), target);
+		rememberCarrierOwner(firework, user);
 		target.level().addFreshEntity(firework);
+	}
+
+	private static final String CARRIER_OWNER = "jojo_ripples:leave_object_owner";
+
+	private static void rememberCarrierOwner(Entity carrier, LivingEntity user) {
+		carrier.getPersistentData().putUUID(CARRIER_OWNER, user.getUUID());
+	}
+
+	@Nullable
+	public static UUID getCarrierOwner(Entity carrier) {
+		var data = carrier.getPersistentData();
+		return data.hasUUID(CARRIER_OWNER) ? data.getUUID(CARRIER_OWNER) : null;
 	}
 
 	private static boolean pierceWithStandArrow(LivingEntity target, ItemStack item, LivingEntity user) {

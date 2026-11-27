@@ -11,6 +11,7 @@ import rotp.core.init.ModSoundEvents;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.subsystems.nullification.StandStatusOrigins;
 import rotp.core.subsystems.target.ActionTarget.TargetType;
 import rotp.core.util.functions.DamageUtil;
 import rotp.core.util.functions_network.NetworkUtil;
@@ -155,7 +156,7 @@ public class CrazyDBlockBulletEntity extends ModdedProjectileEntity {
 					if (block == Blocks.BLUE_ICE)			amplifier = 2;
 					else if (block == Blocks.PACKED_ICE)	amplifier = 1;
 					else 									amplifier = 0;
-					targetLiving.addEffect(new MobEffectInstance(ModStatusEffects.FREEZE, duration, amplifier, false, false, true));
+					StandStatusOrigins.apply(targetLiving, new MobEffectInstance(ModStatusEffects.FREEZE, duration, amplifier, false, false, true), owner);
 				}
 			}
 		}

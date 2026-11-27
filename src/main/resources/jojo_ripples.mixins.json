@@ -67,6 +67,7 @@
     "itemtracking.rigged.MobEntityLootingMixin",
     
 	"statuseffect.MobEffectLivingEntityMixin",
+	"statuseffect.MobEffectInstanceOriginsMixin",
 	"statuseffect.LivingEntityMobEffectStuffAccessor",
 	
 	"container.ContainerMenuInvoker",

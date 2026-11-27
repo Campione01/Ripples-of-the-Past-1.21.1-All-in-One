@@ -312,9 +312,9 @@ public class GoldExperienceCreateLifeformAbility extends GoldExperienceChosenLif
         if (copy != null) {
             transformation.withSourceItem(geneMaterial, true);
             transformation.getPersistentData().putBoolean(GECreatedLifeformEffect.GENE_COPY_TAG, true);
-            if (source.stuckProjectileHolder() != null) transformation.withHost(source.stuckProjectileHolder());
+            if (source.stuckProjectileHolder() != null) transformation.withHost(source.stuckProjectileHolder(), user);
         }
-        else source.applyToTransformation(transformation);
+        else source.applyToTransformation(transformation, user);
         applyFollowTarget(transformation, followTarget, user);
         if (!(copy != null ? source.consumeGene(serverLevel, user, geneMaterial) : source.consume(level, user))) {
             createdEntity.discard();
@@ -1212,7 +1212,7 @@ public class GoldExperienceCreateLifeformAbility extends GoldExperienceChosenLif
             return performer.position().add(look.x * distance, 0.0D, look.z * distance);
         }
 
-        void applyToTransformation(@Nullable GETransformationEntity transformation) {
+        void applyToTransformation(@Nullable GETransformationEntity transformation, LivingEntity user) {
             if (transformation == null) {
                 return;
             }
@@ -1226,7 +1226,7 @@ public class GoldExperienceCreateLifeformAbility extends GoldExperienceChosenLif
                 transformation.withSourceBlock(sourceBlock, sourceBlockEntityNbt);
             }
             if (stuckProjectileHolder != null) {
-                transformation.withHost(stuckProjectileHolder);
+                transformation.withHost(stuckProjectileHolder, user);
             }
         }
 

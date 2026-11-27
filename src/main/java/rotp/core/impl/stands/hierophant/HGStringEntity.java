@@ -7,6 +7,7 @@ import javax.annotation.Nullable;
 import rotp.core.customobjects.entity_projectile.OwnerBoundProjectileEntity;
 import rotp.core.init.ModEntityTypes;
 import rotp.core.init.ModStatusEffects;
+import rotp.core.subsystems.nullification.StandStatusOrigins;
 import rotp.core.subsystems.target.ActionTarget.TargetType;
 import rotp.core.util.functions.DamageUtil;
 import rotp.core.util.functions.JojoModUtil;
@@ -256,6 +257,10 @@ public class HGStringEntity extends OwnerBoundProjectileEntity {
 		return getEntityAttachedTo() != null;
 	}
 
+	public boolean isAttachedTo(LivingEntity target) {
+		return getEntityAttachedTo() == target || target.getUUID().equals(attachedEntityUUID);
+	}
+
 	public void attachToEntity(LivingEntity target) {
 		attachedEntityUUID = null;
 		entityData.set(ATTACHED_ENTITY, target.getId());
@@ -284,7 +289,7 @@ public class HGStringEntity extends OwnerBoundProjectileEntity {
 
 	private void applyBindingEffect(LivingEntity target) {
 		int duration = Math.max(1, serverTicksLeftInLifespan());
-		target.addEffect(new MobEffectInstance(ModStatusEffects.IMMOBILIZE, duration));
+		StandStatusOrigins.apply(target, new MobEffectInstance(ModStatusEffects.IMMOBILIZE, duration), getOwner());
 	}
 
 	private void updateAttachedPosition(LivingEntity target) {

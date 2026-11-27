@@ -297,15 +297,14 @@ public class GoldExperienceHealAbility extends NoPoseStandEntityAbility {
 		int regenLevel = currentRegen != null ? currentRegen.getAmplifier() + 1 : 0;
 		if (regenLevel <= MAX_REGEN_LEVEL) {
 			int regenDuration = updateGoldExperienceRegenDuration(target, regenEffect, durationTicks, regenLevel);
+			MobEffectInstance regeneration = new MobEffectInstance(regenEffect, regenDuration, regenLevel, false, true, true);
 			if (standPower != null) {
 				GEHealingEffect healingTracker = standPower.userStandEffects.getOrCreateEffect(ModStandAbilities.EFFECT_GE_HEALING.get(), target);
-				healingTracker.fullHpTicks = 0;
-				healingTracker.regenLevel = regenLevel;
-				if (healingTracker.tickCount == 0 && currentRegen != null) {
-					healingTracker.prevEffect = new MobEffectInstance(currentRegen);
-				}
+				healingTracker.giveRegeneration(target, regeneration);
 			}
-			target.addEffect(new MobEffectInstance(regenEffect, regenDuration, regenLevel, false, true, true));
+			else {
+				target.addEffect(regeneration);
+			}
 		}
 		target.hurt(target.level().damageSources().generic(), 0.0001F);
 
