@@ -335,6 +335,9 @@ final class LedgerSessionImpl implements LedgerSession {
 	}
 
 	private boolean bringAbout(FateNode node, @Nullable LivingEntity subject) {
+		if (subject instanceof ServerPlayer && FateRuntime.excludesPlayerModData(node)) {
+			return false;
+		}
 		try {
 			if (subject == null) {
 				return FateApplier.bringAboutScene(runtime, node);

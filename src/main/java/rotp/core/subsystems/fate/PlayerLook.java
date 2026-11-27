@@ -18,6 +18,7 @@ import it.unimi.dsi.fastutil.objects.Object2IntOpenCustomHashMap;
 import rotp.core.api.fate.FateCause;
 import rotp.core.api.fate.FateKinds;
 import rotp.core.api.fate.FateNode;
+import rotp.core.subsystems.history.image.AttachmentHistory;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponents;
@@ -563,7 +564,7 @@ final class PlayerLook {
 	// ---- other mods' data on him
 
 	private void modData(FateRuntime runtime, ServerPlayer player) {
-		CompoundTag now = player.serializeAttachments(player.registryAccess());
+		CompoundTag now = AttachmentHistory.sample(player, player.registryAccess(), FateRuntime::excludesPlayerModData);
 		CompoundTag before = attachments;
 		attachments = now;
 		if (!attachmentsSeen) {
@@ -579,7 +580,7 @@ final class PlayerLook {
 		}
 		Set<String> changedPaths = new LinkedHashSet<>();
 		for (String id : ids) {
-			if (!FateRuntime.patchesModData(id) && !hasHandler(id)) {
+			if (FateRuntime.excludesPlayerModData(id) || (!FateRuntime.patchesModData(id) && !hasHandler(id))) {
 				continue;
 			}
 			Tag old = before != null ? before.get(id) : null;

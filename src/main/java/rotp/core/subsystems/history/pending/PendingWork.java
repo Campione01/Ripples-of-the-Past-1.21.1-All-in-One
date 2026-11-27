@@ -16,6 +16,7 @@ import com.mojang.logging.LogUtils;
 import rotp.core.subsystems.history.image.StandProofHistory;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.subsystems.history.HistorySettings;
+import rotp.core.subsystems.history.image.AttachmentHistory;
 import rotp.core.subsystems.history.image.EntityImage;
 import rotp.core.subsystems.history.image.EntityImages;
 import rotp.core.subsystems.history.journal.BlockJournal;
@@ -169,6 +170,7 @@ public final class PendingWork {
 		CompoundTag saved = image.data().decode();
 		CompoundTag current = read(file);
 		StandProofHistory.restoreSlots(saved, current != null ? current : new CompoundTag(), registries);
+		AttachmentHistory.keepPlayerData(saved, current);
 		if (current != null) {
 			for (String key : KEPT_PLAYER_KEYS) {
 				if (current.contains(key)) {

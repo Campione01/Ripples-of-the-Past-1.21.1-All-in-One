@@ -11,6 +11,7 @@ import org.slf4j.Logger;
 import com.mojang.logging.LogUtils;
 
 import rotp.core.subsystems.history.HistorySettings;
+import rotp.core.subsystems.history.image.AttachmentHistory;
 import rotp.core.subsystems.history.image.LevelImage;
 import rotp.core.subsystems.history.image.SavedImage;
 import rotp.core.subsystems.history.image.Sampler;
@@ -92,26 +93,12 @@ public final class WorldDataWork {
 	}
 
 	private static void stageAttachments(Plan plan, WholeWorldSessionImpl session, ServerLevel level, LevelImage image) {
-		CompoundTag now = Sampler.levelAttachments(level);
+		CompoundTag before = Sampler.levelAttachments(level, session::leaves);
 		CompoundTag marked = image.attachments != null ? image.attachments.decode() : null;
-		CompoundTag before = withoutLeft(now, session);
-		CompoundTag after = withoutLeft(marked, session);
+		CompoundTag after = AttachmentHistory.omitKept(marked, session::leaves);
 		if (before == null ? after != null : !before.equals(after)) {
 			plan.attachments.add(new Attachments(level, before, after));
 		}
-	}
-
-	@Nullable
-	private static CompoundTag withoutLeft(@Nullable CompoundTag attachments, WholeWorldSessionImpl session) {
-		if (attachments == null) {
-			return null;
-		}
-		for (String id : List.copyOf(attachments.getAllKeys())) {
-			if (session.leaves(id)) {
-				attachments.remove(id);
-			}
-		}
-		return attachments.isEmpty() ? null : attachments;
 	}
 
 	private static void stageSavedData(Plan plan, WholeWorldSessionImpl session, ServerLevel level, LevelImage image) {
