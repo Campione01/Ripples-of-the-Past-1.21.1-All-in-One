@@ -22,6 +22,9 @@ public final class EntityMaskCompositeContext {
 	private final List<Entity> entities;
 	private final float partialTick;
 	private final float auraThicknessScale;
+	private final float blockScale;
+	private final float anchorX;
+	private final float anchorY;
 	private final float minU;
 	private final float minV;
 	private final float maxU;
@@ -40,6 +43,9 @@ public final class EntityMaskCompositeContext {
 			List<Entity> entities,
 			float partialTick,
 			float auraThicknessScale,
+			float blockScale,
+			float anchorX,
+			float anchorY,
 			float minU,
 			float minV,
 			float maxU,
@@ -55,6 +61,9 @@ public final class EntityMaskCompositeContext {
 		this.entities = List.copyOf(entities);
 		this.partialTick = partialTick;
 		this.auraThicknessScale = auraThicknessScale;
+		this.blockScale = blockScale;
+		this.anchorX = anchorX;
+		this.anchorY = anchorY;
 		this.minU = minU;
 		this.minV = minV;
 		this.maxU = maxU;
@@ -86,6 +95,23 @@ public final class EntityMaskCompositeContext {
 
 	public float auraThicknessScale() {
 		return auraThicknessScale;
+	}
+
+	/**
+	 * Shape units (half the source height = 1, the composite's p = uv * 2 - 1 with x times the aspect) per world block
+	 * at the group's nearest entity, unclamped: what a world-sized effect such as a mist so many blocks wide needs.
+	 */
+	public float blockScale() {
+		return blockScale;
+	}
+
+	/** The primary entity's bounding-box centre in shape space (x times the aspect), where a world-anchored pattern starts. */
+	public float anchorX() {
+		return anchorX;
+	}
+
+	public float anchorY() {
+		return anchorY;
 	}
 
 	public int width() {

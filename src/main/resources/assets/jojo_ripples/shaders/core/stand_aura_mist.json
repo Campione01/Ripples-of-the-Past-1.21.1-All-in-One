@@ -1,0 +1,27 @@
+{
+  "vertex": "jojo_ripples:stand_aura_composite",
+  "fragment": "jojo_ripples:stand_aura_mist",
+  "samplers": [
+    { "name": "uMaskTex" },
+    { "name": "uEntityDepthTex" },
+    { "name": "uSceneDepthTex" }
+  ],
+  "uniforms": [
+    { "name": "uMaskUvMin", "type": "float", "count": 2, "values": [ 0.0, 0.0 ] },
+    { "name": "uMaskUvMax", "type": "float", "count": 2, "values": [ 1.0, 1.0 ] },
+    { "name": "uAspect", "type": "float", "count": 1, "values": [ 1.0 ] },
+    { "name": "uDepthWriteAlpha", "type": "float", "count": 1, "values": [ 2.0 ] },
+    { "name": "uColor", "type": "float", "count": 3, "values": [ 1.0, 0.89, 0.63 ] },
+    { "name": "uAlpha", "type": "float", "count": 1, "values": [ 0.675 ] },
+    { "name": "uWidth", "type": "float", "count": 1, "values": [ 0.1 ] },
+    { "name": "uInner", "type": "float", "count": 1, "values": [ 0.25 ] },
+    { "name": "uPlume", "type": "float", "count": 1, "values": [ 1.3 ] },
+    { "name": "uBlockScale", "type": "float", "count": 1, "values": [ 0.3 ] },
+    { "name": "uAnchor", "type": "float", "count": 2, "values": [ 0.0, 0.0 ] },
+    { "name": "uTime", "type": "float", "count": 1, "values": [ 0.0 ] },
+    { "name": "uFreq", "type": "float", "count": 1, "values": [ 1.7 ] },
+    { "name": "uRise", "type": "float", "count": 1, "values": [ 0.022 ] },
+    { "name": "uWhiten", "type": "float", "count": 1, "values": [ 0.2 ] },
+    { "name": "uDepthWriteFloor", "type": "float", "count": 1, "values": [ 0.35 ] }
+  ]
+}

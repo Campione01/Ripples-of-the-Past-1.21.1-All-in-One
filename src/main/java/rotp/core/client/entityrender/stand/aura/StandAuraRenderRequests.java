@@ -1,5 +1,6 @@
 package rotp.core.client.entityrender.stand.aura;
 
+import rotp.core.api.client.render.StandAuraFx;
 import rotp.core.config.client.ClientModSettings;
 import rotp.core.config.client.StandAuraSettings;
 import rotp.core.mechanics.resolve.ResolveModeEffect;
@@ -16,8 +17,8 @@ final class StandAuraRenderRequests {
 
     private StandAuraRenderRequests() {}
 
-    static void queue(Entity entity, Integer color) {
-        REQUESTS.queue(entity, color);
+    static void queue(Entity entity, Integer color, StandAuraFx.Style style) {
+        REQUESTS.queue(entity, color, style);
     }
 
     static Decision decisionFor(Entity entity) {
@@ -30,7 +31,7 @@ final class StandAuraRenderRequests {
     }
 
     static Decision withSkinOptOut(Decision decision, boolean skinDrawsAura) {
-        return skinDrawsAura ? decision : new Decision(false, null);
+        return skinDrawsAura ? decision : new Decision(false, null, decision.style());
     }
 
     private static Decision rawDecisionFor(Entity entity) {
@@ -40,7 +41,7 @@ final class StandAuraRenderRequests {
             return new Decision(false, null);
         }
         if (request != null) {
-            return new Decision(true, request.color());
+            return new Decision(true, request.color(), request.style());
         }
 
         LivingEntity owner = entity instanceof StandEntity stand
@@ -62,10 +63,12 @@ final class StandAuraRenderRequests {
 
     static void endFrame(long frameId) {
         REQUESTS.clear();
+        StandAuraMist.endFrame();
     }
 
     static void onLogout(ClientPlayerNetworkEvent.LoggingOut event) {
         REQUESTS.clear();
+        StandAuraMist.clear();
     }
 
     static int queuedForTest() {
@@ -76,5 +79,13 @@ final class StandAuraRenderRequests {
         return ClientModSettings.getSettingsReadOnly().standAura;
     }
 
-    record Decision(boolean render, Integer color) {}
+    record Decision(boolean render, Integer color, StandAuraFx.Style style) {
+        Decision(boolean render, Integer color) {
+            this(render, color, StandAuraFx.Style.NORMAL);
+        }
+
+        boolean mist() {
+            return style == StandAuraFx.Style.MIST;
+        }
+    }
 }

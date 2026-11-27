@@ -2,6 +2,7 @@ package rotp.core.client.entityrender.stand.aura;
 
 import rotp.core.api.client.render.EntityPostRenderExtensions;
 import rotp.core.api.client.render.LivingEntityRenderLayerExtensions;
+import rotp.core.api.client.render.StandAuraFx;
 import rotp.core.core.JojoMod;
 
 import net.minecraft.resources.ResourceLocation;
@@ -32,8 +33,8 @@ public final class StandAuraFxClient {
                 StandAuraRenderRequests::onLogout);
     }
 
-    public static void queue(Entity entity, Integer color) {
-        StandAuraRenderRequests.queue(entity, color);
+    public static void queue(Entity entity, Integer color, StandAuraFx.Style style) {
+        StandAuraRenderRequests.queue(entity, color, style);
     }
 
     private static ResourceLocation id(String path) {

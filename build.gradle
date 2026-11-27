@@ -887,6 +887,7 @@ tasks.named('check').configure {
     dependsOn tasks.named('clothesModelLoaderSmokeTest')
     dependsOn tasks.named('firstPersonExtraArmContractSmokeTest')
     dependsOn tasks.named('standAuraFxIntegrationSmokeTest')
+    dependsOn tasks.named('entityMaskPostEffectSmokeTest')
     dependsOn tasks.named('animationLoaderForeignFilesSmokeTest')
     dependsOn tasks.named('molangUnaryNegationSmokeTest')
     dependsOn tasks.named('offThreadListenerRulesSmokeTest')

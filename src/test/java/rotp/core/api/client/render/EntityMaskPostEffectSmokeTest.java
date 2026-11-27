@@ -28,6 +28,8 @@ public final class EntityMaskPostEffectSmokeTest {
 		verifyEntityInterpolation();
 		verifyDepthWriteResetBetweenGroups();
 		verifyAuraJoinsTheWorldBeforeTranslucentTerrain();
+		verifyPremultipliedAuraTarget();
+		verifyBlockScale();
 		verifySourceBoundary();
 		verifyStateNeutralPrivateCaptureBoundary();
 	}
@@ -255,7 +257,7 @@ public final class EntityMaskPostEffectSmokeTest {
 		check(colour >= 0 && depth > colour
 						&& intoWorld.contains("RenderSystem.colorMask(false,false,false,false);")
 						&& intoWorld.contains("RenderSystem.depthFunc(GL11.GL_LEQUAL);")
-						&& intoWorld.contains("GlStateManager.SourceFactor.ONE,GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA);"),
+						&& intoWorld.contains("blendPremultiplied();"),
 				"the in-world aura blit must lay its colour, premultiplied in the item-entity layer, then its depth");
 		check(source.contains("auraTarget=newTextureTarget(width,height,true,Minecraft.ON_OSX);")
 						&& source.contains("RenderSystem.depthMask(true);currentAuraTarget.clear(Minecraft.ON_OSX);"),
@@ -276,6 +278,84 @@ public final class EntityMaskPostEffectSmokeTest {
 		check(read(root.resolve("src/main/java/rotp/core/client/shader/ModShaders.java"))
 						.contains("JojoMod.resLoc(\"private_target_depth_resolve\")"),
 				"the depth resolve shader is not loaded");
+	}
+
+	// R773 TWOH armament (gate A ruling 1): the composite leaves premultiplied colour in the aura target, and the blit
+	// multiplied it by alpha again (colour x alpha^2): a light aura drew a band darker than the sky behind it by day. The
+	// blits now add the target's colour as it is, and the target's coverage accumulates "over" across groups.
+	static void verifyPremultipliedAuraTarget() {
+		Path root = Path.of(System.getProperty("user.dir"));
+		String source = compact(read(root.resolve(
+				"src/main/java/rotp/core/api/client/render/EntityMaskPostEffect.java")));
+		int composite = source.indexOf("staticvoiddrawComposite(");
+		int compositeEnd = source.indexOf("privatestaticvoidblitAuraToMain(", composite);
+		check(composite >= 0 && compositeEnd > composite, "the composite is missing");
+		String drawComposite = source.substring(composite, compositeEnd);
+		check(drawComposite.contains("RenderSystem.blendFuncSeparate(GlStateManager.SourceFactor.SRC_ALPHA,"
+						+ "GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA,GlStateManager.SourceFactor.ONE,"
+						+ "GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA);")
+						&& !drawComposite.contains("defaultBlendFunc"),
+				"the composite must premultiply into the target and accumulate its coverage over earlier groups");
+		int toMain = source.indexOf("privatestaticvoidblitAuraToMain(");
+		int toMainEnd = source.indexOf("privatestaticvoidblitAuraIntoWorld(", toMain);
+		String blitToMain = source.substring(toMain, toMainEnd);
+		check(blitToMain.contains("RenderSystem.enableBlend();blendPremultiplied();")
+						&& !blitToMain.contains("defaultBlendFunc") && !blitToMain.contains("SRC_ALPHA,"),
+				"the blit to the main target multiplies the premultiplied aura by its alpha again");
+		int intoWorld = source.indexOf("privatestaticvoidblitAuraIntoWorld(");
+		int intoWorldEnd = source.indexOf("privatestaticvoidblendPremultiplied(", intoWorld);
+		check(intoWorld >= 0 && intoWorldEnd > intoWorld, "the in-world blit or the premultiplied blend is missing");
+		String blitIntoWorld = source.substring(intoWorld, intoWorldEnd);
+		check(blitIntoWorld.contains("RenderSystem.enableBlend();blendPremultiplied();")
+						&& !blitIntoWorld.contains("defaultBlendFunc")
+						&& !blitIntoWorld.contains("SourceFactor.SRC_ALPHA"),
+				"the in-world blit (main target or Fabulous's item-entity layer) must add premultiplied colour");
+		int helper = source.indexOf("privatestaticvoidblendPremultiplied(){");
+		int helperEnd = source.indexOf("}", helper);
+		check(helper >= 0 && source.substring(helper, helperEnd).equals(
+						"privatestaticvoidblendPremultiplied(){RenderSystem.blendFuncSeparate("
+								+ "GlStateManager.SourceFactor.ONE,GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA,"
+								+ "GlStateManager.SourceFactor.ONE,GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA);"),
+				"the premultiplied blend is not ONE, ONE_MINUS_SRC_ALPHA for colour and coverage");
+		// What the target holds and what reaches the frame, for a light aura over a lighter sky.
+		float frame = 0.82F;
+		float colour = 0.95F;
+		float alpha = 0.6F;
+		float premultiplied = colour * alpha;
+		float fixedResult = frame * (1.0F - alpha) + premultiplied;
+		check(fixedResult > frame && Math.abs(fixedResult - (frame * (1.0F - alpha) + colour * alpha)) < 1.0E-6F,
+				"premultiplied colour over the frame is not the straight blend");
+	}
+
+	// The mist style is so many blocks wide: the composite gets shape units per block unclamped (the thickness scale
+	// clamps a box estimate to 0.18-2.6, x8) and the primary entity's centre, where a world-anchored noise starts.
+	static void verifyBlockScale() {
+		Matrix4f projection = new Matrix4f().perspective((float) Math.toRadians(70), 16F / 9F, 0.05F, 1000F);
+		Vec3 camera = new Vec3(10.5D, 64.0D, -3.25D);
+		Matrix4f view = new Matrix4f();
+		for (float distance : new float[] { 0.75F, 2.0F, 5.0F, 40.0F }) {
+			Vector4f bottom = EntityMaskPostEffect.projectPosition(10.5D, 64.0D, -3.25D - distance, camera, view, projection);
+			Vector4f top = EntityMaskPostEffect.projectPosition(10.5D, 65.0D, -3.25D - distance, camera, view, projection);
+			float exact = top.y / top.w - bottom.y / bottom.w;
+			float scale = EntityMaskPostEffect.shapeUnitsPerBlock(projection, bottom.w);
+			check(Math.abs(scale - exact) < 1.0E-4F * Math.max(1.0F, exact),
+					"shape units per block at " + distance + " blocks: " + scale + " instead of " + exact);
+		}
+		check(EntityMaskPostEffect.shapeUnitsPerBlock(projection, 0.75F) > 1.5F,
+				"the block scale is clamped like the aura thickness scale (2.6 / 8)");
+		check(Float.isFinite(EntityMaskPostEffect.shapeUnitsPerBlock(projection, 0.0F))
+						&& EntityMaskPostEffect.shapeUnitsPerBlock(projection, 0.0F)
+								== EntityMaskPostEffect.shapeUnitsPerBlock(projection, 0.05F),
+				"a centre at or behind the eye gives an unbounded block scale");
+		String source = compact(read(Path.of(System.getProperty("user.dir")).resolve(
+				"src/main/java/rotp/core/api/client/render/EntityMaskPostEffect.java")));
+		check(source.contains("floatblockScale=shapeUnitsPerBlock(projection,projectedCentre.w);")
+						&& source.contains("anchorX=projectedCentre.x/projectedCentre.w*aspectRatio;")
+						&& source.contains("anchorY=projectedCentre.y/projectedCentre.w;")
+						&& source.contains("if(requests.isEmpty()){anchorX=projected.anchorX();anchorY=projected.anchorY();}")
+						&& source.contains("blockScale=Math.max(blockScale,projected.blockScale());")
+						&& source.contains("group.auraThicknessScale(),group.blockScale(),group.anchorX(),group.anchorY(),"),
+				"the group's block scale (its nearest entity) or its anchor (its first entity) does not reach the composite");
 	}
 
 	private static void verifyFailureEpisodeLatch() {

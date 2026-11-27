@@ -3,13 +3,18 @@ package rotp.core.client.entityrender.stand.aura;
 import rotp.core.api.client.render.ClientRenderCompatibility;
 import rotp.core.api.client.render.EntityMaskCompositeContext;
 import rotp.core.api.client.render.EntityMaskPostEffect;
+import rotp.core.api.client.render.StandAuraFx;
 import rotp.core.config.client.ClientModSettings;
 import rotp.core.config.client.StandAuraSettings;
 import rotp.core.core.JojoMod;
 
+import com.mojang.blaze3d.systems.RenderSystem;
+
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.ShaderInstance;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.phys.Vec3;
 
 final class StandAuraMaskCompositor {
     private static EntityMaskPostEffect effect;
@@ -25,13 +30,16 @@ final class StandAuraMaskCompositor {
         }
     }
 
-    static boolean queue(Entity entity, int color, float alpha) {
+    static boolean queue(Entity entity, int color, float alpha, StandAuraFx.Style style) {
         if (ClientRenderCompatibility.snapshot()
                 .irisShaderPackInUse()) {
             return false;
         }
         StandAuraSettings settings = settings();
-        ShaderInstance shader = StandAuraShaders.composite();
+        boolean mist = style == StandAuraFx.Style.MIST;
+        ShaderInstance shader = mist
+                ? StandAuraShaders.mist()
+                : StandAuraShaders.composite();
         EntityMaskPostEffect current = effect;
         if (!settings.enabled
                 || shader == null
@@ -45,25 +53,54 @@ final class StandAuraMaskCompositor {
                 new AuraGroup(
                         color & 0xFFFFFF,
                         Float.floatToIntBits(
-                                Mth.clamp(alpha, 0.0F, 1.0F))),
-                shapePadding(settings));
+                                Mth.clamp(alpha, 0.0F, 1.0F)),
+                        mist ? StandAuraFx.Style.MIST : StandAuraFx.Style.NORMAL),
+                mist ? mistPadding(entity, settings) : shapePadding(settings));
     }
 
     private static void composite(
             EntityMaskCompositeContext context) {
-        ShaderInstance shader = StandAuraShaders.composite();
-        if (shader == null
-                || !(context.groupKey() instanceof AuraGroup group)) {
+        if (!(context.groupKey() instanceof AuraGroup group)) {
+            return;
+        }
+        boolean mist = group.style() == StandAuraFx.Style.MIST;
+        ShaderInstance shader = mist
+                ? StandAuraShaders.mist()
+                : StandAuraShaders.composite();
+        if (shader == null) {
             return;
         }
         context.draw(
                 shader,
-                (activeShader, activeContext) ->
+                (activeShader, activeContext) -> {
+                    if (mist) {
+                        StandAuraShaders.applyMistUniforms(
+                                activeShader,
+                                activeContext,
+                                group.color(),
+                                group.alpha());
+                    }
+                    else {
                         StandAuraShaders.applyCompositeUniforms(
                                 activeShader,
                                 activeContext,
                                 group.color(),
-                                group.alpha()));
+                                group.alpha());
+                    }
+                });
+    }
+
+    /** The mist reaches further than the band: its padding follows its reach in blocks at the entity's distance. */
+    private static float mistPadding(
+            Entity entity, StandAuraSettings settings) {
+        Vec3 camera = Minecraft.getInstance().gameRenderer
+                .getMainCamera().getPosition();
+        float distance = (float) Math.sqrt(entity.getBoundingBox()
+                .getCenter().distanceToSqr(camera));
+        return StandAuraMist.shapePadding(
+                distance,
+                RenderSystem.getProjectionMatrix().m11(),
+                settings);
     }
 
     private static float shapePadding(
@@ -82,7 +119,7 @@ final class StandAuraMaskCompositor {
         return ClientModSettings.getSettingsReadOnly().standAura;
     }
 
-    private record AuraGroup(int color, int alphaBits) {
+    private record AuraGroup(int color, int alphaBits, StandAuraFx.Style style) {
         private float alpha() {
             return Float.intBitsToFloat(alphaBits);
         }

@@ -17,20 +17,62 @@ public final class StandAuraShaders {
     private static final float[] SILVER = {0.95F, 0.97F, 1.0F};
     private static final float[] PALE_BLUE = {0.74F, 0.82F, 0.97F};
     private static ShaderInstance composite;
+    private static ShaderInstance mist;
 
     private StandAuraShaders() {}
 
     public static void loadCoreShader(RegisterShadersEvent event) {
         composite = null;
+        mist = null;
         ModShaders.loadPrivateTargetCoreShader(
                 event,
                 JojoMod.resLoc("stand_aura_composite"),
                 DefaultVertexFormat.POSITION_TEX,
                 shader -> composite = shader);
+        ModShaders.loadPrivateTargetCoreShader(
+                event,
+                JojoMod.resLoc("stand_aura_mist"),
+                DefaultVertexFormat.POSITION_TEX,
+                shader -> mist = shader);
     }
 
     static ShaderInstance composite() {
         return composite;
+    }
+
+    static ShaderInstance mist() {
+        return mist;
+    }
+
+    /** The mist style: its width and noise in world blocks through the group's unclamped block scale. */
+    static void applyMistUniforms(
+            ShaderInstance shader,
+            EntityMaskCompositeContext context,
+            int color,
+            float alpha) {
+        StandAuraSettings settings =
+                ClientModSettings.getSettingsReadOnly().standAura;
+        float blockScale = context.blockScale();
+        shader.safeGetUniform("uColor").set(
+                (color >> 16 & 0xFF) / 255.0F,
+                (color >> 8 & 0xFF) / 255.0F,
+                (color & 0xFF) / 255.0F);
+        shader.safeGetUniform("uAlpha").set(
+                StandAuraMist.ALPHA * settings.globalAlpha * alpha);
+        shader.safeGetUniform("uWidth").set(
+                StandAuraMist.widthBlocks(settings) * blockScale);
+        shader.safeGetUniform("uInner").set(StandAuraMist.INNER);
+        shader.safeGetUniform("uPlume").set(StandAuraMist.PLUME);
+        shader.safeGetUniform("uBlockScale").set(blockScale);
+        shader.safeGetUniform("uAnchor").set(
+                context.anchorX(), context.anchorY());
+        shader.safeGetUniform("uTime").set(StandAuraMist.noiseTime(
+                context.primaryEntity().tickCount, context.partialTick()));
+        shader.safeGetUniform("uFreq").set(StandAuraMist.FREQUENCY);
+        shader.safeGetUniform("uRise").set(StandAuraMist.RISE);
+        shader.safeGetUniform("uWhiten").set(StandAuraMist.WHITEN);
+        shader.safeGetUniform("uDepthWriteFloor").set(
+                StandAuraMist.DEPTH_WRITE_FLOOR);
     }
 
     static void applyCompositeUniforms(
