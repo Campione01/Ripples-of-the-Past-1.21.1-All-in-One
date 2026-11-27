@@ -1,5 +1,7 @@
 package rotp.core.powersystem.playerpower;
 
+import javax.annotation.Nullable;
+
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.PowerData;
 
@@ -35,6 +37,24 @@ public abstract class PlayerPowerData extends PowerData {
 	 * Add-ons may override this without @Override so they still load on cores without it.
 	 */
 	public void syncCooldownsAtRate(ServerPlayer user) {}
+
+	/**
+	 * Removes this slot's passive state during a reversible exchange. The type is still current.
+	 * {@code nextType} is null for an empty slot. The caller has already archived the native data.
+	 * Implementations must keep the cleanup reversible through {@link #onReversiblePowerAttached}.
+	 */
+	public void onReversiblePowerDetached(PlayerPower power, @Nullable PlayerPowerType<?> nextType) {
+		onTemporaryPowerSuspended(power, nextType);
+	}
+
+	/**
+	 * Rebuilds passive state after this data has been installed by a reversible exchange.
+	 * {@code previousType} is null when coming from an empty slot. This may also rebuild the original
+	 * state after a failed exchange. Implementations must restrict changes to reversible passive state.
+	 */
+	public void onReversiblePowerAttached(PlayerPower power, @Nullable PlayerPowerType<?> previousType) {
+		onTemporaryPowerRestored(power, previousType);
+	}
 
 	/**
 	 * Suspends passive state that cannot safely remain on the entity while a

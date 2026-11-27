@@ -5,6 +5,7 @@ import java.util.function.Predicate;
 
 import rotp.core.JojoModConfig;
 import rotp.core.init.power.ModPlayerPowers;
+import rotp.core.mechanics.CoreWeaknesses;
 import rotp.core.mixin.vampirism.NearestAttackableTargetGoalAccessor;
 import rotp.core.mixin.vampirism.TargetingConditionsAccessor;
 import rotp.core.powersystem.playerpower.PlayerPower;
@@ -47,7 +48,13 @@ public final class VampirismUtil {
 		}
 		else if (mob instanceof IronGolem) {
 			mob.targetSelector.addGoal(3, new NearestAttackableTargetGoal<>(mob, Player.class, 5, false, false,
-					VampirismUtil::isPlayerJojoVampiric));
+					VampirismUtil::isIronGolemWeaknessTarget) {
+				@Override
+				public boolean canContinueToUse() {
+					LivingEntity target = mob.getTarget();
+					return target != null && isIronGolemWeaknessTarget(target) && super.canContinueToUse();
+				}
+			});
 		}
 	}
 
@@ -90,10 +97,14 @@ public final class VampirismUtil {
 		return !vampireProtected && !zombieProtected && !pillarmanProtected;
 	}
 
-	private static boolean isPlayerJojoVampiric(LivingEntity target) {
+	public static boolean hasIronGolemWeakness(LivingEntity target) {
 		return target instanceof Player
 				&& (PlayerPower.getPowerData(target, ModPlayerPowers.VAMPIRISM).isPresent()
 						|| PlayerPower.getPowerData(target, ModPlayerPowers.PILLAR_MAN).isPresent());
+	}
+
+	private static boolean isIronGolemWeaknessTarget(LivingEntity target) {
+		return hasIronGolemWeakness(target) && !CoreWeaknesses.isRemoved(target, CoreWeaknesses.IRON_GOLEM_AGGRO);
 	}
 
 	public static void consumeEnergyOnHeal(LivingHealEvent event) {

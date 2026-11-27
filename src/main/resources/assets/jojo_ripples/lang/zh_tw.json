@@ -1,4 +1,12 @@
 {
+  "weakness.jojo_ripples.sunlight": "日曬",
+  "weakness.jojo_ripples.ultraviolet": "紫外線",
+  "weakness.jojo_ripples.hamon": "波紋弱點",
+  "weakness.jojo_ripples.iron_golem_aggro": "遭鐵魔像敵視",
+  "weakness.jojo_ripples.resolve_vulnerability": "失去覺悟減傷",
+  "weakness.jojo_ripples.grade.full": "移除",
+  "weakness.jojo_ripples.grade.half": "傷害減半",
+  "weakness.jojo_ripples.grade.hamon_full": "移除種族弱點",
   "jojo.config.powerAbilityGuards": "能力效果防護",
   "message.jojo_ripples.power_effect.void": "對方不受這個能力影響。",
   "message.jojo_ripples.power_effect.returned": "這個效果被歸零了。",

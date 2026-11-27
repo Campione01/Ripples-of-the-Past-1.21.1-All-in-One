@@ -1,4 +1,12 @@
 {
+  "weakness.jojo_ripples.sunlight": "Sunlight",
+  "weakness.jojo_ripples.ultraviolet": "Ultraviolet light",
+  "weakness.jojo_ripples.hamon": "Hamon vulnerability",
+  "weakness.jojo_ripples.iron_golem_aggro": "Iron golem hostility",
+  "weakness.jojo_ripples.resolve_vulnerability": "Loss of Resolve damage reduction",
+  "weakness.jojo_ripples.grade.full": "Remove",
+  "weakness.jojo_ripples.grade.half": "Halve damage",
+  "weakness.jojo_ripples.grade.hamon_full": "Remove racial vulnerability",
   "jojo.config.powerAbilityGuards": "Power ability safeguards",
   "message.jojo_ripples.power_effect.void": "That target is immune to this ability.",
   "message.jojo_ripples.power_effect.returned": "The effect was returned to zero.",

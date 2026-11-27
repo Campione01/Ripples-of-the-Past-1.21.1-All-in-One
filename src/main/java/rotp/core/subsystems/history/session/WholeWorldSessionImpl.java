@@ -253,8 +253,9 @@ public final class WholeWorldSessionImpl extends AbstractSession implements Whol
 		if (entity.isRemoved() || !EntityImages.concerns(entity) || ledger.marked.containsKey(entity.getUUID())) {
 			return;
 		}
-		EntityImage image = EntityImages.image(entity);
-		if (image != null) {
+		CompoundTag saved = EntityImages.save(entity);
+		if (saved != null) {
+			EntityImage image = EntityImages.image(entity, AttachmentHistory.entitySnapshot(saved));
 			ledger.marked.put(entity.getUUID(), image);
 			if (entity instanceof LivingEntity living && StandLinks.isOut(living)) {
 				standsOut.add(entity.getUUID());
@@ -407,6 +408,7 @@ public final class WholeWorldSessionImpl extends AbstractSession implements Whol
 		if (ledger.marked.containsKey(uuid)) {
 			ledger.destroyed.remove(uuid);
 			ledger.storedAsMarked.remove(uuid);
+			updateKeptAttachments(uuid, null);
 		}
 		else if (ledger.created.contains(uuid)) {
 			// came back from a chunk or changed levels
@@ -433,19 +435,23 @@ public final class WholeWorldSessionImpl extends AbstractSession implements Whol
 		}
 		Entity.RemovalReason reason = entity.getRemovalReason();
 		UUID uuid = entity.getUUID();
+		EntityImage marked = ledger.marked.get(uuid);
+		if (marked != null) {
+			CompoundTag kept = AttachmentHistory.sampleKeptEntityData(entity);
+			updateKeptAttachments(uuid, kept != null ? TagBytes.of(kept) : null);
+		}
 		if (reason != null && reason.shouldDestroy()) {
 			ledger.storedAsMarked.remove(uuid);
 			if (ledger.created.remove(uuid)) {
 				grow(-EntityLedger.BYTES_PER_CREATED);
 				forgetPlace(uuid);
 			}
-			else if (ledger.marked.containsKey(uuid)) {
+			else if (marked != null) {
 				ledger.destroyed.add(uuid);
 				rememberPlace(entity);
 			}
 			return;
 		}
-		EntityImage marked = ledger.marked.get(uuid);
 		if (marked == null) {
 			if (ledger.created.contains(uuid)) {
 				rememberPlace(entity);
@@ -456,12 +462,23 @@ public final class WholeWorldSessionImpl extends AbstractSession implements Whol
 		// out of sight with its chunk (no reason yet: the chunk stores it next): if it goes as it was at the mark, the
 		// stored copy needs nothing from a rewind
 		CompoundTag saved = reason == null ? EntityImages.save(entity) : null;
+		CompoundTag comparable = saved != null ? AttachmentHistory.entitySnapshot(saved) : null;
 		if (saved != null && (StandProofHistory.hasProtectedContents(saved, entity.registryAccess())
-				|| EntityImages.same(marked, EntityImages.image(entity, saved), saved))) {
+				|| EntityImages.same(marked, EntityImages.image(entity, comparable), comparable))) {
 			ledger.storedAsMarked.add(uuid);
 		}
 		else {
 			ledger.storedAsMarked.remove(uuid);
+		}
+	}
+
+	private void updateKeptAttachments(UUID uuid, @Nullable TagBytes current) {
+		TagBytes previous = current != null ? ledger.keptAttachments.put(uuid, current)
+				: ledger.keptAttachments.remove(uuid);
+		int change = (current != null ? current.size() + EntityLedger.BYTES_PER_CREATED : 0)
+				- (previous != null ? previous.size() + EntityLedger.BYTES_PER_CREATED : 0);
+		if (change != 0) {
+			grow(change);
 		}
 	}
 

@@ -5,6 +5,7 @@ import rotp.core.block.WoodenCoffinBlock;
 import rotp.core.init.ModDamageTypes;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.init.power.ModPlayerPowers;
+import rotp.core.mechanics.CoreWeaknesses;
 import rotp.core.mechanics.JojoDefinitions;
 import rotp.core.mechanics.VampireSunBurnEffect;
 import rotp.core.powersystem.playerpower.PlayerPower;
@@ -75,19 +76,22 @@ public final class SunWeakness {
 	}
 
 	private static boolean entityTakesSunDamage(LivingEntity entity) {
-		if (!JojoDefinitions.isUndeadOrVampiric(entity)
+		if (!hasSunWeakness(entity)
+				|| CoreWeaknesses.isRemoved(entity, CoreWeaknesses.SUNLIGHT)
 				|| WoodenCoffinBlock.isSleepingInCoffin(entity)
-				|| entity.getType() == EntityType.WITHER
 				|| entity.hasEffect(ModStatusEffects.SUN_RESISTANCE)) {
-			return false;
-		}
-		if (!(entity instanceof Player)
-				&& !JojoModConfig.getCommonConfigInstance(false).undeadMobsSunDamage.get()) {
 			return false;
 		}
 		return PlayerPower.getPowerData(entity, ModPlayerPowers.PILLAR_MAN)
 				.map(PillarmanData::isStoneFormEnabled)
 				.map(stoneForm -> !stoneForm)
 				.orElse(true);
+	}
+
+	/** The innate core weakness, regardless of cover, weather, or temporary protection. */
+	public static boolean hasSunWeakness(LivingEntity entity) {
+		return entity.getType() != EntityType.WITHER && JojoDefinitions.isUndeadOrVampiric(entity)
+				&& (entity instanceof Player
+						|| JojoModConfig.getCommonConfigInstance(entity.level().isClientSide()).undeadMobsSunDamage.get());
 	}
 }

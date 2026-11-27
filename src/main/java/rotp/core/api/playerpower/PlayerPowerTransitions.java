@@ -1,8 +1,16 @@
 package rotp.core.api.playerpower;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Predicate;
 
+import javax.annotation.Nullable;
+
+import org.jetbrains.annotations.ApiStatus;
+
+import rotp.core.api.power.PowerEffectImmunity;
 import rotp.core.core.JojoMod;
 import rotp.core.core.JojoRegistries;
 import rotp.core.powersystem.PowerData;
@@ -12,24 +20,160 @@ import rotp.core.powersystem.playerpower.PlayerPowerType;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.LivingEntity;
 
 /**
- * Non-destructive temporary PlayerPower transitions for addon-owned
- * conversion lifecycles.
+ * Reversible exchanges and temporary conversions of the non-Stand power slot.
  *
- * <p>The snapshot contains only the previous type's data. It intentionally
- * does not invoke the previous type's normal clear callback. Restoring
- * likewise does not invoke either type's normal clear/acquisition callbacks.
- * Narrow passive-state suspension hooks bridge persistent-effect differences
- * between the 1.16.5 and 1.21.1 power implementations. Retained built-in
- * ability cooldowns continue to advance on the temporary source.</p>
+ * <p>Temporary conversions keep the previous type's data attached, so its retained cooldowns can advance.
+ * A reversible exchange hands the previous type's native data to the caller for storage. The caller owns
+ * the archive and is responsible for checking that it belongs to the target before reinstalling it.</p>
  */
 public final class PlayerPowerTransitions {
 	private static final String TYPE_KEY = "PowerType";
 	private static final String DATA_KEY = "PowerData";
+	private static final String EMPTY_KEY = "Empty";
+	private static volatile List<ExchangeBlocker> exchangeBlockers = List.of();
 
 	private PlayerPowerTransitions() {}
 
+	public interface Registration extends AutoCloseable {
+		@Override
+		void close();
+	}
+
+	private record ExchangeBlocker(ResourceLocation owner, Predicate<LivingEntity> ownsConversion) {}
+
+	/**
+	 * Registers an addon-owned temporary conversion that can hold the slot outside the core temporary API,
+	 * for example one started from an empty slot. The predicate reads that addon's existing conversion state
+	 * on the server thread. It blocks reversible snapshots and exchanges for its targets while the conversion lasts.
+	 */
+	public static synchronized Registration registerExchangeBlocker(
+			ResourceLocation owner, Predicate<LivingEntity> ownsConversion) {
+		Objects.requireNonNull(owner, "owner");
+		Objects.requireNonNull(ownsConversion, "ownsConversion");
+		if (exchangeBlockers.stream().anyMatch(blocker -> blocker.owner().equals(owner))) {
+			throw new IllegalArgumentException("Duplicate PlayerPower exchange blocker: " + owner);
+		}
+		var blocker = new ExchangeBlocker(owner, ownsConversion);
+		var updated = new ArrayList<>(exchangeBlockers);
+		updated.add(blocker);
+		exchangeBlockers = List.copyOf(updated);
+		return () -> unregisterExchangeBlocker(blocker);
+	}
+
+	private static synchronized void unregisterExchangeBlocker(ExchangeBlocker removed) {
+		exchangeBlockers = exchangeBlockers.stream().filter(blocker -> blocker != removed).toList();
+	}
+
+	@ApiStatus.Internal
+	public static boolean isExchangeBlocked(LivingEntity user) {
+		for (ExchangeBlocker blocker : exchangeBlockers) {
+			try {
+				if (blocker.ownsConversion().test(user)) {
+					return true;
+				}
+			}
+			catch (RuntimeException error) {
+				JojoMod.getLogger().error("PlayerPower exchange blocker {} failed for {}",
+						blocker.owner(), user.getScoreboardName(), error);
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Copies the current slot on the server thread. An empty slot is a successful snapshot.
+	 * The outer optional is empty when a temporary conversion is active or the snapshot fails.
+	 */
+	public static Optional<SlotSnapshot> snapshotCurrent(PlayerPower power) {
+		return Objects.requireNonNull(power, "power").snapshotReversibleSlot();
+	}
+
+	/**
+	 * Exchanges the current slot for the registered type's starting data, or for an empty slot when
+	 * {@code newType} is null. A successful exchange returns the displaced slot, including an empty slot.
+	 * {@code expectedCurrent} is the current type's registry ID, with null matching an empty slot.
+	 * A stale expectation, the same type, an active temporary conversion or a failed exchange returns
+	 * an empty optional. Call on the server thread.
+	 *
+	 * <p>This is a server-side mutation primitive. Ability callers must check their targeting rules,
+	 * PvP and region permissions, and use {@link PowerEffectImmunity#test} for previews and
+	 * {@link PowerEffectImmunity#resolve} at execution with the actual source, intent and
+	 * {@link PowerEffectImmunity.Kind#POWER}. Call the exchange after a passing verdict.</p>
+	 */
+	public static Optional<SlotSnapshot> exchangeFresh(
+			PlayerPower power,
+			@Nullable ResourceLocation expectedCurrent,
+			@Nullable PlayerPowerType<?> newType) {
+		return Objects.requireNonNull(power, "power").exchangeReversibleSlot(expectedCurrent, newType, null);
+	}
+
+	/**
+	 * Exchanges the current slot for a caller-owned archive. Admission follows {@link #exchangeFresh},
+	 * except that a same-type archive may replace the current training with the saved training.
+	 * Both exchanges rebuild passive effects without running power acquisition.
+	 */
+	public static Optional<SlotSnapshot> exchangeArchived(
+			PlayerPower power,
+			@Nullable ResourceLocation expectedCurrent,
+			SlotSnapshot archive) {
+		Objects.requireNonNull(power, "power");
+		Optional<Snapshot> saved = Objects.requireNonNull(archive, "archive").power();
+		if (saved.isEmpty()) {
+			return exchangeFresh(power, expectedCurrent, null);
+		}
+		Snapshot snapshot = saved.get();
+		PlayerPowerType<?> type = PlayerPowerType.fromId(snapshot.powerTypeId());
+		return type != null
+				? power.exchangeReversibleSlot(expectedCurrent, type, snapshot.powerDataNbt())
+				: Optional.empty();
+	}
+
+	/** A detached, persistable copy of one slot, including a slot without a power. */
+	public record SlotSnapshot(Optional<Snapshot> power) {
+		public SlotSnapshot {
+			Objects.requireNonNull(power, "power");
+		}
+
+		public static SlotSnapshot empty() {
+			return new SlotSnapshot(Optional.empty());
+		}
+
+		public static SlotSnapshot of(ResourceLocation powerTypeId, CompoundTag powerDataNbt) {
+			return new SlotSnapshot(Optional.of(new Snapshot(powerTypeId, powerDataNbt)));
+		}
+
+		@Nullable
+		public ResourceLocation powerTypeId() {
+			return power.map(Snapshot::powerTypeId).orElse(null);
+		}
+
+		public CompoundTag save() {
+			if (power.isPresent()) {
+				return power.get().save();
+			}
+			CompoundTag tag = new CompoundTag();
+			tag.putBoolean(EMPTY_KEY, true);
+			return tag;
+		}
+
+		public static Optional<SlotSnapshot> load(CompoundTag tag) {
+			if (tag != null && tag.contains(EMPTY_KEY)) {
+				return tag.contains(EMPTY_KEY, Tag.TAG_BYTE) && tag.getBoolean(EMPTY_KEY)
+						&& !tag.contains(TYPE_KEY) && !tag.contains(DATA_KEY)
+						? Optional.of(empty()) : Optional.empty();
+			}
+			return Snapshot.load(tag).map(snapshot -> new SlotSnapshot(Optional.of(snapshot)));
+		}
+	}
+
+	/**
+	 * Starts a temporary conversion while retaining the original data. Narrow passive-state suspension hooks
+	 * bridge differences between 1.16.5 and 1.21.1, and retained built-in cooldowns continue to advance.
+	 */
 	public static Optional<Snapshot> forceTemporary(
 			PlayerPower power,
 			PlayerPowerType<?> temporaryType) {

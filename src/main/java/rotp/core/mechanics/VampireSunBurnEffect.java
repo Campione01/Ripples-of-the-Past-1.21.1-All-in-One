@@ -25,6 +25,9 @@ public class VampireSunBurnEffect extends StatusEffectModified implements Status
 	@Override
 	public boolean applyEffectTick(LivingEntity entity, int amplifier) {
 		Level level = entity.level();
+		if (!level.isClientSide() && CoreWeaknesses.isRemoved(entity, CoreWeaknesses.SUNLIGHT)) {
+			return false;
+		}
 		if (level.isClientSide()) {
 			double x = entity.getX() + (Math.random() - 0.5D) * entity.getBbWidth();
 			double y = entity.getY() + Math.random() * entity.getBbHeight();
@@ -53,7 +56,8 @@ public class VampireSunBurnEffect extends StatusEffectModified implements Status
 
 	@Override
 	public boolean isApplicable(LivingEntity entity) {
-		return JojoDefinitions.isUndeadOrVampiric(entity);
+		return JojoDefinitions.isUndeadOrVampiric(entity)
+				&& !CoreWeaknesses.isRemoved(entity, CoreWeaknesses.SUNLIGHT);
 	}
 
 	public static float reduceUndeadHealing() {
@@ -61,6 +65,9 @@ public class VampireSunBurnEffect extends StatusEffectModified implements Status
 	}
 
 	public static void giveEffectTo(LivingEntity entity, int duration, int amplifier) {
+		if (CoreWeaknesses.isRemoved(entity, CoreWeaknesses.SUNLIGHT)) {
+			return;
+		}
 		entity.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, duration, amplifier, false, false, true));
 		entity.addEffect(new MobEffectInstance(ModStatusEffects.VAMPIRE_SUN_BURN, duration, amplifier, false, false, false));
 	}

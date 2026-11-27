@@ -59,6 +59,7 @@ import rotp.core.impl.stands.crazydiamond.brokenblocks.BrokenBlocksChunkData;
 import rotp.core.impl.stands.hierophant.HGBarriersNet;
 import rotp.core.impl.stands.silverchariot.SilverChariotState;
 
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
@@ -97,6 +98,11 @@ public final class ModDataAttachmentTypes {
 
 	public static final Supplier<AttachmentType<PlayerPower>> PLAYER_POWER = ATTACHMENT_TYPES.register("player_power",
 			() -> AttachmentType.serializable(entity -> PowerClass._tryAttach(entity, PlayerPower::new)).build());
+
+	@ApiStatus.Internal
+	public static final Supplier<AttachmentType<CompoundTag>> WEAKNESS_SUPPRESSIONS =
+			ATTACHMENT_TYPES.register("weakness_suppressions",
+					() -> AttachmentType.builder(() -> new CompoundTag()).serialize(CompoundTag.CODEC).copyOnDeath().build());
 
 	/** The extra Stand slots an add-on enabled on a mob (StandSlots), saved with it; present only on such a mob. */
 	public static final Supplier<AttachmentType<StandSlotHolder>> STAND_SLOTS = ATTACHMENT_TYPES.register("stand_slots",
