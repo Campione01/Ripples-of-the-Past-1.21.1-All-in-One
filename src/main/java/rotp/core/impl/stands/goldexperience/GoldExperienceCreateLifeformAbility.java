@@ -379,6 +379,12 @@ public class GoldExperienceCreateLifeformAbility extends GoldExperienceChosenLif
         return !item.is(NEVER_GIVEN_LIFE) && (!isItemLivingMatter(item) || isFishBucketItem(item.getItem()));
     }
 
+    /** @deprecated Use {@link LifeformBudgets#refusal(StandPower, int)} with the selected lifeform's point cost. */
+    @Deprecated
+    public static boolean canCreateMoreLifeforms(@Nullable StandPower standPower) {
+        return standPower != null && LifeformBudgets.refusal(standPower, 1) == null;
+    }
+
     /** Compatibility display accessor for the existing lifeform roster. */
     @Deprecated
     public static int maxCounted(@Nullable StandPower standPower) {

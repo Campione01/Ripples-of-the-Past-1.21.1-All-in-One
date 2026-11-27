@@ -62,6 +62,12 @@ public record LifeformTier(int pointCap, double leash, float tieStaminaFactor, f
 				effectTimeFactor, orderTimeFactor, false);
 	}
 
+	/** @deprecated Use {@link #pointCap()} for the tier's lifeform point budget. */
+	@Deprecated
+	public int maxCounted() {
+		return pointCap();
+	}
+
 	private static boolean finiteAtLeast(float value, float min) {
 		return Float.isFinite(value) && value >= min && value <= 100.0F;
 	}
