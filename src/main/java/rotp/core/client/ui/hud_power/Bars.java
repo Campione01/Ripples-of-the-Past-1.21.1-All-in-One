@@ -64,8 +64,48 @@ public class Bars {
 				barFillSprite, fillTint, alpha);
 	}
 	
-	public static void _renderHorizontalBar(PoseStack poseStack, float x, float y, float barFill, 
-			float length, float width, ResourceLocation barEmpty, ResourceLocation barScale, 
+	/** The mini bar textures' ends keep these many pixels when {@link #renderHorizontalBarMini(PoseStack, float, float, float, float, float, int, float)} draws them at another length. */
+	public static final int HORIZONTAL_MINI_END = 6;
+
+	/**
+	 * The mini bar at any length: its empty frame, 0..{@code translucentFill} of it in {@code fillTint} at 40% (as
+	 * {@link #renderHorizontalBarWithTranslucent}) and 0..{@code barFill} solid. Draws no scale: a caller marks its
+	 * own steps. The frame is hollow, so on paper fill its middle first. The caller sets the blend state, as for the
+	 * other bars on a screen.
+	 */
+	public static void renderHorizontalBarMini(PoseStack poseStack, float x, float y, float length,
+			float barFill, float translucentFill, int fillTint, float alpha) {
+		renderHorizontalMiniFrame(poseStack, x, y, length, alpha);
+		renderHorizontalMiniFill(poseStack, x, y, length, 0, translucentFill, ARGB.color(alpha * 0.4F, fillTint));
+		renderHorizontalMiniFill(poseStack, x, y, length, 0, barFill, ARGB.color(alpha, fillTint));
+	}
+
+	/** The mini bar's empty frame at any length. */
+	public static void renderHorizontalMiniFrame(PoseStack poseStack, float x, float y, float length, float alpha) {
+		blitStretched(poseStack, BAR_HORIZONTAL_MINI_EMPTY, x, y, length, 0, length, ARGB.white(alpha));
+	}
+
+	/** The part {@code fromFill}..{@code toFill} (0..1) of a mini bar's fill at any length, in {@code color} (ARGB). */
+	public static void renderHorizontalMiniFill(PoseStack poseStack, float x, float y, float length,
+			float fromFill, float toFill, int color) {
+		float from = BarSlices.fillEnd(length, fromFill);
+		float to = BarSlices.fillEnd(length, toFill);
+		blitStretched(poseStack, BAR_HORIZONTAL_MINI_FILL, x, y, length, from, to, color);
+	}
+
+	private static void blitStretched(PoseStack poseStack, ResourceLocation texture, float x, float y, float length,
+			float from, float to, int color) {
+		Minecraft mc = Minecraft.getInstance();
+		for (BarSlices.Slice slice : BarSlices.of(length, HORIZONTAL_LENGTH_MINI, HORIZONTAL_MINI_END, from, to)) {
+			BlitFloat.blit(poseStack, mc, texture,
+					x + slice.x(), y, slice.width(), HORIZONTAL_WIDTH_MINI, 0,
+					slice.u(), 0, slice.uWidth(), HORIZONTAL_WIDTH_MINI, HORIZONTAL_LENGTH_MINI, HORIZONTAL_WIDTH_MINI,
+					color);
+		}
+	}
+
+	public static void _renderHorizontalBar(PoseStack poseStack, float x, float y, float barFill,
+			float length, float width, ResourceLocation barEmpty, ResourceLocation barScale,
 			ResourceLocation barFillSprite, int fillTint, float alpha) {
 		int colorMain = ARGB.white(alpha);
 		Minecraft mc = Minecraft.getInstance();

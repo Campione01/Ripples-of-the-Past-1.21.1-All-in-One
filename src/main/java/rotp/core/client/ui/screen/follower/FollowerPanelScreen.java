@@ -8,9 +8,15 @@ import javax.annotation.Nullable;
 import rotp.core.api.creature.FollowerRow;
 import rotp.core.api.creature.OrderView;
 import rotp.core.client.creature.ClientFollowerRoster;
+import rotp.core.client.standskin.StandSkin;
+import rotp.core.client.standskin.StandSkinsLoader;
 import rotp.core.config.client.screen.PaperKit;
+import rotp.core.core.JojoMod;
+import rotp.core.core.JojoRegistries;
 import rotp.core.network.c2s.ClFollowerPanelPacket;
+import rotp.core.powersystem.standpower.type.StandType;
 import rotp.core.subsystems.creature.FollowerMenu;
+import com.mojang.blaze3d.systems.RenderSystem;
 
 import net.minecraft.Util;
 import net.minecraft.client.gui.GuiGraphics;
@@ -18,6 +24,7 @@ import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Inventory;
@@ -32,9 +39,13 @@ import net.neoforged.neoforge.network.PacketDistributor;
  */
 public class FollowerPanelScreen extends AbstractContainerScreen<FollowerMenu> {
 	private static final String TEXT = FollowerControls.TEXT;
+	/** The skill hotbar's slot, cut for paper. */
+	public static final ResourceLocation SLOT = JojoMod.resLoc("jojo_ripples/paper_style/slot");
 	private static final int SIDE = 156;
 	private static final int PREVIEW = 56;
 	private static final int GAP = 4;
+	// the Stand row: its head (16) beside two lines, and the gap to the buttons
+	private static final int STAND_ROW = 22;
 	private static final int ASK_TICKS = 20;
 	private static final long NOTICE_MILLIS = 4000;
 	private final FollowerControls controls = new FollowerControls(this::rebuildWidgets);
@@ -45,6 +56,9 @@ public class FollowerPanelScreen extends AbstractContainerScreen<FollowerMenu> {
 	private int seenNotice;
 	private long noticeUntil;
 	private int ticks;
+	// when the row came: a gene copy's time is counted on from it
+	private int rowTicks;
+	private boolean standRow;
 	private int sideHeight;
 
 	public FollowerPanelScreen(FollowerMenu menu, Inventory inventory, Component title) {
@@ -87,12 +101,16 @@ public class FollowerPanelScreen extends AbstractContainerScreen<FollowerMenu> {
 		sideHeight = imageHeight;
 		List<FollowerRow> rows = row != null && row.loaded() ? List.of(row) : List.of();
 		controlsKey = controls.key(rows);
+		standRow = hasStandRow();
 		if (rows.isEmpty()) {
 			return;
 		}
 		int x = sideX() + 7;
 		int right = sideX() + SIDE - 7;
 		int y = topPos + 18;
+		if (standRow) {
+			y += STAND_ROW;
+		}
 		y += place(controls.settings(font, rows), x, y, right);
 		List<AbstractWidget> cancels = new ArrayList<>();
 		for (OrderView order : row.orders()) {
@@ -124,8 +142,9 @@ public class FollowerPanelScreen extends AbstractContainerScreen<FollowerMenu> {
 		if (seenVersion != ClientFollowerRoster.version()) {
 			seenVersion = ClientFollowerRoster.version();
 			row = ClientFollowerRoster.row(menu.creatureUuid());
+			rowTicks = ticks;
 			List<FollowerRow> rows = row != null && row.loaded() ? List.of(row) : List.of();
-			if (!controls.key(rows).equals(controlsKey)) {
+			if (!controls.key(rows).equals(controlsKey) || hasStandRow() != standRow) {
 				rebuildWidgets();
 			}
 		}
@@ -133,6 +152,10 @@ public class FollowerPanelScreen extends AbstractContainerScreen<FollowerMenu> {
 			seenNotice = ClientFollowerRoster.noticeVersion();
 			noticeUntil = Util.getMillis() + NOTICE_MILLIS;
 		}
+	}
+
+	private boolean hasStandRow() {
+		return row != null && row.loaded() && FollowerStandLine.of(row, 0) != null;
 	}
 
 	@Override
@@ -153,11 +176,9 @@ public class FollowerPanelScreen extends AbstractContainerScreen<FollowerMenu> {
 		graphics.blitSprite(PaperKit.WINDOW, previewX, topPos, PREVIEW, imageHeight);
 		graphics.blitSprite(PaperKit.WINDOW, leftPos, topPos, imageWidth, imageHeight);
 		graphics.blitSprite(PaperKit.WINDOW, sideX(), topPos, SIDE, sideHeight);
+		RenderSystem.enableBlend();
 		for (Slot slot : menu.slots) {
-			int x = leftPos + slot.x;
-			int y = topPos + slot.y;
-			graphics.fill(x - 1, y - 1, x + 17, y + 17, PaperKit.LINE_SOFT);
-			graphics.fill(x, y, x + 16, y + 16, PaperKit.PANEL);
+			graphics.blitSprite(SLOT, leftPos + slot.x - 1, topPos + slot.y - 1, 18, 18);
 		}
 		if (creature() instanceof LivingEntity living) {
 			int scale = (int) Math.max(8, Math.min(30, 36 / Math.max(0.5F, Math.max(living.getBbWidth(), living.getBbHeight()))));
@@ -183,6 +204,10 @@ public class FollowerPanelScreen extends AbstractContainerScreen<FollowerMenu> {
 		}
 		int sideX = imageWidth + GAP + 7;
 		PaperKit.text(graphics, font, Component.translatable(TEXT + "page"), sideX, titleLabelY, PaperKit.INK);
+		FollowerStandLine stand = standRow && row != null ? FollowerStandLine.of(row, ticks - rowTicks) : null;
+		if (stand != null) {
+			renderStandRow(graphics, stand, sideX, 18);
+		}
 		Component notice = ClientFollowerRoster.notice();
 		if (notice != null && Util.getMillis() < noticeUntil) {
 			String shown = PaperKit.oneLine(font, notice.getString(), SIDE - 14);
@@ -192,5 +217,21 @@ public class FollowerPanelScreen extends AbstractContainerScreen<FollowerMenu> {
 		else if (row == null) {
 			PaperKit.text(graphics, font, Component.translatable(TEXT + "loading"), sideX, 20, PaperKit.INK_SOFT);
 		}
+	}
+
+	// the Stand's own head, its name, and under it a copy's time and points or the Stand's Resolve
+	private void renderStandRow(GuiGraphics graphics, FollowerStandLine stand, int x, int y) {
+		StandSkinsLoader skins = StandSkinsLoader.getInstance();
+		StandSkin skin = skins != null ? skins.getDefaultSkin(stand.standId()) : null;
+		if (skin != null) {
+			RenderSystem.enableBlend();
+			skin.getStandIcon().render(graphics.pose(), x, y + 1);
+		}
+		StandType type = JojoRegistries.DEFAULT_STANDS_REG.get(stand.standId());
+		String name = type != null ? type.name.get().getString() : stand.standId().toString();
+		int width = SIDE - 14 - 20;
+		PaperKit.text(graphics, font, Component.literal(PaperKit.oneLine(font, name, width)), x + 20, y, PaperKit.INK);
+		PaperKit.text(graphics, font, Component.literal(PaperKit.oneLine(font, stand.detail().getString(), width)), x + 20,
+				y + 9, PaperKit.INK_SOFT);
 	}
 }

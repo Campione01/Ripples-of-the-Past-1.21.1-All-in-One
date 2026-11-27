@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 
 import javax.annotation.Nullable;
 
@@ -119,10 +120,9 @@ final class FollowerControls {
 			modes.add(FollowerMode.IDLE);
 			for (FollowerMode mode : FollowerMode.values()) {
 				if (modes.contains(mode)) {
-					AbstractWidget modeButton = button(font, Component.translatable(mode.translationKey()),
-							() -> send(ClFollowerPanelPacket.settings(ids, null, mode)));
-					modeButton.active = picked.stream().anyMatch(row -> row.mode() != mode);
-					widgets.add(modeButton);
+					widgets.add(choice(font, Component.translatable(mode.translationKey()),
+							chosen(picked, row -> row.mode() == mode),
+							() -> send(ClFollowerPanelPacket.settings(ids, null, mode))));
 				}
 			}
 		}
@@ -179,10 +179,10 @@ final class FollowerControls {
 				ResourceLocation typeId = type.id();
 				for (String mode : type.modes()) {
 					String key = type.translationKey() + ".mode." + mode;
-					AbstractWidget choice = button(font, Component.translatable(key),
+					AbstractWidget choice = choice(font, Component.translatable(key),
+							chosen(picked, row -> mode.equals(modeOf(row, typeId))),
 							() -> give(ids, type, OrderParam.mode(mode)));
 					choice.setTooltip(Tooltip.create(Component.translatable(key + ".desc")));
-					choice.active = picked.stream().anyMatch(row -> !mode.equals(modeOf(row, typeId)));
 					widgets.add(choice);
 				}
 			}
@@ -349,6 +349,16 @@ final class FollowerControls {
 
 	static AbstractWidget button(Font font, Component label, Runnable press) {
 		return new PaperKit.Action(0, 0, font.width(label) + 12, PaperKit.CONTROL_HEIGHT, label, press);
+	}
+
+	/** One of a set of choices: pressed in while it is in force. */
+	static AbstractWidget choice(Font font, Component label, boolean chosen, Runnable press) {
+		return new FollowerChoiceButton(font.width(label) + 12, label, chosen, press);
+	}
+
+	/** A choice is in force when every one of the picked has it (with some on another, it can still be given). */
+	static boolean chosen(List<FollowerRow> picked, Predicate<FollowerRow> has) {
+		return !picked.isEmpty() && picked.stream().allMatch(has);
 	}
 
 	/**

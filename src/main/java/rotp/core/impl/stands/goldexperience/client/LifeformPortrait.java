@@ -2,6 +2,7 @@ package rotp.core.impl.stands.goldexperience.client;
 
 import java.util.HashSet;
 import java.util.Set;
+import java.util.function.ToIntFunction;
 
 import javax.annotation.Nullable;
 
@@ -14,6 +15,7 @@ import com.mojang.blaze3d.platform.Lighting;
 import com.mojang.blaze3d.systems.RenderSystem;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
@@ -35,6 +37,7 @@ public final class LifeformPortrait {
     private static final int GREY_WASH = 0xB88A8F99;
     private static final float FACING = 205.0F;
     private static final float CAMERA_PITCH = 10.0F;
+    private static final int LETTERS_WIDTH = 12;
     private static final Set<ResourceLocation> UNDRAWABLE = new HashSet<>();
 
     private LifeformPortrait() {}
@@ -147,15 +150,61 @@ public final class LifeformPortrait {
         }
     }
 
+    /** What a portrait shows when the creature itself cannot be drawn. */
+    public enum StandIn {
+        EGG, TYPE_ICON, LETTERS, UNKNOWN
+    }
+
+    /**
+     * Its egg first; with a world, the kind's head icon (or its letters); on the title screen the letters of its name
+     * ({@link EntityTypeIcon} keeps the answer it finds without a world for good); a kind this game does not know: "?".
+     */
+    public static StandIn standIn(boolean knownKind, boolean hasEgg, boolean world) {
+        if (!knownKind) {
+            return StandIn.UNKNOWN;
+        }
+        if (hasEgg) {
+            return StandIn.EGG;
+        }
+        return world ? StandIn.TYPE_ICON : StandIn.LETTERS;
+    }
+
+    /** The first letters of a name that fit in {@link #LETTERS_WIDTH} pixels, at least one; as {@link EntityTypeIcon}. */
+    public static String initials(String name, ToIntFunction<String> width) {
+        if (name.isEmpty()) {
+            return "?";
+        }
+        int end = name.offsetByCodePoints(0, 1);
+        while (end < name.length()) {
+            int next = name.offsetByCodePoints(end, 1);
+            if (width.applyAsInt(name.substring(0, next)) > LETTERS_WIDTH) {
+                break;
+            }
+            end = next;
+        }
+        return name.substring(0, end);
+    }
+
     private static void drawEgg(GuiGraphics graphics, @Nullable EntityType<?> type, int x, int y, int size) {
+        Minecraft mc = Minecraft.getInstance();
         SpawnEggItem egg = SpawnEggItem.byId(type);
         int itemX = x + (size - 16) / 2;
         int itemY = y + (size - 16) / 2;
-        if (egg != null) {
-            graphics.renderItem(new ItemStack(egg), itemX, itemY);
+        switch (standIn(type != null, egg != null, mc.level != null)) {
+            case EGG -> graphics.renderItem(new ItemStack(egg), itemX, itemY);
+            case TYPE_ICON -> EntityTypeIcon.renderIcon(type, graphics.pose(), itemX, itemY);
+            case LETTERS -> drawLetters(graphics, initials(type.getDescription().getString(), mc.font::width), itemX, itemY);
+            case UNKNOWN -> drawLetters(graphics, "?", itemX, itemY);
         }
-        else if (type != null) {
-            EntityTypeIcon.renderIcon(type, graphics.pose(), itemX, itemY);
-        }
+    }
+
+    private static void drawLetters(GuiGraphics graphics, String letters, int itemX, int itemY) {
+        Font font = Minecraft.getInstance().font;
+        graphics.pose().pushPose();
+        // over the frame a portrait sits in, as an item would be
+        graphics.pose().translate(0, 0, 150);
+        graphics.drawString(font, letters, itemX + (16 - font.width(letters)) / 2, itemY + (16 - font.lineHeight + 1) / 2,
+                0xFFFFFFFF, false);
+        graphics.pose().popPose();
     }
 }

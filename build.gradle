@@ -642,6 +642,30 @@ tasks.register('goldExperienceLifeformOrderingSmokeTest', JavaExec) {
             'rotp.core.impl.stands.goldexperience.GoldExperienceLifeformOrderingSmokeTest'
 }
 
+tasks.register('lifeformFrontendSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Verifies the creature layer screens without a game: the stretched HUD bar, the lifeform frames and portrait stand-ins, the hiding marker, the life points meter, the lifeform menu (its points and a forget by the variation key) and the Extract Gene icon.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.client.ui.LifeformFrontendSmokeTest'
+}
+
+tasks.register('followerPageSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Verifies the follower pages without a game: the Stand row, the choices in force and the rows of the overall panel.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.client.ui.screen.follower.FollowerPageSmokeTest'
+}
+
+tasks.register('chooseLifeformSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Verifies Choose Lifeform without a game: its layout at every size, tiles against the life points, the Genes tab, the search, its words, its wiring to the shared list parts, the packets it sends on opening, Done and closing, and the point details it asks for.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.client.ui.screen_jojomenu.ChooseLifeformSmokeTest'
+}
+
 tasks.register('firstPersonExtraArmContractSmokeTest', JavaExec) {
     group = 'verification'
     description = 'Verifies first-person Zoom Punch vanilla arm suppression and replacement-arm ownership.'
@@ -846,6 +870,9 @@ tasks.named('check').configure {
     dependsOn tasks.named('stoppedTimeVanillaClickSmokeTest')
     dependsOn tasks.named('distanceStrengthDecayPolicySmokeTest')
     dependsOn tasks.named('goldExperienceLifeformOrderingSmokeTest')
+    dependsOn tasks.named('lifeformFrontendSmokeTest')
+    dependsOn tasks.named('followerPageSmokeTest')
+    dependsOn tasks.named('chooseLifeformSmokeTest')
     dependsOn tasks.named('sewingSearchSmokeTest')
     dependsOn tasks.named('standRangeLayoutSmokeTest')
     dependsOn tasks.named('unusableAbilityIconTintSmokeTest')

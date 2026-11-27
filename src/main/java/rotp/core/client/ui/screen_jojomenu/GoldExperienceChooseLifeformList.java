@@ -1,13 +1,22 @@
 package rotp.core.client.ui.screen_jojomenu;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 import javax.annotation.Nullable;
 
 import rotp.core.config.client.screen.PaperKit;
+import rotp.core.impl.stands.goldexperience.client.LifeformBudgetData;
+import rotp.core.impl.stands.goldexperience.client.LifeformFrame;
+import rotp.core.impl.stands.goldexperience.client.LifeformPointsMeter;
 import rotp.core.impl.stands.goldexperience.client.LifeformPortrait;
+import rotp.core.impl.stands.goldexperience.client.LifeformStandHead;
+import rotp.core.impl.stands.goldexperience.client.LifeformTileLook;
 import rotp.core.util.mc.entitysubtype.EntitySubtype;
+import rotp.core.util.mc.entitysubtype.SubtypeResourceLocation;
+import com.mojang.blaze3d.systems.RenderSystem;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
@@ -18,45 +27,79 @@ import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.narration.NarratableEntry;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
 
 /**
- * Choose Lifeform's choices on paper: in the list view a row each, in the grid view rows of tiles, every one with the
- * creature's portrait. A click or Enter chooses one; the screen keeps which is chosen, favourite or new.
+ * Choose Lifeform's choices on paper: in the grid view rows of 1.16 tiles, in the list view a row each, every one with the
+ * creature's portrait in the frame; in the Genes tab the genes, each with its Stand's head and its copy's time. A click
+ * or Enter chooses one; the screen keeps which is chosen, favourite or new, and how each stands against the life points.
  */
 final class GoldExperienceChooseLifeformList extends PaperKit.PaperListBase<GoldExperienceChooseLifeformList.Entry> {
-    private static final int LIST_PORTRAIT = 22;
-    private static final int TILE_PORTRAIT = 30;
     private static final int TILE_BOX_WIDTH = GoldExperienceChooseLifeformLayout.TILE_WIDTH - 4;
-    private static final int TILE_BOX_HEIGHT = GoldExperienceChooseLifeformLayout.TILE_HEIGHT - 4;
-    private static final int PORTRAIT_BACK = 0xFFE4E7EC;
-    // a five-pointed star, seven pixels each way, row by row: the favourite mark
-    private static final String[] STAR = {"...#...", "..###..", "#######", ".#####.", "..###..", ".##.##.", ".#...#."};
+    private static final int FRAME_WIDTH = GoldExperienceChooseLifeformLayout.TILE_FRAME_WIDTH;
+    private static final int FRAME_HEIGHT = GoldExperienceChooseLifeformLayout.TILE_FRAME_HEIGHT;
+    private static final int PORTRAIT = GoldExperienceChooseLifeformLayout.TILE_PORTRAIT;
+    private static final int ROW_FRAME = GoldExperienceChooseLifeformLayout.ROW_FRAME;
+    private static final int ROW_PORTRAIT = GoldExperienceChooseLifeformLayout.ROW_PORTRAIT;
+    private static final int STAND_HEAD = 16;
+    // "Requiem only" on a humanoid's slot, as 1.16 wrote on its tiles: light purple on the dark well
+    private static final int HUMANOID_WORDS = PaperKit.ACCENT_FILL;
+    private static final int LOCK_ON_WELL = 0xFFAAAAAA;
 
     private final GoldExperienceChooseLifeformScreen screen;
     private final boolean grid;
+    private final boolean genes;
     private final int columns;
     private List<String> shownIds = List.of();
 
     GoldExperienceChooseLifeformList(Minecraft minecraft, GoldExperienceChooseLifeformScreen screen, int x, int y,
-            int width, int height, boolean grid) {
-        super(minecraft, x, y, width, height, grid ? GoldExperienceChooseLifeformLayout.TILE_HEIGHT
-                : GoldExperienceChooseLifeformLayout.LIST_ROW);
+            int width, int height, boolean grid, boolean genes) {
+        super(minecraft, x, y, width, height, !grid ? GoldExperienceChooseLifeformLayout.LIST_ROW
+                : genes ? GoldExperienceChooseLifeformLayout.GENE_TILE_HEIGHT : GoldExperienceChooseLifeformLayout.TILE_HEIGHT);
         this.screen = screen;
         this.grid = grid;
+        this.genes = genes;
         this.columns = grid ? GoldExperienceChooseLifeformLayout.columns(getRowWidth()) : 1;
     }
 
-    /** Shows these choices; the one the keyboard is on stays focused if it is still among them. */
+    boolean genes() {
+        return genes;
+    }
+
+    /** Shows these kinds; the one the keyboard is on stays focused if it is still among them. */
     void show(List<EntitySubtype<?>> choices) {
-        List<String> ids = choices.stream().map(choice -> choice.getId().toString()).toList();
+        fill(choices.stream().map(Cell::new).toList());
+    }
+
+    /** Shows these genes, as {@link #show} does kinds. */
+    void showGenes(List<LifeformBudgetData.Gene> library) {
+        fill(library.stream().map(Cell::new).toList());
+    }
+
+    private void fill(List<Cell> cells) {
+        List<String> ids = cells.stream().map(cell -> cell.id).toList();
         if (ids.equals(shownIds)) {
+            // the same choices: the cells stay (focus, hover), a gene takes its latest numbers and detail
+            Map<String, LifeformBudgetData.Gene> fresh = new HashMap<>();
+            cells.forEach(cell -> {
+                if (cell.gene != null) {
+                    fresh.put(cell.id, cell.gene);
+                }
+            });
+            for (Entry entry : children()) {
+                for (Cell cell : entry.cells) {
+                    if (cell.gene != null && fresh.containsKey(cell.id)) {
+                        cell.gene = fresh.get(cell.id);
+                    }
+                }
+            }
             return;
         }
         shownIds = ids;
         String focusedId = focusedId();
         List<Entry> entries = new ArrayList<>();
-        for (int i = 0; i < choices.size(); i += columns) {
-            entries.add(new Entry(choices.subList(i, Math.min(i + columns, choices.size()))));
+        for (int i = 0; i < cells.size(); i += columns) {
+            entries.add(new Entry(cells.subList(i, Math.min(i + columns, cells.size()))));
         }
         replaceEntries(entries);
         if (focusedId != null) {
@@ -126,20 +169,11 @@ final class GoldExperienceChooseLifeformList extends PaperKit.PaperListBase<Gold
         return entry != null && entry.getFocused() instanceof Cell cell ? cell : null;
     }
 
-    int topOf(Cell cell) {
-        for (int i = 0; i < children().size(); i++) {
-            if (children().get(i).cells.contains(cell)) {
-                return getRowTop(i);
-            }
-        }
-        return getY();
-    }
-
     final class Entry extends ContainerObjectSelectionList.Entry<Entry> {
-        private final List<Cell> cells = new ArrayList<>();
+        private final List<Cell> cells;
 
-        private Entry(List<EntitySubtype<?>> choices) {
-            choices.forEach(choice -> cells.add(new Cell(choice)));
+        private Entry(List<Cell> cells) {
+            this.cells = List.copyOf(cells);
         }
 
         @Override
@@ -152,94 +186,166 @@ final class GoldExperienceChooseLifeformList extends PaperKit.PaperListBase<Gold
                 renderRow(graphics, font, cell, top, left, width, hovering && cell.isMouseOver(mouseX, mouseY));
                 return;
             }
+            int tileHeight = (genes ? GoldExperienceChooseLifeformLayout.GENE_TILE_HEIGHT
+                    : GoldExperienceChooseLifeformLayout.TILE_HEIGHT) - 4;
             int offset = Math.max(0, (width - columns * GoldExperienceChooseLifeformLayout.TILE_WIDTH) / 2);
             for (int i = 0; i < cells.size(); i++) {
                 Cell cell = cells.get(i);
                 int tileX = left + offset + i * GoldExperienceChooseLifeformLayout.TILE_WIDTH + 2;
-                cell.setRectangle(TILE_BOX_WIDTH, TILE_BOX_HEIGHT, tileX, top);
+                cell.setRectangle(TILE_BOX_WIDTH, tileHeight, tileX, top);
                 renderTile(graphics, font, cell, tileX, top, hovering && cell.isMouseOver(mouseX, mouseY));
             }
         }
 
+        private void renderTile(GuiGraphics graphics, Font font, Cell cell, int x, int top, boolean hovered) {
+            LifeformTileLook look = screen.look(cell, hovered || cell.isFocused());
+            int frameX = x + (TILE_BOX_WIDTH - FRAME_WIDTH) / 2;
+            int rim = LifeformFrame.RIM;
+            LifeformFrame.frame(graphics, frameX, top, FRAME_WIDTH, FRAME_HEIGHT, look.frameNew());
+            boolean withStand = cell.gene != null && cell.gene.standId() != null;
+            // with a Stand the creature stands at the left, the Stand's head at the top right
+            int portraitX = withStand ? frameX + rim + 1 : frameX + (FRAME_WIDTH - PORTRAIT) / 2;
+            int portraitY = top + (FRAME_HEIGHT - PORTRAIT) / 2;
+            portrait(graphics, cell, portraitX, portraitY, PORTRAIT);
+            if (withStand) {
+                // in front of the creature, which the inventory drawing puts in front of the page
+                graphics.pose().pushPose();
+                graphics.pose().translate(0, 0, 200);
+                LifeformStandHead.render(graphics, cell.gene.standId(), frameX + FRAME_WIDTH - rim - STAND_HEAD, top + rim,
+                        STAND_HEAD);
+                graphics.pose().popPose();
+            }
+            if (look.faded()) {
+                LifeformFrame.fade(graphics, frameX, top, FRAME_WIDTH, FRAME_HEIGHT, look.frameNew(), frameX, top,
+                        frameX + FRAME_WIDTH, top + FRAME_HEIGHT);
+            }
+            LifeformFrame.rings(graphics, frameX, top, FRAME_WIDTH, FRAME_HEIGHT, look.chosenRing(), look.cursorRing());
+            if (look.humanoidWords()) {
+                humanoidWords(graphics, font, frameX, top);
+            }
+            else if (look.count() != null) {
+                LifeformFrame.count(graphics, font, look.count(), frameX, top, FRAME_WIDTH, FRAME_HEIGHT, look.countColor());
+            }
+            if (look.lock()) {
+                LifeformFrame.lock(graphics, frameX, top, FRAME_HEIGHT, LOCK_ON_WELL);
+            }
+            if (cell.gene == null && screen.isFavorite(cell.id)) {
+                LifeformFrame.favorite(graphics, frameX, top, FRAME_WIDTH);
+            }
+            int nameY = top + GoldExperienceChooseLifeformLayout.TILE_NAME_Y;
+            String name = PaperKit.oneLine(font, cell.name().getString(), TILE_BOX_WIDTH - 2);
+            PaperKit.text(graphics, font, Component.literal(name), x + (TILE_BOX_WIDTH - font.width(name)) / 2, nameY,
+                    look.nameColor());
+            if (cell.gene != null) {
+                Component time = GoldExperienceChooseLifeformScreen.timeLimit(cell.gene);
+                PaperKit.text(graphics, font, time, x + (TILE_BOX_WIDTH - font.width(time)) / 2, nameY + 10, PaperKit.INK_SOFT);
+            }
+        }
+
+        // two lines of "Requiem only" in the well, each shrunk to the well's width if a language makes it longer
+        private void humanoidWords(GuiGraphics graphics, Font font, int frameX, int top) {
+            int room = FRAME_WIDTH - 2 * LifeformFrame.RIM;
+            Component[] lines = {Component.translatable(LifeformPointsMeter.TEXT + "humanoid.line1"),
+                    Component.translatable(LifeformPointsMeter.TEXT + "humanoid.line2")};
+            graphics.pose().pushPose();
+            // over the faded portrait, as the count would be
+            graphics.pose().translate(0, 0, 400);
+            for (int i = 0; i < lines.length; i++) {
+                int width = font.width(lines[i]);
+                float scale = LifeformTileLook.scaleToFit(width, room);
+                float lineX = frameX + FRAME_WIDTH / 2F - width * scale / 2F;
+                float lineY = top + FRAME_HEIGHT / 2F - 9 + i * 10;
+                graphics.pose().pushPose();
+                graphics.pose().translate(lineX, lineY, 0);
+                graphics.pose().scale(scale, scale, 1);
+                graphics.drawString(font, lines[i], 0, 0, HUMANOID_WORDS, true);
+                graphics.pose().popPose();
+            }
+            graphics.pose().popPose();
+        }
+
         private void renderRow(GuiGraphics graphics, Font font, Cell cell, int top, int left, int width, boolean hovered) {
-            boolean chosen = screen.isChosen(cell.id);
+            LifeformTileLook look = screen.look(cell, false);
             int rowTop = top - 2;
             int rowBottom = top + GoldExperienceChooseLifeformLayout.LIST_ROW - 4;
-            if (chosen) {
-                graphics.fill(left - 2, rowTop, left + width + 2, rowBottom, PaperKit.ACCENT_FILL);
-            }
-            else if (hovered) {
+            if (hovered) {
                 graphics.fill(left - 2, rowTop, left + width + 2, rowBottom, PaperKit.HOVER);
             }
-            int portraitX = left + 1;
-            int portraitY = top - 1;
-            graphics.fill(portraitX - 1, portraitY - 1, portraitX + LIST_PORTRAIT + 1, portraitY + LIST_PORTRAIT + 1,
-                    chosen ? PaperKit.ACCENT : PaperKit.LINE_SOFT);
-            graphics.fill(portraitX, portraitY, portraitX + LIST_PORTRAIT, portraitY + LIST_PORTRAIT, PORTRAIT_BACK);
-            LifeformPortrait.render(graphics, cell.choice, portraitX, portraitY, LIST_PORTRAIT);
+            int frameX = left;
+            LifeformFrame.frame(graphics, frameX, rowTop, ROW_FRAME, ROW_FRAME, look.frameNew());
+            int portraitX = frameX + (ROW_FRAME - ROW_PORTRAIT) / 2;
+            int portraitY = rowTop + (ROW_FRAME - ROW_PORTRAIT) / 2;
+            portrait(graphics, cell, portraitX, portraitY, ROW_PORTRAIT);
+            if (look.faded()) {
+                LifeformFrame.fade(graphics, frameX, rowTop, ROW_FRAME, ROW_FRAME, look.frameNew(), portraitX, portraitY,
+                        portraitX + ROW_PORTRAIT, portraitY + ROW_PORTRAIT);
+            }
+            LifeformFrame.rings(graphics, frameX, rowTop, ROW_FRAME, ROW_FRAME, look.chosenRing(), false);
 
             int right = left + width - 3;
-            if (chosen) {
+            if (look.chosenRing()) {
                 PaperKit.glyph(graphics, PaperKit.Glyph.CHECK, right - 9, top + 6, PaperKit.ACCENT);
                 right -= 13;
             }
-            if (screen.isNew(cell.id)) {
-                String label = Component.translatable("jojo.ui.lifeform_ui_mode.new").getString();
-                label = PaperKit.oneLine(font, label, 60);
-                int pill = font.width(label) + 6;
-                graphics.fill(right - pill, top + 4, right, top + 15, PaperKit.LINE_SOFT);
-                PaperKit.text(graphics, font, Component.literal(label), right - pill + 3, top + 6, PaperKit.ON);
-                right -= pill + 4;
+            // "12 points" in the fit's colour, a lock before it when out of reach; a humanoid's "Requiem only · 3 points"
+            int pointsColor = screen.rowPointsColor(cell);
+            MutableComponent points = screen.rowPoints(cell);
+            if (points != null) {
+                int pointsWidth = font.width(points);
+                PaperKit.text(graphics, font, points, right - pointsWidth, top + 6, pointsColor);
+                right -= pointsWidth + 2;
             }
-            if (screen.isFavorite(cell.id)) {
-                star(graphics, right - 8, top + 6, PaperKit.PENDING);
-                right -= 12;
+            if (look.faded()) {
+                PaperKit.glyph(graphics, PaperKit.Glyph.LOCK, right - 9, top + 5, pointsColor);
+                right -= 11;
             }
-            boolean locked = screen.lockReason(cell.id) != null;
-            if (locked) {
-                PaperKit.glyph(graphics, PaperKit.Glyph.LOCK, right - 9, top + 6, PaperKit.INK_SOFT);
-                right -= 13;
+            right -= 2;
+            if (cell.gene == null && screen.isFavorite(cell.id)) {
+                RenderSystem.enableBlend();
+                graphics.blitSprite(LifeformFrame.FAVORITE, right - LifeformFrame.FAVORITE_SIZE, top + 5,
+                        LifeformFrame.FAVORITE_SIZE, LifeformFrame.FAVORITE_SIZE);
+                right -= LifeformFrame.FAVORITE_SIZE + 4;
             }
-            int textX = left + LIST_PORTRAIT + 7;
+            int textX = left + ROW_FRAME + 5;
             int room = right - textX - 2;
-            String name = PaperKit.oneLine(font, cell.choice.getDescription().getString(), room);
-            PaperKit.text(graphics, font, Component.literal(name), textX, top + 2,
-                    chosen ? PaperKit.ACCENT : locked ? PaperKit.INK_SOFT : PaperKit.INK);
-            String id = PaperKit.oneLine(font, cell.id, room);
-            PaperKit.text(graphics, font, Component.literal(id), textX, top + 12, PaperKit.INK_FAINT);
+            String name = PaperKit.oneLine(font, cell.name().getString(), room);
+            PaperKit.text(graphics, font, Component.literal(name), textX, top + 2, look.nameColor());
+            if (cell.gene != null) {
+                renderGeneLine(graphics, font, cell.gene, textX, top + 12, room);
+            }
+            else {
+                String id = PaperKit.oneLine(font, cell.id, room);
+                PaperKit.text(graphics, font, Component.literal(id), textX, top + 12, PaperKit.INK_FAINT);
+            }
             if (cell.isFocused()) {
                 graphics.renderOutline(left - 2, rowTop, width + 4, rowBottom - rowTop, PaperKit.INK);
             }
         }
 
-        private void renderTile(GuiGraphics graphics, Font font, Cell cell, int x, int top, boolean hovered) {
-            boolean chosen = screen.isChosen(cell.id);
-            int bottom = top + TILE_BOX_HEIGHT;
-            graphics.fill(x, top, x + TILE_BOX_WIDTH, bottom, chosen ? PaperKit.ACCENT : PaperKit.LINE_SOFT);
-            graphics.fill(x + 1, top + 1, x + TILE_BOX_WIDTH - 1, bottom - 1, chosen ? PaperKit.ACCENT_FILL : PaperKit.PAPER_LIGHT);
-            if (hovered && !chosen) {
-                graphics.fill(x + 1, top + 1, x + TILE_BOX_WIDTH - 1, bottom - 1, PaperKit.HOVER);
+        // a gene's second line: its copy's time, then its Stand's head and name
+        private void renderGeneLine(GuiGraphics graphics, Font font, LifeformBudgetData.Gene gene, int x, int y, int room) {
+            Component time = GoldExperienceChooseLifeformScreen.timeLimit(gene);
+            PaperKit.text(graphics, font, time, x, y, PaperKit.INK_SOFT);
+            int standX = x + font.width(time) + 6;
+            if (gene.standId() != null && room - (standX - x) > 30) {
+                LifeformStandHead.render(graphics, gene.standId(), standX, y - 1, 9);
+                String stand = PaperKit.oneLine(font, LifeformStandHead.name(gene.standId()).getString(), room - (standX - x) - 11);
+                PaperKit.text(graphics, font, Component.literal(stand), standX + 11, y, PaperKit.INK_SOFT);
             }
-            int portraitX = x + (TILE_BOX_WIDTH - TILE_PORTRAIT) / 2;
-            LifeformPortrait.render(graphics, cell.choice, portraitX, top + 3, TILE_PORTRAIT);
-            String name = PaperKit.oneLine(font, cell.choice.getDescription().getString(), TILE_BOX_WIDTH - 4);
-            PaperKit.text(graphics, font, Component.literal(name), x + (TILE_BOX_WIDTH - font.width(name)) / 2, top + 35,
-                    chosen ? PaperKit.ACCENT : PaperKit.INK);
-            // over the portrait, which the inventory drawing puts in front of the page
-            graphics.pose().pushPose();
-            graphics.pose().translate(0, 0, 310);
-            if (screen.isFavorite(cell.id)) {
-                star(graphics, x + TILE_BOX_WIDTH - 9, top + 2, PaperKit.PENDING);
+        }
+
+        private void portrait(GuiGraphics graphics, Cell cell, int x, int y, int size) {
+            if (cell.choice != null) {
+                LifeformPortrait.render(graphics, cell.choice, x, y, size);
             }
-            if (screen.isNew(cell.id)) {
-                graphics.fill(x + 3, top + 3, x + 7, top + 7, PaperKit.ON);
-            }
-            if (screen.lockReason(cell.id) != null) {
-                PaperKit.glyph(graphics, PaperKit.Glyph.LOCK, x + 2, top + TILE_PORTRAIT - 6, PaperKit.INK_SOFT);
-            }
-            graphics.pose().popPose();
-            if (cell.isFocused()) {
-                graphics.renderOutline(x - 1, top - 1, TILE_BOX_WIDTH + 2, TILE_BOX_HEIGHT + 2, PaperKit.INK);
+            else {
+                EntitySubtype<?> kind = cell.kind();
+                if (kind != null) {
+                    LifeformPortrait.render(graphics, kind, x, y, size);
+                }
+                else {
+                    LifeformPortrait.render(graphics, null, null, x, y, size, false, 1.0F);
+                }
             }
         }
 
@@ -254,20 +360,47 @@ final class GoldExperienceChooseLifeformList extends PaperKit.PaperListBase<Gold
         }
     }
 
-    /** One choice: it only takes the click, the keys and the focus; its row or tile draws it. */
+    /** One choice, a kind or a gene: it only takes the click, the keys and the focus; its row or tile draws it. */
     final class Cell extends AbstractButton {
-        final EntitySubtype<?> choice;
+        @Nullable final EntitySubtype<?> choice;
+        @Nullable LifeformBudgetData.Gene gene;
         final String id;
 
         private Cell(EntitySubtype<?> choice) {
             super(0, 0, 10, 10, choice.getDescription());
             this.choice = choice;
+            this.gene = null;
             this.id = choice.getId().toString();
+        }
+
+        private Cell(LifeformBudgetData.Gene gene) {
+            super(0, 0, 10, 10, GoldExperienceChooseLifeformScreen.geneName(gene));
+            this.choice = null;
+            this.gene = gene;
+            this.id = gene.id();
+        }
+
+        Component name() {
+            return getMessage();
+        }
+
+        /** The kind a gene is of, when this game has it. */
+        @Nullable
+        EntitySubtype<?> kind() {
+            if (choice != null) {
+                return choice;
+            }
+            try {
+                return EntitySubtype.getSubtype(new SubtypeResourceLocation(gene.kindId()));
+            }
+            catch (RuntimeException notAnId) {
+                return null;
+            }
         }
 
         @Override
         public void onPress() {
-            screen.choose(id);
+            screen.choose(this);
         }
 
         @Override
@@ -277,17 +410,6 @@ final class GoldExperienceChooseLifeformList extends PaperKit.PaperListBase<Gold
         @Override
         protected void updateWidgetNarration(NarrationElementOutput output) {
             defaultButtonNarrationText(output);
-        }
-    }
-
-    private static void star(GuiGraphics graphics, int x, int y, int color) {
-        for (int row = 0; row < STAR.length; row++) {
-            String line = STAR[row];
-            for (int column = 0; column < line.length(); column++) {
-                if (line.charAt(column) == '#') {
-                    graphics.fill(x + column, y + row, x + column + 1, y + row + 1, color);
-                }
-            }
         }
     }
 }

@@ -9,6 +9,7 @@ import io.netty.buffer.Unpooled;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -39,10 +40,10 @@ public final class GoldExperienceLifeformSelectionGameTests {
             clientState.setMetLifeformsFromSync(List.of(rabbit, wolf));
             clientState.setSelectedFromSync(rabbit);
 
-            List<ClGELifeformButtonPacket> outgoing = new ArrayList<>();
-            GoldExperienceLifeformSelection.confirm(clientState, wolf, outgoing::add);
-            helper.assertTrue(outgoing.size() == 1 && wolf.equals(outgoing.getFirst().selectedLifeformId()),
-                    "Done did not request the newly chosen form");
+            List<CustomPacketPayload> outgoing = new ArrayList<>();
+            GoldExperienceLifeformSelection.done(false, wolf, true, null, false, clientState, outgoing::add);
+            helper.assertTrue(outgoing.size() == 1 && outgoing.getFirst() instanceof ClGELifeformButtonPacket sent
+                    && wolf.equals(sent.selectedLifeformId()), "Done did not request the newly chosen form");
 
             FriendlyByteBuf createInput = new FriendlyByteBuf(Unpooled.buffer());
             try {
