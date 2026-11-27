@@ -487,6 +487,8 @@
   "jojo.config.pillarManTempleSpawn": "柱男之廟生否",
   "jojo.config.pillarManTempleSpawn.tooltip": "新區是否生柱男之廟。",
   "jojo.config.goldExperienceLifeformExceptions": "黃金體驗生命形態之例外",
+  "jojo.config.goldExperience.lifeformAllowUndead": "Allow undead lifeforms",
+  "jojo.config.goldExperience.lifeformAllowUndead.tooltip": "Off by default: undead mobs cannot be created.\nUndead mobs you meet are still recorded.\nWhen on, the recorded ones appear on the Choose Lifeform page.\nExtracting and copying their genes follows this setting too.",
   "jojo.config.goldExperience.maxWidth": "Humanoid maximum width",
   "jojo.config.goldExperience.minHeight": "Humanoid minimum height",
   "jojo.config.goldExperience.maxHeight": "Humanoid maximum height",

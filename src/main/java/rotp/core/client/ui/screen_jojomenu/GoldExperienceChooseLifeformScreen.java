@@ -933,6 +933,7 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
             lines.add(LifeformTooltip.line(Component.translatable(POINTS + (data.makesHumanoids()
                     ? "humanoid.requiem" : "status.humanoid.tooltip")), PaperKit.ACCENT));
         }
+        addUndeadNote(lines, data.allowedUndead(cell.id));
         addStatus(lines, fit(cell), points);
         lines.add(LifeformTooltip.line(Component.translatable(TEXT + "hint"), PaperKit.INK_FAINT));
         return lines;
@@ -965,10 +966,18 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
         if (gene.humanoid() && !data.makesHumanoids()) {
             lines.add(LifeformTooltip.line(Component.translatable(POINTS + "status.humanoid.tooltip"), PaperKit.ACCENT));
         }
+        addUndeadNote(lines, data.allowedUndead(gene.kindId()));
         addStatus(lines, LifeformTileLook.fit(data.budget(), gene.points(), gene.humanoid(), data.makesHumanoids()),
                 gene.points());
         lines.add(LifeformTooltip.line(Component.translatable(POINTS + "gene.hint"), PaperKit.INK_FAINT));
         return lines;
+    }
+
+    // an undead kind or gene is listed only while the server allows undead lifeforms; its tooltip says so
+    static void addUndeadNote(List<Component> lines, boolean allowedUndead) {
+        if (allowedUndead) {
+            lines.add(LifeformTooltip.line(Component.translatable(POINTS + "undead"), PaperKit.INK_SOFT));
+        }
     }
 
     static String percent(float share) {

@@ -9,6 +9,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
+import java.util.function.Predicate;
 
 import javax.annotation.Nullable;
 
@@ -17,6 +18,7 @@ import rotp.core.api.creature.LifeformBudgets;
 import rotp.core.api.creature.LifeformCopies;
 import rotp.core.api.creature.LifeformPoints;
 import rotp.core.impl.stands.goldexperience.GoldExperienceLifeformState;
+import rotp.core.impl.stands.goldexperience.GoldExperienceLifeforms;
 import rotp.core.network.c2s.ClGELifeformGenePacket;
 import rotp.core.network.c2s.ClGELifeformPointQueryPacket;
 import rotp.core.network.s2c.TrGELifeformGenesPacket.GeneRow;
@@ -30,6 +32,7 @@ import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.tags.EntityTypeTags;
 import net.minecraft.world.entity.EntityDimensions;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
@@ -120,6 +123,22 @@ public final class LifeformBudgetSync implements LifeformBudgetData {
     public boolean creativeList() {
         Minecraft mc = Minecraft.getInstance();
         return mc.player != null && mc.player.isCreative();
+    }
+
+    @Override
+    public boolean allowedUndead(String lifeformId) {
+        GoldExperienceLifeformState state = state();
+        return allowedUndead(state != null && state.lifeformAllowUndeadFromSync(), lifeformId, LifeformBudgetSync::undead);
+    }
+
+    /** An undead kind is shown only while the server allows undead lifeforms: off, the server lists none of them. */
+    public static boolean allowedUndead(boolean serverAllows, String lifeformId, Predicate<String> undead) {
+        return serverAllows && undead.test(lifeformId);
+    }
+
+    private static boolean undead(String lifeformId) {
+        return GoldExperienceLifeforms.subtypeFromId(lifeformId)
+                .filter(kind -> kind.vanillaType.is(EntityTypeTags.UNDEAD)).isPresent();
     }
 
     @Nullable

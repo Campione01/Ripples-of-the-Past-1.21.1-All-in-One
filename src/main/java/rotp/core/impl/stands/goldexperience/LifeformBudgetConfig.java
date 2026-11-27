@@ -4,6 +4,12 @@ import net.neoforged.neoforge.common.ModConfigSpec;
 
 public final class LifeformBudgetConfig {
 	public static final String FILE_NAME = "jojo_ripples-lifeforms.toml";
+	/** The option's comment in the file, the same lines as its tooltip in English. */
+	public static final String[] UNDEAD_COMMENT = {
+			"Off by default: undead mobs cannot be created.",
+			"Undead mobs you meet are still recorded.",
+			"When on, the recorded ones appear on the Choose Lifeform page.",
+			"Extracting and copying their genes follows this setting too."};
 	public static final ModConfigSpec SPEC;
 	private static final LifeformBudgetConfig VALUES;
 
@@ -33,7 +39,9 @@ public final class LifeformBudgetConfig {
 
 	private LifeformBudgetConfig(ModConfigSpec.Builder builder) {
 		builder.push("goldExperience");
-		lifeformAllowUndead = builder.translation(label("lifeformAllowUndead")).define("lifeformAllowUndead", false);
+		// the core's config screen does not list this file: the comment is what a server owner reads
+		lifeformAllowUndead = builder.comment(UNDEAD_COMMENT).translation(label("lifeformAllowUndead"))
+				.define("lifeformAllowUndead", false);
 		builder.push("humanoidBody");
 		humanoidWidth = number(builder, "maxWidth", 0.8, 0.1, 16);
 		humanoidMinHeight = number(builder, "minHeight", 1.2, 0.1, 16);

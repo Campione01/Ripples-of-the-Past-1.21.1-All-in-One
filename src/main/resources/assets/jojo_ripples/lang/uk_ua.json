@@ -480,6 +480,8 @@
   "jojo.config.pillarManTempleSpawn": "Поява Храму Людей із Колон",
   "jojo.config.pillarManTempleSpawn.tooltip": "Чи з'являються Храми Людей із Колон у нових чанках.",
   "jojo.config.goldExperienceLifeformExceptions": "Винятки для форм життя Gold Experience",
+  "jojo.config.goldExperience.lifeformAllowUndead": "Allow undead lifeforms",
+  "jojo.config.goldExperience.lifeformAllowUndead.tooltip": "Off by default: undead mobs cannot be created.\nUndead mobs you meet are still recorded.\nWhen on, the recorded ones appear on the Choose Lifeform page.\nExtracting and copying their genes follows this setting too.",
   "jojo.config.goldExperience.maxWidth": "Humanoid maximum width",
   "jojo.config.goldExperience.minHeight": "Humanoid minimum height",
   "jojo.config.goldExperience.maxHeight": "Humanoid maximum height",

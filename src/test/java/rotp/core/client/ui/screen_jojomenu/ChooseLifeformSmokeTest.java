@@ -15,6 +15,7 @@ import rotp.core.api.creature.LifeformGene;
 import rotp.core.api.creature.LifeformPoints;
 import rotp.core.client.ui.utils.SearchQuery;
 import rotp.core.config.client.screen.PaperKit;
+import rotp.core.impl.stands.goldexperience.LifeformBudgetConfig;
 import rotp.core.impl.stands.goldexperience.client.LifeformBudgetData;
 import rotp.core.impl.stands.goldexperience.client.LifeformBudgetSync;
 import rotp.core.impl.stands.goldexperience.client.LifeformBudgetView;
@@ -54,6 +55,8 @@ public final class ChooseLifeformSmokeTest {
 		CHECKS.put("verifyChoicePackets", ChooseLifeformSmokeTest::verifyChoicePackets);
 		CHECKS.put("verifyPointQueries", ChooseLifeformSmokeTest::verifyPointQueries);
 		CHECKS.put("verifySyncedData", ChooseLifeformSmokeTest::verifySyncedData);
+		CHECKS.put("verifyUndeadSetting", ChooseLifeformSmokeTest::verifyUndeadSetting);
+		CHECKS.put("verifyUndeadWording", ChooseLifeformSmokeTest::verifyUndeadWording);
 	}
 
 	private ChooseLifeformSmokeTest() {}
@@ -270,7 +273,8 @@ public final class ChooseLifeformSmokeTest {
 				Component.translatable(points + "gene.time", 21), Component.translatable(points + "gene.weakened", "50%", "50%", "60%"),
 				Component.translatable(points + "gene.hint"), Component.translatable(points + "genes.delete"),
 				Component.translatable(points + "genes.delete.confirm"), Component.translatable(points + "genes.delete.question"),
-				Component.translatable(points + "genes.count", 8, 16), Component.translatable(points + "genes.empty")));
+				Component.translatable(points + "genes.count", 8, 16), Component.translatable(points + "genes.empty"),
+				Component.translatable(points + "undead")));
 		texts.addAll(LifeformBudgetSync.traits(LifeformPoints.FLYING | LifeformPoints.RANGED | LifeformPoints.EXPLOSIVE));
 		for (String locale : List.of("en_us", "zh_tw", "zh_cn")) {
 			com.google.gson.JsonObject lang = langFile(locale);
@@ -444,6 +448,91 @@ public final class ChooseLifeformSmokeTest {
 				detail(3, "jojo_ripples:coco_jumbo", id, 27, 90), fallback);
 		check(boss.points() == 90 && boss.standPoints() == 0 && boss.weakening() == LifeformBudgetData.Weakening.NONE,
 				"a gene without a Stand has no Stand share; a copy not weakened keeps all: " + boss);
+	}
+
+	// The undead option (LifeformBudgetConfig, off by default): a name and a tooltip under the config's own key in English
+	// and both Chinese, and in English in the other locales that name the lifeform settings; the tooltip's four lines say
+	// that none is made by default, that the ones met are still recorded, that they show on Choose Lifeform once it is on,
+	// and that their genes follow; the file's comment is the English tooltip. The kinds tab lists only the synced roster
+	// (the server leaves undead out while it is off, and the client's copy drops them by the synced option), row by row
+	// with no empty place; an undead kind or gene listed says so in its tooltip, only while the option is on.
+	private static void verifyUndeadSetting() {
+		var option = LifeformBudgetConfig.get().lifeformAllowUndead;
+		String key = option.getSpec().getTranslationKey();
+		check("jojo.config.goldExperience.lifeformAllowUndead".equals(key) && Boolean.FALSE.equals(option.getDefault()),
+				"the option's key and its default, off: " + key + " " + option.getDefault());
+		Map<String, List<String>> says = Map.of(
+				"en_us", List.of("undead", "Off by default", "still recorded", "Choose Lifeform", "genes"),
+				"zh_tw", List.of("不死生物", "預設關閉", "仍會記錄", "「選擇生命體」", "基因"),
+				"zh_cn", List.of("亡灵生物", "默认关闭", "仍会被记录", "“选择生命体”", "基因"));
+		for (Map.Entry<String, List<String>> locale : says.entrySet()) {
+			com.google.gson.JsonObject lang = langFile(locale.getKey());
+			check(lang.has(key) && lang.has(key + ".tooltip"), locale.getKey() + " names the option");
+			check(lang.get(key).getAsString().contains(locale.getValue().get(0)), locale.getKey() + " name: " + lang.get(key));
+			String[] lines = lang.get(key + ".tooltip").getAsString().split("\n");
+			check(lines.length == 4, locale.getKey() + " tooltip in four lines: " + List.of(lines));
+			for (int i = 0; i < 4; i++) {
+				check(lines[i].contains(locale.getValue().get(i + 1)), locale.getKey() + " tooltip line " + (i + 1) + ": " + lines[i]);
+			}
+		}
+		com.google.gson.JsonObject english = langFile("en_us");
+		String comment = option.getSpec().getComment();
+		check(english.get(key + ".tooltip").getAsString().equals(String.join("\n", LifeformBudgetConfig.UNDEAD_COMMENT))
+				&& comment != null && comment.contains(String.join("\n", LifeformBudgetConfig.UNDEAD_COMMENT)),
+				"the file's comment is the English tooltip: " + comment);
+		for (String other : List.of("es_es", "es_ve", "it_it", "ja_jp", "lzh", "pt_br", "ru_ru", "uk_ua")) {
+			com.google.gson.JsonObject lang = langFile(other);
+			check(lang.has("jojo.config.goldExperience.maxWidth") && english.get(key).equals(lang.get(key))
+					&& english.get(key + ".tooltip").equals(lang.get(key + ".tooltip")), other + " names the option in English");
+		}
+
+		String screen = compact(source("client/ui/screen_jojomenu/GoldExperienceChooseLifeformScreen.java"));
+		check(screen.contains("List<EntitySubtype<?>>listed=state.visibleLifeforms(Minecraft.getInstance().level);"
+				+ "refreshListed(state,listed);visibleChoices=filterChoices(listed,state);") && screen.contains("list.show(visibleChoices);"),
+				"the kinds tab shows the synced roster, nothing else");
+		String state = compact(source("impl/stands/goldexperience/GoldExperienceLifeformState.java"));
+		check(between(state, "publicList<EntitySubtype<?>>visibleLifeforms(Levellevel){if(level.isClientSide()){", "}")
+				.contains(".filter(kind->allowsUndeadKind(kind,lifeformAllowUndeadFromSync))"),
+				"the client's roster drops undead kinds by the synced option");
+		String list = compact(source("client/ui/screen_jojomenu/GoldExperienceChooseLifeformList.java"));
+		check(list.contains("for(inti=0;i<cells.size();i+=columns){entries.add(newEntry(cells.subList(i,Math.min(i+columns,cells.size()))));}"),
+				"the cells fill the rows in order, with no place kept for a kind gone");
+
+		List<Component> on = new ArrayList<>();
+		GoldExperienceChooseLifeformScreen.addUndeadNote(on, true);
+		List<Component> off = new ArrayList<>();
+		GoldExperienceChooseLifeformScreen.addUndeadNote(off, false);
+		check(off.isEmpty() && on.size() == 1 && all(on.get(0)).size() == 1
+				&& all(on.get(0)).get(0).getKey().equals("jojo_ripples.lifeform_points.undead"), "the note only for an allowed undead: " + on);
+		java.util.function.Predicate<String> undead = "minecraft:zombie"::equals;
+		check(LifeformBudgetSync.allowedUndead(true, "minecraft:zombie", undead), "on: a zombie is an allowed undead");
+		check(!LifeformBudgetSync.allowedUndead(false, "minecraft:zombie", undead), "off: no note (the server lists none)");
+		check(!LifeformBudgetSync.allowedUndead(true, "minecraft:pig", undead), "on: a pig is no undead");
+		check(between(screen, "privateList<Component>kindTooltip(", "returnlines;").contains("addUndeadNote(lines,data.allowedUndead(cell.id));")
+				&& between(screen, "privateList<Component>geneTooltip(", "returnlines;").contains("addUndeadNote(lines,data.allowedUndead(gene.kindId()));"),
+				"both tooltips, a kind's and a gene's, note an allowed undead");
+		String sync = compact(source("impl/stands/goldexperience/client/LifeformBudgetSync.java"));
+		check(sync.contains("returnallowedUndead(state!=null&&state.lifeformAllowUndeadFromSync(),lifeformId,LifeformBudgetSync::undead);")
+				&& sync.contains(".filter(kind->kind.vanillaType.is(EntityTypeTags.UNDEAD))"), "the note follows the synced option and the undead tag");
+	}
+
+	// Undead the official way in every lifeform text: zh_tw 不死生物 (no 亡靈 left in the file), zh_cn 亡灵生物; the older keys
+	// (a gene refused, the exception list's reason and its two refusals) as the option and the picker's note.
+	private static void verifyUndeadWording() {
+		List<String> keys = List.of("jojo.message.action_condition.ge_gene_undead", "jojo.config.lifeformExceptions.undead",
+				"jojo.config.lifeformExceptions.undead.include", "jojo.config.lifeformExceptions.undead.exclude",
+				"jojo.config.goldExperience.lifeformAllowUndead", "jojo.config.goldExperience.lifeformAllowUndead.tooltip",
+				"jojo_ripples.lifeform_points.undead");
+		for (Map.Entry<String, String> locale : Map.of("zh_tw", "不死生物", "zh_cn", "亡灵生物").entrySet()) {
+			com.google.gson.JsonObject lang = langFile(locale.getKey());
+			for (String key : keys) {
+				check(lang.has(key) && lang.get(key).getAsString().contains(locale.getValue()),
+						locale.getKey() + " " + key + " names undead " + locale.getValue() + ": " + lang.get(key));
+			}
+		}
+		com.google.gson.JsonObject taiwan = langFile("zh_tw");
+		List<String> old = taiwan.keySet().stream().filter(key -> taiwan.get(key).getAsString().contains("亡靈")).toList();
+		check(old.isEmpty(), "zh_tw still says 亡靈 in " + old);
 	}
 
 	private static TrGELifeformPointDetailPacket detail(int requestId, String kind, @Nullable UUID gene, int basePoints,

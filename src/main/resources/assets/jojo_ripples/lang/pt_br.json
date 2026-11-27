@@ -486,6 +486,8 @@
   "jojo.config.pillarManTempleSpawn": "Geração do Templo dos Homens do Pilar",
   "jojo.config.pillarManTempleSpawn.tooltip": "Se Templos dos Homens do Pilar surgem nos chunks novos.",
   "jojo.config.goldExperienceLifeformExceptions": "Exceções às formas de vida de Gold Experience",
+  "jojo.config.goldExperience.lifeformAllowUndead": "Allow undead lifeforms",
+  "jojo.config.goldExperience.lifeformAllowUndead.tooltip": "Off by default: undead mobs cannot be created.\nUndead mobs you meet are still recorded.\nWhen on, the recorded ones appear on the Choose Lifeform page.\nExtracting and copying their genes follows this setting too.",
   "jojo.config.goldExperience.maxWidth": "Humanoid maximum width",
   "jojo.config.goldExperience.minHeight": "Humanoid minimum height",
   "jojo.config.goldExperience.maxHeight": "Humanoid maximum height",
