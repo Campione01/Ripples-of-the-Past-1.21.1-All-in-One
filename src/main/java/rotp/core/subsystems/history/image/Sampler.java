@@ -1,5 +1,6 @@
 package rotp.core.subsystems.history.image;
 
+import java.util.function.Predicate;
 import javax.annotation.Nullable;
 
 import org.slf4j.Logger;
@@ -87,12 +88,8 @@ public final class Sampler {
 
 	/** The level's saved attachments; null if there is none. */
 	@Nullable
-	public static CompoundTag levelAttachments(ServerLevel level) {
-		if (!level.hasAttachments()) {
-			return null;
-		}
-		CompoundTag saved = level.serializeAttachments(level.registryAccess());
-		return saved == null || saved.isEmpty() ? null : saved;
+	public static CompoundTag levelAttachments(ServerLevel level, Predicate<String> keep) {
+		return AttachmentHistory.sample(level, level.registryAccess(), keep);
 	}
 
 	/** A world saved data's saved form; null if it cannot be written. */

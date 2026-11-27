@@ -28,6 +28,7 @@ import rotp.core.api.stand.StandUniquenessApi.MobRuleScope;
 import rotp.core.api.stand.StandUniquenessApi.MobStandSource;
 import rotp.core.api.sinner.SinnerQuotas;
 import rotp.core.core.JojoMod;
+import rotp.core.api.history.HistoryPreservation;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.ModEntityTypes;
 import rotp.core.init.power.ModStands;
@@ -373,7 +374,10 @@ public final class StandUniqueness {
 	 * yet. His name and his last-seen time stay.
 	 */
 	public static void syncOffline(MinecraftServer server, UUID player, CompoundTag saved) {
-		rederive(PlayerStandRegistry.get(server), player, saved, System.currentTimeMillis());
+		ResourceLocation attachment = NeoForgeRegistries.ATTACHMENT_TYPES.getKey(ModDataAttachmentTypes.STAND_POWER.get());
+		if (!HistoryPreservation.isPlayerAttachmentKept(String.valueOf(attachment))) {
+			rederive(PlayerStandRegistry.get(server), player, saved, System.currentTimeMillis());
+		}
 	}
 
 	/**

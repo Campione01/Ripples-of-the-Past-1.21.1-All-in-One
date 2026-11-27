@@ -166,6 +166,8 @@
 	"history.ServerLevelHistoryAccessor",
 	"history.PersistentEntitySectionManagerHistoryAccessor",
 	"history.PersistentEntitySectionManagerHistoryMixin",
+	"history.AttachmentHolderHistoryAccessor",
+	"history.AttachmentTypeHistoryAccessor",
 	"history.DimensionDataStorageHistoryMixin",
 	"history.SavedDataHistoryMixin",
 	"fate.TrackedEntityFateMixin",

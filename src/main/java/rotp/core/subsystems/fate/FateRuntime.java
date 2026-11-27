@@ -18,6 +18,7 @@ import com.mojang.logging.LogUtils;
 import rotp.core.api.fate.ApplyRequest;
 import rotp.core.api.fate.CauseVisual;
 import rotp.core.api.fate.FateClip;
+import rotp.core.api.fate.FateKinds;
 import rotp.core.api.fate.FateNode;
 import rotp.core.api.fate.Ledger;
 import rotp.core.api.fate.LedgerRecording;
@@ -25,6 +26,7 @@ import rotp.core.api.fate.LedgerRequest;
 import rotp.core.api.fate.LedgerSession;
 import rotp.core.api.fate.NodeHandler;
 import rotp.core.api.fate.SceneHandler;
+import rotp.core.api.history.HistoryPreservation;
 import rotp.core.api.history.HistorySession;
 import rotp.core.subsystems.fate.clip.ClipRing;
 import rotp.core.subsystems.history.HistorySettings;
@@ -163,6 +165,17 @@ public final class FateRuntime {
 		return !HistorySettings.matches(BUILT_IN_MOD_DATA_DENY, attachment)
 				&& !HistorySettings.matches(ADDON_MOD_DATA_DENY, attachment)
 				&& !HistorySettings.matches(HistorySettings.fateModDataDenyList(), attachment);
+	}
+
+	/** Explicit player attachment exclusions also apply when an attachment has its own handler. */
+	static boolean excludesPlayerModData(String id) {
+		return HistoryPreservation.isPlayerAttachmentKept(id)
+				|| HistorySettings.matches(ADDON_MOD_DATA_DENY, id)
+				|| HistorySettings.matches(HistorySettings.fateModDataDenyList(), id);
+	}
+
+	static boolean excludesPlayerModData(FateNode node) {
+		return node.kind().equals(FateKinds.MOD_DATA) && excludesPlayerModData(node.payload().getString("Attachment"));
 	}
 
 	// ---- recordings and sessions
@@ -403,6 +416,9 @@ public final class FateRuntime {
 		boolean taken = false;
 		Entity subject = find(node.subject());
 		LivingEntity living = subject instanceof LivingEntity found ? found : null;
+		if ((living == null || living instanceof ServerPlayer) && excludesPlayerModData(node)) {
+			return false;
+		}
 		for (LedgerRecordingImpl open : recordings) {
 			if (open.takes() && (living == null || open.follows(living))) {
 				// a death or a large injury written by an add-on gets its clip like one the hooks saw
@@ -422,6 +438,9 @@ public final class FateRuntime {
 
 	/** A node came due: it is part of what this loop records, as itself. */
 	void reapplied(@Nullable LivingEntity subject, FateNode node) {
+		if ((subject == null || subject instanceof ServerPlayer) && excludesPlayerModData(node)) {
+			return;
+		}
 		for (LedgerRecordingImpl open : recordings) {
 			if (open.takes() && (subject == null || open.follows(subject))) {
 				open.reapplied(node, subject);

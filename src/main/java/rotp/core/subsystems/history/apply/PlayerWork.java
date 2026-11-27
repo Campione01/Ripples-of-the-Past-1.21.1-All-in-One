@@ -14,6 +14,7 @@ import rotp.core.api.history.HistoryParticipants;
 import rotp.core.api.history.HistorySession;
 import rotp.core.api.history.RewindRequest;
 import rotp.core.subsystems.history.HistoryRuntime;
+import rotp.core.subsystems.history.image.AttachmentHistory;
 import rotp.core.subsystems.history.image.EntityImage;
 import rotp.core.subsystems.history.image.EntityImages;
 
@@ -96,7 +97,9 @@ public final class PlayerWork {
 			return player;
 		}
 		CompoundTag saved = image.data().decode();
-		StandProofHistory.restoreSlots(saved, EntityImages.savePlayer(player), player.registryAccess());
+		CompoundTag before = EntityImages.savePlayer(player);
+		StandProofHistory.restoreSlots(saved, before, player.registryAccess());
+		AttachmentHistory.keepPlayerData(saved, before);
 		ListTag place = saved.getList("Pos", Tag.TAG_DOUBLE);
 		ListTag rotation = saved.getList("Rotation", Tag.TAG_FLOAT);
 		Vec3 pos = place.size() == 3 ? new Vec3(place.getDouble(0), place.getDouble(1), place.getDouble(2))
@@ -202,6 +205,7 @@ public final class PlayerWork {
 		AttachmentRestore.removeAbsent(fresh, fresh.serializeAttachments(fresh.registryAccess()), attachments);
 
 		fresh.load(saved);
+		AttachmentHistory.keepTransientPlayerData(reload.old, fresh);
 
 		// the game mode is not rewound; abilities saved under another mode would contradict it
 		if (!saved.contains("playerGameType", Tag.TAG_ANY_NUMERIC) || saved.getInt("playerGameType") != mode.getId()) {

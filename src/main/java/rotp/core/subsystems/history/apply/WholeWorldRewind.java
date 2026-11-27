@@ -34,6 +34,7 @@ import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.subsystems.history.HistoryRuntime;
 import rotp.core.subsystems.history.image.ChunkImage;
+import rotp.core.subsystems.history.image.AttachmentHistory;
 import rotp.core.subsystems.history.image.EntityImage;
 import rotp.core.subsystems.history.image.EntityImages;
 import rotp.core.subsystems.history.image.LevelImage;
@@ -242,7 +243,9 @@ public final class WholeWorldRewind implements RewindTransaction {
 			CompoundTag saved = EntityImages.savePlayer(player);
 			EntityImage before = EntityImages.image(player, saved);
 			// a Stand that is out is no saved data: a player is as at the mark only if his Stand is out or away as then
-			if (EntityImages.same(marked, before, saved) && StandLinks.isOut(player) == session.standsOut.contains(uuid)) {
+			CompoundTag comparable = AttachmentHistory.playerSnapshot(saved);
+			EntityImage current = comparable == saved ? before : EntityImages.image(player, comparable);
+			if (EntityImages.same(marked, current, comparable) && StandLinks.isOut(player) == session.standsOut.contains(uuid)) {
 				playersLeft++;
 				continue;
 			}

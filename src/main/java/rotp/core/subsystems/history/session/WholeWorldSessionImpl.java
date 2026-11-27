@@ -16,6 +16,7 @@ import com.mojang.logging.LogUtils;
 
 import rotp.core.api.history.HistoryParticipant;
 import rotp.core.api.history.HistoryParticipants;
+import rotp.core.api.history.HistoryPreservation;
 import rotp.core.api.history.HistoryUsage;
 import rotp.core.api.history.RewindRequest;
 import rotp.core.api.history.RewindTransaction;
@@ -26,6 +27,7 @@ import rotp.core.subsystems.history.HistorySettings;
 import rotp.core.subsystems.history.apply.StandLinks;
 import rotp.core.subsystems.history.apply.WholeWorldRewind;
 import rotp.core.subsystems.history.image.ChunkImage;
+import rotp.core.subsystems.history.image.AttachmentHistory;
 import rotp.core.subsystems.history.image.EntityImage;
 import rotp.core.subsystems.history.image.EntityImages;
 import rotp.core.subsystems.history.image.StandProofHistory;
@@ -170,7 +172,8 @@ public final class WholeWorldSessionImpl extends AbstractSession implements Whol
 
 	/** Whether a saved data name or a level attachment id is left alone by this session. */
 	public boolean leaves(String name) {
-		return HistorySettings.matches(HistorySettings.BUILT_IN_SAVED_DATA_DENY, name)
+		return HistoryPreservation.isWorldDataKept(name)
+				|| HistorySettings.matches(HistorySettings.BUILT_IN_SAVED_DATA_DENY, name)
 				|| HistorySettings.matches(HistorySettings.savedDataDenyList(), name)
 				|| HistorySettings.matches(request.keptSavedData(), name)
 				|| runtime.isHeldSavedData(name);
@@ -264,7 +267,7 @@ public final class WholeWorldSessionImpl extends AbstractSession implements Whol
 		if (players.containsKey(player.getUUID())) {
 			return;
 		}
-		EntityImage image = EntityImages.image(player, EntityImages.savePlayer(player));
+		EntityImage image = EntityImages.image(player, AttachmentHistory.playerSnapshot(EntityImages.savePlayer(player)));
 		players.put(player.getUUID(), image);
 		if (StandLinks.isOut(player)) {
 			standsOut.add(player.getUUID());
@@ -273,7 +276,7 @@ public final class WholeWorldSessionImpl extends AbstractSession implements Whol
 	}
 
 	private void sampleWorldData(ServerLevel level, LevelImage image, HolderLookup.Provider registries) {
-		CompoundTag attachments = Sampler.levelAttachments(level);
+		CompoundTag attachments = Sampler.levelAttachments(level, this::leaves);
 		if (attachments != null) {
 			image.attachments = TagBytes.of(attachments);
 			grow(image.attachments.size());

@@ -1,0 +1,141 @@
+package rotp.core.subsystems.history.image;
+
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Predicate;
+
+import javax.annotation.Nullable;
+
+import org.slf4j.Logger;
+
+import com.mojang.logging.LogUtils;
+
+import net.minecraft.core.HolderLookup;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerPlayer;
+import net.neoforged.neoforge.attachment.AttachmentHolder;
+import net.neoforged.neoforge.attachment.AttachmentType;
+import net.neoforged.neoforge.registries.NeoForgeRegistries;
+import rotp.core.api.history.HistoryPreservation;
+import rotp.core.mixin.history.AttachmentHolderHistoryAccessor;
+import rotp.core.mixin.history.AttachmentTypeHistoryAccessor;
+
+/** Selective attachment capture and preservation for history. */
+public final class AttachmentHistory {
+	private static final Logger LOGGER = LogUtils.getLogger();
+	private static final String KEY = AttachmentHolder.ATTACHMENTS_NBT_KEY;
+
+	private AttachmentHistory() {}
+
+	/** Reads only the eligible serializable attachments, without invoking serializers for kept IDs. */
+	@Nullable
+	public static CompoundTag sample(AttachmentHolder holder, HolderLookup.Provider registries, Predicate<String> keep) {
+		CompoundTag captured = new CompoundTag();
+		for (var entry : attached(holder).entrySet()) {
+			ResourceLocation key = NeoForgeRegistries.ATTACHMENT_TYPES.getKey(entry.getKey());
+			if (key == null || keep.test(key.toString())) {
+				continue;
+			}
+			try {
+				Tag value = write(entry.getKey(), entry.getValue(), registries);
+				if (value != null) {
+					captured.put(key.toString(), value);
+				}
+			}
+			catch (Exception exception) {
+				LOGGER.warn("History could not sample attachment {}", key, exception);
+			}
+		}
+		return captured.isEmpty() ? null : captured;
+	}
+
+	@Nullable
+	@SuppressWarnings("unchecked")
+	private static <T> Tag write(AttachmentType<T> type, Object value, HolderLookup.Provider registries) {
+		var serializer = access(type).jojo_ripples$historySerializer();
+		return serializer != null ? serializer.write((T) value, registries) : null;
+	}
+
+	private static Map<AttachmentType<?>, Object> attached(AttachmentHolder holder) {
+		var data = ((AttachmentHolderHistoryAccessor) holder).jojo_ripples$historyAttachments();
+		return data != null ? data : Map.of();
+	}
+
+	@SuppressWarnings("unchecked")
+	private static <T> AttachmentTypeHistoryAccessor<T> access(AttachmentType<T> type) {
+		return (AttachmentTypeHistoryAccessor<T>) (Object) type;
+	}
+
+	/** Removes kept IDs from attachment data decoded from an existing mark. */
+	@Nullable
+	public static CompoundTag omitKept(@Nullable CompoundTag data, Predicate<String> keep) {
+		if (data == null) {
+			return null;
+		}
+		for (String id : List.copyOf(data.getAllKeys())) {
+			if (keep.test(id)) {
+				data.remove(id);
+			}
+		}
+		return data.isEmpty() ? null : data;
+	}
+
+	public static CompoundTag playerSnapshot(CompoundTag saved) {
+		CompoundTag data = saved.getCompound(KEY);
+		if (data.getAllKeys().stream().noneMatch(HistoryPreservation::isPlayerAttachmentKept)) {
+			return saved;
+		}
+		CompoundTag snapshot = saved.copy();
+		if (omitKept(snapshot.getCompound(KEY), HistoryPreservation::isPlayerAttachmentKept) == null) {
+			snapshot.remove(KEY);
+		}
+		return snapshot;
+	}
+
+	/** The current file or player supplies kept values, including the absence of a key. */
+	public static void keepPlayerData(CompoundTag historical, @Nullable CompoundTag current) {
+		CompoundTag target = historical.getCompound(KEY);
+		omitKept(target, HistoryPreservation::isPlayerAttachmentKept);
+		if (current != null) {
+			CompoundTag present = current.getCompound(KEY);
+			for (String id : present.getAllKeys()) {
+				if (HistoryPreservation.isPlayerAttachmentKept(id)) {
+					target.put(id, present.get(id).copy());
+				}
+			}
+		}
+		if (target.isEmpty()) {
+			historical.remove(KEY);
+		}
+		else {
+			historical.put(KEY, target);
+		}
+	}
+
+	/** The game normally transfers only serialized attachments to a replacement player. */
+	public static void keepTransientPlayerData(ServerPlayer original, ServerPlayer replacement) {
+		Set<AttachmentType<?>> types = new HashSet<>(attached(original).keySet());
+		types.addAll(attached(replacement).keySet());
+		for (AttachmentType<?> type : types) {
+			ResourceLocation id = NeoForgeRegistries.ATTACHMENT_TYPES.getKey(type);
+			if (id != null && HistoryPreservation.isPlayerAttachmentKept(id.toString())
+					&& access(type).jojo_ripples$historySerializer() == null) {
+				transferTransient(type, original, replacement);
+			}
+		}
+	}
+
+	private static <T> void transferTransient(AttachmentType<T> type, ServerPlayer original, ServerPlayer replacement) {
+		T current = original.getExistingDataOrNull(type);
+		if (current != null) {
+			replacement.setData(type, current);
+		}
+		else if (replacement.hasData(type)) {
+			replacement.removeData(type);
+		}
+	}
+}
