@@ -89,6 +89,10 @@ public final class ModDataAttachmentTypes {
 	public static final Supplier<AttachmentType<StandPower>> STAND_POWER = ATTACHMENT_TYPES.register("stand_power", 
 			() -> AttachmentType.serializable(entity -> PowerClass._tryAttach(entity, StandPower::new)).build());
 
+	/** An owner-only, non-persistent spectator input flag derived from a live erasure record. */
+	public static final Supplier<AttachmentType<Boolean>> ZEROING_SPECTATOR_ACCESS =
+			ATTACHMENT_TYPES.register("zeroing_spectator_access", () -> AttachmentType.builder(() -> false).build());
+
 	public static final Supplier<AttachmentType<PlayerPower>> PLAYER_POWER = ATTACHMENT_TYPES.register("player_power",
 			() -> AttachmentType.serializable(entity -> PowerClass._tryAttach(entity, PlayerPower::new)).build());
 

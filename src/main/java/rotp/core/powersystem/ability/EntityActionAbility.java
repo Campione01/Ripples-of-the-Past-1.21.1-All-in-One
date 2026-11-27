@@ -443,7 +443,7 @@ public class EntityActionAbility extends Ability implements EntityActionType {
 	 * busy performer, which the running hold already went through.
 	 */
 	public ConditionCheck checkHeldActionConditions(EntityActionInstance action, Power<?> context) {
-		if (!context.canUsePower()) {
+		if (!context.canUsePower(this)) {
 			return ConditionCheck.NEGATIVE;
 		}
 		if (isCooldownSetDuringHold(action, context)) {

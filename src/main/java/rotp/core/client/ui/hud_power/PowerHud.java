@@ -6,6 +6,7 @@ import java.util.function.Supplier;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.stand.ZeroingSpectatorAccess;
 import rotp.core.client.ClientGlobals;
 import rotp.core.client.ClientPowerCache;
 import rotp.core.client.ClientProxy;
@@ -168,7 +169,7 @@ public class PowerHud {
 	
 	public static boolean canHaveHudOpen() {
 		Player player = Minecraft.getInstance().player;
-		return player != null && !player.isSpectator();
+		return player != null && (!player.isSpectator() || ZeroingSpectatorAccess.canShow(StandPower.get(player)));
 	}
 	
 	
@@ -244,6 +245,7 @@ public class PowerHud {
 			setupRender(isContainer ? TriState.FALSE : TriState.DEFAULT, mouseX, mouseY);
 			float partialTick = ClientUtil.partialTick(deltaTracker, false);
 			renderAbilitiesHUD(guiGraphics, deltaTracker);
+			if (mc.player.isSpectator()) return;
 			updateActiveActionWindupAtCrosshair(mc, partialTick);
 			WindupAtCrosshair.renderCrosshair(guiGraphics, deltaTracker, mc);
 			if (!mc.options.hideGui) {
@@ -377,9 +379,11 @@ public class PowerHud {
 		public void renderAbilitiesHUD(GuiGraphics guiGraphics, DeltaTracker deltaTracker) {
 			Minecraft mc = Minecraft.getInstance();
 			if (mc.options.hideGui) return;
-			
+			boolean spectator = mc.player != null && mc.player.isSpectator();
+			if (spectator && !canHaveHudOpen()) return;
+
 			for (var element : elements.values()) {
-				if (element.shouldRender()) {
+				if ((!spectator || element == controls) && element.shouldRender()) {
 					RenderSystem.enableBlend();
 					RenderSystem.defaultBlendFunc();
 					if (mouseX > -1 && mouseY > -1) {
@@ -395,6 +399,12 @@ public class PowerHud {
 		
 		public boolean isAbilitySelected(String abilityName) {
 			if (!canHaveHudOpen() || !controls.shouldRender()) return false;
+			Player player = Minecraft.getInstance().player;
+			if (player.isSpectator()) {
+				StandPower power = StandPower.get(player);
+				Ability ability = power != null ? power.getMoveset().getAbility(abilityName) : null;
+				if (ability == null || !power.canUsePower(ability)) return false;
+			}
 			
 			for (BindUI bind : controls.binds) {
 				for (AbilityBindUI bindAbility : bind.abilities.values()) {

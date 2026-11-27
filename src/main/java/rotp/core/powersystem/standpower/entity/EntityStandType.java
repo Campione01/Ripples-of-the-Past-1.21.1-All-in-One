@@ -19,6 +19,7 @@ import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.entityaction.netcode.SyncType;
+import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.StandStats;
 import rotp.core.powersystem.standpower.StandUtil;
@@ -323,6 +324,7 @@ public class EntityStandType extends StandType {
 	
 	@Override
 	public void onUserSummonCommand(LivingEntity user, StandPower standPower) {
+		if (!standPower.canUsePower()) return;
 		boolean summoning = !standPower.isSummoned();
 		if (isUserSummonCommandBlocked(user, standPower, summoning)) return;
 		if (summoning) {
@@ -376,7 +378,14 @@ public class EntityStandType extends StandType {
 	}
 
 	public boolean summon(LivingEntity user, StandPower standPower, Consumer<StandEntity> beforeTheSummon, boolean addToWorld) {
-		if (!standPower.canUsePower()) {
+		return summon(user, standPower, beforeTheSummon, addToWorld, null);
+	}
+
+	boolean summon(LivingEntity user, StandPower standPower, Consumer<StandEntity> beforeTheSummon, boolean addToWorld,
+			@Nullable Ability ability) {
+		boolean admitted = ability == null ? standPower.canUsePower()
+				: user == standPower.getUser() && standPower.canUsePower(ability);
+		if (!admitted) {
 			return false;
 		}
 //		if (!withoutNameVoiceLine && !user.isShiftKeyDown()) {

@@ -10,6 +10,7 @@ import javax.annotation.Nullable;
 
 import org.jetbrains.annotations.ApiStatus;
 
+import rotp.core.api.stand.ZeroingSpectatorAccess;
 import rotp.core.powersystem.Moveset;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.PowerClass;
@@ -40,7 +41,7 @@ public class AvailableAbilities {
 		Map<String, Ability> abilities = baseMoveset.abilities;
 		for (var baseAbilityEntry : abilities.entrySet()) {
 			Ability ability = baseAbilityEntry.getValue();
-			if (ability.isAbilityAvailable(context)) {
+			if (ZeroingSpectatorAccess.allowsInput(context.getUser(), ability) && ability.isAbilityAvailable(context)) {
 				AbilityConditionCheck container = getContainerFor(ability);
 				_inMoveset.put(baseAbilityEntry.getKey(), container);
 			}
@@ -64,7 +65,8 @@ public class AvailableAbilities {
 		for (var abilityEntry : new ArrayList<>(_inMoveset.entrySet())) {
 			AbilityConditionCheck abilityContainer = abilityEntry.getValue();
 			Ability contextVariation = abilityContainer.ability.replaceWithSubAbility(context, this);
-			if (contextVariation != null && contextVariation != abilityContainer.ability && contextVariation.isAbilityAvailable(context)) {
+			if (contextVariation != null && contextVariation != abilityContainer.ability
+					&& ZeroingSpectatorAccess.allowsInput(context.getUser(), contextVariation) && contextVariation.isAbilityAvailable(context)) {
 				_inMoveset.put(abilityEntry.getKey(), getCheckedContainerFor(context, contextVariation));
 			}
 		}
@@ -142,7 +144,7 @@ public class AvailableAbilities {
 	}
 	
 	public void replaceOtherAbilityWith(Power<?> context, String baseAbilityName, Ability subAbility) {
-		if (subAbility.isAbilityAvailable(context)) {
+		if (ZeroingSpectatorAccess.allowsInput(context.getUser(), subAbility) && subAbility.isAbilityAvailable(context)) {
 			AbilityConditionCheck container = getCheckedContainerFor(context, subAbility);
 			_inMoveset.put(baseAbilityName, container);
 		}

@@ -62,7 +62,8 @@ public class StandEntityAbility extends EntityActionAbility {
 			InputMethod inputMethod, float clickHoldResolveTime, BufferingState bufferingState) {
 		if (level.isClientSide()) return null;
 		
-		StandPower power = PowerClass.STAND.get(user); if (power == null) return null;
+		StandPower power = PowerClass.STAND.get(user);
+		if (power == null || !power.canUsePower(this)) return null;
 		StandEntity standEntity = power.getSummonedStandEntity();
 		boolean autoSummoned = false;
 		if (standEntity == null) {
@@ -102,16 +103,16 @@ public class StandEntityAbility extends EntityActionAbility {
 		
 		switch (getAutoSummonMode(power, user)) {
 		case FULL:
-			entityStandType.summon(user, power, entity -> {}, false);
+			entityStandType.summon(user, power, entity -> {}, false, this);
 			break;
 		case ARMS:
-			entityStandType.summon(user, power, entity -> entity.setArmsOnlyMode(), false);
+			entityStandType.summon(user, power, entity -> entity.setArmsOnlyMode(), false, this);
 			break;
 		case MAIN_ARM:
-			entityStandType.summon(user, power, entity -> entity.setArmsOnlyMode(true, false), false);
+			entityStandType.summon(user, power, entity -> entity.setArmsOnlyMode(true, false), false, this);
 			break;
 		case OFF_ARM:
-			entityStandType.summon(user, power, entity -> entity.setArmsOnlyMode(false, true), false);
+			entityStandType.summon(user, power, entity -> entity.setArmsOnlyMode(false, true), false, this);
 			break;
 		case DISABLED:
 			return null;

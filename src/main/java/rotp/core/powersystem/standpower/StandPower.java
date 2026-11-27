@@ -46,6 +46,7 @@ import rotp.core.network.s2c.TrSetStandEntityPacket;
 import rotp.core.network.s2c.TrStandSkinPacket;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.PowerClass;
+import rotp.core.api.stand.ZeroingSpectatorAccess;
 import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.ability.condition.AvailableAbilities;
 import rotp.core.powersystem.ability.ProgressionSkipHandler;
@@ -151,7 +152,8 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 					healingDamageFromArrow = false;
 				}
 			}
-			if (!canUsePower()) {
+			ZeroingSpectatorAccess.sync(this);
+			if (!canUsePower() && !ZeroingSpectatorAccess.keepSummonedForZeroing(this)) {
 				StandType type = getPowerType();
 				if (type != null) {
 					type.forceUnsummon(user, this);
