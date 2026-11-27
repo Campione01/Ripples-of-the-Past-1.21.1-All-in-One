@@ -384,6 +384,12 @@ public class AbilitySelectionWheel extends Screen implements ScreenLetsUseWASD {
 		return false;
 	}
 	
+	/** Closes the wheel for a pick made elsewhere (an add-on's row of the bar): the slot under the mouse is not taken. */
+	public void closeKeepingSelection() {
+		hoveredSlotIndex = -1;
+		onClose();
+	}
+
 	@Override
 	public void onClose() {
 		commitHoveredSelection();

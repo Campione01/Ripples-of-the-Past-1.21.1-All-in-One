@@ -414,7 +414,8 @@ public class PowerHud {
 				}
 			}
 			for (HotbarUILine hotbar : controls.hotbars) {
-				if (hotbar.selected != null) {
+				// the use key acts on an add-on's row: this bar's selection waits
+				if (hotbar.selected != null && !hotbar.yieldsUseKey) {
 					for (AbilityBindUI bindAbility : hotbar.selected.abilities.values()) {
 						if (abilityName.equals(bindAbility.ability.ability.name())) {
 							return true;

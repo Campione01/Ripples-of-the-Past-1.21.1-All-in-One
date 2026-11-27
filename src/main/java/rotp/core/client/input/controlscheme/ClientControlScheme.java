@@ -21,6 +21,7 @@ import org.jetbrains.annotations.ApiStatus;
 
 import rotp.core.client.ClientPowerCache;
 import rotp.core.client.input.AbilityInputState;
+import rotp.core.client.input.ExtraRowControls;
 import rotp.core.client.input.InputHandler;
 import rotp.core.client.input.InputHandler.BaseAndActiveAbility;
 import rotp.core.client.ui.hud_power.PowerHud;
@@ -281,6 +282,7 @@ public class ClientControlScheme {
 		public void pickSlot(int index) {
 			slotIndex = index;
 			pickedSlot = index >= 0 && index < slots.size() ? slots.get(index) : null;
+			ExtraRowControls.onPowerSlotPicked(this);
 		}
 
 		public boolean[] selectableSlots() {

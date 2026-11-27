@@ -17,8 +17,11 @@ import javax.annotation.Nullable;
 import rotp.core.api.client.render.AbilitySelectionSurface;
 import rotp.core.api.client.render.AbilitySelectionVisualPolicies;
 import rotp.core.api.client.render.HeldItemButtonClaims;
+import rotp.core.api.skillbar.SkillBarExtraRow;
+import rotp.core.api.skillbar.SkillBarExtraRows;
 import rotp.core.client.ClientPowerCache;
 import rotp.core.client.input.AbilityInputState;
+import rotp.core.client.input.ExtraRowControls;
 import rotp.core.client.input.HeldKeyTimer;
 import rotp.core.client.input.InputHandler;
 import rotp.core.client.input.TemporalSuspensionClientState;
@@ -30,6 +33,7 @@ import rotp.core.client.input.controlscheme.ClientControlScheme.HotbarSlot;
 import rotp.core.client.input.controlscheme.ClientControlScheme.InputsByKeyModifier;
 import rotp.core.client.input.controlscheme.ClientInputBind;
 import rotp.core.client.input.controlscheme.ClientKey;
+import rotp.core.client.input.controlscheme.ExtraRowRules;
 import rotp.core.client.input.controlscheme.HotbarSelectionRules;
 import rotp.core.client.input.controlscheme.VariationKey;
 import rotp.core.client.standskin.StandSkin;
@@ -72,10 +76,13 @@ import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.tooltip.BelowOrAboveWidgetTooltipPositioner;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.locale.Language;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.FormattedText;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.FastColor;
 import net.minecraft.util.FastColor.ARGB32;
+import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
@@ -124,10 +131,14 @@ public class PowerHudControlsElement extends HudElement {
 		Minecraft mc = Minecraft.getInstance();
 		if (mc.player == null) return false;
 
-		if (shownKeys(input).scheme() == null) return false;
+		// an add-on's row shows with no power HUD at all (a form the player has without any power)
+		shownExtraRow = ExtraRowControls.row();
+		if (shownKeys(input).scheme() == null && shownExtraRow == null) return false;
 
 		return !hud.forContainerMenu.isFalse();
 	}
+
+	@Nullable private SkillBarExtraRows.Active shownExtraRow;
 
 	/** Which keys the element lists: the open HUD's, else the owned powers' off-HUD custom keys. */
 	public record ShownKeys<S>(@Nullable S scheme, boolean hudOpen) {
@@ -153,12 +164,14 @@ public class PowerHudControlsElement extends HudElement {
 		Font font = mc.font;
 		ShownKeys<ClientControlScheme> shown = shownKeys(input);
 		ClientControlScheme controlScheme = shown.scheme();
-		if (controlScheme == null) return;
+		if (controlScheme == null && shownExtraRow == null) return;
 		float partialTick = ClientUtil.partialTick(deltaTracker, false);
 		StandSkin standSkin = StandSkinsLoader.getCurSkin();
-		int textColor = controlScheme.powerClassCosmetic == PowerClass.STAND && standSkin != null ? standSkin.getColor() : 0xFFFFFFFF;
+		int textColor = controlScheme != null && controlScheme.powerClassCosmetic == PowerClass.STAND && standSkin != null
+				? standSkin.getColor() : 0xFFFFFFFF;
 
-		this.prepare(hud, controlScheme, font, input.getCurModifier(), standSkin);
+		if (controlScheme != null) this.prepare(hud, controlScheme, font, input.getCurModifier(), standSkin);
+		this.prepareExtraRow(shownExtraRow, input, font);
 		// warnings stay tied to an open HUD
 		if (shown.hudOpen()) this.updateWarnings(mc.player);
 		// XXX (controls HUD) update size
@@ -212,6 +225,26 @@ public class PowerHudControlsElement extends HudElement {
 				break;
 			}
 		}
+		for (var extraSlot : hoverableExtraSlots) {
+			ScreenRectangle rectangle = extraSlot.getSecond();
+			Screen screen = Minecraft.getInstance().screen;
+			if (screen != null && rectangle.containsPoint((int) mouseX, (int) mouseY)) {
+				Minecraft minecraft = Minecraft.getInstance();
+				List<Component> tooltip = List.of(Component.translatable("ripples_hud.key_ability", extraRowUseKeyName(),
+						extraSlot.getFirst().name()).withStyle(ChatFormatting.BLACK));
+				screen.setTooltipForNextRenderPass(TextUtil.splitMultiLine(minecraft.font,
+						tooltip, TextUtil.TOOLTIP_MAX_WIDTH), new BelowOrAboveWidgetTooltipPositioner(rectangle), true);
+				TooltipParams.set(TooltipParams.paperStyle());
+				break;
+			}
+		}
+	}
+
+	/** The ability bar's use key, which an add-on's row is used with. */
+	static Component extraRowUseKeyName() {
+		InputHandler input = InputHandler.getInstance();
+		ClientKey key = input != null && input.vanillaKeybinds != null ? new ClientInputBind(input.vanillaKeybinds.useAbility).getKey() : null;
+		return key != null ? getKeyName(key, KeyModifier.NONE) : NOT_BOUND;
 	}
 
 
@@ -273,7 +306,30 @@ public class PowerHudControlsElement extends HudElement {
 		public boolean highlight;
 		/** The switch hint line stands for a Temporary Cancel the opening still locks (TemporalSlotHint). */
 		public boolean hintDimmed;
+		@Nullable public Hotbar source;
+		/** The use key acts on an add-on's row picked after this one: no key beside it, its selection dimmed. */
+		public boolean yieldsUseKey;
 	}
+
+	/** An add-on's row of the bar (SkillBarExtraRows), laid out as a hotbar line under the HUD's own. */
+	public static class ExtraRowUI {
+		public SkillBarExtraRows.Active active;
+		/** The use key, beside the row only while it acts on it. */
+		@Nullable public Component keybind;
+		public int keybindWidth;
+		public int y;
+		public int selected;
+		public boolean focused;
+		public boolean selecting;
+		public boolean highlight;
+		/** The number key of each slot while the bar selects (0 is the first key), -1 for none. */
+		public int[] numberKeys = new int[0];
+	}
+
+	/** The share of its alpha the selection keeps on the row the use key has left. */
+	public static final int OTHER_ROW_SELECTION_TINT = 0x50FFFFFF;
+	/** The title under an add-on's row is cut to this width, with an ellipsis. */
+	public static final int EXTRA_ROW_TITLE_WIDTH = 120;
 	
 	public static class HotbarSlotUI {
 		/** The number key that selects the slot (0 is the first key), or -1 for a slot that cannot be selected. */
@@ -287,6 +343,8 @@ public class PowerHudControlsElement extends HudElement {
 	public List<BindUI> binds = new ArrayList<>();
 	public List<HotbarUILine> hotbars = new ArrayList<>();
 	public List<Pair<BindUI, ScreenRectangle>> hoverableAbilities = new ArrayList<>();
+	public List<Pair<SkillBarExtraRow.Slot, ScreenRectangle>> hoverableExtraSlots = new ArrayList<>();
+	@Nullable public ExtraRowUI extraRow;
 	public List<Component> warningLines = new ArrayList<>();
 	private int controlsHeight;
 
@@ -294,6 +352,8 @@ public class PowerHudControlsElement extends HudElement {
 		binds.clear();
 		hotbars.clear();
 		hoverableAbilities.clear();
+		hoverableExtraSlots.clear();
+		extraRow = null;
 		warningLines.clear();
 		controlsHeight = 0;
 	}
@@ -361,6 +421,7 @@ public class PowerHudControlsElement extends HudElement {
 		for (Hotbar hotbar : curGroup.hotbars) {
 			if (!hotbar.slots.isEmpty()) {
 				HotbarUILine hotbarUI = new HotbarUILine();
+				hotbarUI.source = hotbar;
 
 				ClientInputBind input = hotbar.useAbilityKey;
 				HotbarSlot selectedSlot = hotbar.getSelected();
@@ -486,6 +547,48 @@ public class PowerHudControlsElement extends HudElement {
 			}
 		}
 		controlsHeight = y;
+	}
+
+	/**
+	 * An add-on's row under the HUD's own (SkillBarExtraRows), as a hotbar line: the use key beside whichever row it acts
+	 * on, the number keys going on from the HUD's bar into the row while the bar selects, else the row's title under it.
+	 */
+	void prepareExtraRow(@Nullable SkillBarExtraRows.Active active, InputHandler input, Font font) {
+		if (active == null) return;
+		Hotbar primary = ExtraRowControls.primaryHotbar(input);
+		ExtraRowUI row = new ExtraRowUI();
+		row.active = active;
+		row.focused = ExtraRowControls.isFocused(primary);
+		row.selecting = ExtraRowControls.isSelecting(input, primary);
+		row.selected = ExtraRowControls.selectedSlot();
+		boolean switchBound = input.vanillaKeybinds != null && !input.vanillaKeybinds.switchSpecial.isUnbound();
+		row.highlight = row.selecting && row.focused && switchBound;
+		Component useKey = extraRowUseKeyName();
+		row.keybind = row.focused ? useKey : null;
+		int slots = active.row().slots().size();
+		row.numberKeys = new int[slots];
+		int powerSelectable = ExtraRowControls.powerSelectable(primary);
+		for (int i = 0; i < slots; i++) {
+			row.numberKeys[i] = ExtraRowRules.numberKeyOfSlot(i, powerSelectable);
+		}
+		if (row.focused && primary != null) {
+			for (HotbarUILine line : this.hotbars) {
+				if (line.source == primary) {
+					line.yieldsUseKey = true;
+					line.highlight = false;
+				}
+			}
+		}
+		row.keybindWidth = this.hotbars.stream().mapToInt(line -> line.keybindWidth).max().orElse(font.width(useKey) + 4);
+		int y = controlsHeight + 8;
+		row.y = y;
+		int x = row.keybindWidth;
+		for (SkillBarExtraRow.Slot slot : active.row().slots()) {
+			hoverableExtraSlots.add(Pair.of(slot, new ScreenRectangle(getX() + x, getY() + y, SLOT_WIDTH + 2, SLOT_HEIGHT + 2)));
+			x += SLOT_WIDTH;
+		}
+		controlsHeight = y + SLOT_HEIGHT + 2 + font.lineHeight + 2;
+		this.extraRow = row;
 	}
 
 	/**
@@ -790,7 +893,7 @@ public class PowerHudControlsElement extends HudElement {
 			GuiIcon hotbarSprite = getHotbarSprite(hotbar.slots.size());
 			if (hotbarSprite != null) {
 				y += hotbar.y;
-				if (hotbar.keybind != null) {
+				if (hotbar.keybind != null && !hotbar.yieldsUseKey) {
 					int centered = (hotbar.keybindWidth - font.width(hotbar.keybind)) / 2;
 					guiGraphics.drawString(font, hotbar.keybind, 
 							x + centered, y + (SLOT_HEIGHT - font.lineHeight) / 2, 
@@ -831,6 +934,7 @@ public class PowerHudControlsElement extends HudElement {
 						if (heldReadyToFire) {
 							selectionTint = ARGB32.multiply(alpha, GREEN_SELECTION);
 						}
+						selectionTint = yieldedSelectionTint(hotbar, selectionTint);
 						HOTBAR_SELECTION.render(
 								guiGraphics.pose(),
 								x - 15,
@@ -874,7 +978,77 @@ public class PowerHudControlsElement extends HudElement {
 			y = y0;
 		}
 
+		renderExtraRow(x, y, mc, guiGraphics, font, textColor, alpha, controlsEnabled);
 		RenderSystem.disableBlend();
+	}
+
+	/** The selection of a bar that gave the use key to an add-on's row, dimmed. */
+	static int yieldedSelectionTint(HotbarUILine hotbar, int tint) {
+		return hotbar.yieldsUseKey ? ARGB32.multiply(tint, OTHER_ROW_SELECTION_TINT) : tint;
+	}
+
+	private void renderExtraRow(int x, int y, Minecraft mc, GuiGraphics guiGraphics, Font font, int textColor, int alpha,
+			boolean controlsEnabled) {
+		ExtraRowUI row = this.extraRow;
+		if (row == null) {
+			return;
+		}
+		List<SkillBarExtraRow.Slot> slots = row.active.row().slots();
+		int x0 = x;
+		y += row.y;
+		if (row.keybind != null) {
+			int centered = (row.keybindWidth - font.width(row.keybind)) / 2;
+			guiGraphics.drawString(font, row.keybind, x + centered, y + (SLOT_HEIGHT - font.lineHeight) / 2, textColor);
+		}
+		x += row.keybindWidth;
+		RenderSystem.enableBlend();
+		RenderSystem.defaultBlendFunc();
+		getHotbarSprite(slots.size()).render(guiGraphics.pose(), x - 14, y - 14, alpha);
+		for (int i = 0; i < slots.size(); i++) {
+			SkillBarExtraRow.Slot slot = slots.get(i);
+			RenderSystem.enableBlend();
+			RenderSystem.defaultBlendFunc();
+			BlitFloat.blit(guiGraphics.pose(), mc, slot.icon(), x + 3, y + 3, 16, 16, 0,
+					slot.usable() ? alpha : ARGB32.multiply(alpha, UNUSABLE_ICON_TINT));
+			renderCooldownFill(guiGraphics, x, y, slot.cooldown());
+			RenderSystem.enableBlend();
+			RenderSystem.defaultBlendFunc();
+			if (i == row.selected) {
+				int frameTint = row.focused ? alpha : ARGB32.multiply(alpha, OTHER_ROW_SELECTION_TINT);
+				HOTBAR_SELECTION.render(guiGraphics.pose(), x - 15, y - 15, frameTint);
+				if (controlsEnabled && row.highlight) {
+					float time = InputHandler.getInstance().getHotbarsSelectionTime();
+					int highlightAlpha = (int) (ClientUtil.getHighlightAlpha(time + 20F, 40F, 40F, 0.25F, 0.5F) * 255F);
+					guiGraphics.fill(x - 1, y - 1, x + 23, y + 23, ARGB.white(highlightAlpha));
+					RenderSystem.enableBlend();
+				}
+			}
+			x += SLOT_WIDTH;
+		}
+		y += SLOT_HEIGHT + 4;
+		if (row.selecting) {
+			x = x0 + 18;
+			for (int numberKey : row.numberKeys) {
+				String label = InputHandler.getInstance().hotbarNumberKeyLabel(numberKey);
+				if (label != null) {
+					guiGraphics.drawString(font, label, x, y, textColor);
+				}
+				x += SLOT_WIDTH;
+			}
+		}
+		else {
+			guiGraphics.drawString(font, fitted(font, row.active.row().title(), EXTRA_ROW_TITLE_WIDTH), x0, y, textColor);
+		}
+	}
+
+	/** The text cut to the width with an ellipsis, whole when it fits. */
+	static FormattedCharSequence fitted(Font font, Component text, int width) {
+		if (font.width(text) <= width) {
+			return text.getVisualOrderText();
+		}
+		FormattedText ellipsis = FormattedText.of("...");
+		FormattedText cut = font.substrByWidth(text, width - font.width(ellipsis));
+		return Language.getInstance().getVisualOrder(FormattedText.composite(cut, ellipsis));
 	}
 
 	private void renderWarnings(int x, int y, GuiGraphics guiGraphics, Font font, int alpha) {
@@ -954,7 +1128,11 @@ public class PowerHudControlsElement extends HudElement {
 		else {
 			return;
 		}
+		renderCooldownFill(guiGraphics, x, y, ratio);
+	}
 
+	/** The cooldown still to run, filled over the slot's icon from below. */
+	public static void renderCooldownFill(GuiGraphics guiGraphics, float x, float y, float ratio) {
 		ratio = Mth.clamp(ratio, 0.0F, 1.0F);
 		if (ratio <= 0.0F) {
 			return;
