@@ -12,7 +12,9 @@ import org.jetbrains.annotations.ApiStatus;
 import rotp.core.core.JojoMod;
 import rotp.core.entityattachment.SynchronizablePlayerData;
 import rotp.core.entityattachment.TickingEntityData;
+import rotp.core.api.stand.ZeroingSpectatorAccess;
 import rotp.core.powersystem.ability.Ability;
+import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.ability.input.AbilityInput;
 import rotp.core.powersystem.ability.condition.AvailableAbilities;
 import rotp.core.subsystems.timestop.TimeStopState;
@@ -73,8 +75,14 @@ public abstract class Power<P extends Power<P>> implements SynchronizablePlayerD
 		return pausedInStoppedTime;
 	}
 	
+	/** General controls and direct Stand commands keep the ordinary game mode rule. */
 	public boolean canUsePower() {
 		return !user.isSpectator();
+	}
+
+	/** Admission at a known ability, with normal ability conditions still checked by the caller. */
+	public boolean canUsePower(Ability ability) {
+		return canUsePower() || this instanceof StandPower standPower && ZeroingSpectatorAccess.allows(standPower, ability);
 	}
 	
 	

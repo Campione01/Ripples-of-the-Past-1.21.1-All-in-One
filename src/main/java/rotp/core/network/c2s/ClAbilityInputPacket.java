@@ -15,7 +15,9 @@ import rotp.core.network.NetworkPayloadValidation;
 import rotp.core.network.s2c.TrAimTargetPacket;
 import rotp.core.network.s2c.TrTemporalSuspensionPacket;
 import rotp.core.powersystem.Power;
+import rotp.core.api.stand.ZeroingSpectatorAccess;
 import rotp.core.powersystem.ability.Ability;
+import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityId.AbilityInputNetwork;
 import rotp.core.powersystem.ability.condition.AvailableAbilities.AbilityConditionCheck;
@@ -338,7 +340,8 @@ public class ClAbilityInputPacket implements CustomPacketPayload {
 		private static void handlePress(
 				ClAbilityInputPacket payload, ServerPlayer player,
 				@Nullable FriendlyByteBuf extraInput) {
-			if (!canPlayerUseAbilityInput(player)) {
+			boolean normalInput = canPlayerUseAbilityInput(player);
+			if (!normalInput && !ZeroingSpectatorAccess.canShow(StandPower.get(player))) {
 				return;
 			}
 			Ability baseAbility = resolveAbility(
@@ -367,6 +370,9 @@ public class ClAbilityInputPacket implements CustomPacketPayload {
 			if (power.getAbility(requestedActiveAbility.name())
 					!= requestedActiveAbility) {
 				sendNotUnlockedFeedback(player);
+				return;
+			}
+			if (!normalInput && (!power.canUsePower(senderAbility) || !power.canUsePower(requestedActiveAbility))) {
 				return;
 			}
 			if (requiresTemporalPress(senderAbility, player)

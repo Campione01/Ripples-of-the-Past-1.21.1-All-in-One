@@ -3,6 +3,7 @@ package rotp.core.client.input;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
@@ -20,6 +21,7 @@ import org.apache.commons.lang3.mutable.MutableInt;
 import org.jetbrains.annotations.ApiStatus;
 import org.lwjgl.glfw.GLFW;
 
+import rotp.core.api.stand.ZeroingSpectatorAccess;
 import rotp.core.client.ClientGlobals;
 import rotp.core.impl.stands.crazydiamond.client.MisshapenControls;
 import rotp.core.client.ClientPowerCache;
@@ -50,6 +52,7 @@ import rotp.core.network.NetworkPayloadValidation;
 import rotp.core.network.c2s.ClAbilityInputPacket;
 import rotp.core.network.c2s.ClNoParamsPacket;
 import rotp.core.network.c2s.ClNoParamsPacket.PacketType;
+import rotp.core.powersystem.Moveset;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.Ability;
@@ -91,6 +94,7 @@ import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.client.player.Input;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.chat.Component;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
@@ -247,6 +251,7 @@ public class InputHandler {
 
 	private void clearDisconnectedInputState() {
 		TemporalSuspensionClientState.clear();
+		clearSpectatorZeroingControls();
 		clearDisconnectCollections(
 				_heldKeys,
 				keyReleaseEventQueue,
@@ -432,6 +437,10 @@ public class InputHandler {
 	}
 
 	public ClientControlScheme getActiveControlScheme() {
+		if (ZeroingSpectatorAccess.isRestricted(mc.player)) {
+			return getSpectatorZeroingControls(StandPower.get(mc.player));
+		}
+		clearSpectatorZeroingControls();
 		Power<?> curPower = null;
 		
 		if (mc.player != null) {
@@ -453,6 +462,82 @@ public class InputHandler {
 		}
 		return null;
 	}
+
+	private record SpectatorZeroingControls(List<Ability> abilities, ClientControlScheme scheme, Hotbar hotbar) {}
+	@Nullable private SpectatorZeroingControls spectatorZeroingControls;
+
+	@Nullable
+	private ClientControlScheme getSpectatorZeroingControls(@Nullable StandPower power) {
+		if (power == null || !ZeroingSpectatorAccess.canShow(power) || vanillaKeybinds == null) {
+			clearSpectatorZeroingControls();
+			return null;
+		}
+
+		Moveset moveset = power.getMoveset();
+		List<Ability> zeroingAbilities = moveset.abilities.values().stream()
+				.filter(ability -> ZeroingSpectatorAccess.isZeroingAbility(power, ability))
+				.toList();
+		if (spectatorZeroingControls != null && zeroingAbilities.equals(spectatorZeroingControls.abilities())) {
+			return spectatorZeroingControls.scheme();
+		}
+		clearSpectatorZeroingControls();
+		if (zeroingAbilities.isEmpty()) return null;
+
+		// A separate set of native slots keeps the player's usual control groups and layouts intact.
+		ClientControlScheme controls = new ClientControlScheme();
+		controls.powerClassCosmetic = PowerClass.STAND;
+		controls.powerType = power.getPowerType();
+		ClientControlScheme.MoveGroup group = new ClientControlScheme.MoveGroup("", Component.empty(), null) {
+			@Override
+			protected void addOffHudKeys() {}
+		};
+		controls.moveGroups.put(group.internalName, group);
+		boolean multipleSlots = zeroingAbilities.size() > 1;
+		Hotbar hotbar = new Hotbar(new ClientInputBind(vanillaKeybinds.useAbility),
+				multipleSlots ? new ClientInputBind(vanillaKeybinds.switchSpecial) : null) {
+			@Override
+			public boolean alwaysSwitchAbility() {
+				return multipleSlots && super.alwaysSwitchAbility();
+			}
+		};
+		for (Ability ability : zeroingAbilities) {
+			HotbarSlot slot = new HotbarSlot(hotbar.layout.size());
+			for (InputMethod method : declaredZeroingInputMethods(moveset, ability.name())) {
+				slot.binds.declare(null, method, new AbilityControlsEntry(PowerClass.STAND, ability.name()));
+			}
+			slot.binds.applyDeclaredMoves();
+			hotbar.layout.add(slot);
+		}
+		hotbar.applyLayout(true);
+		group.hotbars.add(hotbar);
+		spectatorZeroingControls = new SpectatorZeroingControls(zeroingAbilities, controls, hotbar);
+		return controls;
+	}
+
+	private static Set<InputMethod> declaredZeroingInputMethods(Moveset moveset, String abilityName) {
+		Set<InputMethod> methods = EnumSet.noneOf(InputMethod.class);
+		for (var group : moveset.controlScheme.groups.values()) {
+			var bind = group.separateBinds.get(abilityName);
+			if (bind != null) methods.add(bind.getFirst());
+			group.additionalSeparateBinds.stream().filter(extra -> extra.ability().equals(abilityName))
+					.forEach(extra -> methods.add(extra.inputMethod()));
+			group.hotbars.stream().flatMap(hotbar -> hotbar.slots.stream()).flatMap(slot -> slot.values().stream())
+					.forEach(bindings -> bindings.forEach((method, name) -> {
+						if (abilityName.equals(name)) methods.add(method);
+					}));
+		}
+		return methods.isEmpty() ? Set.of(InputMethod.CLICK) : methods;
+	}
+
+	private void clearSpectatorZeroingControls() {
+		if (spectatorZeroingControls != null) {
+			Hotbar hotbar = spectatorZeroingControls.hotbar();
+			hotbarsSelection.remove(hotbar);
+			toggledHotbarsSelection.remove(hotbar);
+			pendingReleaseUse.removeIf(pending -> pending.hotbar == hotbar);
+			spectatorZeroingControls = null;
+		}
+	}
 	
 	private boolean isStandSummonedForDefaultControls(StandPower standPower) {
 		return standPower.hasPower() && standPower.canUsePower() && standPower.isSummoned()
@@ -472,6 +557,18 @@ public class InputHandler {
 	}
 
 	private ClientControlScheme getActiveControlSchemeForInput(ClientKey key, KeyModifier keyModifier) {
+		if (ZeroingSpectatorAccess.isRestricted(mc.player)) {
+			ClientControlScheme controls = getActiveControlScheme();
+			if (controls == null || inputsDisabled) return null;
+			Hotbar hotbar = controls.getCurGroup().hotbars.getFirst();
+			if (hotbar.useAbilityKey.keyMatches(key, keyModifier)) {
+				// The variation gesture must not fall back from an excluded move to zeroing.
+				return keyModifier != VariationKey.modifier() || keyModifier == hotbar.useAbilityKey.getKeyModifier()
+						? controls : null;
+			}
+			return hotbar.switchAbilityKey != null && hotbar.switchAbilityKey.keyMatches(key, keyModifier)
+					|| isSelectingAbility(hotbar) && hotbarNumberKey(key) >= 0 ? controls : null;
+		}
 		ClientControlScheme controlScheme = findControlSchemeForInput(key, keyModifier);
 		return controlScheme != null && StandAwayMouseButtons.staysVanilla(isMouseButton(key),
 				controlScheme.powerClassCosmetic == PowerClass.STAND, isOwnStandOutForMouseButtons()) ? null : controlScheme;
@@ -935,6 +1032,7 @@ public class InputHandler {
 	}
 	
 	public boolean doTheThing() {
+		if (ZeroingSpectatorAccess.isRestricted(mc.player)) return false;
 		ClientControlScheme controlScheme = getActiveControlScheme();
 		if (controlScheme != null && controlScheme.powerClassCosmetic == PowerClass.STAND) {
 			mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.ARROW_HIT_PLAYER, 1.0F));
@@ -952,6 +1050,10 @@ public class InputHandler {
 			float clickHoldResolveTime) {
 		Player player = mc.player;
 		if (abilityResolved == null || player == null) return;
+		if (ZeroingSpectatorAccess.isRestricted(player)) {
+			StandPower power = StandPower.get(player);
+			if (power == null || !power.canUsePower(baseAbility) || !power.canUsePower(abilityResolved.ability)) return;
+		}
 		if (TemporalSuspensionClientState.hasSession(baseAbility.abilityId)
 				|| abilityResolved.ability != baseAbility && TemporalSuspensionClientState.hasSession(abilityResolved.ability.abilityId)) {
 			return;
@@ -1167,7 +1269,7 @@ public class InputHandler {
 			List<AbilityControlsEntry> clickBound = bindings.forMethod(keyModifier, InputMethod.CLICK);
 			boolean reachesAbilities = keyReachesAbilities(key, keyModifier);
 			boolean inContainer = PowerHud.isInContainerScreen();
-			if (!bindings.selectsSlot() && reachesAbilities) {
+			if (!bindings.selectsSlot() && reachesAbilities && !ZeroingSpectatorAccess.isRestricted(mc.player)) {
 				var temporal = TemporalSuspensionClientState.resolveSlot(bindings.binds(), keyModifier, isVariationKeyHeld());
 				if (temporal != null && temporal.ability() != null && AbilityInputState.isInputActive(
 						AbilityInputState.withValue(temporal.ability().clientInputState), inContainer)) {
@@ -1310,6 +1412,10 @@ public class InputHandler {
 	 */
 	private void useSelectedHotbarAbility(Hotbar hotbar) {
 		if (inputsDisabled || mc.player == null || hotbar.useAbilityKey == null) {
+			return;
+		}
+		if (ZeroingSpectatorAccess.isRestricted(mc.player)
+				&& (spectatorZeroingControls == null || spectatorZeroingControls.hotbar() != hotbar)) {
 			return;
 		}
 		if (mc.screen instanceof AbilitySelectionWheel wheel && wheel.abilities == hotbar) {

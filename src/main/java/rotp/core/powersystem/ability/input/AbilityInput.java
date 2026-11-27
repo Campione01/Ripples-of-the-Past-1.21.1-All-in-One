@@ -19,6 +19,7 @@ import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.network.s2c.TrAbilityUsePacket;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.PowerClass;
+import rotp.core.api.stand.ZeroingSpectatorAccess;
 import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.EntityActionAbility;
@@ -131,7 +132,7 @@ public class AbilityInput {
 			float clickHoldResolveTime,
 			BufferingState bufferingState,
 			AbilityId baseAbilityForBuffering) {
-		if (ability == null || user == null) return null;
+		if (ability == null || user == null || !user.level().isClientSide() && !ZeroingSpectatorAccess.allowsInput(user, ability)) return null;
 		EntityActionInputState inputState = user.getData(
 				ModDataAttachmentTypes.ENTITY_ABILITY_INPUT.get());
 		if (inputState == null) {
@@ -154,6 +155,9 @@ public class AbilityInput {
 			if (ability == null) {
 				throw new IllegalStateException(
 						"Ability key press event returned a null ability");
+			}
+			if (!level.isClientSide() && !ZeroingSpectatorAccess.allowsExecution(user, ability, inputMethod)) {
+				return null;
 			}
 			transaction.captureCooldown(ability);
 			HeldInput action;

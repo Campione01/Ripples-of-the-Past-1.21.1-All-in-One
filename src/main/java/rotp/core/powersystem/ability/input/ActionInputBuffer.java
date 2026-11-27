@@ -10,6 +10,7 @@ import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.network.NetworkPayloadValidation;
 import rotp.core.network.s2c.TrAbilityUsePacket;
 import rotp.core.powersystem.Power;
+import rotp.core.api.stand.ZeroingSpectatorAccess;
 import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.EntityActionAbility;
@@ -176,6 +177,9 @@ public class ActionInputBuffer {
 			if (ability == null) {
 				throw new IllegalStateException(
 						"Ability key press event returned a null ability");
+			}
+			if (!user.level().isClientSide() && !ZeroingSpectatorAccess.allowsExecution(user, ability, replaying.inputMethod)) {
+				return;
 			}
 			if (event.isCanceled()) {
 				rebindHeldKey(userInput, replaying, event.newHeldInput);

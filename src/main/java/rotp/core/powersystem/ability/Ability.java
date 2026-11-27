@@ -38,6 +38,7 @@ import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.entityaction.type.EntityActionType;
 import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandInstance.StandPart;
+import rotp.core.api.stand.ZeroingSpectatorAccess;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.entity.StandEntity;
@@ -541,6 +542,9 @@ public class Ability {
 	
 	@ApiStatus.Internal
 	public ConditionCheck checkMainModLogicConditions(Power<?> context) {
+		if (context != null && ZeroingSpectatorAccess.isRestricted(context.getUser()) && !context.canUsePower(this)) {
+			return ConditionCheck.NEGATIVE;
+		}
 		if (isRefusedByHeldAction(context)) {
 			return ConditionCheck.NEGATIVE;
 		}

@@ -80,6 +80,7 @@ import rotp.core.network.s2c.TrTimeStopInstancePacket;
 import rotp.core.network.s2c.TrTimeStopMovementGrantPacket;
 import rotp.core.network.s2c.TrTemporalSuspensionPacket;
 import rotp.core.network.s2c.TrTimeStopPlayerStatePacket;
+import rotp.core.network.s2c.TrZeroingSpectatorAccessPacket;
 import rotp.core.network.s2c.TrPowerStandInstancePacket;
 import rotp.core.network.s2c.TrPowerTypePacket;
 import rotp.core.network.s2c.TrRefreshMovementInTimeStopPacket;
@@ -277,6 +278,7 @@ public class PacketsRegister {
 		registerPacket(registrar, PayloadRegistrar::playToClient, new TrTimeStopMovementGrantPacket.Handler(JojoMod.resLoc("trtimestopmovementgrant")));
 		registerPacket(registrar, PayloadRegistrar::playToClient, new TrTemporalSuspensionPacket.Handler());
 		registerPacket(registrar, PayloadRegistrar::playToClient, new TrTimeStopPlayerStatePacket.Handler(JojoMod.resLoc("trtimestopplayerstate")));
+		registerPacket(registrar, PayloadRegistrar::playToClient, new TrZeroingSpectatorAccessPacket.Handler(JojoMod.resLoc("zeroing_spectator_access")));
 		registerPacket(registrar, PayloadRegistrar::playToClient, new TrRefreshMovementInTimeStopPacket.Handler(JojoMod.resLoc("trrefreshmovementintimestop")));
 		registerPacket(registrar, PayloadRegistrar::playToClient, new TrGELifeformStatePacket.Handler(JojoMod.resLoc("gelifeformstate")));
 		registerPacket(registrar, PayloadRegistrar::playToClient, new TrGELifeformRosterPacket.Handler(JojoMod.resLoc("gelifeformroster")));
