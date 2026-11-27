@@ -33,6 +33,7 @@ import rotp.core.api.creature.LifeformGenes;
 import rotp.core.api.creature.LifeformPoints;
 import rotp.core.api.entity.Humanoids;
 import rotp.core.core.JojoMod;
+import rotp.core.impl.stands.goldexperience.BornWithAbilityTestScope;
 import rotp.core.impl.stands.goldexperience.GoldExperienceCreateLifeformAbility;
 import rotp.core.impl.stands.goldexperience.GoldExperienceLifeformState;
 import rotp.core.impl.stands.goldexperience.GoldExperienceLifeforms;
@@ -158,13 +159,31 @@ public final class LifeformBudgetRulesGameTests {
 	}
 
 	@GameTest(template = "empty", batch = BATCH)
-	public static void newbornPowersAreRejectedWithoutUsingMaterial(GameTestHelper helper) {
+	public static void newbornPowersAreRejectedWithoutUsingMaterial(GameTestHelper helper) throws ReflectiveOperationException {
 		CreatureScene scene = CreatureScene.open(helper, 251);
-		var owner = scene.player("BirthOwner", scene.at(0, 0));
+		var kind = EntitySubtype.base(LifeformBudgetFixtures.type("powered_at_birth"));
+		var originalAbility = GoldExperienceLifeforms.innateAbility(kind, scene.level);
+		try (var memory = new BornWithAbilityTestScope(kind, scene.level)) {
+			memory.forget();
+			assertNewbornPowerRejected(scene, kind, "BirthOwner");
+			JojoMod.getLogger().info("Newborn power rejection passed with empty birth memory for {} (world initially had {})",
+					kind.getId(), originalAbility);
+
+			// The first attempt left a real B4 entry in this same world's memory.
+			memory.forget();
+			assertNewbornPowerRejected(scene, kind, "BirthOwnerAgain");
+			JojoMod.getLogger().info("Newborn power rejection passed after an earlier birth was remembered for {}", kind.getId());
+		}
+		helper.assertTrue(GoldExperienceLifeforms.innateAbility(kind, scene.level) == originalAbility,
+				"Birth memory did not return to its original state");
+		helper.succeed();
+	}
+
+	private static void assertNewbornPowerRejected(CreatureScene scene, EntitySubtype<?> kind, String ownerName) {
+		var helper = scene.helper;
+		var owner = scene.player(ownerName, scene.at(0, 0));
 		var power = scene.goldExperience(owner, false);
-		var type = LifeformBudgetFixtures.type("powered_at_birth");
-		EntitySubtype<?> kind = EntitySubtype.base(type);
-		expect(helper, type, Admission.LIFE);
+		expect(helper, kind.vanillaType, Admission.LIFE);
 		var state = GoldExperienceLifeformState.get(owner);
 		state.learnLifeformId(kind.getId().toString());
 		state.setSelected(kind.getId().toString());
@@ -173,10 +192,9 @@ public final class LifeformBudgetRulesGameTests {
 		((GoldExperienceCreateLifeformAbility) power.getAbility("create_lifeform")).onClick(scene.level, owner, null);
 		helper.assertTrue(owner.getOffhandItem().getCount() == 4 && owner.lastToldKey("jojo.message.action_condition.ge_lifeform_born_with_ability"),
 				"Birth-time refusal consumed an item or lost the reason");
-		expect(helper, type, Admission.BORN_WITH_ABILITY);
+		expect(helper, kind.vanillaType, Admission.BORN_WITH_ABILITY);
 		helper.assertTrue(GoldExperienceLifeforms.innateAbility(kind, scene.level) == GoldExperienceLifeforms.InnateAbility.B4,
 				"Birth-time ability was not remembered");
-		helper.succeed();
 	}
 
 	@GameTest(template = "empty", batch = BATCH)
