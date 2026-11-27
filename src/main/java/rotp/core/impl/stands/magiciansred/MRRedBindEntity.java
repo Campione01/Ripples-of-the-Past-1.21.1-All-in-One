@@ -11,6 +11,7 @@ import rotp.core.init.ModStatusEffects;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.subsystems.nullification.StandStatusOrigins;
 import rotp.core.subsystems.target.ActionTarget.TargetType;
 import rotp.core.util.functions.DamageUtil;
 import rotp.core.util.functions.JojoModUtil;
@@ -36,7 +37,6 @@ public class MRRedBindEntity extends OwnerBoundProjectileEntity {
 	private static final int ORIGINAL_FIRE_SECONDS = 3;
 	private static final int ORIGINAL_FIRE_TICKS = ORIGINAL_FIRE_SECONDS * 20;
 	private static final Vec3 OFFSET = new Vec3(0.0D, -0.25D, 0.5D);
-	private MobEffectInstance immobilizedEffect = null;
 	private int ticksTargetClose = 0;
 	private double distance;
 	private boolean movingForward = true;
@@ -269,11 +269,7 @@ public class MRRedBindEntity extends OwnerBoundProjectileEntity {
 				&& !living.isInvulnerableTo(getDamageSource(owner)) && !JojoModUtil.isTargetBlocking(living)) {
 			attachToEntity(living);
 			if (!level().isClientSide()) {
-				boolean thisEffect = immobilizedEffect == living.getEffect(ModStatusEffects.IMMOBILIZE);
-				living.addEffect(new MobEffectInstance(ModStatusEffects.IMMOBILIZE, serverTicksLeftInLifespan()));
-				if (thisEffect) {
-					immobilizedEffect = living.getEffect(ModStatusEffects.IMMOBILIZE);
-				}
+				StandStatusOrigins.apply(living, new MobEffectInstance(ModStatusEffects.IMMOBILIZE, serverTicksLeftInLifespan()), owner, getUUID());
 			}
 			return true;
 		}
@@ -307,6 +303,10 @@ public class MRRedBindEntity extends OwnerBoundProjectileEntity {
 		return getEntityAttachedTo() != null;
 	}
 
+	public boolean isAttachedTo(LivingEntity target) {
+		return getEntityAttachedTo() == target || target.getUUID().equals(attachedEntityUUID);
+	}
+
 	public void attachToEntity(LivingEntity target) {
 		attachedEntityUUID = null;
 		entityData.set(ATTACHED_ENTITY, target.getId());
@@ -330,8 +330,7 @@ public class MRRedBindEntity extends OwnerBoundProjectileEntity {
 		LivingEntity target = getEntityAttachedTo();
 		if (target != null && !level().isClientSide()) {
 			removeBoundEffect(target);
-			target.addEffect(new MobEffectInstance(ModStatusEffects.STUN, serverTicksLeftInLifespan()));
-			immobilizedEffect = target.getEffect(ModStatusEffects.STUN);
+			StandStatusOrigins.apply(target, new MobEffectInstance(ModStatusEffects.STUN, serverTicksLeftInLifespan()), getOwner(), getUUID());
 		}
 	}
 
@@ -346,12 +345,8 @@ public class MRRedBindEntity extends OwnerBoundProjectileEntity {
 	}
 
 	private void removeBoundEffect(@Nullable LivingEntity bound) {
-		if (!level().isClientSide() && bound != null && immobilizedEffect != null) {
-			MobEffectInstance currentEffect = bound.getEffect(immobilizedEffect.getEffect());
-			if (currentEffect == immobilizedEffect) {
-				bound.removeEffect(immobilizedEffect.getEffect());
-			}
-			immobilizedEffect = null;
+		if (!level().isClientSide() && bound != null) {
+			StandStatusOrigins.clearGrant(bound, getUUID());
 		}
 	}
 

@@ -1,8 +1,11 @@
 package rotp.core.impl.stands.goldexperience;
 
+import java.util.UUID;
+
 import rotp.core.entityattachment.custom_effect.EntityCustomEffectType;
 import rotp.core.mechanics.BleedingEffect;
 import rotp.core.powersystem.standpower.effect.StandEffectInstance;
+import rotp.core.subsystems.nullification.StandStatusOrigins;
 import com.mojang.datafixers.util.Pair;
 
 import net.minecraft.nbt.CompoundTag;
@@ -16,6 +19,8 @@ public class GEHealingEffect extends StandEffectInstance {
 	public int regenLevel;
 	public int fullHpTicks;
 	public MobEffectInstance prevEffect;
+	private UUID regenerationGrant;
+	private boolean keepUntrackedRegeneration;
 
 	public GEHealingEffect(EntityCustomEffectType<?> effectType) {
 		super(effectType);
@@ -24,6 +29,20 @@ public class GEHealingEffect extends StandEffectInstance {
 
 	@Override
 	protected void start() {}
+
+	void giveRegeneration(LivingEntity target, MobEffectInstance effect) {
+		if (regenerationGrant == null) {
+			regenerationGrant = UUID.randomUUID();
+		}
+		fullHpTicks = 0;
+		regenLevel = effect.getAmplifier();
+		StandStatusOrigins.apply(target, effect, getStandUser(), regenerationGrant);
+	}
+
+	/** A legacy tracker cannot identify its part of a shared regeneration effect. */
+	public void keepUntrackedRegenerationOnStop() {
+		keepUntrackedRegeneration = true;
+	}
 
 	@Override
 	protected void tick() {
@@ -45,6 +64,13 @@ public class GEHealingEffect extends StandEffectInstance {
 		if (!level.isClientSide()) {
 			LivingEntity entity = getTargetLiving();
 			if (entity != null) {
+				if (regenerationGrant != null) {
+					StandStatusOrigins.clearGrant(entity, regenerationGrant);
+					return;
+				}
+				if (keepUntrackedRegeneration) {
+					return;
+				}
 				Holder<MobEffect> regenEffect = GoldExperienceHealAbility.regenEffectFor(entity);
 				MobEffectInstance regenEff = entity.getEffect(regenEffect);
 				if (regenEff != null && regenEff.getAmplifier() == regenLevel) {
@@ -62,6 +88,9 @@ public class GEHealingEffect extends StandEffectInstance {
 		super.writeAdditionalSaveData(nbt);
 		nbt.putInt("RegenLvl", regenLevel);
 		nbt.putInt("FullHpTime", fullHpTicks);
+		if (regenerationGrant != null) {
+			nbt.putUUID("RegenerationGrant", regenerationGrant);
+		}
 		if (prevEffect != null) {
 			MobEffectInstance.CODEC.encodeStart(NbtOps.INSTANCE, prevEffect)
 					.ifSuccess(prevEffectTag -> nbt.put("PrevEff", prevEffectTag));
@@ -73,6 +102,7 @@ public class GEHealingEffect extends StandEffectInstance {
 		super.readAdditionalSaveData(nbt);
 		regenLevel = nbt.getInt("RegenLvl");
 		fullHpTicks = nbt.getInt("FullHpTime");
+		regenerationGrant = nbt.hasUUID("RegenerationGrant") ? nbt.getUUID("RegenerationGrant") : null;
 		if (nbt.contains("PrevEff")) {
 			MobEffectInstance.CODEC.decode(NbtOps.INSTANCE, nbt.get("PrevEff")).result()
 					.map(Pair::getFirst)

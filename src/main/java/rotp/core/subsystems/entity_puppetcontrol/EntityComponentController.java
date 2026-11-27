@@ -27,6 +27,7 @@ public class EntityComponentController implements TickingEntityData, Synchroniza
 	public final Entity thisEntity;
 	@Nullable private LivingEntity controllingEntity;
 	@Nullable private Entity controlTarget;
+	private boolean standControl;
 	public String controllerType;
 	
 	public EntityComponentController(Entity entity) {
@@ -46,6 +47,10 @@ public class EntityComponentController implements TickingEntityData, Synchroniza
 	public static EntityComponentController getCurrentController(Entity targetEntity) {
 		EntityComponentController component = ComponentUtil.getExistingDataOrNull(targetEntity, ModDataAttachmentTypes.CONTROLLER);
 		return component != null && component.controllingEntity != null ? component : null;
+	}
+
+	public boolean isStandControl() {
+		return standControl;
 	}
 		
 
@@ -76,6 +81,9 @@ public class EntityComponentController implements TickingEntityData, Synchroniza
 					&& refusesControl(controlTarget, controllingEntity)) {
 				return;
 			}
+			EntityComponentController previous = this.controlTarget == controlTarget && controlTarget != null
+					? getCurrentController(controlTarget) : null;
+			boolean previousStandControl = previous != null && previous.controllingEntity == controllingEntity && previous.standControl;
 			if (this.controlTarget != null) {
 				EntityComponentController prevTargetComponent = this.controlTarget.getData(ModDataAttachmentTypes.CONTROLLER.get());
 				prevTargetComponent.clearControllingEntity();
@@ -89,6 +97,9 @@ public class EntityComponentController implements TickingEntityData, Synchroniza
 				EntityComponentController newTargetComponent = controlTarget.getData(ModDataAttachmentTypes.CONTROLLER.get());
 				newTargetComponent.controllingEntity = controllingEntity;
 				newTargetComponent.controllerType = clientControllerType;
+				var scope = PowerAbilityScope.current();
+				newTargetComponent.standControl = scope != null && scope.user() == StandUtil.getStandUser(controllingEntity)
+						? scope.powerClass() == PowerClass.STAND : previousStandControl || controllingEntity instanceof StandEntity;
 				if (!thisEntity.level().isClientSide()) {
 					PacketDistributor.sendToPlayersTrackingEntityAndSelf(controlTarget, new SetClientControllerPacket(
 							controlTarget.getId(), thisEntity.getId(), Optional.ofNullable(clientControllerType)));
@@ -122,6 +133,7 @@ public class EntityComponentController implements TickingEntityData, Synchroniza
 	public void clearControllingEntity() {
 		this.controllingEntity = null;
 		this.controllerType = null;
+		this.standControl = false;
 	}
 
 	public static void clearControllerForTarget(@Nullable Entity targetEntity) {

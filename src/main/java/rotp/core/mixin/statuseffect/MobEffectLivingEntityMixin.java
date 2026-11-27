@@ -8,11 +8,17 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+
 import rotp.core.customobjects.StatusEffectModified;
 import rotp.core.init.ModStatusEffects;
+import rotp.core.subsystems.nullification.StandStatusOrigins;
 import rotp.core.subsystems.timestop.TimeStopState;
 
 import net.minecraft.core.Holder;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.Entity;
@@ -25,6 +31,42 @@ public abstract class MobEffectLivingEntityMixin extends Entity {
 
 	public MobEffectLivingEntityMixin(EntityType<?> entityType, Level level) {
 		super(entityType, level);
+	}
+
+	@Inject(method = "addEffect(Lnet/minecraft/world/effect/MobEffectInstance;Lnet/minecraft/world/entity/Entity;)Z",
+			at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/LivingEntity;onEffectAdded(Lnet/minecraft/world/effect/MobEffectInstance;Lnet/minecraft/world/entity/Entity;)V"))
+	private void jojo_ripples$trackNewStandEffect(MobEffectInstance effect, @Nullable Entity source, CallbackInfoReturnable<Boolean> cir) {
+		StandStatusOrigins.recordAddition((LivingEntity) (Object) this, null, effect);
+	}
+
+	@WrapOperation(method = "addEffect(Lnet/minecraft/world/effect/MobEffectInstance;Lnet/minecraft/world/entity/Entity;)Z",
+			at = @At(value = "INVOKE", target = "Lnet/minecraft/world/effect/MobEffectInstance;update(Lnet/minecraft/world/effect/MobEffectInstance;)Z"))
+	private boolean jojo_ripples$trackMergedStandEffect(MobEffectInstance active, MobEffectInstance incoming, Operation<Boolean> original) {
+		LivingEntity target = (LivingEntity) (Object) this;
+		if (target.getEffect(active.getEffect()) == active) {
+			StandStatusOrigins.recordAddition(target, active, incoming);
+		}
+		return original.call(active, incoming);
+	}
+
+	@WrapOperation(method = "addAdditionalSaveData",
+			at = @At(value = "INVOKE", target = "Lnet/minecraft/world/effect/MobEffectInstance;save()Lnet/minecraft/nbt/Tag;"))
+	private Tag jojo_ripples$saveStandEffectOrigins(MobEffectInstance effect, Operation<Tag> original) {
+		Tag tag = original.call(effect);
+		if (tag instanceof CompoundTag compound) {
+			StandStatusOrigins.save(effect, compound);
+		}
+		return tag;
+	}
+
+	@WrapOperation(method = "readAdditionalSaveData",
+			at = @At(value = "INVOKE", target = "Lnet/minecraft/world/effect/MobEffectInstance;load(Lnet/minecraft/nbt/CompoundTag;)Lnet/minecraft/world/effect/MobEffectInstance;"))
+	private MobEffectInstance jojo_ripples$loadStandEffectOrigins(CompoundTag tag, Operation<MobEffectInstance> original) {
+		MobEffectInstance effect = original.call(tag);
+		if (effect != null && !level().isClientSide()) {
+			StandStatusOrigins.load(effect, tag);
+		}
+		return effect;
 	}
 
 	// ffs, why did they have to remove the LivingEntity parameter from MobEffect#addAttributeModifiers

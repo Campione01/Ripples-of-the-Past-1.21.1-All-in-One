@@ -297,6 +297,16 @@ public class HGGrappleEntity extends OwnerBoundProjectileEntity {
 		return entity instanceof LivingEntity living ? living : null;
 	}
 
+	public boolean isAttachedTo(LivingEntity target) {
+		return getEntityAttachedTo() == target || target.getUUID().equals(attachedEntityUUID);
+	}
+
+	public void releaseAttachedTarget(LivingEntity target) {
+		// This pull may have moved the victim's mount. Only the selected body has its motion reset here.
+		dragged.removeIf(entity -> entity != target);
+		discard();
+	}
+
 	public boolean isAttachedToAnEntity() {
 		return getEntityAttachedTo() != null;
 	}

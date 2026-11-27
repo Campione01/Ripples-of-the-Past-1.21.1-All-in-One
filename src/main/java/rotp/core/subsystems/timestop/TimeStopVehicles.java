@@ -27,7 +27,8 @@ public final class TimeStopVehicles {
 		if (vehicle instanceof RoadRollerEntity) {
 			// 1.16 RoadRollerEntity.canUpdate inherits the first rider's ability to update.
 			Entity rider = vehicle.getFirstPassenger();
-			return mode != Mode.LEGACY_FROZEN && rider != null && rider.isAlive() && !state.shouldFreeze(rider);
+            return mode != Mode.LEGACY_FROZEN && rider != null && rider.isAlive()
+                    && !state.shouldFreezeWithoutTargetRelease(rider);
 		}
 		return mode == Mode.CONTROLLED_MOUNTS && hasTimeStopDriver(vehicle, false);
 	}

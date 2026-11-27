@@ -49,6 +49,7 @@ public class LivingComponentPossession implements TickingEntityData, Synchroniza
 	private Entity possessTarget = null;
 	private Optional<GameType> prePossessGameMode = Optional.empty();
 	public String possessionType;
+	private boolean standPossession;
 	// Only a new Variation press leaves the possession.
 	private boolean variationWasDown;
 	// server: death type when a player leaves an Angelo rock (null = rock_broken)
@@ -161,6 +162,14 @@ public class LivingComponentPossession implements TickingEntityData, Synchroniza
 		setPossessionTarget(null, null);
 	}
 
+	public Entity getPossessor() {
+		return thisEntity;
+	}
+
+	public boolean isStandPossession() {
+		return standPossession;
+	}
+
 	private boolean refusesPossession(Entity target, @Nullable String possessionType) {
 		LivingEntity user = StandNullificationEvent.standUserOf(thisEntity);
 		var scope = PowerAbilityScope.current();
@@ -240,6 +249,15 @@ public class LivingComponentPossession implements TickingEntityData, Synchroniza
 		
 		this.possessTarget = target;
 		this.possessionType = possessionType;
+		if (target == null) {
+			standPossession = false;
+		}
+		else if (target != prevTarget) {
+			var scope = PowerAbilityScope.current();
+			standPossession = !PILLARMAN_HIDE_IN_ENTITY.equals(possessionType)
+					&& (scope != null && scope.user() == StandNullificationEvent.standUserOf(thisEntity)
+							? scope.powerClass() == PowerClass.STAND : thisEntity instanceof StandEntity);
+		}
 		if (!thisEntity.level().isClientSide()) {
 			PacketDistributor.sendToPlayersTrackingEntityAndSelf(thisEntity, new TrPossessEntityPacket(
 					thisEntity.getId(), possessTarget != null ? possessTarget.getId() : 0, possessionType, prePossessGameMode));

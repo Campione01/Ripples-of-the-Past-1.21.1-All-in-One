@@ -57,6 +57,7 @@ public class LivingComponentGrab implements TickingEntityData {
 	private final LivingEntity thisEntity;
 	private LivingEntity grabbingEntity;
 	private LivingEntity grabbedTarget;
+	private boolean standGrab;
 	private long grabRevision;
 	@Nullable private StoppedCarry stoppedCarry;
 	@Nullable private PendingThrow pendingThrow;
@@ -116,6 +117,10 @@ public class LivingComponentGrab implements TickingEntityData {
 		setGrabTarget(target, true);
 	}
 
+	public boolean isStandGrab() {
+		return standGrab;
+	}
+
 	private void setGrabTarget(@Nullable LivingEntity target, boolean updateReleasePosition) {
 		if (grabbedTarget == target) {
 			return;
@@ -128,6 +133,7 @@ public class LivingComponentGrab implements TickingEntityData {
 		}
 		LivingEntity previousTarget = grabbedTarget;
 		grabbedTarget = null;
+		standGrab = false;
 		if (previousTarget != null) {
 			LivingComponentGrab oldTargetData = previousTarget.getData(ModDataAttachmentTypes.LIVING_GRAB.get());
 			if (oldTargetData != null && oldTargetData.grabbingEntity == thisEntity) {
@@ -138,6 +144,7 @@ public class LivingComponentGrab implements TickingEntityData {
 			LivingComponentGrab targetData = target.getData(ModDataAttachmentTypes.LIVING_GRAB.get());
 			if (targetData != null && targetData.grabbingEntity == null) {
 				grabbedTarget = target;
+				standGrab = grabQuery(target, Kind.CONTROL).sourceClass() == PowerClass.STAND;
 				targetData.setGrabbedBy(thisEntity);
 			}
 		}

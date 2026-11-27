@@ -1,6 +1,7 @@
 package rotp.core.util.functions;
 
 import rotp.core.mixin.statuseffect.LivingEntityMobEffectStuffAccessor;
+import rotp.core.subsystems.nullification.StandStatusOrigins;
 
 import net.minecraft.core.Holder;
 import net.minecraft.world.effect.MobEffect;
@@ -39,6 +40,7 @@ public class StatusEffectUtil {
 			effectInstance = effectInstance.hiddenEffect;
 		}
 
+		StandStatusOrigins.reduce(mainEffectInstance, reduceDuration, reduceAmplifier);
 		((LivingEntityMobEffectStuffAccessor) entity).invokeOnEffectUpdated(mainEffectInstance, true, null);
 		return true;
 	}

@@ -14,13 +14,18 @@ import net.minecraft.world.level.Level;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 
 public record TrTimeStopPlayerStatePacket(boolean canSee, boolean canMove, boolean frozenView,
-        ResourceKey<Level> dimension) implements CustomPacketPayload {
+        boolean canMoveWithoutTargetRelease, ResourceKey<Level> dimension) implements CustomPacketPayload {
     private static final StreamCodec<ByteBuf, ResourceKey<Level>> DIMENSION_CODEC =
             ResourceKey.streamCodec(Registries.DIMENSION);
     private static CustomPacketPayload.Type<TrTimeStopPlayerStatePacket> type;
 
     public TrTimeStopPlayerStatePacket {
         canMove = canSee && canMove;
+        canMoveWithoutTargetRelease = canMove && canMoveWithoutTargetRelease;
+    }
+
+    public TrTimeStopPlayerStatePacket(boolean canSee, boolean canMove, boolean frozenView, ResourceKey<Level> dimension) {
+        this(canSee, canMove, frozenView, canMove, dimension);
     }
 
     public static class Handler implements PacketsRegister.PacketCodecHandler<TrTimeStopPlayerStatePacket> {
@@ -45,19 +50,21 @@ public record TrTimeStopPlayerStatePacket(boolean canSee, boolean canMove, boole
         @Override
         public void handle(TrTimeStopPlayerStatePacket payload, IPayloadContext context) {
             if (context.player().level().dimension().equals(payload.dimension())) {
-                ClientTimeStopHandler.setTimeStopClientState(payload.canSee(), payload.canMove(), payload.frozenView());
+                ClientTimeStopHandler.setTimeStopClientState(payload.canSee(), payload.canMove(), payload.frozenView(),
+                        payload.canMoveWithoutTargetRelease());
             }
         }
     }
 
     public TrTimeStopPlayerStatePacket(RegistryFriendlyByteBuf buf) {
-        this(buf.readBoolean(), buf.readBoolean(), buf.readBoolean(), DIMENSION_CODEC.decode(buf));
+        this(buf.readBoolean(), buf.readBoolean(), buf.readBoolean(), buf.readBoolean(), DIMENSION_CODEC.decode(buf));
     }
 
     public void write(RegistryFriendlyByteBuf buf) {
         buf.writeBoolean(canSee);
         buf.writeBoolean(canMove);
         buf.writeBoolean(frozenView);
+        buf.writeBoolean(canMoveWithoutTargetRelease);
         DIMENSION_CODEC.encode(buf, dimension);
     }
 

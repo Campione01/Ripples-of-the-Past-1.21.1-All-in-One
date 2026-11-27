@@ -11,6 +11,7 @@ import rotp.core.init.ModStatusEffects;
 import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.effect.StandEffectInstance;
+import rotp.core.subsystems.nullification.StandStatusOrigins;
 import rotp.core.impl.stands._entitybase.StandEntityHeavyPunchAbility.StandEntityHeavyPunch;
 import rotp.core.powersystem.standpower.StandSpecials;
 
@@ -71,19 +72,20 @@ public class CrazyDMisshapingPunchEffect extends StandEffectInstance {
 
 	private void applyMisshapingState(LivingEntity target, CrazyDTargetHitPart hitPart) {
 		int misshapen = StandSpecials.CD_MISSHAPEN_SECONDS.ticks(userPower);
+		LivingEntity user = getStandUser();
 		switch (hitPart) {
 		case HEAD -> {
-			target.addEffect(new MobEffectInstance(MobEffects.CONFUSION, EFFECT_DURATION, 0, false, false, true));
-			target.addEffect(new MobEffectInstance(ModStatusEffects.MISSHAPEN_FACE, misshapen, 0, false, false, true));
+			StandStatusOrigins.apply(target, new MobEffectInstance(MobEffects.CONFUSION, EFFECT_DURATION, 0, false, false, true), user);
+			StandStatusOrigins.apply(target, new MobEffectInstance(ModStatusEffects.MISSHAPEN_FACE, misshapen, 0, false, false, true), user);
 		}
 		case TORSO_ARMS -> {
-			target.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, EFFECT_DURATION, 0, false, false, true));
-			target.addEffect(new MobEffectInstance(MobEffects.DIG_SLOWDOWN, EFFECT_DURATION, 1, false, false, true));
-			target.addEffect(new MobEffectInstance(ModStatusEffects.MISSHAPEN_ARMS, misshapen, 0, false, false, true));
+			StandStatusOrigins.apply(target, new MobEffectInstance(MobEffects.WEAKNESS, EFFECT_DURATION, 0, false, false, true), user);
+			StandStatusOrigins.apply(target, new MobEffectInstance(MobEffects.DIG_SLOWDOWN, EFFECT_DURATION, 1, false, false, true), user);
+			StandStatusOrigins.apply(target, new MobEffectInstance(ModStatusEffects.MISSHAPEN_ARMS, misshapen, 0, false, false, true), user);
 		}
 		case LEGS -> {
-			target.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, EFFECT_DURATION, 1, false, false, true));
-			target.addEffect(new MobEffectInstance(ModStatusEffects.MISSHAPEN_LEGS, misshapen, 0, false, false, true));
+			StandStatusOrigins.apply(target, new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, EFFECT_DURATION, 1, false, false, true), user);
+			StandStatusOrigins.apply(target, new MobEffectInstance(ModStatusEffects.MISSHAPEN_LEGS, misshapen, 0, false, false, true), user);
 		}
 		}
 	}

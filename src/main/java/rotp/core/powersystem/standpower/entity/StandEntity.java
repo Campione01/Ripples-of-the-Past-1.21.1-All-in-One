@@ -73,6 +73,7 @@ import rotp.core.subsystems.entity_externalcontainer.PlayerExternalContainers;
 import rotp.core.subsystems.entity_externalcontainer._stand.StandHandsContainerMenu;
 import rotp.core.subsystems.entity_grab.LivingComponentGrab;
 import rotp.core.subsystems.entity_puppetcontrol.client.ClientEntityController;
+import rotp.core.subsystems.nullification.StandStatusOrigins;
 import rotp.core.subsystems.target.ActionTarget;
 import rotp.core.subsystems.target.ActionTarget.TargetType;
 import rotp.core.subsystems.target.ActionTargetRange;
@@ -2261,7 +2262,7 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 		for (Holder<MobEffect> shared : ModStatusEffects.SHARED_EFFECTS_FROM_USER) {
 			MobEffectInstance userEffect = user.getEffect(shared);
 			if (userEffect != null) {
-				addEffect(new MobEffectInstance(userEffect));
+				StandStatusOrigins.copyMirror(user, this, userEffect);
 			}
 		}
 	}

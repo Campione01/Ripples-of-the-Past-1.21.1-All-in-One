@@ -14,6 +14,7 @@ import rotp.core.init.ModSoundEvents;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.mechanics.BleedingEffect;
 import rotp.core.mrpresident.CocoJumboTurtleEntity;
+import rotp.core.subsystems.nullification.StandStatusOrigins;
 import rotp.core.util.functions.NBTUtil;
 import rotp.core.util.functions.DamageUtil;
 
@@ -80,6 +81,7 @@ public class GETransformationEntity extends Entity implements IEntityWithComplex
     @Nullable private UUID followTarget;
     @Nullable private FollowTargetMode followTargetMode;
     @Nullable private UUID hostId;
+    @Nullable private UUID hostEffectOwner;
     @Nullable private UUID restoreOwnerId;
     @Nullable private Vec3 hostFollowOffset;
     private boolean sourceRestored;
@@ -258,11 +260,16 @@ public class GETransformationEntity extends Entity implements IEntityWithComplex
     }
 
     public GETransformationEntity withHost(@Nullable LivingEntity host) {
+        return withHost(host, null);
+    }
+
+    GETransformationEntity withHost(@Nullable LivingEntity host, @Nullable LivingEntity user) {
         if (host == null) {
             clearHost();
             return this;
         }
         this.hostId = host.getUUID();
+        this.hostEffectOwner = user != null ? user.getUUID() : null;
         this.hostFollowOffset = new Vec3(0.0D, host.getBbHeight() - 0.5D, 0.0D);
         startRiding(host, true);
         return this;
@@ -388,6 +395,7 @@ public class GETransformationEntity extends Entity implements IEntityWithComplex
             stopRiding();
         }
         hostId = null;
+        hostEffectOwner = null;
         hostFollowOffset = null;
     }
 
@@ -395,7 +403,7 @@ public class GETransformationEntity extends Entity implements IEntityWithComplex
         if (hostFollowOffset != null) {
             BleedingEffect.setNextParticlesPos(host, host.position().add(hostFollowOffset).add(0.0D, 0.5D, 0.0D));
         }
-        host.addEffect(new MobEffectInstance(ModStatusEffects.BLEEDING, 200, 1, false, false, true));
+        StandStatusOrigins.applyFromOwner(host, new MobEffectInstance(ModStatusEffects.BLEEDING, 200, 1, false, false, true), hostEffectOwner, null);
     }
 
     private void dealDamageToHost(LivingEntity host) {
@@ -957,6 +965,9 @@ public class GETransformationEntity extends Entity implements IEntityWithComplex
         }
         if (hostId != null) {
             nbt.putUUID("GEHost", hostId);
+            if (hostEffectOwner != null) {
+                nbt.putUUID("GEHostEffectOwner", hostEffectOwner);
+            }
             if (hostFollowOffset != null) {
                 nbt.putDouble("GEHostOffsetY", hostFollowOffset.y);
             }
@@ -1007,6 +1018,7 @@ public class GETransformationEntity extends Entity implements IEntityWithComplex
             }
         }
         hostId = nbt.hasUUID("GEHost") ? nbt.getUUID("GEHost") : null;
+        hostEffectOwner = hostId != null && nbt.hasUUID("GEHostEffectOwner") ? nbt.getUUID("GEHostEffectOwner") : null;
         hostFollowOffset = hostId != null && nbt.contains("GEHostOffsetY", Tag.TAG_DOUBLE)
                 ? new Vec3(0.0D, nbt.getDouble("GEHostOffsetY"), 0.0D) : null;
         restoreOwnerId = nbt.hasUUID("GERestoreOwner") ? nbt.getUUID("GERestoreOwner") : null;

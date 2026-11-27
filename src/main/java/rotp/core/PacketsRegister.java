@@ -170,7 +170,8 @@ public class PacketsRegister {
 	// 21: temporal slots have owner snapshots and checked presses; time stop player state carries frozen view
 	// 26: the lifeform gene library includes its hidden count.
 	// 27: NeoForge attachments sync player vessels and forms.
-	public static final String NETWORK_PROTOCOL_VERSION = "27";
+	// 28: time stop movement and player state carry exact target releases.
+	public static final String NETWORK_PROTOCOL_VERSION = "28";
 
 	public static void register(RegisterPayloadHandlersEvent event) {
 		PayloadRegistrar registrar = event.registrar(NETWORK_PROTOCOL_VERSION);

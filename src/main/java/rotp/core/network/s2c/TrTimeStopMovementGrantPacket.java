@@ -1,6 +1,8 @@
 package rotp.core.network.s2c;
 
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import javax.annotation.Nullable;
 
 import net.minecraft.network.RegistryFriendlyByteBuf;
@@ -13,7 +15,8 @@ import rotp.core.PacketsRegister;
 import rotp.core.subsystems.timestop.TimeStopState;
 import rotp.core.util.functions_network.NetworkUtil;
 
-public record TrTimeStopMovementGrantPacket(int entityId, ResourceLocation dimension, @Nullable List<Long> segments)
+public record TrTimeStopMovementGrantPacket(int entityId, ResourceLocation dimension, @Nullable List<Long> segments,
+        Set<Long> releasedSegments)
         implements CustomPacketPayload {
     private static Type<TrTimeStopMovementGrantPacket> type;
 
@@ -21,11 +24,17 @@ public record TrTimeStopMovementGrantPacket(int entityId, ResourceLocation dimen
         if (segments != null) {
             segments = List.copyOf(segments);
         }
+        releasedSegments = Set.copyOf(releasedSegments);
+    }
+
+    public TrTimeStopMovementGrantPacket(int entityId, ResourceLocation dimension, @Nullable List<Long> segments) {
+        this(entityId, dimension, segments, Set.of());
     }
 
     private TrTimeStopMovementGrantPacket(RegistryFriendlyByteBuf buf) {
         this(buf.readVarInt(), buf.readResourceLocation(), buf.readBoolean()
-                ? NetworkUtil.readCollection(buf, RegistryFriendlyByteBuf::readVarLong) : null);
+                ? NetworkUtil.readCollection(buf, RegistryFriendlyByteBuf::readVarLong) : null,
+                NetworkUtil.readCollection(HashSet::new, buf, RegistryFriendlyByteBuf::readVarLong));
     }
 
     private void write(RegistryFriendlyByteBuf buf) {
@@ -35,6 +44,14 @@ public record TrTimeStopMovementGrantPacket(int entityId, ResourceLocation dimen
         if (segments != null) {
             NetworkUtil.writeCollection(buf, segments, RegistryFriendlyByteBuf::writeVarLong);
         }
+        NetworkUtil.writeCollection(buf, releasedSegments, RegistryFriendlyByteBuf::writeVarLong);
+    }
+
+    public void applyToLevel(Level level) {
+        if (dimension.equals(level.dimension().location())) {
+            TimeStopState.putClientMovementGrant(level, entityId, segments);
+            TimeStopState.putClientTargetReleases(level, entityId, releasedSegments);
+        }
     }
 
     @Override
@@ -43,6 +60,9 @@ public record TrTimeStopMovementGrantPacket(int entityId, ResourceLocation dimen
     }
 
     public static final class Handler implements PacketsRegister.PacketCodecHandler<TrTimeStopMovementGrantPacket> {
+        public static final StreamCodec<RegistryFriendlyByteBuf, TrTimeStopMovementGrantPacket> STREAM_CODEC =
+                StreamCodec.ofMember(TrTimeStopMovementGrantPacket::write, TrTimeStopMovementGrantPacket::new);
+
         public Handler(ResourceLocation id) {
             type = new Type<>(id);
         }
@@ -54,14 +74,14 @@ public record TrTimeStopMovementGrantPacket(int entityId, ResourceLocation dimen
 
         @Override
         public StreamCodec<RegistryFriendlyByteBuf, TrTimeStopMovementGrantPacket> reader() {
-            return StreamCodec.ofMember(TrTimeStopMovementGrantPacket::write, TrTimeStopMovementGrantPacket::new);
+            return STREAM_CODEC;
         }
 
         @Override
         public void handle(TrTimeStopMovementGrantPacket payload, IPayloadContext context) {
             Level level = context.player().level();
-            if (level.isClientSide() && payload.dimension.equals(level.dimension().location())) {
-                TimeStopState.putClientMovementGrant(level, payload.entityId, payload.segments);
+            if (level.isClientSide()) {
+                payload.applyToLevel(level);
             }
         }
     }

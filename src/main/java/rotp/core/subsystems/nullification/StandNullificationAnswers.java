@@ -16,14 +16,21 @@ import rotp.core.entityattachment.ComponentUtil;
 import rotp.core.impl.stands.crazydiamond.AngeloRockEntity;
 import rotp.core.impl.stands.crazydiamond.CrazyDEyeOfEnderInsideEntity;
 import rotp.core.impl.stands.crazydiamond.CrazyDFireworkInsideEntity;
+import rotp.core.impl.stands.crazydiamond.CrazyDLeaveObjectPunchEffect;
 import rotp.core.impl.stands.crazydiamond.MisshapenEffect;
+import rotp.core.impl.stands.goldexperience.GEHealingEffect;
 import rotp.core.impl.stands.goldexperience.GELifeshotState;
+import rotp.core.impl.stands.hierophant.HGGrappleEntity;
+import rotp.core.impl.stands.hierophant.HGStringEntity;
 import rotp.core.impl.stands.magiciansred.MRDetectorEntity;
+import rotp.core.impl.stands.magiciansred.MRRedBindEntity;
 import rotp.core.impl.stands.silverchariot.SCRapierEntity;
 import rotp.core.impl.stands.silverchariot.SilverChariotState;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.ModEntityTypeTags;
 import rotp.core.init.ModStatusEffects;
+import rotp.core.mrpresident.MrPresidentPlayerRooms;
+import rotp.core.mrpresident.MrPresidentRoomStateOwner;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.effect.StandEffectInstance;
@@ -121,6 +128,116 @@ public final class StandNullificationAnswers {
 					&& (!effect.is(ModStatusEffects.SENSORY_OVERLOAD) || !isCastersLifeShot(event, body)));
 		}
 		protectLandings(event.getLandingsToProtect());
+	}
+
+	/** Exact-body answers. Only effects of another user's Stand are eligible. */
+	public static void answerTarget(StandNullificationEvent event) {
+		LivingEntity target = event.getTarget();
+		if (target == null || !target.isAlive() || target.level() != event.getLevel()) {
+			return;
+		}
+		for (StandEffectInstance effect : StandEffectsTarget.getEffectsReadOnly(target).toList()) {
+			StandPower power = effect.getUserPower();
+			if (power != null && !event.isCastersOwn(power.getUser()) && !effect.isStopped() && effect.endsOnNullification()) {
+				if (effect instanceof GEHealingEffect healing) {
+					healing.keepUntrackedRegenerationOnStop();
+				}
+				power.userStandEffects.removeEffect(effect);
+			}
+		}
+		var possessors = LivingComponentPossession.getEntitiesPossessing(target);
+		if (possessors != null) {
+			for (LivingComponentPossession possession : List.copyOf(possessors)) {
+				if (possession.isStandPossession() && !event.isCastersOwn(possession.getPossessor())
+						&& !ANGELO_ROCK_POSSESSION.equals(possession.possessionType)) {
+					possession.stopPossession();
+				}
+			}
+		}
+		EntityComponentController controller = EntityComponentController.getCurrentController(target);
+		if (controller != null && controller.isStandControl() && !event.isCastersOwn(controller.getControllingEntity())) {
+			EntityComponentController.setControlTarget(controller.getControllingEntity(), null, null);
+		}
+		LivingEntity grabber = LivingComponentGrab.getEntityGrabbing(target);
+		if (grabber != null && !event.isCastersOwn(grabber)) {
+			LivingComponentGrab grab = ComponentUtil.getExistingDataOrNull(grabber, ModDataAttachmentTypes.LIVING_GRAB);
+			if (grab != null && grab.isStandGrab()) {
+				grab.setGrabTarget(null);
+				event.protectLanding(target);
+			}
+		}
+		releaseTargetCarriers(event, target);
+		removeEffects(target, effect -> isLegacyStandOnlyEffect(event, target, effect)
+				&& !StandStatusOrigins.hasTrackedEffect(target, effect));
+		StandStatusOrigins.clear(target, event::isProtectedOwner);
+		TimeStopState timeStop = ComponentUtil.getExistingDataOrNull(event.getLevel(), ModDataAttachmentTypes.TIME_STOP);
+		if (timeStop != null) {
+			timeStop.releaseTargetFromOtherStandStops(target, event::isProtectedOwner);
+		}
+		if (event.getLandingsToProtect().contains(target) && target.hasEffect(MobEffects.SLOW_FALLING)) {
+			target.resetFallDistance();
+		}
+		else {
+			protectLandings(event.getLandingsToProtect());
+		}
+		releaseTargetKidnapping(event, target);
+	}
+
+	private static boolean isLegacyStandOnlyEffect(StandNullificationEvent event, LivingEntity target, Holder<MobEffect> effect) {
+		return effect.is(ModStatusEffects.MISSHAPEN_ARMS) || effect.is(ModStatusEffects.MISSHAPEN_FACE)
+				|| effect.is(ModStatusEffects.MISSHAPEN_LEGS)
+				|| (effect.is(ModStatusEffects.SENSORY_OVERLOAD) && !isCastersLifeShot(event, target));
+	}
+
+	private static void releaseTargetCarriers(StandNullificationEvent event, LivingEntity target) {
+		Entity vehicle = target.getVehicle();
+		if (vehicle instanceof CrazyDEyeOfEnderInsideEntity || vehicle instanceof CrazyDFireworkInsideEntity) {
+			var owner = CrazyDLeaveObjectPunchEffect.getCarrierOwner(vehicle);
+			if (owner != null && !event.isProtectedOwner(owner)) {
+				target.stopRiding();
+				if (vehicle.getPassengers().isEmpty()) {
+					vehicle.discard();
+				}
+				event.protectLanding(target);
+			}
+		}
+		// An attachment may be restored independently of its position, so resolve the actual victim before removing it.
+		List<DamagingEntity> attached = new ArrayList<>();
+		for (Entity entity : event.getLevel().getAllEntities()) {
+			if (entity instanceof MRRedBindEntity bind && bind.isAttachedTo(target)) {
+				attached.add(bind);
+			}
+			else if (entity instanceof HGStringEntity string && string.isAttachedTo(target)) {
+				attached.add(string);
+			}
+			else if (entity instanceof HGGrappleEntity grapple && grapple.isAttachedTo(target)) {
+				attached.add(grapple);
+			}
+		}
+		for (DamagingEntity projectile : attached) {
+			if (projectile.getOwner() == null || event.isCastersOwn(projectile)) {
+				continue;
+			}
+			if (projectile instanceof HGGrappleEntity grapple) {
+				grapple.releaseAttachedTarget(target);
+			}
+			else {
+				projectile.discard();
+			}
+			event.protectLanding(target);
+		}
+	}
+
+	private static void releaseTargetKidnapping(StandNullificationEvent event, LivingEntity target) {
+		if (MrPresidentPlayerRooms.isRoomDimension(target)) {
+			var server = event.getLevel().getServer();
+			var rooms = MrPresidentRoomStateOwner.get(server);
+			var room = rooms.findRoomByEntity(target.getUUID());
+			if (room != null && !event.isProtectedOwner(room.turtleUuid())
+					&& rooms.kidnapTicksLeft(room.turtleUuid(), target.getUUID()) > 0) {
+				rooms.endKidnapping(server, room.turtleUuid(), target.getUUID());
+			}
+		}
 	}
 
 	// every user in the level: a Stand effect counts where its target is, wherever its user stands (owner Q1)

@@ -74,6 +74,11 @@ import net.neoforged.neoforge.common.NeoForge;
  * add-on whose effect must not end plainly (its end kills, or must give something back) answers first. For the same
  * reason an answer that lets a creature go in the air asks the core to see it land ({@link #protectLanding}) instead of
  * giving it Slow Falling itself.</p>
+ *
+ * <p>{@link #postStandTarget} posts only {@link Others}. In this mode the affected body is one exact living entity,
+ * and states owned by either that entity or the caster are protected. An answer concerning shared state releases only
+ * the target's participation. Use {@link #getTarget()} or {@link #isInRange(Entity)} to confirm the affected body, and
+ * use ownership and attachment links to resolve other objects that affect it.</p>
  */
 public abstract class StandNullificationEvent extends Event {
 	public static final TagKey<MobEffect> CONTACT_STAND_CONTROL = TagKey.create(Registries.MOB_EFFECT,
@@ -88,7 +93,7 @@ public abstract class StandNullificationEvent extends Event {
 	@Nullable private final Contact contact;
 	private final Set<LivingEntity> landings;
 
-	private record Contact(List<LivingEntity> bodies, List<AABB> regions, AABB bounds) {}
+	private record Contact(List<LivingEntity> bodies, List<AABB> regions, AABB bounds, @Nullable LivingEntity target) {}
 
 	protected StandNullificationEvent(LivingEntity caster, ServerLevel level, Vec3 centre, double radius,
 			ResourceLocation source) {
@@ -162,12 +167,27 @@ public abstract class StandNullificationEvent extends Event {
 			}
 		}
 		List<AABB> regions = included.stream().map(Entity::getBoundingBox).toList();
-		Contact contact = new Contact(List.copyOf(included), regions, regions.stream().reduce(AABB::minmax).orElseThrow());
+		Contact contact = new Contact(List.copyOf(included), regions, regions.stream().reduce(AABB::minmax).orElseThrow(), null);
 		Set<LivingEntity> landings = new LinkedHashSet<>();
 		Others others = new Others(holder, level, source, landings, contact);
 		postGuarded(others);
 		postGuarded(new PlayerPowers(holder, level, source, landings, contact));
 		StandNullificationAnswers.answerContact(others);
+	}
+
+	/** Ends ongoing external Stand effects on a single living entity in the caster's server level. */
+	public static void postStandTarget(LivingEntity caster, LivingEntity target, ResourceLocation source) {
+		if (!(caster.level() instanceof ServerLevel level)) {
+			throw new IllegalArgumentException("Stand target nullification runs on the server: " + caster);
+		}
+		if (!caster.isAlive() || !target.isAlive() || target.level() != level) {
+			return;
+		}
+		AABB bounds = target.getBoundingBox();
+		Contact contact = new Contact(List.of(target), List.of(bounds), bounds, target);
+		Others others = new Others(caster, level, source, new LinkedHashSet<>(), contact);
+		postGuarded(others);
+		StandNullificationAnswers.answerTarget(others);
 	}
 
 	// A failed listener must not prevent the later phases and the core's answers.
@@ -214,7 +234,18 @@ public abstract class StandNullificationEvent extends Event {
 		return contact != null;
 	}
 
-	/** The holder and any other protected body for contact negation, empty for ordinary nullification. */
+	/** Whether this post addresses one exact body and only external Stand effects. */
+	public boolean isTargetMode() {
+		return getTarget() != null;
+	}
+
+	/** The sole affected body in target mode. */
+	@Nullable
+	public LivingEntity getTarget() {
+		return contact != null ? contact.target() : null;
+	}
+
+	/** The affected bodies for contact negation, empty for ordinary nullification. */
 	public List<LivingEntity> getContactBodies() {
 		return contact != null ? contact.bodies() : List.of();
 	}
@@ -224,17 +255,23 @@ public abstract class StandNullificationEvent extends Event {
 		return source;
 	}
 
-	/** Whether the entity is in this level and its box meets the range, as Level#getEntitiesOfClass over the region. */
+	/** Checks identity in target mode and box intersection in the other modes. */
 	public boolean isInRange(@Nullable Entity entity) {
 		if (entity == null || entity.level() != level) {
 			return false;
+		}
+		if (isTargetMode()) {
+			return entity == getTarget();
 		}
 		AABB entityBox = entity.getBoundingBox();
 		return contact != null ? contact.regions().stream().anyMatch(entityBox::intersects) : entityBox.intersects(region);
 	}
 
-	/** Whether a position of this level is in the range. */
+	/** Whether a position of this level is in the range. Target mode requires an entity identity. */
 	public boolean isInRange(Vec3 position) {
+		if (isTargetMode()) {
+			return false;
+		}
 		return contact != null ? contact.regions().stream().anyMatch(box -> box.contains(position)) : region.contains(position);
 	}
 
@@ -243,22 +280,28 @@ public abstract class StandNullificationEvent extends Event {
 		return isInRange(Vec3.atCenterOf(pos));
 	}
 
-	/** Whether the entity is the caster. */
+	/** Whether the entity is the caster, or the protected owner in target mode. */
 	public boolean isCaster(@Nullable Entity entity) {
-		return entity == caster;
+		return entity == caster || (entity != null && entity == getTarget());
 	}
 
-	/** Whether the id is the caster's, for a state that keeps its owner's UUID. */
+	/** Whether the id denotes a protected owner. */
 	public boolean isCaster(@Nullable UUID entityId) {
-		return entityId != null && entityId.equals(caster.getUUID());
+		return isProtectedOwner(entityId);
+	}
+
+	/** Protects the caster in all modes and the selected body as an owner in target mode. */
+	public boolean isProtectedOwner(@Nullable UUID ownerId) {
+		LivingEntity target = getTarget();
+		return ownerId != null && (ownerId.equals(caster.getUUID()) || (target != null && ownerId.equals(target.getUUID())));
 	}
 
 	/**
-	 * Whether the entity is the caster's own power: the caster, his Stand, or a projectile or other traceable entity whose
-	 * owner is either ({@link #standUserOf}).
+	 * Whether the entity is a protected user, their Stand, or a projectile or other traceable entity they own
+	 * ({@link #standUserOf}).
 	 */
 	public boolean isCastersOwn(@Nullable Entity entity) {
-		return entity != null && (entity == caster || standUserOf(entity) == caster);
+		return isCaster(entity) || isCaster(standUserOf(entity));
 	}
 
 	/**
@@ -283,7 +326,10 @@ public abstract class StandNullificationEvent extends Event {
 	 * wait under it, gives it Slow Falling to land.
 	 */
 	public void protectLanding(LivingEntity entity) {
-		landings.add(Objects.requireNonNull(entity, "entity"));
+		Objects.requireNonNull(entity, "entity");
+		if (!isTargetMode() || entity == getTarget()) {
+			landings.add(entity);
+		}
 	}
 
 	/** The creatures whose landing the answers so far asked the core to protect. */

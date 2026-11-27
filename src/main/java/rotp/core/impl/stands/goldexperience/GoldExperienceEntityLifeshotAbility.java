@@ -17,6 +17,7 @@ import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.entity.NoPoseStandEntityAbility;
+import rotp.core.subsystems.nullification.StandStatusOrigins;
 import rotp.core.subsystems.target.ActionTarget;
 import rotp.core.subsystems.target.ActionTargetRange;
 import rotp.core.util.reflection.CommonReflection;
@@ -227,13 +228,13 @@ public class GoldExperienceEntityLifeshotAbility extends NoPoseStandEntityAbilit
         int duration = state.onLifeShot(StandSpecials.GE_LIFESHOT_SECONDS.ticksFor(user));
         if (duration > 0) {
             state.setShooter(user != null ? StandUtil.getStandUser(user).getUUID() : null);
-            target.addEffect(new MobEffectInstance(ModStatusEffects.SENSORY_OVERLOAD, duration, 0, false, false, false));
+            StandStatusOrigins.apply(target, new MobEffectInstance(ModStatusEffects.SENSORY_OVERLOAD, duration, 0, false, false, false), user);
         }
         else {
-            target.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SPEED, 40, 1, false, false, false));
-            target.addEffect(new MobEffectInstance(MobEffects.DIG_SPEED, 40, 0, false, false, false));
-            target.addEffect(new MobEffectInstance(MobEffects.DAMAGE_BOOST, 40, 0, false, false, false));
-            target.addEffect(new MobEffectInstance(MobEffects.REGENERATION, 40, 0, false, false, false));
+            StandStatusOrigins.apply(target, new MobEffectInstance(MobEffects.MOVEMENT_SPEED, 40, 1, false, false, false), user);
+            StandStatusOrigins.apply(target, new MobEffectInstance(MobEffects.DIG_SPEED, 40, 0, false, false, false), user);
+            StandStatusOrigins.apply(target, new MobEffectInstance(MobEffects.DAMAGE_BOOST, 40, 0, false, false, false), user);
+            StandStatusOrigins.apply(target, new MobEffectInstance(MobEffects.REGENERATION, 40, 0, false, false, false), user);
         }
     }
 
