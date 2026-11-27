@@ -42,6 +42,7 @@ import rotp.core.impl.powers.hamon.ModHamonSkills;
 import rotp.core.impl.stands.goldexperience.GoldExperienceOrders;
 import rotp.core.powersystem.standpower.type.StandType;
 import rotp.core.subsystems.history.HistorySettings;
+import rotp.core.subsystems.timestop.TimeStopWorldEffects;
 import com.mojang.logging.LogUtils;
 
 import net.minecraft.resources.ResourceLocation;
@@ -72,6 +73,7 @@ public class JojoMod {
 						? implementationVersion
 						: "development");
 		modEventBus.register(this);
+		TimeStopWorldEffects.register();
 		modContainer.registerConfig(ModConfig.Type.COMMON, JojoModConfig.COMMON_SPEC);
 		modContainer.registerConfig(ModConfig.Type.COMMON, LifeformBudgetConfig.SPEC, LifeformBudgetConfig.FILE_NAME);
 		modContainer.registerConfig(ModConfig.Type.COMMON, HistorySettings.SPEC, HistorySettings.FILE_NAME);

@@ -657,7 +657,7 @@ public class TimeStopState {
     }
 
     @Nullable
-    private LivingEntity getLivingEntityById(int entityId) {
+    LivingEntity getLivingEntityById(int entityId) {
         Entity entity = level.getEntity(entityId);
         if (entity == null && entityId >= 0) {
             // 1.16 TimeStopInstance held its user: a player keeps the same entity (and id) in another
@@ -963,8 +963,7 @@ public class TimeStopState {
         for (int id : ended) {
             Instance instance = instances.get(id);
             if (instance != null && !instance.absolute()) {
-                instances.put(id, instance.withRefundUnusedStartCost(false));
-                removeInstance(id, RemovalReason.INTERRUPTED);
+                interruptWithoutRefund(instance);
             }
         }
         int count = ended.size();
@@ -975,6 +974,48 @@ public class TimeStopState {
             }
         }
         return count;
+    }
+
+    boolean cancelWorldEffect(Instance stop) {
+        if (instances.get(stop.id()) != stop || stop.absolute() || !stop.isActive()) {
+            return false;
+        }
+        interruptWithoutRefund(stop);
+        return true;
+    }
+
+    private void interruptWithoutRefund(Instance stop) {
+        instances.put(stop.id(), stop.withRefundUnusedStartCost(false));
+        removeInstanceInternal(stop.id(), RemovalReason.INTERRUPTED);
+    }
+
+    boolean alterWorldEffect(Instance stop, int ticks) {
+        if (instances.get(stop.id()) != stop || stop.absolute() || !stop.isActive()) {
+            return false;
+        }
+        int total = (int) Math.min(TimeStopLifecycleEvent.MAX_TOTAL_TICKS,
+                Math.max(stop.totalTicks(), (long) Math.max(stop.ticksPassed(), 0) + ticks));
+        Instance updated = stop.withTiming(ticks, total);
+        instances.put(stop.id(), updated);
+        if (ticks == 0) {
+            removeInstanceInternal(stop.id(), RemovalReason.EXPIRED);
+            return true;
+        }
+
+        // A lengthened stop must also keep the movement the owner already had for this cast.
+        LivingEntity owner = getLivingEntityById(stop.userId());
+        if (ticks > stop.ticksLeft() && owner != null && owner.level() == level
+                && owner.hasEffect(ModStatusEffects.TIME_STOP)) {
+            extendOwnerMovement(owner, ticks + Math.max(0, -stop.ticksPassed()));
+        }
+        if (instances.get(stop.id()) == updated) {
+            syncInstanceToAll(updated);
+            SuspensibleStop suspension = suspensions.get(stop.id());
+            if (suspension != null) {
+                publishSuspension(suspension);
+            }
+        }
+        return true;
     }
 
     /**
@@ -1356,7 +1397,7 @@ public class TimeStopState {
             }
             overtime.priorExtensions++;
             instances.put(id, extended);
-            renewOvertimeMovement(overtime.owner, ticks);
+            extendOwnerMovement(overtime.owner, ticks);
             if (instances.get(id) == extended) {
                 syncInstanceToAll(extended);
                 SuspensibleStop stop = suspensions.get(id);
@@ -1373,7 +1414,7 @@ public class TimeStopState {
         }
     }
 
-    private void renewOvertimeMovement(LivingEntity owner, int ticks) {
+    private void extendOwnerMovement(LivingEntity owner, int ticks) {
         // Lifecycle runs before the owner ticks its effects, including on the purchase tick.
         int duration = ticks + 1;
         MobEffectInstance effect = owner.getEffect(ModStatusEffects.TIME_STOP);
