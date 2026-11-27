@@ -25,8 +25,11 @@ import rotp.core.impl.stands.goldexperience.GoldExperienceLifeformState;
 import rotp.core.network.NetworkPayloadValidation;
 import rotp.core.util.functions_network.NetworkUtil;
 
-public record TrGELifeformGenesPacket(int entityId, boolean enabled, int cap, @Nullable UUID selectedGeneId, List<GeneRow> genes)
+public record TrGELifeformGenesPacket(int entityId, boolean enabled, int cap, @Nullable UUID selectedGeneId,
+        List<GeneRow> genes, int hiddenCount)
         implements CustomPacketPayload {
+    // A full hidden library can reappear alongside a full visible library.
+    public static final int MAX_ROWS = LifeformGenes.MAX_GENES * 2;
     private static Type<TrGELifeformGenesPacket> type;
 
     public record GeneRow(LifeformGene gene, int points, int timeLimitTicks, boolean humanoid, boolean boss, Weakening weakening) {
@@ -41,8 +44,13 @@ public record TrGELifeformGenesPacket(int entityId, boolean enabled, int cap, @N
 
     public TrGELifeformGenesPacket {
         if (cap < 1 || cap > LifeformGenes.MAX_GENES) throw new IllegalArgumentException("Invalid gene library limit");
+        if (hiddenCount < 0) throw new IllegalArgumentException("Invalid hidden gene count");
         genes = List.copyOf(genes);
-        NetworkPayloadValidation.requireOutboundCollectionSize(genes.size(), LifeformGenes.MAX_GENES, "lifeform genes");
+        NetworkPayloadValidation.requireOutboundCollectionSize(genes.size(), MAX_ROWS, "lifeform genes");
+    }
+
+    public TrGELifeformGenesPacket(int entityId, boolean enabled, int cap, @Nullable UUID selectedGeneId, List<GeneRow> genes) {
+        this(entityId, enabled, cap, selectedGeneId, genes, 0);
     }
 
     public static class Handler implements PacketsRegister.PacketCodecHandler<TrGELifeformGenesPacket> {
@@ -60,7 +68,7 @@ public record TrGELifeformGenesPacket(int entityId, boolean enabled, int cap, @N
 
     public TrGELifeformGenesPacket(RegistryFriendlyByteBuf buf) {
         this(buf.readVarInt(), buf.readBoolean(), buf.readVarInt(), NetworkUtil.readOptional(buf, in -> in.readUUID()).orElse(null),
-                NetworkUtil.readCollection(buf, TrGELifeformGenesPacket::readRow, LifeformGenes.MAX_GENES));
+                NetworkUtil.readCollection(buf, TrGELifeformGenesPacket::readRow, MAX_ROWS), buf.readVarInt());
     }
 
     private void write(RegistryFriendlyByteBuf buf) {
@@ -68,7 +76,8 @@ public record TrGELifeformGenesPacket(int entityId, boolean enabled, int cap, @N
         buf.writeBoolean(enabled);
         buf.writeVarInt(cap);
         NetworkUtil.writeOptionally(selectedGeneId, buf, (out, id) -> out.writeUUID(id));
-        NetworkUtil.writeCollection(buf, genes, TrGELifeformGenesPacket::writeRow, LifeformGenes.MAX_GENES);
+        NetworkUtil.writeCollection(buf, genes, TrGELifeformGenesPacket::writeRow, MAX_ROWS);
+        buf.writeVarInt(hiddenCount);
     }
 
     private static GeneRow readRow(RegistryFriendlyByteBuf buf) {

@@ -50,7 +50,8 @@ public final class LifeformGenes {
 		LifeformKindRule rule = LifeformKindRules.ruleFor(mob.getType());
 		if (rule != null && !rule.isCreature(mob)) return "ge_gene_target";
 		if (boss && !LifeformCopies.profile(power).requiem()) return "ge_gene_boss";
-		return library(player).size() < LifeformCopies.profile(power).libraryCap() ? null : "ge_gene_library_full";
+		return GoldExperienceLifeformState.get(player).visibleGeneCount() < LifeformCopies.profile(power).libraryCap()
+				? null : "ge_gene_library_full";
 	}
 
 	public static Optional<LifeformGene> extract(LivingEntity user, Entity target) {
