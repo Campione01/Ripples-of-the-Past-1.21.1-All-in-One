@@ -1,5 +1,6 @@
 package rotp.core.impl.stands.crazydiamond;
 
+import rotp.core.api.stand.StandProofItems;
 import rotp.core.powersystem.standpower.StandInstance.StandPart;
 
 import java.util.List;
@@ -276,7 +277,7 @@ public class CrazyDRepairItemAbility extends StandEntityAbility implements Train
 	}
 
 	public static boolean canBeRepaired(ItemStack itemStack) {
-		if (itemStack == null || itemStack.isEmpty()) {
+		if (itemStack == null || itemStack.isEmpty() || StandProofItems.isProtected(itemStack)) {
 			return false;
 		}
 
@@ -336,7 +337,7 @@ public class CrazyDRepairItemAbility extends StandEntityAbility implements Train
 		ItemRepairResult result = ItemRepairResult.instance;
 		result.isRepairing = false;
 		
-		if (itemStack.isEmpty()) {
+		if (itemStack.isEmpty() || StandProofItems.isProtected(itemStack)) {
 			result.previousStateLearnPoints = 0;
 			return result;
 		}
@@ -368,6 +369,10 @@ public class CrazyDRepairItemAbility extends StandEntityAbility implements Train
 			}
 		}
 		
+		if (newStack != null && StandProofItems.isProtected(newStack)) {
+			result.previousStateLearnPoints = 0;
+			return result;
+		}
 		switch (itemStack.getRarity()) {
 		case UNCOMMON:
 			multiplier += 0.5f;

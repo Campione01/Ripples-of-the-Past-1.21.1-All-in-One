@@ -28,6 +28,7 @@ import rotp.core.subsystems.history.apply.WholeWorldRewind;
 import rotp.core.subsystems.history.image.ChunkImage;
 import rotp.core.subsystems.history.image.EntityImage;
 import rotp.core.subsystems.history.image.EntityImages;
+import rotp.core.subsystems.history.image.StandProofHistory;
 import rotp.core.subsystems.history.image.LevelImage;
 import rotp.core.subsystems.history.image.SavedImage;
 import rotp.core.subsystems.history.image.Sampler;
@@ -416,6 +417,12 @@ public final class WholeWorldSessionImpl extends AbstractSession implements Whol
 		}
 	}
 
+	public void protectedEntityStored(UUID entity) {
+		if (state == State.OPEN && ledger.marked.containsKey(entity)) {
+			ledger.storedAsMarked.add(entity);
+		}
+	}
+
 	public void entityLeft(Entity entity) {
 		if (state != State.OPEN || entity instanceof Player || !EntityImages.concerns(entity)
 				|| (rewinding && runtime.isOwnWork(entity))) {
@@ -446,7 +453,8 @@ public final class WholeWorldSessionImpl extends AbstractSession implements Whol
 		// out of sight with its chunk (no reason yet: the chunk stores it next): if it goes as it was at the mark, the
 		// stored copy needs nothing from a rewind
 		CompoundTag saved = reason == null ? EntityImages.save(entity) : null;
-		if (saved != null && EntityImages.same(marked, EntityImages.image(entity, saved), saved)) {
+		if (saved != null && (StandProofHistory.hasProtectedContents(saved, entity.registryAccess())
+				|| EntityImages.same(marked, EntityImages.image(entity, saved), saved))) {
 			ledger.storedAsMarked.add(uuid);
 		}
 		else {

@@ -1,5 +1,6 @@
 package rotp.core.impl.stands._entitybase;
 
+import rotp.core.api.stand.StandProofItems;
 import rotp.core.client.input.AbilityInputState;
 import rotp.core.client.ui.utils.GuiItemIcon;
 import rotp.core.customobjects.entity_projectile.ThrownNuggetBearingEntity;
@@ -79,7 +80,7 @@ public class StandBearingShotAbility extends StandEntityAbility {
 	}
 
 	public static boolean canShoot(ItemStack item) {
-		return item.is(Tags.Items.NUGGETS);
+		return !StandProofItems.isProtected(item) && item.is(Tags.Items.NUGGETS);
 	}
 
 	public static class StandBearingShot extends EntityActionInstance {

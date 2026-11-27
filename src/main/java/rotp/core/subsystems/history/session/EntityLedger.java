@@ -33,8 +33,8 @@ public final class EntityLedger {
 	/** In {@link #marked} and destroyed since. */
 	public final Set<UUID> destroyed = new HashSet<>();
 	/**
-	 * In {@link #marked} and gone out of sight (its chunk unloaded) exactly as it was at the mark: the copy stored
-	 * with the chunk needs nothing. An entity that is out of sight and not in here differs, or was not compared.
+	 * In {@link #marked} and gone out of sight with an unloaded chunk. Keep its stored copy if it matched
+	 * the mark or contains a protected item.
 	 */
 	public final Set<UUID> storedAsMarked = new HashSet<>();
 	/**

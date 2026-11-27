@@ -13,6 +13,7 @@ import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 
+import rotp.core.subsystems.history.image.StandProofHistory;
 import rotp.core.subsystems.history.apply.AttachmentRestore;
 import rotp.core.subsystems.history.apply.BlockWork;
 import rotp.core.subsystems.history.image.ChunkImage;
@@ -150,8 +151,11 @@ public final class ChunkPatch {
 		}
 		for (CompoundTag blockEntity : blockEntities) {
 			BlockPos pos = BlockEntity.getPosFromTag(blockEntity);
-			if (!blockEntity.equals(chunk.getBlockEntityNbtForSaving(pos, registries))) {
-				BlockWork.replaceBlockEntity(chunk, pos, blockEntity, registries);
+			CompoundTag restoredEntity = blockEntity.copy();
+			CompoundTag current = chunk.getBlockEntityNbtForSaving(pos, registries);
+			StandProofHistory.restoreSlots(restoredEntity, current != null ? current : new CompoundTag(), registries);
+			if (!restoredEntity.equals(current)) {
+				BlockWork.replaceBlockEntity(chunk, pos, restoredEntity, registries);
 			}
 		}
 		if (attachmentsKnown) {

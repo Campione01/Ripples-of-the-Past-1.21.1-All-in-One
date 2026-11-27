@@ -1,5 +1,6 @@
 package rotp.core.impl.stands.crazydiamond;
 
+import rotp.core.api.stand.StandProofItems;
 import rotp.core.powersystem.standpower.StandInstance.StandPart;
 
 import java.util.ArrayList;
@@ -546,6 +547,9 @@ public class CrazyDRestoreTerrainAbility extends NoPoseStandEntityAbility {
 
 	public static boolean tryPlaceBlock(Level level, BlockPos blockPos, BlockState blockState, boolean isCreative, boolean randomizePos, 
 			List<ItemStack> restorationCost, int xpCost, @Nullable Player consumeXpFrom, List<ItemStack> itemsSource) {
+		if (StandProofItems.isProtected(new ItemStack(blockState.getBlock().asItem()))) {
+			return false;
+		}
 		if (!isCreative && xpCost > 0 && (consumeXpFrom == null || XpFormulas.getTotalExperience(consumeXpFrom) < xpCost)) {
 			return false;
 		}
@@ -795,7 +799,8 @@ public class CrazyDRestoreTerrainAbility extends NoPoseStandEntityAbility {
 	}
 
 	public static boolean stacksMatch(ItemStack neededItem, ItemStack itemInQuestion) {
-		return (!itemInQuestion.isEmpty() && itemInQuestion.getItem() == neededItem.getItem()
+		return (!itemInQuestion.isEmpty() && !StandProofItems.isProtected(itemInQuestion)
+				&& itemInQuestion.getItem() == neededItem.getItem()
 				&& ItemStack.isSameItemSameComponents(itemInQuestion, neededItem));
 	}
 

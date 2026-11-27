@@ -1,5 +1,6 @@
 package rotp.core.impl.stands.crazydiamond;
 
+import rotp.core.api.stand.StandProofItems;
 import rotp.core.powersystem.standpower.StandInstance.StandPart;
 
 import rotp.core.client.particle.CustomParticlesHelper;
@@ -307,6 +308,9 @@ public class CrazyDRevertEntityAndBlocksAbility extends StandEntityAbility {
 				else if (serverSide) {
 					BlockPos blockPos = tnt.blockPosition();
 					BlockState tntBlock = tnt.getBlockState();
+					if (StandProofItems.isProtected(new ItemStack(tntBlock.getBlock().asItem()))) {
+						return false;
+					}
 					tnt.discard();
 					if (tnt.isRemoved()) {
 						replaceOrDropBlock(level, blockPos, tntBlock);
@@ -453,7 +457,7 @@ public class CrazyDRevertEntityAndBlocksAbility extends StandEntityAbility {
 	}
 
 	private static void replaceOrDropBlock(Level level, BlockPos blockPos, BlockState newBlockState) {
-		if (!level.isClientSide()) {
+		if (!level.isClientSide() && !StandProofItems.isProtected(new ItemStack(newBlockState.getBlock().asItem()))) {
 			if (canReplaceBlock(level, blockPos, newBlockState)) {
 				level.destroyBlock(blockPos, true);
 				level.setBlockAndUpdate(blockPos, newBlockState);

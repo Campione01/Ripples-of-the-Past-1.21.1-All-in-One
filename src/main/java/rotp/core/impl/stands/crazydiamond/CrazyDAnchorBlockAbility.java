@@ -1,5 +1,6 @@
 package rotp.core.impl.stands.crazydiamond;
 
+import rotp.core.api.stand.StandProofItems;
 import rotp.core.powersystem.standpower.StandInstance.StandPart;
 
 import java.util.Collections;
@@ -225,7 +226,9 @@ public class CrazyDAnchorBlockAbility extends NoPoseStandEntityAbility {
 
 		                	boolean willRestore = blockStateToPlace == null || canReplaceBlock(level, blockPos, blockStateToPlace);
 
-		                	if (willRestore) {
+							if (willRestore && !StandProofItems.isProtected(heldItem)
+									&& (blockStateToPlace == null || !StandProofItems.isProtected(
+											new ItemStack(blockStateToPlace.getBlock().asItem())))) {
 		                		heldItem.shrink(itemsToUse);
 		                		if (blockStateToPlace != null) {
 			                		if (!level.getBlockState(blockPos).isAir()) {

@@ -546,6 +546,12 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 		}
 	}
 
+	public void protectedEntityStored(Entity entity) {
+		for (WholeWorldSessionImpl session : wholeWorld) {
+			session.protectedEntityStored(entity.getUUID());
+		}
+	}
+
 	public void playerLoggedIn(ServerPlayer player) {
 		if (PendingStore.anyPlayer) {
 			PendingStore store = PendingStore.existingGlobal(server);

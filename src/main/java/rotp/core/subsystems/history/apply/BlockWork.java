@@ -7,6 +7,8 @@ import javax.annotation.Nullable;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 
+import rotp.core.subsystems.history.image.StandProofHistory;
+import rotp.core.api.stand.StandProofItems;
 import rotp.core.subsystems.history.image.ChunkImage;
 import rotp.core.subsystems.history.image.Sampler;
 import rotp.core.subsystems.history.image.TagBytes;
@@ -20,6 +22,7 @@ import net.minecraft.core.HolderLookup;
 import net.minecraft.core.SectionPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
@@ -53,13 +56,17 @@ public final class BlockWork {
 	public static boolean write(ServerLevel level, LevelChunk chunk, BlockPos pos, BlockState target,
 			@Nullable BlockJournal.Source writer, @Nullable List<Undo> undo, boolean toClient) {
 		BlockState old = chunk.getBlockState(pos);
-		if (old == target || old.is(Sampler.EXEMPT_BLOCKS) || target.is(Sampler.EXEMPT_BLOCKS)) {
+		if (old == target || old.is(Sampler.EXEMPT_BLOCKS) || target.is(Sampler.EXEMPT_BLOCKS)
+				|| StandProofItems.isProtected(new ItemStack(old.getBlock().asItem()))
+				|| StandProofItems.isProtected(new ItemStack(target.getBlock().asItem()))) {
 			return false;
 		}
-		// first, so that a journal meeting this chunk now samples its block entities as they still are
-		BlockJournal.recordSilentWrite(chunk, level, pos, old, writer);
-		CompoundTag oldBlockEntity = undo != null && old.hasBlockEntity()
+		CompoundTag oldBlockEntity = old.hasBlockEntity()
 				? chunk.getBlockEntityNbtForSaving(pos, level.registryAccess()) : null;
+		if (oldBlockEntity != null && !StandProofHistory.protectedStacks(oldBlockEntity, level.registryAccess()).isEmpty()) {
+			return false;
+		}
+		BlockJournal.recordSilentWrite(chunk, level, pos, old, writer);
 		if (((HistoryChunk) chunk).jojo_ripples$setBlockStateSilently(pos, target) == null) {
 			return false;
 		}
@@ -142,6 +149,7 @@ public final class BlockWork {
 			BlockPos pos = BlockPos.of(entry.getLongKey());
 			CompoundTag marked = entry.getValue().decode();
 			CompoundTag now = chunk.getBlockEntityNbtForSaving(pos, registries);
+			StandProofHistory.restoreSlots(marked, now != null ? now : new CompoundTag(), registries);
 			if (marked.equals(now)) {
 				continue;
 			}

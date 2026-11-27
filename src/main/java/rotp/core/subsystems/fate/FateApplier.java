@@ -25,6 +25,8 @@ import rotp.core.subsystems.history.apply.AttachmentRestore;
 import rotp.core.subsystems.uniqueness.StandUniqueness;
 
 import net.minecraft.core.Holder;
+import rotp.core.subsystems.history.image.StandProofHistory;
+
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
@@ -357,7 +359,7 @@ final class FateApplier {
 		private static void wear(ServerPlayer player, CompoundTag payload) {
 			EquipmentSlot slot = slot(payload.getString("Role"));
 			ItemStack stack = slot != null ? player.getItemBySlot(slot) : ItemStack.EMPTY;
-			if (!stack.isEmpty() && stack.isDamageableItem()
+			if (!stack.isEmpty() && !StandProofHistory.keepsStack(stack) && stack.isDamageableItem()
 					&& BuiltInRegistries.ITEM.getKey(stack.getItem()).toString().equals(payload.getString("Item"))) {
 				stack.setDamageValue(Math.min(stack.getMaxDamage() - 1, stack.getDamageValue() + payload.getInt("Damage")));
 			}
@@ -366,7 +368,7 @@ final class FateApplier {
 		private static void useUp(ServerPlayer player, CompoundTag payload) {
 			ItemStack recorded = ItemStack.parseOptional(player.registryAccess(), payload.getCompound("Item"));
 			int left = payload.getInt("Count");
-			if (recorded.isEmpty() || left <= 0) {
+			if (recorded.isEmpty() || StandProofHistory.keepsStack(recorded) || left <= 0) {
 				return;
 			}
 			boolean dropped = "dropped".equals(payload.getString("How"));
@@ -377,7 +379,7 @@ final class FateApplier {
 				for (int index = 0; index < inventory.getContainerSize() && left > 0; index++) {
 					ItemStack stack = inventory.getItem(index);
 					boolean matches = pass == 0 ? PlayerLook.sameIgnoringWear(stack, recorded) : stack.is(recorded.getItem());
-					if (stack.isEmpty() || !matches) {
+					if (stack.isEmpty() || StandProofHistory.keepsStack(stack) || !matches) {
 						continue;
 					}
 					int take = Math.min(left, stack.getCount());
@@ -404,10 +406,13 @@ final class FateApplier {
 		private static void equip(ServerPlayer player, CompoundTag payload) {
 			EquipmentSlot slot = slot(payload.getString("Slot"));
 			ItemStack recorded = ItemStack.parseOptional(player.registryAccess(), payload.getCompound("Item"));
-			if (slot == null || recorded.isEmpty()) {
+			if (slot == null || recorded.isEmpty() || StandProofHistory.keepsStack(recorded)) {
 				return;
 			}
 			ItemStack worn = player.getItemBySlot(slot);
+			if (StandProofHistory.keepsStack(worn)) {
+				return;
+			}
 			switch (payload.getString("Change")) {
 				case "taken_off" -> {
 					if (worn.is(recorded.getItem())) {
@@ -431,7 +436,7 @@ final class FateApplier {
 							ItemStack stack = inventory.items.get(index);
 							boolean matches = pass == 0 ? PlayerLook.sameIgnoringWear(stack, recorded)
 									: stack.is(recorded.getItem());
-							if (stack.isEmpty() || !matches) {
+							if (stack.isEmpty() || StandProofHistory.keepsStack(stack) || !matches) {
 								continue;
 							}
 							inventory.items.set(index, ItemStack.EMPTY);
