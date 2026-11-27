@@ -5,6 +5,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
 
@@ -22,6 +23,7 @@ import rotp.core.api.history.RewindTransaction;
 import rotp.core.api.history.WholeWorldRequest;
 import rotp.core.api.history.WholeWorldSession;
 import rotp.core.api.history.WorldHistory;
+import rotp.core.api.time.TimeImmunities;
 import rotp.core.core.JojoMod;
 
 import net.minecraft.core.BlockPos;
@@ -55,6 +57,10 @@ import net.neoforged.neoforge.event.EventHooks;
  * session or a player left behind would change every later test.
  */
 final class WorldHistoryScene implements GameTestListener {
+	private record BlockExemption(ServerLevel level, WholeWorldSession session, Set<BlockPos> positions) {}
+	@Nullable private static BlockExemption blockExemption;
+	private static boolean blockRuleRegistered;
+
 	final GameTestHelper helper;
 	final ServerLevel level;
 	final MinecraftServer server;
@@ -93,6 +99,19 @@ final class WorldHistoryScene implements GameTestListener {
 	/** Runs when the test has ended, however it ended. */
 	void afterTest(Runnable step) {
 		afterTest.add(step);
+	}
+
+	void exemptBlocksAtMark(WholeWorldSession session, BlockPos... positions) {
+		if (!blockRuleRegistered) {
+			TimeImmunities.registerRewindBlocks(JojoMod.resLoc("gametest_world_history"), (level, pos, point) -> {
+				BlockExemption active = blockExemption;
+				return active != null && active.level() == level && active.positions().contains(pos)
+						&& point == active.session().markGameTime();
+			});
+			blockRuleRegistered = true;
+		}
+		blockExemption = new BlockExemption(level, session, Set.of(positions));
+		afterTest(() -> blockExemption = null);
 	}
 
 	// the batches' cells share their place in the world: the next scene must not find this one's blocks and entities

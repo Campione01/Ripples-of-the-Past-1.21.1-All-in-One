@@ -68,11 +68,7 @@ public final class EntityWork {
 		public final List<UUID> standsCalledBack = new ArrayList<>();
 	}
 
-	public static Plan stage(WholeWorldSessionImpl session, RewindRequest request, MinecraftServer server,
-			Map<ResourceKey<Level>, HeldByTimeStop> held) {
-		EntityLedger ledger = session.ledger;
-		boolean ranged = session.ranged();
-		Plan plan = new Plan();
+	static Map<UUID, Entity> liveEntities(MinecraftServer server) {
 		Map<UUID, Entity> live = new HashMap<>();
 		for (ServerLevel level : server.getAllLevels()) {
 			InMemoryEntities.forEach(level, entity -> {
@@ -81,6 +77,14 @@ public final class EntityWork {
 				}
 			});
 		}
+		return live;
+	}
+
+	public static Plan stage(WholeWorldSessionImpl session, RewindRequest request, Map<UUID, Entity> live,
+			Map<ResourceKey<Level>, HeldByTimeStop> held) {
+		EntityLedger ledger = session.ledger;
+		boolean ranged = session.ranged();
+		Plan plan = new Plan();
 		List<Rider> riders = new ArrayList<>();
 		for (Map.Entry<UUID, EntityImage> entry : ledger.marked.entrySet()) {
 			UUID uuid = entry.getKey();

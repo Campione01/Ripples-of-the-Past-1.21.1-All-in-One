@@ -505,6 +505,24 @@ public final class WholeWorldSessionImpl extends AbstractSession implements Whol
 
 	// ---- after this session's own rewind
 
+	/** Retires the restored records. A filtered rewind keeps the mark's record for each position it left alone. */
+	public void settlePage(ResourceKey<Level> dimension, long chunk, ChunkPage restored) {
+		ChunkPage page = page(dimension, chunk);
+		if (page == restored) {
+			dropPage(dimension, chunk);
+		}
+		else if (page != null) {
+			int before = page.size();
+			for (var record : restored.entries()) {
+				page.remove(record.getIntKey());
+			}
+			forgetRecords(before - page.size());
+			if (page.isEmpty()) {
+				dropPage(dimension, chunk);
+			}
+		}
+	}
+
 	/** Drops a chunk's page: the chunk is at the mark again, or a pending patch will put it there. */
 	public void dropPage(ResourceKey<Level> dimension, long chunk) {
 		var ofLevel = pages.get(dimension);
