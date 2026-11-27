@@ -1,5 +1,7 @@
 package rotp.core.gametest;
 
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.MethodType;
 import java.util.List;
 import java.util.UUID;
 
@@ -59,6 +61,37 @@ public final class GoldExperienceTierCapsGameTests {
 		helper.assertTrue(LifeformPoints.of(kind(CAMEL), scene.level) == 13, "Camel must exceed the full GE budget");
 		helper.assertTrue(GoldExperienceLifeforms.creatable(kind(HORSE), scene.level, power).isPositive(), "Horse must fit at full Resolve");
 		helper.assertFalse(GoldExperienceLifeforms.creatable(kind(CAMEL), scene.level, power).isPositive(), "Camel must stay above the GE budget");
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", batch = BATCH)
+	public static void legacyCreationCheckUsesOnePointBudget(GameTestHelper helper) throws Throwable {
+		var lookup = MethodHandles.lookup();
+		var legacy = lookup.findStatic(GoldExperienceCreateLifeformAbility.class, "canCreateMoreLifeforms",
+				MethodType.methodType(boolean.class, StandPower.class));
+		var legacyCap = lookup.findVirtual(LifeformTier.class, "maxCounted", MethodType.methodType(int.class));
+
+		CreatureScene scene = CreatureScene.open(helper, 312);
+		var owner = scene.player("LegacyBudgetOwner", scene.at(0, 0));
+		StandPower power = scene.goldExperience(owner, false);
+		power.setResolveLevel(power.getMaxResolveLevel());
+		var held = scene.lifeform(power, scene.mob(EntityType.COW, scene.at(2, 0), false));
+		int cap = LifeformBudgets.of(power).cap();
+		helper.assertTrue((int) legacyCap.invokeExact(LifeformTier.of(power)) == cap, "Legacy tier cap must expose the point cap");
+		for (int used = cap - 1; used <= cap + 1; used++) {
+			held.setLifeformPoints(COW, used);
+			boolean allowed = (boolean) legacy.invokeExact(power);
+			boolean fitsOnePoint = LifeformBudgets.refusal(power, 1) == null;
+			helper.assertTrue(allowed == fitsOnePoint && allowed == (used < cap),
+					"Legacy creation check disagrees with the one-point budget at " + used + "/" + cap);
+		}
+
+		held.setLifeformPoints(COW, cap - 1);
+		var state = GoldExperienceLifeformState.get(owner);
+		record(helper, scene, state, EntityType.HORSE, HORSE);
+		state.setSelected(HORSE);
+		helper.assertTrue(GoldExperienceCreateLifeformAbility.createSelectedLifeformEntity(scene.level, owner) == null,
+				"The selected horse must still be refused when only one point remains");
 		helper.succeed();
 	}
 
