@@ -83,6 +83,7 @@ public final class GoldExperienceLifeformState implements TickingEntityData, Syn
     @Nullable private UUID selectedGeneId;
     private List<TrGELifeformGenesPacket.GeneRow> geneRowsFromSync = List.of();
     private int geneCapFromSync = 16;
+    private int hiddenGeneCountFromSync;
     private boolean genesEnabledFromSync;
     @Nullable private TrGELifeformPointDetailPacket pointDetailFromSync;
     private long pointQueryWindow = Long.MIN_VALUE;
@@ -474,7 +475,7 @@ public final class GoldExperienceLifeformState implements TickingEntityData, Syn
         }
         readIds(tag.getList("CreativeFavorites", Tag.TAG_STRING), creativeFavorites);
         ListTag library = tag.getList("Genes", Tag.TAG_COMPOUND);
-        for (int i = 0; i < library.size() && genes.size() < LifeformGenes.MAX_GENES; i++) {
+        for (int i = 0; i < library.size(); i++) {
             LifeformGene gene = LifeformGene.load(library.getCompound(i), provider);
             if (gene != null) genes.putIfAbsent(gene.id(), gene);
         }
@@ -537,12 +538,15 @@ public final class GoldExperienceLifeformState implements TickingEntityData, Syn
 
     private void syncGenes(ServerPlayer player, @Nullable StandPower power) {
         var profile = LifeformCopies.profile(power);
-        List<TrGELifeformGenesPacket.GeneRow> rows = genes.values().stream().filter(LifeformCopies::allowsUndeadGene).map(gene -> {
+        List<TrGELifeformGenesPacket.GeneRow> rows = genes.values().stream().filter(LifeformCopies::allowsUndeadGene)
+                .limit(TrGELifeformGenesPacket.MAX_ROWS).map(gene -> {
             var plan = power != null ? LifeformCopies.plan(power, gene).orElse(null) : null;
             return plan != null ? new TrGELifeformGenesPacket.GeneRow(gene, plan.points(), plan.ticks(), plan.humanoid(), plan.boss(), plan.weakening())
                     : new TrGELifeformGenesPacket.GeneRow(gene, 0, 0, false, false, new LifeformCopies.Weakening(1, 1, 1, false));
         }).toList();
-        PacketDistributor.sendToPlayer(player, new TrGELifeformGenesPacket(entity.getId(), LifeformCopies.enabled(power), profile.libraryCap(), selectedGeneId, rows));
+        int hiddenCount = (int) genes.values().stream().filter(LifeformCopies::isGeneHiddenByUndeadSetting).count();
+        PacketDistributor.sendToPlayer(player, new TrGELifeformGenesPacket(entity.getId(), LifeformCopies.enabled(power),
+                profile.libraryCap(), selectedGeneId, rows, hiddenCount));
     }
 
     public void applySync(TrGELifeformStatePacket payload) {
@@ -583,15 +587,17 @@ public final class GoldExperienceLifeformState implements TickingEntityData, Syn
     public void closeRoster() { rosterOpen = false; }
 
     public List<LifeformGene> genes() { return List.copyOf(genes.values()); }
+    public long visibleGeneCount() { return genes.values().stream().filter(LifeformCopies::allowsUndeadGene).count(); }
     @Nullable public UUID selectedGeneId() { return selectedGeneId; }
     @Nullable public LifeformGene selectedGene() { return selectedGeneId != null ? genes.get(selectedGeneId) : null; }
     @Nullable public LifeformGene gene(UUID id) { return genes.get(id); }
     public List<TrGELifeformGenesPacket.GeneRow> geneRowsFromSync() { return geneRowsFromSync; }
     public int geneCapFromSync() { return geneCapFromSync; }
+    public int hiddenGeneCountFromSync() { return hiddenGeneCountFromSync; }
     public boolean genesEnabledFromSync() { return genesEnabledFromSync; }
 
     public void rememberGene(LifeformGene gene) {
-        if (genes.size() < LifeformGenes.MAX_GENES && genes.putIfAbsent(gene.id(), gene) == null) syncStateToOwner();
+        if (genes.putIfAbsent(gene.id(), gene) == null) syncStateToOwner();
     }
 
     public boolean selectGene(UUID id) {
@@ -613,6 +619,7 @@ public final class GoldExperienceLifeformState implements TickingEntityData, Syn
         selectedGeneId = payload.selectedGeneId();
         geneRowsFromSync = payload.genes();
         geneCapFromSync = payload.cap();
+        hiddenGeneCountFromSync = payload.hiddenCount();
         genesEnabledFromSync = payload.enabled();
         genes.clear();
         for (var row : payload.genes()) genes.put(row.gene().id(), row.gene());

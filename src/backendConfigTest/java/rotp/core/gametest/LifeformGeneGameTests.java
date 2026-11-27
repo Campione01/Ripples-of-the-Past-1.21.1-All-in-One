@@ -3,10 +3,12 @@ package rotp.core.gametest;
 import java.util.List;
 import java.util.UUID;
 
+import io.netty.buffer.Unpooled;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
@@ -61,10 +63,117 @@ import rotp.core.subsystems.target.ActionTarget;
 public final class LifeformGeneGameTests {
 	private static final String BATCH = "ge_genes";
 	private static final String UNDEAD_BATCH = "ge_undead_option";
+	private static final String CAPACITY_BATCH = "ge_undead_gene_capacity";
 	private static final String ZOMBIE = "minecraft:zombie";
 	private static final ResourceLocation REQUIEM = JojoMod.resLoc("silver_chariot");
 
 	private LifeformGeneGameTests() {}
+
+	@GameTest(template = "empty", batch = CAPACITY_BATCH)
+	public static void hiddenUndeadGenesFreeSlotsAndReturnAsOverflow(GameTestHelper helper) {
+		CreatureScene scene = CreatureScene.open(helper, 286);
+		var owner = scene.player("HiddenGeneSlots", scene.at(0, 0));
+		var power = scene.goldExperience(owner, false);
+		power.setResolveLevel(power.getMaxResolveLevel());
+		var state = GoldExperienceLifeformState.get(owner);
+		var zombie = scene.mob(EntityType.ZOMBIE, scene.at(2, 1), false);
+		var pig = scene.mob(EntityType.PIG, scene.at(2, 2), false);
+		var option = LifeformBudgetConfig.get().lifeformAllowUndead;
+		boolean previous = option.get();
+		try {
+			useGeneCap(5);
+			option.set(true);
+			var firstZombie = LifeformGenes.extract(owner, zombie).orElseThrow();
+			var secondZombie = LifeformGenes.extract(owner, zombie).orElseThrow();
+			var firstPig = LifeformGenes.extract(owner, pig).orElseThrow();
+			LifeformGenes.extract(owner, pig).orElseThrow();
+			LifeformGenes.extract(owner, pig).orElseThrow();
+			option.set(false);
+			helper.assertTrue(LifeformGenes.refusal(owner, pig) == null,
+					"Hidden undead genes still occupied extraction slots");
+			owner.recordPackets();
+			state.openRoster(owner);
+			var hidden = owner.sent(TrGELifeformGenesPacket.class).getLast();
+			helper.assertTrue(hidden.cap() == 5 && hidden.genes().size() == 3 && hidden.hiddenCount() == 2,
+					"Roster did not show three visible and two hidden genes");
+			var wire = new RegistryFriendlyByteBuf(Unpooled.buffer(), scene.level.registryAccess());
+			try {
+				TrGELifeformGenesPacket.Handler.STREAM_CODEC.encode(wire, hidden);
+				var decoded = TrGELifeformGenesPacket.Handler.STREAM_CODEC.decode(wire);
+				var receiver = scene.player("HiddenGeneWire", scene.at(4, 0));
+				var received = GoldExperienceLifeformState.get(receiver);
+				received.applyGeneSync(decoded);
+				helper.assertTrue(decoded.equals(hidden) && !wire.isReadable() && received.hiddenGeneCountFromSync() == 2,
+						"The hidden gene count did not survive the wire and receiver");
+			}
+			finally {
+				wire.release();
+			}
+			LifeformGenes.extract(owner, pig).orElseThrow();
+			LifeformGenes.extract(owner, pig).orElseThrow();
+			helper.assertTrue("ge_gene_library_full".equals(LifeformGenes.refusal(owner, pig)),
+					"Visible genes could exceed their cap while undead were disabled");
+			option.set(true);
+			state.syncToPlayer(owner);
+			var overflow = owner.sent(TrGELifeformGenesPacket.class).getLast();
+			helper.assertTrue(overflow.cap() == 5 && overflow.genes().size() == 7 && overflow.hiddenCount() == 0,
+					"Re-enabling lost the saved genes or concealed the overflow");
+			helper.assertTrue("ge_gene_library_full".equals(LifeformGenes.refusal(owner, pig)),
+					"Overflow after re-enabling did not block new extraction");
+			helper.assertTrue(state.forgetGene(firstZombie.id()) && state.forgetGene(secondZombie.id()), "Returned genes could not be deleted");
+			helper.assertTrue("ge_gene_library_full".equals(LifeformGenes.refusal(owner, pig)), "Exactly at cap could still extract");
+			helper.assertTrue(state.forgetGene(firstPig.id()) && LifeformGenes.extract(owner, pig).isPresent(),
+					"Extraction did not resume below the cap");
+		}
+		finally {
+			option.set(previous);
+			LifeformCopies.forgetProfile(ModStands.GOLD_EXPERIENCE.getId());
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", batch = CAPACITY_BATCH)
+	public static void fullHiddenLibraryRoundTripsWithASecondFullLibrary(GameTestHelper helper) {
+		CreatureScene scene = CreatureScene.open(helper, 287);
+		var owner = scene.player("FullHiddenGenes", scene.at(0, 0));
+		var power = scene.goldExperience(owner, false);
+		power.setResolveLevel(power.getMaxResolveLevel());
+		var state = GoldExperienceLifeformState.get(owner);
+		var zombie = scene.mob(EntityType.ZOMBIE, scene.at(2, 1), false);
+		var pig = scene.mob(EntityType.PIG, scene.at(2, 2), false);
+		var option = LifeformBudgetConfig.get().lifeformAllowUndead;
+		boolean previous = option.get();
+		int cap = LifeformGenes.MAX_GENES;
+		try {
+			useGeneCap(cap);
+			option.set(true);
+			for (int i = 0; i < cap; i++) LifeformGenes.extract(owner, zombie).orElseThrow();
+			option.set(false);
+			for (int i = 0; i < cap; i++) {
+				helper.assertTrue(LifeformGenes.extract(owner, pig).isPresent(),
+						"Full hidden library prevented a visible gene from being extracted");
+			}
+			helper.assertTrue(LifeformGenes.library(owner).size() == 2 * cap, "New genes beyond the old storage cap were dropped");
+			state.deserializeNBT(scene.level.registryAccess(), state.serializeNBT(scene.level.registryAccess()));
+			helper.assertTrue(LifeformGenes.library(owner).size() == 2 * cap, "Loading truncated the combined library");
+			option.set(true);
+			owner.recordPackets();
+			state.openRoster(owner);
+			var sent = owner.sent(TrGELifeformGenesPacket.class).getLast();
+			helper.assertTrue(sent.genes().size() == 2 * cap && sent.cap() == cap && sent.hiddenCount() == 0,
+					"The combined library did not fit the displayed overflow");
+		}
+		finally {
+			option.set(previous);
+			LifeformCopies.forgetProfile(ModStands.GOLD_EXPERIENCE.getId());
+		}
+		helper.succeed();
+	}
+
+	private static void useGeneCap(int cap) {
+		LifeformCopies.registerProfile(ModStands.GOLD_EXPERIENCE.getId(),
+				power -> new LifeformCopies.Profile(false, cap, 60, 0.5, 0.5, 0.6, 0.25, 0.5, 0.5));
+	}
 
 	@GameTest(template = "empty", batch = UNDEAD_BATCH)
 	public static void geUndeadObservationSurvivesCreationSetting(GameTestHelper helper) {

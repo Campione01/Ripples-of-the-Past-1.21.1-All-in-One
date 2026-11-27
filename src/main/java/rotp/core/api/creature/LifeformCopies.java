@@ -164,6 +164,13 @@ public final class LifeformCopies {
 				.orElse(true);
 	}
 
+	public static boolean isGeneHiddenByUndeadSetting(LifeformGene gene) {
+		return !LifeformBudgetConfig.get().allowsUndead()
+				&& GoldExperienceLifeforms.subtypeFromId(gene.subtypeId())
+						.map(kind -> kind.vanillaType.is(EntityTypeTags.UNDEAD) && !BossLikeEntities.is(kind.vanillaType))
+						.orElse(false);
+	}
+
 	public static ConditionCheck creationCondition(StandPower power, Plan plan) {
 		String unavailable = availabilityRefusal(power);
 		if (unavailable != null) return ConditionCheck.createNegative(unavailable);
