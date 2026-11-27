@@ -45,6 +45,9 @@
 	"possession.LivingEntityMixin",
 	"possession.PlayerEntityMixin",
 	"possession.ServerPlayerPossessionMixin",
+	"playervessels.ServerPlayerVesselMixin",
+	"playervessels.ServerVesselInputMixin",
+	"playerforms.PlayerFormDimensionsMixin",
 	
 	"itemtracking.track.ItemStackMixin",
     "itemtracking.track.equip.LivingEntityEquipMixin",

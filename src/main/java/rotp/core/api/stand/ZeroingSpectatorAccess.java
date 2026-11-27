@@ -19,6 +19,7 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
+import rotp.core.api.entity.PlayerVessels;
 import rotp.core.api.power.AbilityRefusals;
 import rotp.core.core.JojoMod;
 import rotp.core.init.ModDataAttachmentTypes;
@@ -31,7 +32,7 @@ import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.util.functions.JojoModUtil;
 
-/** Admission for a registered zeroing ability while its user is a reality-erased spectator. */
+/** Admission for a registered zeroing ability while its user is an erased or bound spectator. */
 @EventBusSubscriber(modid = JojoMod.MOD_ID)
 public final class ZeroingSpectatorAccess {
 	private static final Map<ResourceLocation, Rule> RULES = new LinkedHashMap<>();
@@ -68,11 +69,12 @@ public final class ZeroingSpectatorAccess {
 
 	private record Rule(ResourceLocation owner, Predicate<ServerPlayer> hasErasureRecord) {}
 
-	/** The normal ability-input gate also uses the saved game mode of a player who is possessing another entity. */
+	/** Possession and vessel policies determine which players still have ordinary controls. */
 	@ApiStatus.Internal
 	public static boolean isRestricted(@Nullable LivingEntity user) {
-		return user instanceof Player player && player.isSpectator()
-				&& JojoModUtil.getGameModeConsiderPossessing(player) == GameType.SPECTATOR;
+		if (!(user instanceof Player player)) return false;
+		if (PlayerVessels.isBound(player)) return !PlayerVessels.keepsPowers(player);
+		return player.isSpectator() && JojoModUtil.getGameModeConsiderPossessing(player) == GameType.SPECTATOR;
 	}
 
 	/** Only the current Stand's actual moveset ability can match a registration. */
@@ -115,6 +117,7 @@ public final class ZeroingSpectatorAccess {
 		if (!isRestricted(user) || !user.isAlive()) {
 			return false;
 		}
+		if (PlayerVessels.isBound(user)) return true;
 		if (user instanceof ServerPlayer player) {
 			for (Rule rule : rules) {
 				try {
@@ -138,7 +141,8 @@ public final class ZeroingSpectatorAccess {
 		LivingEntity user = power.getUser();
 		var stand = power.getSummonedStandEntity();
 		return stand != null && (isLiveZeroing(power, LivingComponentAction.getCurEntityAction(user, PowerClass.STAND))
-				|| isLiveZeroing(power, LivingComponentAction.getCurEntityAction(stand)));
+				|| isLiveZeroing(power, LivingComponentAction.getCurEntityAction(stand))
+				|| PlayerVessels.isBound(user) && canShow(power));
 	}
 
 	private static boolean isLiveZeroing(StandPower power, @Nullable EntityActionInstance action) {
@@ -164,7 +168,8 @@ public final class ZeroingSpectatorAccess {
 	private static void sync(ServerPlayer player, @Nullable StandPower power, boolean newLevel) {
 		var attachment = ModDataAttachmentTypes.ZEROING_SPECTATOR_ACCESS.get();
 		boolean previous = player.getExistingData(attachment).orElse(false);
-		boolean allowed = canShow(power);
+		// A vessel already syncs its own status to the bound player.
+		boolean allowed = !PlayerVessels.isBound(player) && canShow(power);
 		if (allowed != previous || newLevel && allowed) {
 			player.setData(attachment, allowed);
 			PacketDistributor.sendToPlayer(player, new TrZeroingSpectatorAccessPacket(allowed, player.level().dimension()));

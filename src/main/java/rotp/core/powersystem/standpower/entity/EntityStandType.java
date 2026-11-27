@@ -378,16 +378,21 @@ public class EntityStandType extends StandType {
 	}
 
 	public boolean summon(LivingEntity user, StandPower standPower, Consumer<StandEntity> beforeTheSummon, boolean addToWorld) {
-		return summon(user, standPower, beforeTheSummon, addToWorld, null);
+		return standPower.canUsePower() && summonAllowed(user, standPower, beforeTheSummon, addToWorld);
 	}
 
 	boolean summon(LivingEntity user, StandPower standPower, Consumer<StandEntity> beforeTheSummon, boolean addToWorld,
-			@Nullable Ability ability) {
-		boolean admitted = ability == null ? standPower.canUsePower()
-				: user == standPower.getUser() && standPower.canUsePower(ability);
-		if (!admitted) {
+			Ability ability) {
+		if (user != standPower.getUser() || !standPower.canUsePower(ability)) {
 			return false;
 		}
+		if (standPower.canUsePower()) {
+			return summon(user, standPower, beforeTheSummon, addToWorld);
+		}
+		return summonAllowed(user, standPower, beforeTheSummon, addToWorld);
+	}
+
+	private boolean summonAllowed(LivingEntity user, StandPower standPower, Consumer<StandEntity> beforeTheSummon, boolean addToWorld) {
 //		if (!withoutNameVoiceLine && !user.isShiftKeyDown()) {
 //			SoundEvent shout = summonShoutSupplier.get();
 //			if (shout != null) {

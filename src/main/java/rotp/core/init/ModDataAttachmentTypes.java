@@ -8,6 +8,8 @@ import com.mojang.serialization.Codec;
 
 import rotp.core.JojoModLivingVariables;
 import rotp.core.adventure.npc.PowerUserMobEntity;
+import rotp.core.api.entity.PlayerForms;
+import rotp.core.api.entity.PlayerVessels;
 import rotp.core.api.gravity.DirectionalGravityData;
 import rotp.core.core.JojoMod;
 import rotp.core.entityattachment.DataEventListeners;
@@ -225,6 +227,13 @@ public final class ModDataAttachmentTypes {
 
 	public static final Supplier<AttachmentType<CreatureMark>> CREATURE_MARK = ATTACHMENT_TYPES.register("creature_mark",
 			() -> AttachmentType.builder(() -> CreatureMark.NONE).sync(CreatureMark.SYNC).build());
+
+	public static final Supplier<AttachmentType<PlayerVessels.View>> PLAYER_VESSEL_VIEW = ATTACHMENT_TYPES.register("player_vessel_view",
+			() -> AttachmentType.builder(() -> PlayerVessels.View.FREE)
+					.sync((holder, recipient) -> holder == recipient, PlayerVessels.View.STREAM_CODEC).build());
+
+	public static final Supplier<AttachmentType<PlayerForms.State>> PLAYER_FORM = ATTACHMENT_TYPES.register("player_form",
+			() -> AttachmentType.serializable(PlayerForms.State::new).sync(PlayerForms.State.SYNC).build());
 
 	// Level
 	
