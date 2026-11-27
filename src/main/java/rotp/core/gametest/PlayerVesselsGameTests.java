@@ -1,0 +1,248 @@
+package rotp.core.gametest;
+
+import java.util.List;
+import java.util.UUID;
+
+import com.mojang.authlib.GameProfile;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.Connection;
+import net.minecraft.network.PacketSendListener;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
+import net.minecraft.network.protocol.game.ServerboundTeleportToEntityPacket;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ClientInformation;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.network.CommonListenerCookie;
+import net.minecraft.server.network.ServerGamePacketListenerImpl;
+import net.minecraft.world.SimpleMenuProvider;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.saveddata.SavedData;
+import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.tick.PlayerTickEvent;
+import net.neoforged.neoforge.gametest.GameTestHolder;
+import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import rotp.core.api.entity.PlayerVessels;
+import rotp.core.api.entity.PlayerVessels.Anchor;
+import rotp.core.api.entity.PlayerVessels.Location;
+import rotp.core.api.entity.PlayerVessels.Options;
+import rotp.core.api.entity.PlayerVessels.Release;
+import rotp.core.api.stand.ZeroingAbilities;
+import rotp.core.api.stand.ZeroingSpectatorAccess;
+import rotp.core.core.JojoMod;
+import rotp.core.init.ModDataAttachmentTypes;
+import rotp.core.powersystem.ability.controls.InputMethod;
+import rotp.core.powersystem.ability.input.AbilityInput;
+import rotp.core.powersystem.ability.input.ActionInputBuffer.BufferingState;
+import rotp.core.subsystems.entity_puppetcontrol.EntityComponentController;
+
+@GameTestHolder(JojoMod.MOD_ID)
+@PrefixGameTestTemplate(false)
+public final class PlayerVesselsGameTests {
+    private static final String BATCH = "player_vessels";
+    private static final ResourceLocation SOURCE = JojoMod.resLoc("vessel_test");
+
+    private PlayerVesselsGameTests() {}
+
+    @GameTest(template = "empty", batch = BATCH)
+    public static void vesselRejectsMovementTeleportAndContainersButKeepsLook(GameTestHelper helper) {
+        CreatureScene scene = CreatureScene.open(helper, 350);
+        BlockPos block = scene.blockAt(0, 0);
+        var player = mockConnection(scene, "VesselPackets", Vec3.atBottomCenterOf(block.above()));
+        var destination = scene.mob(EntityType.PIG, scene.at(5, 0), false);
+        UUID token = UUID.randomUUID();
+        scene.onClose(() -> PlayerVessels.release(player, token, null));
+        player.setGameMode(GameType.ADVENTURE);
+        player.getInventory().setItem(0, new ItemStack(Items.EMERALD, 3));
+        helper.assertTrue(PlayerVessels.bind(player, token, SOURCE, null, Anchor.block(scene.level, block), Options.PINNED),
+                "Block vessel could not bind the player");
+        Vec3 pin = player.position();
+        helper.assertTrue(player.isSpectator(), "A bound player was not a spectator");
+        player.connection.handleMovePlayer(new ServerboundMovePlayerPacket.PosRot(pin.x + 2, pin.y + 1, pin.z, 71, -13, false));
+        helper.assertTrue(player.position().equals(pin) && player.getYRot() == 71 && player.getXRot() == -13,
+                "Movement escaped the pin or free look was lost");
+        player.connection.handleTeleportToEntityPacket(new ServerboundTeleportToEntityPacket(destination.getUUID()));
+        helper.assertTrue(player.position().equals(pin), "Spectator teleport escaped the vessel");
+        player.setCamera(destination);
+        helper.assertTrue(player.getCamera() == player, "Spectating an unrelated entity escaped the vessel");
+        var menu = new SimpleMenuProvider((id, inventory, user) -> {
+            throw new AssertionError("Bound spectator was allowed to build a container menu");
+        }, Component.literal("Fixture Chest"));
+        helper.assertTrue(player.openMenu(menu).isEmpty(), "Bound spectator opened a container");
+        helper.assertFalse(player.setGameMode(GameType.CREATIVE), "A mode change escaped the vessel");
+        helper.assertTrue(PlayerVessels.release(player, token, null) && player.gameMode.getGameModeForPlayer() == GameType.ADVENTURE,
+                "Release did not restore the saved game mode");
+        helper.assertTrue(player.getInventory().getItem(0).is(Items.EMERALD)
+                && player.getInventory().getItem(0).getCount() == 3, "Binding changed the player's inventory");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", batch = BATCH)
+    public static void vesselFollowsAnEntityOrUpdatedItemAndHonorsItsToken(GameTestHelper helper) {
+        CreatureScene scene = CreatureScene.open(helper, 351);
+        var player = scene.player("VesselFollowing", scene.at(0, 0));
+        var carrier = scene.mob(EntityType.PIG, scene.at(2, 0), false);
+        UUID token = UUID.randomUUID();
+        UUID owner = UUID.randomUUID();
+        scene.onClose(() -> PlayerVessels.release(player, token, null));
+        helper.assertTrue(PlayerVessels.bind(player, token, SOURCE, owner, Anchor.entity(carrier), Options.PINNED),
+                "Entity vessel could not bind the player");
+        carrier.setPos(scene.at(4, 2));
+        PlayerVessels.onTick(new PlayerTickEvent.Post(player));
+        helper.assertTrue(player.position().equals(Anchor.entity(carrier).location().position()),
+                "The pin did not follow its moving entity");
+        helper.assertTrue(PlayerVessels.boundPlayers(player.server, SOURCE, owner).equals(List.of(player.getUUID())),
+                "Owner lookup lost the bound player");
+        Vec3 itemSpot = scene.at(-3, 1);
+        helper.assertTrue(PlayerVessels.updateAnchor(player.server, player.getUUID(), token, Anchor.item(scene.level, itemSpot)),
+                "Could not move the pin to the item's new location");
+        PlayerVessels.onTick(new PlayerTickEvent.Post(player));
+        helper.assertTrue(player.position().equals(itemSpot), "The player did not follow the item's updated position");
+        helper.assertFalse(PlayerVessels.release(player, UUID.randomUUID(), null), "A stale token released the current vessel");
+        helper.assertTrue(PlayerVessels.isBound(player), "The stale token removed the binding");
+        helper.assertTrue(PlayerVessels.release(player, token, null), "Could not release the pin for the riding test");
+        var rider = mockConnection(scene, "VesselMounted", scene.at(0, 1));
+        UUID riding = UUID.randomUUID();
+        scene.onClose(() -> PlayerVessels.release(rider, riding, null));
+        helper.assertTrue(PlayerVessels.bind(rider, riding, SOURCE, owner, Anchor.entity(carrier), new Options(false, true))
+                && rider.getVehicle() == carrier, "Riding compatibility did not mount the bound player");
+        helper.assertTrue(PlayerVessels.release(rider, riding, null) && !rider.isPassenger(), "Release did not dismount the bound player");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", batch = BATCH)
+    public static void vesselSavedDataRestoresAnOfflineReleaseOnLogin(GameTestHelper helper) throws ReflectiveOperationException {
+        CreatureScene scene = CreatureScene.open(helper, 352);
+        var player = scene.player("VesselOffline", scene.at(0, 0));
+        player.setGameMode(GameType.ADVENTURE);
+        Location before = Location.of(player);
+        UUID token = UUID.randomUUID();
+        scene.onClose(() -> PlayerVessels.release(player, token, null));
+        helper.assertTrue(PlayerVessels.bind(player, token, SOURCE, null, Anchor.item(scene.level, scene.at(4, 0)), Options.PINNED),
+                "Item vessel could not bind test player");
+        PlayerVessels.onLogin(new PlayerEvent.PlayerLoggedInEvent(player));
+        helper.assertTrue(player.isSpectator() && PlayerVessels.binding(player.server, player.getUUID()).orElseThrow().savedPlace().equals(before),
+                "Recovering the active binding lost the original place");
+        helper.assertTrue(PlayerVessels.release(player.server, player.getUUID(), token, new Release(before, false))
+                && player.isSpectator(), "An offline release was not deferred");
+
+        var storage = scene.level.getServer().overworld().getDataStorage();
+        String file = "jojo_ripples_player_vessels";
+        SavedData saved = storage.get(new SavedData.Factory<SavedData>(() -> null, (tag, registries) -> null, null), file);
+        CompoundTag snapshot = saved.save(new CompoundTag(), scene.level.registryAccess());
+        var load = saved.getClass().getDeclaredMethod("load", CompoundTag.class, HolderLookup.Provider.class);
+        load.setAccessible(true);
+        storage.set(file, (SavedData) load.invoke(null, snapshot, scene.level.registryAccess()));
+        PlayerVessels.onLogin(new PlayerEvent.PlayerLoggedInEvent(player));
+        helper.assertTrue(player.gameMode.getGameModeForPlayer() == GameType.ADVENTURE && player.position().equals(before.position())
+                && !PlayerVessels.isBound(player), "Login did not restore the saved mode and release position");
+        helper.assertFalse(PlayerVessels.release(player, token, null), "The terminal binding was consumed twice");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", batch = BATCH)
+    public static void vesselAllowsOnlyRegisteredZeroingUnlessPowerIsKept(GameTestHelper helper) {
+        CreatureScene scene = CreatureScene.open(helper, 353);
+        var player = scene.player("VesselZeroing", scene.at(0, 0));
+        var power = scene.stand(player, JojoMod.resLoc("star_platinum"), false);
+        var zero = power.getAbility("punch");
+        var other = power.getAbility("barrage");
+        helper.assertTrue(zero != null && other != null, "Fixture Stand abilities missing");
+        UUID token = UUID.randomUUID();
+        UUID keeperToken = UUID.randomUUID();
+        Anchor anchor = Anchor.item(scene.level, player.position());
+        scene.onClose(() -> {
+            PlayerVessels.release(player, token, null);
+            PlayerVessels.release(player, keeperToken, null);
+        });
+        helper.assertTrue(PlayerVessels.bind(player, token, SOURCE, null, anchor, Options.PINNED), "Zeroing test binding failed");
+        helper.assertFalse(power.canUsePower() || power.canUsePower(zero.getAbilityId()) || ZeroingSpectatorAccess.canShow(power),
+                "An ability was allowed before registration");
+        ResourceLocation standId = power.getPowerType().getId();
+        ZeroingAbilities.register(standId, zero.name());
+        try {
+            helper.assertTrue(power.canUsePower(zero) && power.canUsePower(zero.getAbilityId())
+                    && !power.canUsePower(other.getAbilityId()) && ZeroingSpectatorAccess.canShow(power)
+                    && !power.canUsePower(), "Zeroing permission did not select exactly its ability");
+            ZeroingSpectatorAccess.sync(power);
+            helper.assertFalse(player.getExistingData(ModDataAttachmentTypes.ZEROING_SPECTATOR_ACCESS.get()).orElse(false),
+                    "Vessel admission was synced as an erasure record");
+            helper.assertFalse(power.getPowerType().summon(player, power), "A zeroing-only player manually summoned their Stand");
+            AbilityInput.keyPress((short) 343, other, player, null, InputMethod.CLICK, 0,
+                    BufferingState.clickOnly(), other.getAbilityId());
+            helper.assertFalse(power.isSummoned(), "A forged ordinary ability press summoned from a vessel");
+            AbilityInput.keyPress((short) 344, zero, player, null, InputMethod.CLICK, 0,
+                    BufferingState.clickOnly(), zero.getAbilityId());
+            helper.assertTrue(power.isSummoned(), "The registered ability could not auto-summon from a vessel");
+            AbilityInput.keyRelease((short) 344, player);
+        }
+        finally {
+            ZeroingAbilities.unregister(standId, zero.name());
+        }
+        helper.assertFalse(power.canUsePower(zero) || ZeroingSpectatorAccess.canShow(power),
+                "The vessel kept zeroing admission after deregistration");
+        helper.assertTrue(PlayerVessels.release(player, token, null), "Could not end the zeroing test binding");
+        helper.assertTrue(PlayerVessels.bind(player, keeperToken, SOURCE, null, anchor, new Options(true, false))
+                && !ZeroingSpectatorAccess.isRestricted(player) && power.canUsePower()
+                && power.canUsePower(other.getAbilityId()), "Keep-powers option did not preserve normal use");
+        power.getPowerType().forceUnsummon(player, power);
+        helper.assertTrue(power.getPowerType().summon(player, power), "A bound keeper could not summon a full Stand");
+        var stand = power.getSummonedStandEntity();
+        var manual = power.getAbility("manual_control");
+        helper.assertTrue(stand != null && manual != null && AbilityInput.withConditionCheck(manual, player),
+                "A bound keeper could not use the manual control ability");
+        AbilityInput.keyPress((short) 345, manual, player, null, InputMethod.CLICK, 0,
+                BufferingState.clickOnly(), manual.getAbilityId());
+        AbilityInput.keyRelease((short) 345, player);
+        helper.assertTrue(stand.isManuallyControlled() && EntityComponentController.getControlTarget(player) == stand
+                && player.position().equals(anchor.location().position()), "The keeper lost the Stand controller or moved off the pin");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", batch = BATCH)
+    public static void vesselLethalHookRunsBeforeVanillaDeath(GameTestHelper helper) {
+        CreatureScene scene = CreatureScene.open(helper, 354);
+        var player = mockConnection(scene, "VesselLethal", scene.at(0, 0));
+        UUID token = UUID.randomUUID();
+        scene.onClose(() -> PlayerVessels.release(player, token, null));
+        player.getInventory().setItem(0, new ItemStack(Items.EMERALD));
+        player.setHealth(0);
+        try (var registration = PlayerVessels.registerLethalHitHandler(SOURCE, (victim, source) -> {
+            if (victim != player) return false;
+            victim.setHealth(1);
+            return PlayerVessels.bind(victim, token, SOURCE, null, Anchor.item(scene.level, victim.position()), Options.PINNED);
+        })) {
+            player.die(player.damageSources().generic());
+        }
+        helper.assertTrue(player.isAlive() && player.isSpectator() && player.getInventory().getItem(0).is(Items.EMERALD),
+                "The binding did not intercept the vanilla death and drops");
+        helper.succeed();
+    }
+
+    private static ServerPlayer mockConnection(CreatureScene scene, String name, Vec3 position) {
+        var profile = new GameProfile(UUID.randomUUID(), name);
+        var player = new ServerPlayer(scene.level.getServer(), scene.level, profile, ClientInformation.createDefault());
+        player.setPos(position);
+        new ServerGamePacketListenerImpl(scene.level.getServer(), new Connection(PacketFlow.SERVERBOUND),
+                player, CommonListenerCookie.createInitial(profile, false)) {
+            @Override public void send(Packet<?> packet) {}
+            @Override public void send(Packet<?> packet, PacketSendListener listener) {}
+        };
+        if (!scene.level.addFreshEntity(player)) throw new IllegalStateException("Could not place the mock player");
+        scene.onClose(() -> {
+            player.discard();
+            player.getAdvancements().stopListening();
+        });
+        return player;
+    }
+}

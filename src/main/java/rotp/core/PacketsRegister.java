@@ -169,7 +169,8 @@ public class PacketsRegister {
 	// 20: phantommoment carries its id and its source; clientbound phantomwithdraw takes moments back
 	// 21: temporal slots have owner snapshots and checked presses; time stop player state carries frozen view
 	// 26: the lifeform gene library includes its hidden count.
-	public static final String NETWORK_PROTOCOL_VERSION = "26";
+	// 27: NeoForge attachments sync player vessels and forms.
+	public static final String NETWORK_PROTOCOL_VERSION = "27";
 
 	public static void register(RegisterPayloadHandlersEvent event) {
 		PayloadRegistrar registrar = event.registrar(NETWORK_PROTOCOL_VERSION);

@@ -9,14 +9,16 @@ import javax.annotation.Nullable;
 
 import org.jetbrains.annotations.ApiStatus;
 
+import rotp.core.api.entity.PlayerVessels;
+import rotp.core.api.stand.ZeroingSpectatorAccess;
 import rotp.core.core.JojoMod;
 import rotp.core.entityattachment.SynchronizablePlayerData;
 import rotp.core.entityattachment.TickingEntityData;
-import rotp.core.api.stand.ZeroingSpectatorAccess;
 import rotp.core.powersystem.ability.Ability;
-import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.input.AbilityInput;
 import rotp.core.powersystem.ability.condition.AvailableAbilities;
+import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.subsystems.timestop.TimeStopState;
 import rotp.core.util.functions.NBTUtil;
 import com.mojang.datafixers.util.Either;
@@ -75,9 +77,16 @@ public abstract class Power<P extends Power<P>> implements SynchronizablePlayerD
 		return pausedInStoppedTime;
 	}
 	
-	/** General controls and direct Stand commands keep the ordinary game mode rule. */
+	/** General controls and direct Stand commands follow the user's mode and any vessel policy. */
 	public boolean canUsePower() {
-		return !user.isSpectator();
+		return PlayerVessels.isBound(user) ? PlayerVessels.keepsPowers(user) : !user.isSpectator();
+	}
+
+	/** Resolves the exact ability in this power's moveset before checking its admission. */
+	public boolean canUsePower(AbilityId id) {
+		if (canUsePower()) return true;
+		Ability ability = getAbility(id.nameInMoveset());
+		return ability != null && id.equals(ability.getAbilityId()) && canUsePower(ability);
 	}
 
 	/** Admission at a known ability, with normal ability conditions still checked by the caller. */

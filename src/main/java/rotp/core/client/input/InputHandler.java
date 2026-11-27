@@ -21,6 +21,7 @@ import org.apache.commons.lang3.mutable.MutableInt;
 import org.jetbrains.annotations.ApiStatus;
 import org.lwjgl.glfw.GLFW;
 
+import rotp.core.api.entity.PlayerVessels;
 import rotp.core.api.stand.ZeroingSpectatorAccess;
 import rotp.core.client.ClientGlobals;
 import rotp.core.impl.stands.crazydiamond.client.MisshapenControls;
@@ -104,6 +105,7 @@ import net.minecraft.world.entity.projectile.AbstractArrow;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.ICancellableEvent;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -1605,14 +1607,17 @@ public class InputHandler {
 		Player player = event.getEntity();
 		Input input = event.getInput();
 		// 1.16 ControllerStand.onInputUpdate: a stunned player's own movement keys do nothing
-		boolean movementSuppressed = (mc.getCameraEntity() == player || mc.getCameraEntity() == null) && ModStatusEffects.isStunned(player);
+		boolean bound = PlayerVessels.isBound(player);
+		boolean movementSuppressed = (mc.getCameraEntity() == player || mc.getCameraEntity() == null)
+				&& (bound || ModStatusEffects.isStunned(player));
 		if (movementSuppressed) {
 			input.forwardImpulse = 0;
 			input.leftImpulse = 0;
 			input.jumping = false;
-			if (player.getVehicle() != null) {
+			if (bound || player.getVehicle() != null) {
 				input.shiftKeyDown = false;
 			}
+			if (bound) player.setDeltaMovement(Vec3.ZERO);
 		}
 		float movementMultiplier = 1;
 
