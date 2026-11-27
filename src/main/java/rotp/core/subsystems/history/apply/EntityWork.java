@@ -16,6 +16,7 @@ import org.slf4j.Logger;
 
 import com.mojang.logging.LogUtils;
 
+import rotp.core.subsystems.history.image.StandProofHistory;
 import rotp.core.api.history.RewindRequest;
 import rotp.core.subsystems.history.HistoryRuntime;
 import rotp.core.subsystems.history.image.EntityImage;
@@ -24,6 +25,7 @@ import rotp.core.subsystems.history.session.EntityLedger;
 import rotp.core.subsystems.history.session.WholeWorldSessionImpl;
 import rotp.core.subsystems.history.world.InMemoryEntities;
 
+import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
@@ -81,7 +83,7 @@ public final class EntityWork {
 	}
 
 	public static Plan stage(WholeWorldSessionImpl session, RewindRequest request, Map<UUID, Entity> live,
-			Map<ResourceKey<Level>, HeldByTimeStop> held) {
+			Map<ResourceKey<Level>, HeldByTimeStop> held, HolderLookup.Provider registries) {
 		EntityLedger ledger = session.ledger;
 		boolean ranged = session.ranged();
 		Plan plan = new Plan();
@@ -89,11 +91,12 @@ public final class EntityWork {
 		for (Map.Entry<UUID, EntityImage> entry : ledger.marked.entrySet()) {
 			UUID uuid = entry.getKey();
 			EntityImage image = entry.getValue();
-			if (request.untouched().contains(uuid)) {
+			Entity now = live.get(uuid);
+			if (request.untouched().contains(uuid) || StandProofHistory.keepDrop(now)
+					|| StandProofHistory.wasProtectedDrop(image.data().decode(), registries)) {
 				plan.left++;
 				continue;
 			}
-			Entity now = live.get(uuid);
 			if (ranged && !session.reaches(image.dimension(), image.chunk()) && !reachesNow(session, uuid, now, false)) {
 				// neither where it stood at the mark nor where it is now has been near a player
 				plan.left++;
@@ -144,7 +147,7 @@ public final class EntityWork {
 				plan.tombstones.add(uuid);
 				plan.settled.add(uuid);
 			}
-			else if (isHeld(held, now)) {
+			else if (isHeld(held, now) || StandProofHistory.hasProtectedContents(now)) {
 				plan.left++;
 			}
 			else {
@@ -236,14 +239,25 @@ public final class EntityWork {
 		finally {
 			runtime.guardJoins(false);
 		}
+		Map<UUID, EntityImage> previous = new HashMap<>();
+		for (Removal removal : plan.removals) {
+			if (removal.before() != null) {
+				previous.put(removal.entity().getUUID(), removal.before());
+			}
+		}
 		Map<UUID, Entity> made = new HashMap<>();
 		for (Creation creation : plan.creations) {
-			Entity fresh = add(runtime, creation.image(), epoch);
+			EntityImage current = previous.get(creation.uuid());
+			Entity fresh = add(runtime, creation.image(), epoch, current);
 			if (fresh != null) {
 				plan.created.add(fresh);
 				made.put(creation.uuid(), fresh);
 			}
 			else {
+				if (current != null && !StandProofHistory.protectedStacks(current.data().decode(),
+						runtime.server.registryAccess()).isEmpty()) {
+					throw new IllegalStateException("Could not rewind a history entity carrying a protected item");
+				}
 				plan.failed++;
 			}
 		}
@@ -269,7 +283,7 @@ public final class EntityWork {
 		List<Removal> done = plan.removals.subList(0, plan.discarded);
 		for (Removal removal : done) {
 			if (removal.before() != null) {
-				Entity back = add(runtime, removal.before(), -1L);
+				Entity back = add(runtime, removal.before(), -1L, null);
 				if (back != null) {
 					made.put(back.getUUID(), back);
 				}
@@ -284,8 +298,8 @@ public final class EntityWork {
 	}
 
 	@Nullable
-	private static Entity add(HistoryRuntime runtime, EntityImage image, long epoch) {
-		Entity fresh = EntityImages.create(image, runtime.server, epoch);
+	private static Entity add(HistoryRuntime runtime, EntityImage image, long epoch, @Nullable EntityImage current) {
+		Entity fresh = EntityImages.create(image, runtime.server, epoch, current);
 		if (fresh == null) {
 			return null;
 		}

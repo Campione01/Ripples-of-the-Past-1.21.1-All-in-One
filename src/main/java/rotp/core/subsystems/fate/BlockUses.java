@@ -16,6 +16,8 @@ import it.unimi.dsi.fastutil.objects.Object2IntOpenCustomHashMap;
 
 import rotp.core.api.fate.FateNode;
 
+import rotp.core.subsystems.history.image.StandProofHistory;
+
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -701,7 +703,9 @@ final class BlockUses {
 	private static void state(ServerPlayer player, ServerLevel level, BlockPos pos, BlockState now, BlockState from,
 			BlockState to, int bites) {
 		Family family = family(from);
-		if (family == null || family(now) != family || !belongs(family, to)) {
+		if (family == null || family(now) != family || !belongs(family, to)
+				|| StandProofHistory.keepsStack(new ItemStack(now.getBlock().asItem()))
+				|| StandProofHistory.keepsStack(new ItemStack(to.getBlock().asItem()))) {
 			return;
 		}
 		int was = progress(family, from);
@@ -712,7 +716,9 @@ final class BlockUses {
 				return;
 			}
 			if (family == Family.COMPOSTER && goal == 0) {
-				ComposterBlock.extractProduce(player, now, level, pos);
+				if (!StandProofHistory.keepsStack(new ItemStack(Items.BONE_MEAL))) {
+					ComposterBlock.extractProduce(player, now, level, pos);
+				}
 			}
 			else {
 				level.setBlock(pos, to, Block.UPDATE_ALL);
@@ -734,7 +740,11 @@ final class BlockUses {
 			case CAKE -> {
 				if (family(now) == Family.CAKE && !now.is(Blocks.CAKE)) {
 					// a candle cake's first bite: its candle comes off, as CandleCakeBlock does it
-					Block.dropResources(now, level, pos);
+					for (ItemStack drop : Block.getDrops(now, level, pos, null)) {
+						if (!StandProofHistory.keepsStack(drop)) {
+							Block.popResource(level, pos, drop);
+						}
+					}
 				}
 				// only the bites of his own use, and not one the cake had lost already
 				for (int bite = Math.min(goal - here, bites >= 0 ? bites : goal - was); bite > 0; bite--) {
@@ -776,7 +786,7 @@ final class BlockUses {
 			ItemStack item = ItemStack.parseOptional(player.registryAccess(), move.getCompound("Item"));
 			int count = move.getInt("Count");
 			int slot = move.getInt("Slot");
-			if (item.isEmpty() || count == 0) {
+			if (item.isEmpty() || StandProofHistory.keepsStack(item) || count == 0) {
 				continue;
 			}
 			if (move.getBoolean("Eject") && container instanceof JukeboxBlockEntity jukebox) {
@@ -804,7 +814,7 @@ final class BlockUses {
 					continue;
 				}
 				ItemStack stack = container.getItem(index);
-				if (!PlayerLook.sameIgnoringWear(stack, item)) {
+				if (StandProofHistory.keepsStack(stack) || !PlayerLook.sameIgnoringWear(stack, item)) {
 					continue;
 				}
 				ItemStack part = container.removeItem(index, Math.min(left, stack.getCount()));
@@ -819,7 +829,7 @@ final class BlockUses {
 		int left = wanted;
 		for (int index = 0, size = PlayerLook.heldSize(player); index < size && left > 0; index++) {
 			ItemStack his = PlayerLook.heldAt(player, index);
-			if (!PlayerLook.sameIgnoringWear(his, item)) {
+			if (StandProofHistory.keepsStack(his) || !PlayerLook.sameIgnoringWear(his, item)) {
 				continue;
 			}
 			int put = insert(container, slot, his, Math.min(left, his.getCount()));
@@ -876,12 +886,15 @@ final class BlockUses {
 	}
 
 	private static int take(ServerPlayer player, ItemStack recorded, int count) {
+		if (StandProofHistory.keepsStack(recorded)) {
+			return 0;
+		}
 		int left = count;
 		for (int pass = 0; pass < 2 && left > 0 && !recorded.isEmpty(); pass++) {
 			for (int index = 0, size = PlayerLook.heldSize(player); index < size && left > 0; index++) {
 				ItemStack stack = PlayerLook.heldAt(player, index);
 				boolean matches = pass == 0 ? PlayerLook.sameIgnoringWear(stack, recorded) : stack.is(recorded.getItem());
-				if (stack.isEmpty() || !matches) {
+				if (stack.isEmpty() || StandProofHistory.keepsStack(stack) || !matches) {
 					continue;
 				}
 				int take = Math.min(left, stack.getCount());
@@ -903,8 +916,10 @@ final class BlockUses {
 		HolderLookup.Provider registries = player.registryAccess();
 		ItemStack input = ItemStack.parseOptional(registries, craft.getCompound("Input"));
 		ItemStack result = ItemStack.parseOptional(registries, craft.getCompound("Result"));
+		ItemStack material = ItemStack.parseOptional(registries, craft.getCompound("Material"));
 		Inventory inventory = player.getInventory();
-		if (input.isEmpty() || result.isEmpty()) {
+		if (input.isEmpty() || result.isEmpty() || StandProofHistory.keepsStack(input)
+				|| StandProofHistory.keepsStack(result) || StandProofHistory.keepsStack(material)) {
 			return false;
 		}
 		int have = 0;
@@ -937,7 +952,6 @@ final class BlockUses {
 		}
 		// Take material before placing the result, which may itself match the material.
 		if (craft.contains("Material")) {
-			ItemStack material = ItemStack.parseOptional(registries, craft.getCompound("Material"));
 			int wanted = craft.getInt("MaterialCount");
 			for (int index = 0; index < size && wanted > 0 && !material.isEmpty(); index++) {
 				ItemStack stack = PlayerLook.heldAt(player, index);

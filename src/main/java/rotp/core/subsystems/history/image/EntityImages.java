@@ -133,12 +133,17 @@ public final class EntityImages {
 	 * @param epoch the rewind that creates it, stamped on it; below zero to leave the image's own stamp
 	 */
 	@Nullable
-	public static Entity create(EntityImage image, MinecraftServer server, long epoch) {
+	public static Entity create(EntityImage image, MinecraftServer server, long epoch, @Nullable EntityImage current) {
 		ServerLevel level = server.getLevel(image.dimension());
 		if (level == null) {
 			return null;
 		}
-		Entity entity = EntityType.loadEntityRecursive(image.data().decode(), level, loaded -> loaded);
+		CompoundTag saved = image.data().decode();
+		if (epoch >= 0L) {
+			StandProofHistory.restoreSlots(saved, current != null ? current.data().decode() : new CompoundTag(),
+					level.registryAccess());
+		}
+		Entity entity = EntityType.loadEntityRecursive(saved, level, loaded -> loaded);
 		if (entity != null && epoch >= 0L) {
 			entity.getPersistentData().putLong(STAMP, epoch);
 		}

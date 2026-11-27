@@ -8,12 +8,14 @@ import org.slf4j.Logger;
 
 import com.mojang.logging.LogUtils;
 
+import rotp.core.subsystems.history.image.StandProofHistory;
 import rotp.core.api.history.HistoryParticipant;
 import rotp.core.api.history.HistoryParticipants;
 import rotp.core.api.history.HistorySession;
 import rotp.core.api.history.RewindRequest;
 import rotp.core.subsystems.history.HistoryRuntime;
 import rotp.core.subsystems.history.image.EntityImage;
+import rotp.core.subsystems.history.image.EntityImages;
 
 import net.minecraft.core.Holder;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -94,6 +96,7 @@ public final class PlayerWork {
 			return player;
 		}
 		CompoundTag saved = image.data().decode();
+		StandProofHistory.restoreSlots(saved, EntityImages.savePlayer(player), player.registryAccess());
 		ListTag place = saved.getList("Pos", Tag.TAG_DOUBLE);
 		ListTag rotation = saved.getList("Rotation", Tag.TAG_FLOAT);
 		Vec3 pos = place.size() == 3 ? new Vec3(place.getDouble(0), place.getDouble(1), place.getDouble(2))
@@ -108,24 +111,46 @@ public final class PlayerWork {
 		}
 		// what he carries on the cursor and in the crafting grid would be dropped or kept by the removal; it is
 		// replaced with the rest of what he holds
+		ItemStack carried = player.containerMenu.getCarried();
+		List<ItemStack> crafting = new java.util.ArrayList<>();
+		var craftingSlots = player.inventoryMenu.getCraftSlots();
+		for (int slot = 0; slot < craftingSlots.getContainerSize(); slot++) {
+			ItemStack stack = craftingSlots.getItem(slot);
+			crafting.add(StandProofHistory.keepsStack(stack) ? stack : ItemStack.EMPTY);
+		}
 		player.containerMenu.setCarried(ItemStack.EMPTY);
 		player.inventoryMenu.setCarried(ItemStack.EMPTY);
 		player.inventoryMenu.getCraftSlots().clearContent();
 		Reload reload = new Reload(player, level, pos, yRot, xRot, saved, session, request);
 		Reload outer = runtime.reloading;
 		runtime.reloading = reload;
-		ServerPlayer fresh;
+		ServerPlayer fresh = player;
 		try {
-			// the reason the game uses when it replaces a living player (the return from the End)
-			fresh = server.getPlayerList().respawn(player, true, Entity.RemovalReason.CHANGED_DIMENSION);
+			try {
+				fresh = server.getPlayerList().respawn(player, true, Entity.RemovalReason.CHANGED_DIMENSION);
+			}
+			finally {
+				runtime.reloading = outer;
+			}
+			fresh.connection.player = fresh;
+			if (!reload.loaded) {
+				load(fresh, reload);
+			}
 		}
 		finally {
-			runtime.reloading = outer;
+			ServerPlayer online = server.getPlayerList().getPlayer(player.getUUID());
+			ServerPlayer holder = online != null ? online : fresh;
+			if (StandProofHistory.keepsStack(carried)) {
+				holder.inventoryMenu.setCarried(carried);
+			}
+			for (int slot = 0; slot < crafting.size(); slot++) {
+				ItemStack stack = crafting.get(slot);
+				if (!stack.isEmpty()) {
+					holder.inventoryMenu.getCraftSlots().setItem(slot, stack);
+				}
+			}
 		}
-		fresh.connection.player = fresh;
-		if (!reload.loaded) {
-			load(fresh, reload);
-		}
+		fresh.inventoryMenu.broadcastFullState();
 		// Whoever watches him was sent his data when he was added, before it was the saved data. Mods send theirs when
 		// a player starts tracking an entity; that is due again, now that every respawn listener has run.
 		for (ServerPlayer watcher : fresh.serverLevel().getChunkSource().chunkMap.getPlayersWatching(fresh)) {

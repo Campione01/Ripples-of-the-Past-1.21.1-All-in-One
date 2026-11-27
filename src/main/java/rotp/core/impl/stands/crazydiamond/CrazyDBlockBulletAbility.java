@@ -1,5 +1,6 @@
 package rotp.core.impl.stands.crazydiamond;
 
+import rotp.core.api.stand.StandProofItems;
 import rotp.core.powersystem.standpower.StandInstance.StandPart;
 
 import javax.annotation.Nullable;
@@ -62,7 +63,8 @@ public class CrazyDBlockBulletAbility extends StandEntityAbility {
 	public ConditionCheck checkSpecificConditions(Power<?> power) {
 		LivingEntity user = power.getUser();
 		ItemStack itemToShoot = user.getOffhandItem();
-		if (itemToShoot == null || itemToShoot.isEmpty() || !(itemToShoot.getItem() instanceof BlockItem)) {
+		if (itemToShoot == null || itemToShoot.isEmpty() || StandProofItems.isProtected(itemToShoot)
+				|| !(itemToShoot.getItem() instanceof BlockItem)) {
 			return ConditionCheck.createNegative("block_offhand");
 		}
 		Block block = ((BlockItem) itemToShoot.getItem()).getBlock();
@@ -139,7 +141,8 @@ public class CrazyDBlockBulletAbility extends StandEntityAbility {
 				LivingEntity user = getPowerUser();
 				if (user == null) return;
 				ItemStack item = user.getOffhandItem();
-				Block block = !item.isEmpty() && item.getItem() instanceof BlockItem blockItem ? blockItem.getBlock() : null;
+				Block block = !item.isEmpty() && !StandProofItems.isProtected(item)
+						&& item.getItem() instanceof BlockItem blockItem ? blockItem.getBlock() : null;
 				StandPower standPower = StandPower.get(user);
 				if (block == null) {
 					// 1.16 standPerform shot nothing once the block was swapped out, but StandEntityTask still paid

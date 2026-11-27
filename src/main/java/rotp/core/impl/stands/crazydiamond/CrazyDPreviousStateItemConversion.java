@@ -1,5 +1,6 @@
 package rotp.core.impl.stands.crazydiamond;
 
+import rotp.core.api.stand.StandProofItems;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -38,9 +39,10 @@ public final class CrazyDPreviousStateItemConversion {
 
 	public static Optional<Pair<ItemStack[], Integer>> convertTo(ItemStack item, Level level,
 			@Nullable Predicate<Recipe<?>> additionalCondition, RandomSource random, boolean createItems) {
-		if (item.isEmpty()) return Optional.empty();
+		if (item.isEmpty() || StandProofItems.isProtected(item)) return Optional.empty();
 
 		if (item.getItem() == Items.ENCHANTED_BOOK) {
+			if (StandProofItems.isProtected(new ItemStack(Items.BOOK))) return Optional.empty();
 			return createItems ? Optional.of(Pair.of(new ItemStack[]{new ItemStack(Items.BOOK)}, 1)) : EXISTS;
 		}
 		// TODO (1.16.5) free up the map id
@@ -48,6 +50,7 @@ public final class CrazyDPreviousStateItemConversion {
 
 		WrittenBookContent writtenBookContent = item.get(DataComponents.WRITTEN_BOOK_CONTENT);
 		if (writtenBookContent != null) {
+			if (StandProofItems.isProtected(new ItemStack(Items.WRITABLE_BOOK))) return Optional.empty();
 			if (createItems) {
 				List<Filterable<String>> pages = new ArrayList<>(writtenBookContent.pages().size());
 				for (Filterable<Component> page : writtenBookContent.pages()) {
@@ -77,7 +80,9 @@ public final class CrazyDPreviousStateItemConversion {
 				.flatMap(recipesOfPreferredType -> {
 					Recipe<?> randomRecipe = recipesOfPreferredType.get(random.nextInt(recipesOfPreferredType.size()));
 					ItemStack[] ingredients = getIngredients(randomRecipe, random);
-					if (ingredients.length == 0) return Optional.empty();
+					if (ingredients.length == 0 || java.util.Arrays.stream(ingredients).anyMatch(StandProofItems::isProtected)) {
+						return Optional.empty();
+					}
 					return Optional.of(Pair.of(ingredients, randomRecipe.getResultItem(trims).getCount()));
 				});
 	}

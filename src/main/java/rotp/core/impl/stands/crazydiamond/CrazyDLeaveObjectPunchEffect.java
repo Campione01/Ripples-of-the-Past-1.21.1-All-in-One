@@ -1,5 +1,6 @@
 package rotp.core.impl.stands.crazydiamond;
 
+import rotp.core.api.stand.StandProofItems;
 import rotp.core.api.power.PowerEffectImmunity;
 import rotp.core.api.power.PowerEffectImmunity.Kind;
 import rotp.core.powersystem.PowerClass;
@@ -57,6 +58,9 @@ public class CrazyDLeaveObjectPunchEffect extends StandEffectInstance {
 	}
 
 	public static boolean canUseItem(ItemStack item) {
+		if (StandProofItems.isProtected(item)) {
+			return false;
+		}
 		return item.is(Items.CHORUS_FRUIT)
 				|| item.is(Items.ENDER_EYE)
 				|| item.is(Items.FIREWORK_ROCKET)

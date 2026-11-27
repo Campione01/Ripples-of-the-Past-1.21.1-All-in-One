@@ -2,6 +2,7 @@ package rotp.core.impl.stands._entitybase;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.stand.StandProofItems;
 import rotp.core.client.ClientGlobals;
 import rotp.core.client.input.AbilityInputState;
 import rotp.core.client.sound.ClientsideSoundsHelper;
@@ -70,7 +71,7 @@ public class StandBlockTossAbility extends StandEntityAbility {
 
 	/** A block item, and not one that carries a container's contents, which would be lost with it. */
 	public static boolean canBeTossed(ItemStack item) {
-		return item.getItem() instanceof BlockItem
+		return !StandProofItems.isProtected(item) && item.getItem() instanceof BlockItem
 				&& item.getOrDefault(DataComponents.CONTAINER, ItemContainerContents.EMPTY).equals(ItemContainerContents.EMPTY);
 	}
 

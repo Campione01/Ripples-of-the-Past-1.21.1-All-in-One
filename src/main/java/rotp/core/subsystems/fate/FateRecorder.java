@@ -8,6 +8,7 @@ import org.slf4j.Logger;
 
 import com.mojang.logging.LogUtils;
 
+import rotp.core.subsystems.history.image.StandProofHistory;
 import rotp.core.api.fate.FateCause;
 import rotp.core.api.fate.FateKinds;
 import rotp.core.api.fate.FateLedger;
@@ -139,15 +140,20 @@ public final class FateRecorder {
 			return;
 		}
 		if (event.getSource() instanceof FateDamageSource fate) {
+			for (EquipmentSlot slot : EquipmentSlot.values()) {
+				ItemStack equipped = entity.getItemBySlot(slot);
+				if (StandProofHistory.keepsStack(equipped)) {
+					addDrop(event, entity, equipped);
+					entity.setItemSlot(slot, ItemStack.EMPTY);
+				}
+			}
 			if (fate.node().payload().contains("Drops", Tag.TAG_LIST)) {
-				event.getDrops().clear();
+				event.getDrops().removeIf(drop -> !StandProofHistory.keepsStack(drop.getItem()));
 				ListTag recorded = fate.node().payload().getList("Drops", Tag.TAG_COMPOUND);
 				for (int index = 0; index < recorded.size(); index++) {
 					ItemStack stack = ItemStack.parseOptional(entity.registryAccess(), recorded.getCompound(index));
-					if (!stack.isEmpty()) {
-						ItemEntity drop = new ItemEntity(entity.level(), entity.getX(), entity.getY(), entity.getZ(), stack);
-						drop.setDefaultPickUpDelay();
-						event.getDrops().add(drop);
+					if (!stack.isEmpty() && !StandProofHistory.keepsStack(stack)) {
+						addDrop(event, entity, stack);
 					}
 				}
 			}
@@ -159,7 +165,7 @@ public final class FateRecorder {
 		}
 		ListTag drops = new ListTag();
 		for (ItemEntity drop : event.getDrops()) {
-			if (!drop.getItem().isEmpty()) {
+			if (!drop.getItem().isEmpty() && !StandProofHistory.keepsStack(drop.getItem())) {
 				drops.add(drop.getItem().save(entity.registryAccess()));
 			}
 		}
@@ -246,6 +252,12 @@ public final class FateRecorder {
 		payload.putString("To", BuiltInRegistries.ENTITY_TYPE.getKey(event.getOutcome().getType()).toString());
 		payload.putUUID("Outcome", event.getOutcome().getUUID());
 		runtime.record(entity, node(FateKinds.CONVERSION, entity, payload, FateCause.NONE), false);
+	}
+
+	private static void addDrop(LivingDropsEvent event, LivingEntity entity, ItemStack stack) {
+		ItemEntity drop = new ItemEntity(entity.level(), entity.getX(), entity.getY(), entity.getZ(), stack);
+		drop.setDefaultPickUpDelay();
+		event.getDrops().add(drop);
 	}
 
 	// ---- players' equipment and items

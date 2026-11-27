@@ -13,6 +13,7 @@ import org.slf4j.Logger;
 
 import com.mojang.logging.LogUtils;
 
+import rotp.core.subsystems.history.image.StandProofHistory;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.subsystems.history.HistorySettings;
 import rotp.core.subsystems.history.image.EntityImage;
@@ -104,7 +105,7 @@ public final class PendingWork {
 	 */
 	public static boolean isStaleCopy(MinecraftServer server, Entity entity) {
 		PendingStore store = PendingStore.existingGlobal(server);
-		if (store == null || !store.hasTombstone(entity.getUUID())) {
+		if (store == null || !store.hasTombstone(entity.getUUID()) || StandProofHistory.hasProtectedContents(entity)) {
 			return false;
 		}
 		CompoundTag persistent = entity.getPersistentData();
@@ -152,7 +153,7 @@ public final class PendingWork {
 				continue;
 			}
 			try {
-				writePlayerFile(directory, uuid, entry.getValue());
+				writePlayerFile(directory, uuid, entry.getValue(), server.registryAccess());
 				store.removePlayer(uuid);
 			}
 			catch (IOException | RuntimeException exception) {
@@ -162,10 +163,12 @@ public final class PendingWork {
 		PendingStore.refreshFlags(server);
 	}
 
-	private static void writePlayerFile(Path directory, UUID uuid, EntityImage image) throws IOException {
+	private static void writePlayerFile(Path directory, UUID uuid, EntityImage image,
+			net.minecraft.core.HolderLookup.Provider registries) throws IOException {
 		Path file = directory.resolve(uuid + ".dat");
 		CompoundTag saved = image.data().decode();
 		CompoundTag current = read(file);
+		StandProofHistory.restoreSlots(saved, current != null ? current : new CompoundTag(), registries);
 		if (current != null) {
 			for (String key : KEPT_PLAYER_KEYS) {
 				if (current.contains(key)) {

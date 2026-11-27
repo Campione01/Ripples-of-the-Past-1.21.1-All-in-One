@@ -8,6 +8,7 @@ import java.util.UUID;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.stand.StandProofItems;
 import rotp.core.api.creature.BirthOrder;
 import rotp.core.api.creature.LifeformBudget;
 import rotp.core.api.creature.LifeformBudgets;
@@ -376,7 +377,10 @@ public class GoldExperienceCreateLifeformAbility extends GoldExperienceChosenLif
     }
 
     public static boolean canGiveLifeTo(ItemStack item) {
-        return !item.is(NEVER_GIVEN_LIFE) && (!isItemLivingMatter(item) || isFishBucketItem(item.getItem()));
+        return !StandProofItems.isProtected(item)
+                && (!(item.getItem() instanceof BucketItem bucket) || !StandProofItems.isProtected(new ItemStack(bucket.content.getBucket())))
+                && !item.is(NEVER_GIVEN_LIFE)
+                && (!isItemLivingMatter(item) || isFishBucketItem(item.getItem()));
     }
 
     /** @deprecated Use {@link LifeformBudgets#refusal(StandPower, int)} with the selected lifeform's point cost. */
@@ -731,7 +735,7 @@ public class GoldExperienceCreateLifeformAbility extends GoldExperienceChosenLif
     // 1.16 checkTarget asks isItemLivingMatter of a dropped item, without canGiveLifeTo's fish bucket exception
     public static boolean isDroppedItemSource(ItemEntity itemEntity) {
         ItemStack item = itemEntity.getItem();
-        return !item.isEmpty() && !isItemLivingMatter(item) && !item.is(NEVER_GIVEN_LIFE);
+        return !item.isEmpty() && !StandProofItems.isProtected(item) && !isItemLivingMatter(item) && !item.is(NEVER_GIVEN_LIFE);
     }
 
     // 1.16 has no server-side pick of its own. The target is the one its client sends: the vanilla pick, or the
@@ -778,10 +782,9 @@ public class GoldExperienceCreateLifeformAbility extends GoldExperienceChosenLif
     }
 
 	private static boolean isConvertibleEntitySource(Entity entity) {
-		return entity instanceof PrimedTnt
-				|| entity instanceof EndCrystal
-				|| entity instanceof Boat
-				|| entity instanceof RoadRollerEntity;
+		return (entity instanceof PrimedTnt || entity instanceof EndCrystal
+				|| entity instanceof Boat || entity instanceof RoadRollerEntity)
+				&& !StandProofItems.isProtected(sourceEntityItemView(entity));
 	}
 
     static CompoundTag saveSourceEntity(Entity entity) {
@@ -853,6 +856,7 @@ public class GoldExperienceCreateLifeformAbility extends GoldExperienceChosenLif
     private static boolean isUsableBlockSource(Level level, LivingEntity user, BlockPos blockPos, BlockState blockState) {
         return JojoModUtil.breakingBlocksEnabled(level, user)
                 && !blockState.isAir()
+                && !StandProofItems.isProtected(new ItemStack(blockState.getBlock().asItem()))
                 && (!blockState.hasBlockEntity() || isUsableBlockEntitySource(level, blockPos))
                 && (isCreative(user) || blockState.getDestroySpeed(level, blockPos) >= 0)
                 && !isBlockLiving(blockState)
@@ -1082,6 +1086,7 @@ public class GoldExperienceCreateLifeformAbility extends GoldExperienceChosenLif
                         && sourceEntity.isAlive()
                         && isConvertibleEntitySource(sourceEntity);
                 case STUCK_ARROW, STUCK_KNIFE -> markedItemTracker != null
+                        && !StandProofItems.isProtected(sourceEntityItemView)
                         && level instanceof ServerLevel serverLevel
                         && markedItemTracker.checkItemIsThere(serverLevel)
                         && stuckProjectileHolder != null
@@ -1123,8 +1128,8 @@ public class GoldExperienceCreateLifeformAbility extends GoldExperienceChosenLif
                     sourceEntity.discard();
                     yield true;
                 }
-                case STUCK_ARROW -> consumeStuckProjectile(level, markedItemTracker, stuckProjectileHolder, SourceType.STUCK_ARROW);
-                case STUCK_KNIFE -> consumeStuckProjectile(level, markedItemTracker, stuckProjectileHolder, SourceType.STUCK_KNIFE);
+                case STUCK_ARROW, STUCK_KNIFE -> !StandProofItems.isProtected(sourceEntityItemView)
+                        && consumeStuckProjectile(level, markedItemTracker, stuckProjectileHolder, type);
                 case MARKED_ITEM -> {
                     if (markedItemTracker == null || !(level instanceof ServerLevel serverLevel)
                             || markedItemTracker.getItem() == null
