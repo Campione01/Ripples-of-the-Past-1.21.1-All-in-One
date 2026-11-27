@@ -160,7 +160,7 @@ public final class GoldExperienceTierCapsGameTests {
 		var held = new LifeformBudgets.Held(new UUID(1, 3), EntityType.getKey(EntityType.HORSE), Component.literal("Fixture Horse"), 12, 110, true);
 		var sent = new TrGELifeformStatePacket(7, HORSE, List.of(HORSE, COW), List.of(), List.of(),
 				TrGELifeformStatePacket.RosterKind.CREATIVE, List.of(new TrGELifeformStatePacket.KindCost(12, false), new TrGELifeformStatePacket.KindCost(3, true)),
-				new LifeformBudget(12, 90), List.of(held), true, true, new UUID(4, 7));
+				new LifeformBudget(12, 90), List.of(held), true, true, new UUID(4, 7), true);
 		RegistryFriendlyByteBuf buf = new RegistryFriendlyByteBuf(Unpooled.buffer(), helper.getLevel().registryAccess());
 		try {
 			sent.write(buf);

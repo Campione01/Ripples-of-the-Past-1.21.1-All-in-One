@@ -40,6 +40,7 @@ import net.minecraft.nbt.StringTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.tags.EntityTypeTags;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
@@ -75,6 +76,7 @@ public final class GoldExperienceLifeformState implements TickingEntityData, Syn
     private LifeformBudget budgetFromSync = new LifeformBudget(0, 4);
     private List<LifeformBudgets.Held> heldFromSync = List.of();
     private boolean humanoidsFromSync;
+    private boolean lifeformAllowUndeadFromSync;
     private boolean rosterOpen;
     private boolean lastCreative;
     private final Map<UUID, LifeformGene> genes = new LinkedHashMap<>();
@@ -107,7 +109,8 @@ public final class GoldExperienceLifeformState implements TickingEntityData, Syn
     public List<EntitySubtype<?>> visibleLifeforms(Level level) {
         if (level.isClientSide()) {
             return GoldExperienceLifeforms.sortedLifeforms((creative() ? creativeRosterFromSync : metLifeformIds).stream()
-                    .map(GoldExperienceLifeforms::subtypeFromId).flatMap(Optional::stream));
+                    .map(GoldExperienceLifeforms::subtypeFromId).flatMap(Optional::stream)
+                    .filter(kind -> allowsUndeadKind(kind, lifeformAllowUndeadFromSync)));
         }
         return creative() ? GoldExperienceLifeforms.validLifeforms(level)
                 : GoldExperienceLifeforms.knownValidLifeforms(level, metLifeformIds);
@@ -175,11 +178,16 @@ public final class GoldExperienceLifeformState implements TickingEntityData, Syn
         }
         if (level.isClientSide()) {
             boolean listed = (creative() ? creativeRosterFromSync : metLifeformIds).contains(normalized);
-            return listed || normalized.equals(selectedLifeformId()) ? GoldExperienceLifeforms.subtypeFromId(normalized) : Optional.empty();
+            return listed || normalized.equals(selectedLifeformId()) ? GoldExperienceLifeforms.subtypeFromId(normalized)
+                    .filter(kind -> allowsUndeadKind(kind, lifeformAllowUndeadFromSync)) : Optional.empty();
         }
         if (!creative() && !metLifeformIds.contains(normalized)) return Optional.empty();
         return GoldExperienceLifeforms.subtypeFromId(normalized)
                 .filter(subtype -> GoldExperienceLifeforms.isValidLifeform(subtype, level));
+    }
+
+    private static boolean allowsUndeadKind(EntitySubtype<?> kind, boolean allowUndead) {
+        return allowUndead || !kind.vanillaType.is(EntityTypeTags.UNDEAD);
     }
 
     @Nullable
@@ -235,6 +243,7 @@ public final class GoldExperienceLifeformState implements TickingEntityData, Syn
     public List<LifeformBudgets.Held> heldFromSync() { return heldFromSync; }
     @Nullable public KindCost kindCost(String id) { return costsFromSync.get(id); }
     public boolean createsHumanoidsFromSync() { return humanoidsFromSync; }
+    public boolean lifeformAllowUndeadFromSync() { return lifeformAllowUndeadFromSync; }
 
     public static void onBudgetMayHaveChanged(@Nullable LivingEntity user) {
         // not while a player is loaded before his connection is up: his login sync tells him
@@ -263,7 +272,7 @@ public final class GoldExperienceLifeformState implements TickingEntityData, Syn
         GoldExperienceLifeforms.ensureExtraEntitySubtypesRegistered();
         boolean addedAny = false;
         for (EntitySubtype<?> subtype : EntitySubtype.getMatchingSubtypes(seenEntity).toList()) {
-            if (GoldExperienceLifeforms.isValidLifeform(subtype, level)) {
+            if (GoldExperienceLifeforms.isDiscoverableLifeform(subtype, level)) {
                 addedAny |= recordLifeform(subtype.getId().toString());
             }
         }
@@ -497,6 +506,7 @@ public final class GoldExperienceLifeformState implements TickingEntityData, Syn
     public void syncToPlayer(ServerPlayer entityAsPlayer) {
         var level = entityAsPlayer.serverLevel();
         var power = StandPower.get(entity);
+        boolean allowUndead = LifeformBudgetConfig.get().allowsUndead();
         List<EntitySubtype<?>> kinds = rosterOpen ? visibleLifeforms(level).stream()
                 .filter(kind -> kind.getId().toString().length() <= TrGELifeformStatePacket.MAX_LIFEFORM_ID_LENGTH)
                 .limit(TrGELifeformStatePacket.MAX_LIFEFORM_IDS).toList() : List.of();
@@ -506,6 +516,14 @@ public final class GoldExperienceLifeformState implements TickingEntityData, Syn
         if (rosterOpen && !eligible.contains(selected)) {
             selected = roster.isEmpty() ? "" : roster.getFirst();
         }
+        else if (!allowUndead && GoldExperienceLifeforms.subtypeFromId(selected)
+                .filter(kind -> kind.vanillaType.is(EntityTypeTags.UNDEAD)).isPresent()) {
+            selected = "";
+        }
+        var selectedGene = selectedGene();
+        if (selectedGene != null && !LifeformCopies.allowsUndeadGene(selectedGene)) {
+            selectedGeneId = null;
+        }
         PacketDistributor.sendToPlayer(entityAsPlayer,
                 new TrGELifeformStatePacket(entity.getId(), selected, roster,
                         favorites().stream().filter(eligible::contains).toList(),
@@ -513,13 +531,13 @@ public final class GoldExperienceLifeformState implements TickingEntityData, Syn
                         creative() ? RosterKind.CREATIVE : RosterKind.SURVIVAL,
                         kinds.stream().map(kind -> costOf(kind, level)).toList(), LifeformBudgets.of(power),
                         rosterOpen && power != null ? LifeformBudgets.held(power) : List.of(),
-                        LifeformTier.of(power).createsHumanoids(), rosterOpen, selectedGeneId));
+                        LifeformTier.of(power).createsHumanoids(), rosterOpen, selectedGeneId, allowUndead));
         if (rosterOpen) syncGenes(entityAsPlayer, power);
     }
 
     private void syncGenes(ServerPlayer player, @Nullable StandPower power) {
         var profile = LifeformCopies.profile(power);
-        List<TrGELifeformGenesPacket.GeneRow> rows = genes.values().stream().map(gene -> {
+        List<TrGELifeformGenesPacket.GeneRow> rows = genes.values().stream().filter(LifeformCopies::allowsUndeadGene).map(gene -> {
             var plan = power != null ? LifeformCopies.plan(power, gene).orElse(null) : null;
             return plan != null ? new TrGELifeformGenesPacket.GeneRow(gene, plan.points(), plan.ticks(), plan.humanoid(), plan.boss(), plan.weakening())
                     : new TrGELifeformGenesPacket.GeneRow(gene, 0, 0, false, false, new LifeformCopies.Weakening(1, 1, 1, false));
@@ -533,6 +551,7 @@ public final class GoldExperienceLifeformState implements TickingEntityData, Syn
         selectedGeneId = payload.selectedGeneId();
         budgetFromSync = payload.budget();
         humanoidsFromSync = payload.createsHumanoids();
+        lifeformAllowUndeadFromSync = payload.lifeformAllowUndead();
         heldFromSync = payload.held();
         if (!payload.rosterIncluded()) return;
         ++rosterRevision;
@@ -576,7 +595,8 @@ public final class GoldExperienceLifeformState implements TickingEntityData, Syn
     }
 
     public boolean selectGene(UUID id) {
-        if (!genes.containsKey(id) || !LifeformCopies.enabled(StandPower.get(entity))) return false;
+        LifeformGene gene = genes.get(id);
+        if (gene == null || !LifeformCopies.enabled(StandPower.get(entity)) || !LifeformCopies.allowsUndeadGene(gene)) return false;
         selectedGeneId = id;
         syncStateToOwner();
         return true;

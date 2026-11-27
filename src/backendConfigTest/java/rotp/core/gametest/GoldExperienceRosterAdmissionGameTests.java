@@ -96,7 +96,8 @@ public final class GoldExperienceRosterAdmissionGameTests {
                 var seen = GoldExperienceLifeforms.subtypeFromId(id).orElseThrow().create(level);
                 try {
                     state.learnLifeformsForEntity(seen, level);
-                    helper.assertFalse(state.hasMetLifeform(id), "Encounter admitted " + id);
+                    helper.assertTrue(state.hasMetLifeform(id) == id.equals("minecraft:zombie"),
+                            "Encounter history did not match the observation policy for " + id);
                 }
                 finally {
                     seen.discard();

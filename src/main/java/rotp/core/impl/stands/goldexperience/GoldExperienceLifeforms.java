@@ -151,6 +151,11 @@ public final class GoldExperienceLifeforms {
         return level instanceof ServerLevel serverLevel && admission(entitySubtype, serverLevel).allowed();
     }
 
+    static boolean isDiscoverableLifeform(EntitySubtype<?> kind, Level level) {
+        return level instanceof ServerLevel serverLevel && admission(kind, serverLevel,
+                JojoModConfig.getCommonConfigInstance(false).goldExperienceLifeformExceptions.get(), true).allowed();
+    }
+
     public static Component capText(LifeformCaps.Excess excess) {
         return excess.cap() == LifeformCaps.Cap.HUMANOID ? Component.translatable("jojo_ripples.lifeform.humanoid")
                 : Component.translatable("jojo_ripples.lifeform.points_lock", (int) excess.value(), (int) excess.limit());
@@ -187,18 +192,21 @@ public final class GoldExperienceLifeforms {
     public enum InnateAbility { NONE, B1, B2, B3, B4 }
 
     public static Admission admission(EntitySubtype<?> kind, ServerLevel level) {
-        return admission(kind, level, JojoModConfig.getCommonConfigInstance(false).goldExperienceLifeformExceptions.get());
+        return admission(kind, level, JojoModConfig.getCommonConfigInstance(false).goldExperienceLifeformExceptions.get(),
+                LifeformBudgetConfig.get().allowsUndead());
     }
 
-    private static Admission admission(EntitySubtype<?> kind, ServerLevel level, List<? extends String> exceptions) {
+    private static Admission admission(EntitySubtype<?> kind, ServerLevel level, List<? extends String> exceptions,
+            boolean allowUndead) {
         EntityType<?> type = kind.vanillaType;
         LifeClassifier.Signs signs = LifeClassifier.signs(type, level);
         Verdict verdict = signs.verdict();
         if (verdict == Verdict.PLAYER) return Admission.PLAYER;
         Entity probe = EntityTypeToInstance.getEntityInstance(kind, level);
         if (verdict == Verdict.STAND || isStandBodyOrPart(probe)) return Admission.STAND;
-        if (type.is(EntityTypeTags.UNDEAD)) return Admission.UNDEAD;
-        if (BossLikeEntities.is(type)) return Admission.BOSS;
+        boolean boss = BossLikeEntities.is(type);
+        if (type.is(EntityTypeTags.UNDEAD) && (boss || !allowUndead)) return Admission.UNDEAD;
+        if (boss) return Admission.BOSS;
         if (innateAbility(kind, level, probe) != InnateAbility.NONE) return Admission.BORN_WITH_ABILITY;
         LifeformKindRule rule = LifeformKindRules.ruleFor(type);
         if (signs.decisiveRow().equals("SCARY_PENDING") || rule != null && !rule.listable(kind)) return Admission.KIND_RULE;
@@ -225,6 +233,7 @@ public final class GoldExperienceLifeforms {
     public record ExceptionChoice(ResourceLocation id, Component name, Admission admission, boolean allowInclude, boolean allowExclude) {}
 
     public static List<ExceptionChoice> exceptionChoices(ServerLevel level) {
+        boolean allowUndead = LifeformBudgetConfig.get().allowsUndead();
         return BuiltInRegistries.ENTITY_TYPE.stream()
                 .filter(type -> EntityTypeToInstance.getEntityInstance(EntitySubtype.base(type), level) instanceof Mob)
                 .sorted(Comparator.comparing((EntityType<?> type) -> !EntityType.getKey(type).getNamespace().equals("minecraft"))
@@ -233,7 +242,7 @@ public final class GoldExperienceLifeforms {
                         .thenComparing(EntityType::getKey))
                 .limit(1024)
                 .map(type -> {
-                    Admission admission = admission(EntitySubtype.base(type), level, List.of());
+                    Admission admission = admission(EntitySubtype.base(type), level, List.of(), allowUndead);
                     return new ExceptionChoice(EntityType.getKey(type), type.getDescription(), admission,
                             admission == Admission.CONSTRUCT, admission.allowed());
                 }).toList();
