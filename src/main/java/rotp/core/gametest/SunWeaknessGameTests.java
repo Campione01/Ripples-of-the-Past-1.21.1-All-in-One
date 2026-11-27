@@ -16,6 +16,9 @@ import io.netty.channel.embedded.EmbeddedChannel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.gametest.framework.GameTestInfo;
+import net.minecraft.gametest.framework.GameTestListener;
+import net.minecraft.gametest.framework.GameTestRunner;
 import net.minecraft.network.Connection;
 import net.minecraft.network.PacketSendListener;
 import net.minecraft.network.protocol.Packet;
@@ -27,8 +30,12 @@ import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.animal.Pig;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
@@ -36,12 +43,15 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.storage.ServerLevelData;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.common.ModConfigSpec;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
 import net.neoforged.neoforge.event.entity.living.LivingKnockBackEvent;
 import net.neoforged.neoforge.event.EventHooks;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import rotp.core.JojoModConfig;
+import rotp.core.api.entity.EntityWeaknesses;
 import rotp.core.core.JojoMod;
 import rotp.core.customobjects.entity_projectile.LightBeamEntity;
 import rotp.core.impl.powers.vampirism.SunWeakness;
@@ -49,8 +59,10 @@ import rotp.core.init.ModDamageTypes;
 import rotp.core.init.ModEntityTypes;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.init.power.ModPlayerPowers;
+import rotp.core.mechanics.CoreWeaknesses;
 import rotp.core.mechanics.JojoDefinitions;
 import rotp.core.powersystem.PowerClass;
+import rotp.core.powersystem.playerpower.PlayerPowerType;
 import rotp.core.util.functions.DamageUtil;
 
 @GameTestHolder(JojoMod.MOD_ID)
@@ -138,6 +150,125 @@ public final class SunWeaknessGameTests {
         }));
     }
 
+    @GameTest(template = "empty", batch = "sun_weakness_suppression", skyAccess = true, timeoutTicks = 4000)
+    public static void sunlightSuppressionClearsBurnAndPreservesWeakness(GameTestHelper helper) {
+        Fixture fixture = new Fixture(helper);
+        helper.runAfterDelay(63, () -> guarded(fixture, () -> {
+            fixture.guard();
+            fixture.afterLight("sunlight suppression", () -> {
+                fixture.assertSunlight();
+                ServerPlayer vampire = fixture.player;
+                vampire.removeEffect(ModStatusEffects.SUN_RESISTANCE);
+                vampire.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 300, 2));
+                assertSunHit(helper, vampire, fixture.level, "Unsuppressed mock vampire");
+                helper.assertTrue(fixture.hits.size() == 1, "The initial burn did not produce one sunlight hit");
+                var ordinaryWeakness = vampire.getEffect(MobEffects.WEAKNESS);
+                helper.assertTrue(ordinaryWeakness != null && ordinaryWeakness.getAmplifier() == 2,
+                        "The independent potion Weakness was missing before suppression");
+                int weaknessDuration = ordinaryWeakness.getDuration();
+
+                helper.assertTrue(EntityWeaknesses.setSuppression(vampire, CoreWeaknesses.SUNLIGHT, CoreWeaknesses.FULL)
+                                && CoreWeaknesses.FULL.equals(EntityWeaknesses.activeGrade(vampire, CoreWeaknesses.SUNLIGHT)),
+                        "The vampire's sunlight weakness was not suppressed");
+                helper.assertFalse(vampire.hasEffect(ModStatusEffects.VAMPIRE_SUN_BURN),
+                        "Applying sunlight suppression did not immediately clear the existing burn");
+                var remainingWeakness = vampire.getEffect(MobEffects.WEAKNESS);
+                helper.assertTrue(remainingWeakness != null && remainingWeakness.getAmplifier() == 2
+                                && remainingWeakness.getDuration() == weaknessDuration,
+                        "Applying sunlight suppression removed the independent potion Weakness");
+                fixture.assertNoSunDamage("Persistent sunlight suppression");
+
+                helper.assertTrue(EntityWeaknesses.clearSuppression(vampire, CoreWeaknesses.SUNLIGHT),
+                        "Could not clear the sunlight suppression");
+                assertSunHit(helper, vampire, fixture.level, "Vampire after clearing suppression");
+                helper.assertTrue(fixture.hits.size() == 2, "Clearing suppression did not restore sunlight damage");
+                fixture.close();
+                helper.succeed();
+            });
+        }));
+    }
+
+    @GameTest(template = "empty", batch = "sun_weakness_mob_race", skyAccess = true, timeoutTicks = 4000)
+    public static void nonPlayerVampireAndPillarManRespectSunDamageConfig(GameTestHelper helper) {
+        Fixture fixture = new Fixture(helper);
+        guarded(fixture, () -> {
+            fixture.guard();
+            fixture.afterLight("non-player sunlight", () -> {
+                fixture.assertSunlight();
+                assertMobSunlight(helper, fixture);
+                fixture.close();
+                helper.succeed();
+            });
+        });
+    }
+
+    private static void assertMobSunlight(GameTestHelper helper, Fixture fixture) {
+        ModConfigSpec.ConfigValue<Boolean> sunlight = JojoModConfig.COMMON_SPEC.getValues()
+                .get(List.of("Stand settings", "undeadMobsSunDamage"));
+        boolean previous = sunlight.get();
+        List<Pig> pigs = new ArrayList<>();
+        try {
+            Pig ordinary = sunlitPig(helper, fixture, pigs, -2);
+            Pig vampire = sunlitPig(helper, fixture, pigs, -1);
+            Pig pillarMan = sunlitPig(helper, fixture, pigs, 1);
+            setPigRace(helper, vampire, ModPlayerPowers.VAMPIRISM.get());
+            setPigRace(helper, pillarMan, ModPlayerPowers.PILLAR_MAN.get());
+            helper.assertFalse(JojoDefinitions.isUndeadOrVampiric(ordinary), "The ordinary pig is undead");
+
+            sunlight.set(false);
+            for (Pig target : List.of(vampire, pillarMan)) {
+                assertNoMobSunHit(helper, target, fixture.level, "Non-player sunlight damage is disabled");
+            }
+            sunlight.set(true);
+            assertNoMobSunHit(helper, ordinary, fixture.level, "Ordinary pig while non-player sunlight damage is enabled");
+            assertSunHit(helper, vampire, fixture.level, "Vampire pig with non-player sunlight damage enabled");
+            assertSunHit(helper, pillarMan, fixture.level, "Pillar Man pig with non-player sunlight damage enabled");
+        }
+        finally {
+            sunlight.set(previous);
+            pigs.forEach(Pig::discard);
+        }
+    }
+
+    private static Pig sunlitPig(GameTestHelper helper, Fixture fixture, List<Pig> pigs, int xOffset) {
+        Pig pig = EntityType.PIG.create(fixture.level);
+        helper.assertTrue(pig != null, "Could not create the ordinary pig fixture");
+        pigs.add(pig);
+        pig.setNoAi(true);
+        pig.setPos(Vec3.atBottomCenterOf(fixture.floor.offset(xOffset, 1, 0)));
+        helper.assertTrue(fixture.level.addFreshEntity(pig), "Could not add the pig to the sunlit fixture");
+        BlockPos sunCheck = BlockPos.containing(pig.getX(), Math.round(pig.getY(1.0D)), pig.getZ());
+        helper.assertTrue(fixture.level.canSeeSky(sunCheck) && pig.getLightLevelDependentMagicValue() > 0.5F,
+                "The pig's sun-check position is shaded");
+        return pig;
+    }
+
+    private static void setPigRace(GameTestHelper helper, Pig pig, PlayerPowerType<?> race) {
+        var power = PowerClass.PLAYER_POWER.attachGet(pig);
+        power.setPowerType(race);
+        helper.assertTrue(power.getPowerType() == race && JojoDefinitions.isUndeadOrVampiric(pig),
+                "The non-player race did not become eligible for the undead/vampiric rule: " + race);
+    }
+
+    private static void assertSunHit(GameTestHelper helper, LivingEntity entity,
+            ServerLevel level, String label) {
+        entity.invulnerableTime = 0;
+        float health = entity.getHealth();
+        SunWeakness.tickSunBurn(entity, level);
+        var burn = entity.getEffect(ModStatusEffects.VAMPIRE_SUN_BURN);
+        helper.assertTrue(health - entity.getHealth() == SunWeakness.SUN_DAMAGE && burn != null
+                        && burn.getDuration() == 60 && burn.getAmplifier() == 0,
+                label + " did not take 4 UV damage and gain the initial burn");
+    }
+
+    private static void assertNoMobSunHit(GameTestHelper helper, Pig pig, ServerLevel level, String label) {
+        pig.invulnerableTime = 0;
+        float health = pig.getHealth();
+        SunWeakness.tickSunBurn(pig, level);
+        helper.assertTrue(pig.getHealth() == health && !pig.hasEffect(ModStatusEffects.VAMPIRE_SUN_BURN),
+                label + " still damaged or burned the mob");
+    }
+
     private static void guarded(Fixture fixture, Runnable action) {
         if (fixture.closed.get()) {
             return;
@@ -154,7 +285,7 @@ public final class SunWeaknessGameTests {
     private record SunHit(int tick, float damage) {}
     private record Knockback(int tick, float strength, double x, double z) {}
 
-    private static final class Fixture implements AutoCloseable {
+    private static final class Fixture implements AutoCloseable, GameTestListener {
         private final GameTestHelper helper;
         private final ServerLevel level;
         private final ServerLevelData levelData;
@@ -238,6 +369,7 @@ public final class SunWeaknessGameTests {
                 level.addNewPlayer(player);
                 NeoForge.EVENT_BUS.addListener(LivingDamageEvent.Post.class, damageListener);
                 NeoForge.EVENT_BUS.addListener(LivingKnockBackEvent.class, knockbackListener);
+                helper.testInfo.addListener(this);
                 helper.assertTrue(JojoDefinitions.isUndeadOrVampiric(player) && !player.isCreative(),
                         "Registered Survival vampirism setup failed");
             }
@@ -277,9 +409,12 @@ public final class SunWeaknessGameTests {
             player.invulnerableTime = 0;
             player.setDeltaMovement(Vec3.ZERO);
             float health = player.getHealth();
+            int hitCount = hits.size();
+            int knockbackCount = knockbacks.size();
             SunWeakness.tickSunBurn(player, level);
             helper.assertTrue(player.getHealth() == health && player.getDeltaMovement().lengthSqr() == 0.0D
-                            && !player.hasEffect(ModStatusEffects.VAMPIRE_SUN_BURN) && hits.isEmpty() && knockbacks.isEmpty(),
+                            && !player.hasEffect(ModStatusEffects.VAMPIRE_SUN_BURN)
+                            && hits.size() == hitCount && knockbacks.size() == knockbackCount,
                     label + " failed the negative sunlight control");
         }
 
@@ -329,6 +464,18 @@ public final class SunWeaknessGameTests {
             level.setRainLevel(oldRainLevel);
             level.setThunderLevel(oldThunderLevel);
         }
+
+        @Override
+        public void testStructureLoaded(GameTestInfo test) {}
+
+        @Override
+        public void testPassed(GameTestInfo test, GameTestRunner runner) { close(); }
+
+        @Override
+        public void testFailed(GameTestInfo test, GameTestRunner runner) { close(); }
+
+        @Override
+        public void testAddedForRerun(GameTestInfo oldTest, GameTestInfo newTest, GameTestRunner runner) { close(); }
     }
 
     private static final class SilentConnection extends ServerGamePacketListenerImpl {

@@ -11,6 +11,8 @@ import rotp.core.init.ModItems;
 import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.item.GlovesItem;
 import rotp.core.mechanics.HamonSpreadEffect;
+import rotp.core.api.entity.EntityWeaknesses;
+import rotp.core.mechanics.CoreWeaknesses;
 import rotp.core.mechanics.JojoDefinitions;
 import rotp.core.network.s2c.TrHamonParticlesPacket;
 import rotp.core.powersystem.playerpower.PlayerPower;
@@ -102,10 +104,7 @@ public final class HamonAbilityHelpers {
 		return candidates;
 	}
 
-	/**
-	 * @return damage multiplier — 2.0 for undead targets (vampires / zombies / skeletons / phantoms / wither),
-	 *         1.0 otherwise. Hamon's signature "extra damage to undead" lore semantic.
-	 */
+	/** The native racial multiplier, with full suppression treated as an ordinary target. */
 	public static float hamonDamageMultiplier(LivingEntity target) {
 		if (!JojoDefinitions.isAffectedByHamon(target)) {
 			return 0.2F;
@@ -167,16 +166,14 @@ public final class HamonAbilityHelpers {
 		if (targetHasHamonDamageImmunity(target)) {
 			return false;
 		}
-		float damageBeforeSourceMultiplier = damage;
-		damage *= sourceEntityHamonMultiplier(source) * configHamonDamageMultiplier();
+		float dealtDamage = hamonDamageAfterSuppression(target,
+				damage * (sourceEntityHamonMultiplier(source) * configHamonDamageMultiplier()));
 		int invulTicks = target.invulnerableTime;
 		float lastHurt = target.lastHurt;
 		target.invulnerableTime = 0;
-		boolean hurt = target.hurt(source, damage);
+		boolean hurt = target.hurt(source, dealtDamage);
 		target.invulnerableTime = invulTicks;
 		target.lastHurt = lastHurt;
-		float dealtDamage = damage;
-		damage = damageBeforeSourceMultiplier;
 		if (hurt) {
 			target.hurtMarked = true;
 			sendHamonSparkEmitter(target, dealtDamage, sparkParticle);
@@ -205,7 +202,7 @@ public final class HamonAbilityHelpers {
 		int invulTicks = target.invulnerableTime;
 		float lastHurt = target.lastHurt;
 		target.invulnerableTime = 0;
-		float dealtDamage = damage * configHamonDamageMultiplier();
+		float dealtDamage = hamonDamageAfterSuppression(target, damage * configHamonDamageMultiplier());
 		boolean hurt = target.hurt(source, dealtDamage);
 		target.invulnerableTime = invulTicks;
 		target.lastHurt = lastHurt;
@@ -219,6 +216,12 @@ public final class HamonAbilityHelpers {
 			}
 		}
 		return hurt;
+	}
+
+	/** HALF scales the hit only. The caller feeds the unscaled amount to Hamon Spread. */
+	private static float hamonDamageAfterSuppression(LivingEntity target, float damage) {
+		return CoreWeaknesses.HALF.equals(EntityWeaknesses.activeGrade(target, CoreWeaknesses.HAMON))
+				? damage * 0.5F : damage;
 	}
 
 	// 1.16 DamageUtil: the hamonDamageMultiplier config scales every Hamon hit, spread excluded

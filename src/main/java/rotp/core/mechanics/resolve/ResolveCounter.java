@@ -18,6 +18,7 @@ import rotp.core.init.ModSoundEvents;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.init.power.ModStandAbilities;
+import rotp.core.mechanics.CoreWeaknesses;
 import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.StandUtil;
@@ -845,8 +846,8 @@ public class ResolveCounter {
     }
     
     public float getResolveDmgReduction(StandPower stand, LivingEntity user) {
-    	PlayerPower playerPower = PlayerPower.get(user);
-    	if (playerPower != null && playerPower.getPowerType() == ModPlayerPowers.VAMPIRISM.get()) {
+        if (CoreWeaknesses.hasResolveVulnerability(user)
+                && !CoreWeaknesses.isRemoved(user, CoreWeaknesses.RESOLVE_VULNERABILITY)) {
     		return 0;
     	}
         if (ResolveModeEffect.getResolveEffectLvl(user) >= 0) {

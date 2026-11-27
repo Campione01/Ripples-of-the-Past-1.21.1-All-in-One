@@ -99,6 +99,13 @@ public class VampirismData extends PlayerPowerData {
 	}
 
 	@Override
+	public void onReversiblePowerAttached(PlayerPower power, @Nullable PlayerPowerType<?> previousType) {
+		// Archived type data has a HUD mirror. The authoritative blood remains on the entity.
+		setBloodLevel(VampirismState.get(power.getUser()).blood().current());
+		super.onReversiblePowerAttached(power, previousType);
+	}
+
+	@Override
 	public void onTemporaryPowerRestored(
 			PlayerPower power,
 			PlayerPowerType<?> temporaryType) {

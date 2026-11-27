@@ -12,6 +12,7 @@ import rotp.core.subsystems.history.HistorySettings;
 public final class HistoryPreservation {
 	private static final Set<String> WORLD_DATA = new CopyOnWriteArraySet<>();
 	private static final Set<String> PLAYER_ATTACHMENTS = new CopyOnWriteArraySet<>();
+	private static final Set<String> ENTITY_ATTACHMENTS = new CopyOnWriteArraySet<>();
 
 	private HistoryPreservation() {}
 
@@ -32,6 +33,15 @@ public final class HistoryPreservation {
 		register(PLAYER_ATTACHMENTS, patterns);
 	}
 
+	/**
+	 * Keeps these serializable attachment IDs at their present state when a non-player entity is rewound.
+	 * An unloaded or destroyed entity supplies its last observed values, including absent keys.
+	 * Uses the same exact or trailing-wildcard syntax as {@link #keepPlayerAttachments}.
+	 */
+	public static void keepEntityAttachments(String... patterns) {
+		register(ENTITY_ATTACHMENTS, patterns);
+	}
+
 	private static void register(Set<String> into, String[] patterns) {
 		List<String> entries = List.of(patterns);
 		if (entries.stream().anyMatch(String::isBlank)) {
@@ -48,5 +58,10 @@ public final class HistoryPreservation {
 	@ApiStatus.Internal
 	public static boolean isPlayerAttachmentKept(String id) {
 		return HistorySettings.matches(PLAYER_ATTACHMENTS, id);
+	}
+
+	@ApiStatus.Internal
+	public static boolean isEntityAttachmentKept(String id) {
+		return HistorySettings.matches(ENTITY_ATTACHMENTS, id);
 	}
 }

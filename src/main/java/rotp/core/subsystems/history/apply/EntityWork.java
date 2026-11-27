@@ -19,8 +19,10 @@ import com.mojang.logging.LogUtils;
 import rotp.core.subsystems.history.image.StandProofHistory;
 import rotp.core.api.history.RewindRequest;
 import rotp.core.subsystems.history.HistoryRuntime;
+import rotp.core.subsystems.history.image.AttachmentHistory;
 import rotp.core.subsystems.history.image.EntityImage;
 import rotp.core.subsystems.history.image.EntityImages;
+import rotp.core.subsystems.history.image.TagBytes;
 import rotp.core.subsystems.history.session.EntityLedger;
 import rotp.core.subsystems.history.session.WholeWorldSessionImpl;
 import rotp.core.subsystems.history.world.InMemoryEntities;
@@ -47,7 +49,7 @@ public final class EntityWork {
 	/** An entity to take out, with what it is now for the inverse (null: a type the game does not save). */
 	public record Removal(Entity entity, @Nullable EntityImage before) {}
 
-	public record Creation(UUID uuid, EntityImage image) {}
+	public record Creation(UUID uuid, EntityImage image, @Nullable TagBytes lastKeptAttachments) {}
 
 	private record Rider(Entity entity, UUID uuid, EntityImage image, EntityImage current) {}
 
@@ -108,7 +110,7 @@ public final class EntityWork {
 				continue;
 			}
 			if (now == null) {
-				plan.creations.add(new Creation(uuid, image));
+				plan.creations.add(new Creation(uuid, image, ledger.keptAttachments.get(uuid)));
 				plan.returned++;
 				plan.settled.add(uuid);
 				if (!ledger.destroyed.contains(uuid)) {
@@ -122,7 +124,9 @@ public final class EntityWork {
 				continue;
 			}
 			EntityImage current = EntityImages.image(now, saved);
-			if (EntityImages.same(image, current, saved)) {
+			CompoundTag comparable = AttachmentHistory.entitySnapshot(saved);
+			EntityImage comparison = comparable == saved ? current : EntityImages.image(now, comparable);
+			if (EntityImages.same(image, comparison, comparable)) {
 				plan.unchanged++;
 				if (now.isPassenger() || now.isVehicle()) {
 					riders.add(new Rider(now, uuid, image, current));
@@ -130,7 +134,7 @@ public final class EntityWork {
 				continue;
 			}
 			plan.removals.add(new Removal(now, current));
-			plan.creations.add(new Creation(uuid, image));
+			plan.creations.add(new Creation(uuid, image, null));
 			plan.reloaded++;
 			plan.settled.add(uuid);
 		}
@@ -193,7 +197,7 @@ public final class EntityWork {
 				}
 				leaving.add(entity);
 				plan.removals.add(new Removal(entity, rider.current()));
-				plan.creations.add(new Creation(rider.uuid(), rider.image()));
+				plan.creations.add(new Creation(rider.uuid(), rider.image(), null));
 				plan.unchanged--;
 				plan.reloaded++;
 				plan.settled.add(rider.uuid());
@@ -248,7 +252,7 @@ public final class EntityWork {
 		Map<UUID, Entity> made = new HashMap<>();
 		for (Creation creation : plan.creations) {
 			EntityImage current = previous.get(creation.uuid());
-			Entity fresh = add(runtime, creation.image(), epoch, current);
+			Entity fresh = add(runtime, creation.image(), epoch, current, creation.lastKeptAttachments());
 			if (fresh != null) {
 				plan.created.add(fresh);
 				made.put(creation.uuid(), fresh);
@@ -283,7 +287,7 @@ public final class EntityWork {
 		List<Removal> done = plan.removals.subList(0, plan.discarded);
 		for (Removal removal : done) {
 			if (removal.before() != null) {
-				Entity back = add(runtime, removal.before(), -1L, null);
+				Entity back = add(runtime, removal.before(), -1L, null, null);
 				if (back != null) {
 					made.put(back.getUUID(), back);
 				}
@@ -298,8 +302,9 @@ public final class EntityWork {
 	}
 
 	@Nullable
-	private static Entity add(HistoryRuntime runtime, EntityImage image, long epoch, @Nullable EntityImage current) {
-		Entity fresh = EntityImages.create(image, runtime.server, epoch, current);
+	private static Entity add(HistoryRuntime runtime, EntityImage image, long epoch, @Nullable EntityImage current,
+			@Nullable TagBytes lastKeptAttachments) {
+		Entity fresh = EntityImages.create(image, runtime.server, epoch, current, lastKeptAttachments);
 		if (fresh == null) {
 			return null;
 		}

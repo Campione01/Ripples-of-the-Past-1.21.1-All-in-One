@@ -44,6 +44,7 @@ import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import net.neoforged.neoforge.event.tick.EntityTickEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import rotp.core.api.entity.EntityWeaknesses;
 import rotp.core.block.WoodenCoffinBlock;
 import rotp.core.core.JojoMod;
 import rotp.core.customobjects.entity_projectile.LightBeamEntity;
@@ -52,6 +53,7 @@ import rotp.core.init.ModEntityTypes;
 import rotp.core.init.ModItems;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.init.power.ModPlayerPowers;
+import rotp.core.mechanics.CoreWeaknesses;
 import rotp.core.mechanics.JojoDefinitions;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.playerpower.PlayerPower;
@@ -76,12 +78,23 @@ public final class AjaStoneBeamCollisionGameTests {
         start(helper, Scenario.ENTITY);
     }
 
+    @GameTest(template = "empty", skyAccess = true, batch = "aja_item_uv_suppression", timeoutTicks = 4000)
+    public static void ultravioletSuppressionPreventsAjaDamageAndFire(GameTestHelper helper) {
+        start(helper, Scenario.ENTITY_UV_SUPPRESSED);
+    }
+
     @GameTest(template = "empty", skyAccess = true, batch = "aja_item_block", timeoutTicks = 4000)
     public static void chargedAjaBlockOnlyHitPlacesSupportedFire(GameTestHelper helper) {
         start(helper, Scenario.BLOCK);
     }
 
-    private enum Scenario { MIXED, ENTITY, BLOCK }
+    private enum Scenario {
+        MIXED, ENTITY, ENTITY_UV_SUPPRESSED, BLOCK;
+
+        private boolean hasWall() {
+            return this == MIXED || this == BLOCK;
+        }
+    }
 
     private static void start(GameTestHelper helper, Scenario scenario) {
         Fixture fixture = new Fixture(helper, scenario);
@@ -182,7 +195,7 @@ public final class AjaStoneBeamCollisionGameTests {
                     BlockPos shade = new BlockPos(x + dx, y + 29, z + dz);
                     roof.add(shade);
                     place(shade, Blocks.STONE.defaultBlockState());
-                    if (scenario != Scenario.ENTITY) {
+                    if (scenario.hasWall()) {
                         BlockPos obstacle = new BlockPos(x + dx, y + 20, z + dz);
                         wall.add(obstacle);
                         place(obstacle, Blocks.STONE.defaultBlockState());
@@ -405,7 +418,7 @@ public final class AjaStoneBeamCollisionGameTests {
                             && near(ray.requestedEnd, expectedRoot.add(0, -REQUESTED_LENGTH, 0)) && ray.brightness > 9
                             && ray.fireCellEmpty && contained(ray.fullQuery) && contained(ray.blockCappedQuery),
                     "Aja requested ray escaped its owned ready column");
-            if (scenario == Scenario.ENTITY) helper.assertTrue(ray.fullCollider.type == HitResult.Type.MISS
+            if (!scenario.hasWall()) helper.assertTrue(ray.fullCollider.type == HitResult.Type.MISS
                             && ray.fullOutline.type == HitResult.Type.MISS && ray.storedCollider.type == HitResult.Type.MISS,
                     "Aja entity-only control has an unexpected collider");
             else {
@@ -498,7 +511,14 @@ public final class AjaStoneBeamCollisionGameTests {
                 }
                 if (!actorsReady) {
                     if (lightingReady()) {
-                        if (target != null) helper.assertTrue(level.addFreshEntity(target), "Could not add the shaded Aja Husk");
+                        if (target != null) {
+                            helper.assertTrue(level.addFreshEntity(target), "Could not add the shaded Aja Husk");
+                            if (scenario == Scenario.ENTITY_UV_SUPPRESSED) {
+                                helper.assertTrue(EntityWeaknesses.setSuppression(target, CoreWeaknesses.ULTRAVIOLET, CoreWeaknesses.FULL)
+                                                && CoreWeaknesses.FULL.equals(EntityWeaknesses.activeGrade(target, CoreWeaknesses.ULTRAVIOLET)),
+                                        "Could not suppress the Aja Husk's artificial ultraviolet weakness");
+                            }
+                        }
                         actorsReady = true;
                     }
                 }
@@ -535,6 +555,12 @@ public final class AjaStoneBeamCollisionGameTests {
                 helper.assertTrue(hit.impacts.size() == 1 && hit.impacts.get(0).type == HitResult.Type.ENTITY
                                 && target.getUUID().equals(hit.impacts.get(0).target),
                         "Aja full requested ray did not hit its eligible UV target");
+                helper.assertTrue(hit.fireCell.isAir(), "Aja entity selection also placed wall fire");
+                if (scenario == Scenario.ENTITY_UV_SUPPRESSED) {
+                    helper.assertTrue(hit.attempts.isEmpty() && hit.health == hit.before.health && hit.targetFire <= 0,
+                            "Suppressed ultraviolet contact still damaged or ignited the Husk: " + hit);
+                    return;
+                }
                 helper.assertTrue(hit.attempts.size() == 1, "Aja eligible target lacks its one real UV attempt");
                 Attempt damage = hit.attempts.get(0);
                 helper.assertTrue(damage.ultraviolet && !damage.canceled && damage.amount == DAMAGE
@@ -542,7 +568,6 @@ public final class AjaStoneBeamCollisionGameTests {
                                 && damage.fireAtDispatch == 100 && damage.healthAtDispatch == hit.before.health
                                 && Math.abs(hit.before.health - hit.health - DAMAGE) < EPSILON && hit.targetFire == 100,
                         "Aja lost UV10, ignition order, health change or beam/owner attribution");
-                helper.assertTrue(hit.fireCell.isAir(), "Aja entity selection also placed wall fire");
             }
         }
 

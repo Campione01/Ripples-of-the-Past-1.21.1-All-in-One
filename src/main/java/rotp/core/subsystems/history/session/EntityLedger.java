@@ -7,6 +7,7 @@ import java.util.Set;
 import java.util.UUID;
 
 import rotp.core.subsystems.history.image.EntityImage;
+import rotp.core.subsystems.history.image.TagBytes;
 
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.Level;
@@ -43,6 +44,8 @@ public final class EntityLedger {
 	 * business.
 	 */
 	public final Map<UUID, Place> lastPlace = new HashMap<>();
+	/** Current values of kept attachments for marked entities that are no longer in memory. */
+	public final Map<UUID, TagBytes> keptAttachments = new HashMap<>();
 
 	public void clear() {
 		marked.clear();
@@ -50,5 +53,6 @@ public final class EntityLedger {
 		destroyed.clear();
 		storedAsMarked.clear();
 		lastPlace.clear();
+		keptAttachments.clear();
 	}
 }

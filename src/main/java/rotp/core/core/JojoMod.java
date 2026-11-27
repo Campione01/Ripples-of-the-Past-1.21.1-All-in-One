@@ -37,6 +37,7 @@ import rotp.core.init.ModStatusEffects;
 import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.init.power.ModStandAbilities;
 import rotp.core.init.power.ModStands;
+import rotp.core.mechanics.CoreWeaknesses;
 import rotp.core.mechanics.TempleMapTradeHandler;
 import rotp.core.impl.powers.hamon.ModHamonSkills;
 import rotp.core.impl.stands.goldexperience.GoldExperienceOrders;
@@ -74,6 +75,7 @@ public class JojoMod {
 						: "development");
 		modEventBus.register(this);
 		TimeStopWorldEffects.register();
+		CoreWeaknesses.register();
 		modContainer.registerConfig(ModConfig.Type.COMMON, JojoModConfig.COMMON_SPEC);
 		modContainer.registerConfig(ModConfig.Type.COMMON, LifeformBudgetConfig.SPEC, LifeformBudgetConfig.FILE_NAME);
 		modContainer.registerConfig(ModConfig.Type.COMMON, HistorySettings.SPEC, HistorySettings.FILE_NAME);

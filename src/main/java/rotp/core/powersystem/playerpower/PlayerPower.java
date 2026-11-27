@@ -2,6 +2,7 @@ package rotp.core.powersystem.playerpower;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Supplier;
 
@@ -10,6 +11,8 @@ import javax.annotation.Nullable;
 import org.jetbrains.annotations.ApiStatus;
 
 import rotp.core.api.playerpower.PlayerPowerDelegations;
+import rotp.core.api.playerpower.PlayerPowerTransitions;
+import rotp.core.api.playerpower.PlayerPowerTransitions.SlotSnapshot;
 import rotp.core.api.time.EntityTimeRates;
 import rotp.core.command.commands.JojoControlsCommand;
 import rotp.core.core.JojoMod;
@@ -17,6 +20,7 @@ import rotp.core.core.JojoRegistries;
 import rotp.core.api.leap.LeapAccessPolicies;
 import rotp.core.api.leap.LeapSource;
 import rotp.core.init.ModCriteriaTriggers;
+import rotp.core.network.s2c.TrPowerDataPacket;
 import rotp.core.network.s2c.TrPowerTypePacket;
 import rotp.core.powersystem.Moveset;
 import rotp.core.powersystem.Power;
@@ -32,6 +36,7 @@ import com.mojang.datafixers.util.Either;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
@@ -47,6 +52,7 @@ public class PlayerPower extends Power<PlayerPower> {
 	private PlayerPowerData temporarilySuspendedData;
 	@Nullable
 	private ResourceLocation temporarilySuspendedTypeId;
+	private boolean reversibleExchangeInProgress;
 
 	public PlayerPower(LivingEntity user) {
 		super(user);
@@ -219,6 +225,9 @@ public class PlayerPower extends Power<PlayerPower> {
 	}
 	
 	public void setPowerType(@Nullable PlayerPowerType<?> type) {
+		if (reversibleExchangeInProgress) {
+			throw new IllegalStateException("PlayerPower cannot change type from an exchange callback");
+		}
 		PlayerPowerType<?> old = getPowerType();
 		if (old != type) {
 			if (!user.level().isClientSide()) {
@@ -268,6 +277,152 @@ public class PlayerPower extends Power<PlayerPower> {
 				type != null ? type.getId() : null,
 				retainedType != null);
 		moveset = initMoveset(type);
+		cachedMovesThisTick = false;
+	}
+
+	@ApiStatus.Internal
+	public Optional<SlotSnapshot> snapshotReversibleSlot() {
+		if (!canExchangeReversibly()) {
+			return Optional.empty();
+		}
+		PlayerPowerType<?> type = getPowerType();
+		if (type == null) {
+			return Optional.of(SlotSnapshot.empty());
+		}
+		try {
+			CompoundTag data = peekTypeDataNbt(type.getId()).orElseGet(() -> {
+				PlayerPowerData defaults = type.newDataInstance();
+				defaults.onInit(this);
+				return defaults.serializeNBT(user.registryAccess());
+			});
+			return Optional.of(SlotSnapshot.of(type.getId(), data));
+		}
+		catch (RuntimeException error) {
+			JojoMod.getLogger().error("Failed to snapshot PlayerPower for {}", user.getScoreboardName(), error);
+			return Optional.empty();
+		}
+	}
+
+	@ApiStatus.Internal
+	public Optional<SlotSnapshot> exchangeReversibleSlot(
+			@Nullable ResourceLocation expectedCurrent,
+			@Nullable PlayerPowerType<?> replacementType,
+			@Nullable CompoundTag archivedData) {
+		if (!canExchangeReversibly()) {
+			return Optional.empty();
+		}
+		PlayerPowerType<?> previousType = getPowerType();
+		ResourceLocation previousId = previousType != null ? previousType.getId() : null;
+		ResourceLocation replacementId = replacementType != null ? replacementType.getId() : null;
+		if (!Objects.equals(expectedCurrent, previousId)
+				|| archivedData == null && Objects.equals(previousId, replacementId)
+				|| replacementType != null && PlayerPowerType.fromId(replacementId) != replacementType) {
+			return Optional.empty();
+		}
+
+		Map<ResourceLocation, Either<PowerData, CompoundTag>> previousEntries = powerData;
+		Moveset previousMoveset = moveset;
+		float previousHealth = user.getHealth();
+		SlotSnapshot displaced = SlotSnapshot.empty();
+		PlayerPowerData previousData = null;
+		PlayerPowerData replacementData = null;
+		boolean detachedPrevious = false;
+		boolean attachedReplacement = false;
+		TrPowerDataPacket trackingData = null;
+		TrPowerDataPacket ownerData = null;
+		reversibleExchangeInProgress = true;
+		try {
+			// Keep lazy entry decoding and new slot construction isolated from the original storage.
+			powerData = new HashMap<>(previousEntries);
+			if (previousType != null) {
+				Either<PowerData, CompoundTag> stored = previousEntries.get(previousId);
+				if (stored != null) {
+					stored.ifRight(nbt -> powerData.put(previousId, Either.right(nbt.copy())));
+				}
+				previousData = (PlayerPowerData) getCurTypeData();
+				displaced = SlotSnapshot.of(previousId, previousData.serializeNBT(user.registryAccess()));
+			}
+			if (replacementType != null) {
+				replacementData = Objects.requireNonNull(replacementType.newDataInstance(), "replacement data");
+				if (replacementData.getPowerType() != replacementType) {
+					throw new IllegalStateException("Replacement data does not belong to " + replacementId);
+				}
+				if (archivedData != null) {
+					replacementData.deserializeNBT(user.registryAccess(), archivedData);
+				}
+			}
+			if (previousData != null) {
+				detachedPrevious = true;
+				previousData.onReversiblePowerDetached(this, replacementType);
+				powerData.remove(previousId);
+			}
+			curPowerType = Optional.ofNullable(replacementType);
+			cachedMovesThisTick = false;
+			if (replacementData != null) {
+				powerData.put(replacementId, Either.left(replacementData));
+				if (archivedData == null) {
+					replacementData.onInit(this);
+				}
+			}
+			moveset = initMoveset(replacementType);
+			if (replacementData != null) {
+				attachedReplacement = true;
+				replacementData.onReversiblePowerAttached(this, previousType);
+				// Packet construction encodes addon data and can fail. Prepare both before sending the type.
+				trackingData = new TrPowerDataPacket(user.getId(), getPowerClass(), replacementData, true);
+				if (serverPlayerUser.isPresent()) {
+					ownerData = new TrPowerDataPacket(user.getId(), getPowerClass(), replacementData, false);
+				}
+			}
+			user.setHealth(previousHealth);
+		}
+		catch (RuntimeException | Error failure) {
+			if (attachedReplacement) {
+				PlayerPowerData attemptedData = replacementData;
+				recoverExchange(failure, () -> attemptedData.onReversiblePowerDetached(this, previousType));
+			}
+			curPowerType = Optional.ofNullable(previousType);
+			powerData = previousEntries;
+			moveset = previousMoveset;
+			cachedMovesThisTick = false;
+			if (detachedPrevious) {
+				PlayerPowerData restoreData = previousData;
+				CompoundTag restoreNbt = displaced.power().orElseThrow().powerDataNbt();
+				recoverExchange(failure, () -> restoreData.deserializeNBT(user.registryAccess(), restoreNbt));
+				recoverExchange(failure, () -> restoreData.onReversiblePowerAttached(this, replacementType));
+			}
+			recoverExchange(failure, () -> user.setHealth(previousHealth));
+			JojoMod.getLogger().error("Failed to exchange PlayerPower {} -> {} for {}",
+					previousId, replacementId, user.getScoreboardName(), failure);
+			return Optional.empty();
+		}
+		finally {
+			reversibleExchangeInProgress = false;
+		}
+
+		PacketDistributor.sendToPlayersTrackingEntityAndSelf(user, new TrPowerTypePacket(user.getId(), replacementType));
+		if (trackingData != null) {
+			PacketDistributor.sendToPlayersTrackingEntity(user, trackingData);
+		}
+		if (ownerData != null) {
+			PacketDistributor.sendToPlayer(serverPlayerUser.orElseThrow(), ownerData);
+		}
+		return Optional.of(displaced);
+	}
+
+	private boolean canExchangeReversibly() {
+		return user.level() instanceof ServerLevel level && level.getServer().isSameThread()
+				&& temporarilySuspendedTypeId == null && !reversibleExchangeInProgress
+				&& !PlayerPowerTransitions.isExchangeBlocked(user);
+	}
+
+	private static void recoverExchange(Throwable failure, Runnable recovery) {
+		try {
+			recovery.run();
+		}
+		catch (RuntimeException | Error recoveryFailure) {
+			addSuppressedIfDistinct(failure, recoveryFailure);
+		}
 	}
 
 	/**
@@ -280,7 +435,7 @@ public class PlayerPower extends Power<PlayerPower> {
 		if (temporaryType == null || user.level().isClientSide()) {
 			return false;
 		}
-		if (temporarilySuspendedTypeId != null) {
+		if (temporarilySuspendedTypeId != null || reversibleExchangeInProgress) {
 			return false;
 		}
 		PlayerPowerType<?> previousType = getPowerType();
@@ -394,7 +549,7 @@ public class PlayerPower extends Power<PlayerPower> {
 	 */
 	@ApiStatus.Internal
 	public boolean endTemporaryTransition() {
-		if (user.level().isClientSide()) {
+		if (user.level().isClientSide() || reversibleExchangeInProgress) {
 			return false;
 		}
 		PlayerPowerType<?> temporaryType = getPowerType();
@@ -478,6 +633,8 @@ public class PlayerPower extends Power<PlayerPower> {
 		if (restoredType == null
 				|| restoredDataNbt == null
 				|| temporarySource == null
+				|| reversibleExchangeInProgress
+				|| temporarySource.reversibleExchangeInProgress
 				|| user.level().isClientSide()) {
 			return false;
 		}

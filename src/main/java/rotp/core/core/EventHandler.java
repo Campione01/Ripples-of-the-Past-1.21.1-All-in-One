@@ -13,6 +13,7 @@ import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.init.power.ModPlayerPowers;
+import rotp.core.mechanics.CoreWeaknesses;
 import rotp.core.mechanics.HamonSpreadEffect;
 import rotp.core.mechanics.StunEffect;
 import rotp.core.mechanics.resolve.ResolveCounter;
@@ -329,10 +330,12 @@ public class EventHandler {
 	public static void cancelLivingHeal(LivingHealEvent event) {
 		LivingEntity entity = event.getEntity();
 		float amount = event.getAmount();
-		if (amount > 0 && entity.hasEffect(ModStatusEffects.VAMPIRE_SUN_BURN)) {
+		if (amount > 0 && entity.hasEffect(ModStatusEffects.VAMPIRE_SUN_BURN)
+				&& !CoreWeaknesses.isRemoved(entity, CoreWeaknesses.SUNLIGHT)) {
 			amount = VampireSunBurnEffect.reduceUndeadHealing();
 		}
-		if (amount > 0 && entity.hasEffect(ModStatusEffects.HAMON_SPREAD)) {
+		if (amount > 0 && entity.hasEffect(ModStatusEffects.HAMON_SPREAD)
+				&& !CoreWeaknesses.isRemoved(entity, CoreWeaknesses.HAMON)) {
 			amount = HamonSpreadEffect.reduceUndeadHealing(entity.getEffect(ModStatusEffects.HAMON_SPREAD), amount);
 		}
 		if (amount <= 0) {

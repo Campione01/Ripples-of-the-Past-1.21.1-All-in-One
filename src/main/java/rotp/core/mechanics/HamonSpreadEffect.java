@@ -25,6 +25,9 @@ public class HamonSpreadEffect extends StatusEffectModified implements StatusEff
 
 	@Override
 	public boolean applyEffectTick(LivingEntity entity, int amplifier) {
+		if (!entity.level().isClientSide() && CoreWeaknesses.isRemoved(entity, CoreWeaknesses.HAMON)) {
+			return false;
+		}
 		if (!entity.level().isClientSide() && entity instanceof FlyingMob) {
 			double gravity = entity.getAttributeValue(Attributes.GRAVITY);
 			Vec3 deltaMovement = entity.getDeltaMovement();
@@ -44,6 +47,9 @@ public class HamonSpreadEffect extends StatusEffectModified implements StatusEff
 	}
 
 	public static void giveEffectTo(LivingEntity entity, int duration, int amplifier) {
+		if (CoreWeaknesses.isRemoved(entity, CoreWeaknesses.HAMON)) {
+			return;
+		}
 		entity.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, duration, amplifier, false, false, true));
 		entity.addEffect(new MobEffectInstance(ModStatusEffects.HAMON_SPREAD, duration, amplifier, false, false, false));
 	}

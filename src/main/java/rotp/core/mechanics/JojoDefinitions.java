@@ -23,19 +23,8 @@ import net.minecraft.world.entity.player.Player;
 public class JojoDefinitions {
 
 	public static boolean isUndeadOrVampiric(LivingEntity entity) {
-		if (entity.getType().is(EntityTypeTags.UNDEAD)) {
-			return true;
-		}
-		PlayerPower power = PlayerPower.get(entity);
-		if (power != null && power.getPowerType() == ModPlayerPowers.ZOMBIE.get()) {
-			return true;
-		}
-		if (entity instanceof Player player) {
-			if (isPlayerJojoVampiric(player)) {
-				return true;
-			}
-		}
-		return OptionalDependencyHelper.vampirism().isEntityVampire(entity);
+		return entity.getType().is(EntityTypeTags.UNDEAD) || isJojoVampiric(entity)
+				|| OptionalDependencyHelper.vampirism().isEntityVampire(entity);
 	}
 
 //	/** 
@@ -52,7 +41,12 @@ public class JojoDefinitions {
 	 * Is treated differently from the conventional vanilla "undead"
 	 */
 	public static boolean isPlayerJojoVampiric(Player player) {
-		PlayerPower power = PlayerPower.get(player);
+		return isJojoVampiric(player);
+	}
+
+	/** Core vampiric races use the same power data on players and on other living entities. */
+	public static boolean isJojoVampiric(LivingEntity entity) {
+		PlayerPower power = PlayerPower.get(entity);
 		if (power != null) {
 			return power.getCurTypeData(
 					ModPlayerPowers.VAMPIRISM).isPresent()
@@ -67,6 +61,10 @@ public class JojoDefinitions {
 	}
 
 	public static boolean isAffectedByHamon(LivingEntity entity) {
+		return !CoreWeaknesses.isRemoved(entity, CoreWeaknesses.HAMON) && hasHamonWeakness(entity);
+	}
+
+	public static boolean hasHamonWeakness(LivingEntity entity) {
 		// 1.16 JojoModUtil: entity type tags win over the undead check, no_hamon_damage first
 		if (entity.getType().is(ModEntityTypeTags.NO_HAMON_DAMAGE)) {
 			return false;

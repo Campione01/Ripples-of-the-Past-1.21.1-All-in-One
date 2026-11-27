@@ -7,6 +7,7 @@ import javax.annotation.Nullable;
 import rotp.core.block.WoodenCoffinBlock;
 import rotp.core.init.ModDamageTypes;
 import rotp.core.init.power.ModPlayerPowers;
+import rotp.core.mechanics.CoreWeaknesses;
 import rotp.core.mechanics.JojoDefinitions;
 import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.util.functions.DamageUtil;
@@ -100,6 +101,10 @@ public class LightBeamEntity extends DamagingEntity {
 	@Override
 	protected boolean hurtTarget(Entity target, DamageSource dmgSource, float dmgAmount) {
 		if (!level().isClientSide()) {
+			if (target instanceof LivingEntity living
+					&& CoreWeaknesses.isRemoved(living, CoreWeaknesses.ULTRAVIOLET)) {
+				return false;
+			}
 			target.igniteForSeconds((int) damage / 2);
 			if (target instanceof LivingEntity livingTarget
 					&& JojoDefinitions.isUndeadOrVampiric(livingTarget)

@@ -17,6 +17,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
 import net.neoforged.neoforge.attachment.AttachmentHolder;
 import net.neoforged.neoforge.attachment.AttachmentType;
 import net.neoforged.neoforge.registries.NeoForgeRegistries;
@@ -85,12 +86,20 @@ public final class AttachmentHistory {
 	}
 
 	public static CompoundTag playerSnapshot(CompoundTag saved) {
+		return withoutAttachments(saved, HistoryPreservation::isPlayerAttachmentKept);
+	}
+
+	public static CompoundTag entitySnapshot(CompoundTag saved) {
+		return withoutAttachments(saved, HistoryPreservation::isEntityAttachmentKept);
+	}
+
+	private static CompoundTag withoutAttachments(CompoundTag saved, Predicate<String> keep) {
 		CompoundTag data = saved.getCompound(KEY);
-		if (data.getAllKeys().stream().noneMatch(HistoryPreservation::isPlayerAttachmentKept)) {
+		if (data.getAllKeys().stream().noneMatch(keep)) {
 			return saved;
 		}
 		CompoundTag snapshot = saved.copy();
-		if (omitKept(snapshot.getCompound(KEY), HistoryPreservation::isPlayerAttachmentKept) == null) {
+		if (omitKept(snapshot.getCompound(KEY), keep) == null) {
 			snapshot.remove(KEY);
 		}
 		return snapshot;
@@ -98,12 +107,29 @@ public final class AttachmentHistory {
 
 	/** The current file or player supplies kept values, including the absence of a key. */
 	public static void keepPlayerData(CompoundTag historical, @Nullable CompoundTag current) {
+		mergeKept(historical, current != null ? current.getCompound(KEY) : null,
+				HistoryPreservation::isPlayerAttachmentKept);
+	}
+
+	/** Only kept values are written when an entity leaves memory. */
+	@Nullable
+	public static CompoundTag sampleKeptEntityData(Entity entity) {
+		return sample(entity, entity.registryAccess(), id -> !HistoryPreservation.isEntityAttachmentKept(id));
+	}
+
+	public static void keepEntityData(CompoundTag historical, @Nullable CompoundTag current,
+			@Nullable TagBytes lastObserved) {
+		CompoundTag present = current != null ? current.getCompound(KEY)
+				: lastObserved != null ? lastObserved.decode() : null;
+		mergeKept(historical, present, HistoryPreservation::isEntityAttachmentKept);
+	}
+
+	private static void mergeKept(CompoundTag historical, @Nullable CompoundTag present, Predicate<String> keep) {
 		CompoundTag target = historical.getCompound(KEY);
-		omitKept(target, HistoryPreservation::isPlayerAttachmentKept);
-		if (current != null) {
-			CompoundTag present = current.getCompound(KEY);
+		omitKept(target, keep);
+		if (present != null) {
 			for (String id : present.getAllKeys()) {
-				if (HistoryPreservation.isPlayerAttachmentKept(id)) {
+				if (keep.test(id)) {
 					target.put(id, present.get(id).copy());
 				}
 			}
