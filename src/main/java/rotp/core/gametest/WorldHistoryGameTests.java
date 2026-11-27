@@ -440,7 +440,7 @@ public final class WorldHistoryGameTests {
 		ServerLevel level = scene.level;
 		BlockPos replaced = scene.at(1, 2, 1);
 		BlockPos contents = scene.at(2, 2, 1);
-		BlockPos ordinary = scene.at(3, 2, 1);
+		BlockPos ordinary = replaced.offset(0, 0, (replaced.getZ() & 15) == 15 ? -1 : 1);
 		level.setBlockAndUpdate(replaced, Blocks.CHEST.defaultBlockState());
 		level.setBlockAndUpdate(contents, Blocks.BARREL.defaultBlockState());
 		level.setBlockAndUpdate(ordinary, Blocks.STONE.defaultBlockState());
