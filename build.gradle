@@ -803,6 +803,15 @@ tasks.register('listPagingSmokeTest', JavaExec) {
     workingDir projectDir
 }
 
+tasks.register('skillBarExtraRowSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Verifies the skill bar row of an add-on: one selection across both rows, the use key, no key of its own, the HUD.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.client.input.SkillBarExtraRowSmokeTest'
+    workingDir projectDir
+}
+
 tasks.register('choiceIconFallbackSmokeTest', JavaExec) {
     group = 'verification'
     description = 'Verifies that an offered item, Stand or creature with no icon shows the question mark, and that it can be seen.'
@@ -897,6 +906,7 @@ tasks.named('check').configure {
     dependsOn tasks.named('standSurfaceDiagnosticSmokeTest')
     dependsOn tasks.named('listPagingSmokeTest')
     dependsOn tasks.named('choiceIconFallbackSmokeTest')
+    dependsOn tasks.named('skillBarExtraRowSmokeTest')
 }
 
 // IDEA no longer automatically downloads sources/javadoc jars for dependencies, so we need to explicitly enable the behavior.

@@ -168,6 +168,7 @@ public class InputHandler {
 	@SubscribeEvent
 	public void handleKeyBindingsPost(ClientTickEvent.Post event) {
 		AllControlSchemes.followVariationKey();
+		ExtraRowControls.row();
 		keepHotbarSelectionsOnUsableSlots();
 		vanillaKeybinds.handleTick();
 		tickOwnStandRecall();
@@ -253,6 +254,7 @@ public class InputHandler {
 
 	private void clearDisconnectedInputState() {
 		TemporalSuspensionClientState.clear();
+		ExtraRowControls.clear();
 		clearSpectatorZeroingControls();
 		clearDisconnectCollections(
 				_heldKeys,
@@ -829,7 +831,7 @@ public class InputHandler {
 	}
 
 	@Nullable
-	private ClientControlScheme getActiveControlSchemeForHotbarOperation() {
+	ClientControlScheme getActiveControlSchemeForHotbarOperation() {
 		ClientControlScheme activeControlScheme = getActiveControlScheme();
 		if (activeControlScheme != null) {
 			return activeControlScheme;
@@ -866,6 +868,12 @@ public class InputHandler {
 		switch (inputType) {
 			case InputConstants.PRESS -> {
 				KeyModifier keyModifier = getCurModifier();
+				// an add-on's row on the bar's keys takes its own presses first (SkillBarExtraRows)
+				ExtraRowControls.Press extraRowPress = ExtraRowControls.onPress(this, key, keyModifier);
+				if (extraRowPress != ExtraRowControls.Press.PASS) {
+					keysPressedWithAbility.add(key);
+					return extraRowPress == ExtraRowControls.Press.CANCEL;
+				}
 				ClientControlScheme controlScheme = getActiveControlSchemeForInput(key, keyModifier);
 				if (controlScheme == null) {
 					keysPressedWithAbility.remove(key);
@@ -977,6 +985,7 @@ public class InputHandler {
 				}
 			}
 			case InputConstants.RELEASE -> {
+				ExtraRowControls.onRelease(key);
 				HeldKeyTimer heldTicks = getHeldKeyTimer(key);
 				if (heldTicks != null) {
 					clickHeldOnRelease(heldTicks, keyId);
@@ -1443,6 +1452,8 @@ public class InputHandler {
 		// turned off on its own. Inside the wheel the scroll still moves the highlight, since there the wheel itself
 		// is the mechanism the player asked for.
 		if (curWheel == null && !ClientModSettings.getSettingsReadOnly().abilitySelectionScroll) return false;
+		// the wheel shows the HUD's own bar only, so its scroll stays there
+		if (curWheel == null && !inputsDisabled && ExtraRowControls.onScroll(this, scrollDelta)) return true;
 		
 		boolean scrolledAHotbar = false;
 		ClientControlScheme controlScheme = getActiveControlSchemeForHotbarOperation();
@@ -1502,7 +1513,7 @@ public class InputHandler {
 	}
 
 	/** The number key a key is (0 is the first): the nine vanilla hotbar keys, then the bar's tenth key; else -1. */
-	private int hotbarNumberKey(ClientKey key) {
+	int hotbarNumberKey(ClientKey key) {
 		Key vanillaKey = key.getVanillaKey();
 		int vanillaSlot = -1;
 		for (int i = 0; vanillaKey != null && i < mc.options.keyHotbarSlots.length; i++) {
@@ -1537,7 +1548,7 @@ public class InputHandler {
 				}
 			}
 		}
-		return false;
+		return ExtraRowControls.isSelectingAlone(this);
 	}
 
 	public boolean isSelectingAbility(Hotbar hotbar) {
