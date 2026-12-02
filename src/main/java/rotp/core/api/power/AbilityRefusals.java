@@ -1,6 +1,5 @@
 package rotp.core.api.power;
 
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -28,22 +27,27 @@ import net.minecraft.world.entity.LivingEntity;
  * held tick re-ran checkConditions). In the press check it comes right after the silent refusal by the power's held action
  * and before every check of the ability itself (its player action gate, Stand parts, stopped time, cooldown, performer
  * stun, specific conditions); in the held recheck after its performer checks, where 1.16's StandAction checks began.
- * Only an ability that was a 1.16 action is asked (Ability#endsOtherHoldOnPress): never the manual control key or the grab
- * release, which 1.16 did not run as actions (its remote control key sent its own packet). Refusals run in registration
+ * The original registration only applies to abilities that end another hold on press. An overload opts a rule into
+ * checking non-interrupting abilities, such as a hotbar pause that leaves its active hold running. Refusals run in registration
  * order and the first negative answer is the check's result. A refusal that fails is logged and skipped. Register from
  * common setup, so that clients have it too. Feature flag:
  * {@link rotp.core.api.RotpAddonApi#FEATURE_ABILITY_CONDITION_REFUSALS_V1}.</p>
  */
 public final class AbilityRefusals {
-	private static final Map<ResourceLocation, AbilityRefusal> REFUSALS = new LinkedHashMap<>();
+	private static final Map<ResourceLocation, Registration> REFUSALS = new LinkedHashMap<>();
 	private static volatile List<Registration> snapshot = List.of();
 
 	private AbilityRefusals() {}
 
 	public static synchronized void register(ResourceLocation owner, AbilityRefusal refusal) {
+		register(owner, refusal, false);
+	}
+
+	/** Registers a refusal and optionally lets it inspect abilities which do not end another hold. */
+	public static synchronized void register(ResourceLocation owner, AbilityRefusal refusal, boolean includeNonInterrupting) {
 		Objects.requireNonNull(owner, "owner");
 		Objects.requireNonNull(refusal, "refusal");
-		if (REFUSALS.putIfAbsent(owner, refusal) != null) {
+		if (REFUSALS.putIfAbsent(owner, new Registration(owner, refusal, includeNonInterrupting)) != null) {
 			throw new IllegalStateException("Duplicate ability refusal: " + owner);
 		}
 		refreshSnapshot();
@@ -59,9 +63,7 @@ public final class AbilityRefusals {
 	}
 
 	private static void refreshSnapshot() {
-		List<Registration> registrations = new ArrayList<>(REFUSALS.size());
-		REFUSALS.forEach((key, value) -> registrations.add(new Registration(key, value)));
-		snapshot = List.copyOf(registrations);
+		snapshot = List.copyOf(REFUSALS.values());
 	}
 
 	/** @return the first registered refusal of the ability, or null when none refuses it */
@@ -69,10 +71,14 @@ public final class AbilityRefusals {
 	@Nullable
 	public static ConditionCheck refusal(Ability ability, @Nullable Power<?> context) {
 		LivingEntity user = context != null ? context.getUser() : null;
-		if (user == null || !ability.endsOtherHoldOnPress()) {
+		if (user == null) {
 			return null;
 		}
+		boolean interrupting = ability.endsOtherHoldOnPress();
 		for (Registration registration : snapshot) {
+			if (!interrupting && !registration.includeNonInterrupting()) {
+				continue;
+			}
 			try {
 				ConditionCheck check = registration.refusal().refuse(ability, context, user);
 				if (check != null && !check.isPositive()) {
@@ -86,5 +92,5 @@ public final class AbilityRefusals {
 		return null;
 	}
 
-	private record Registration(ResourceLocation owner, AbilityRefusal refusal) {}
+	private record Registration(ResourceLocation owner, AbilityRefusal refusal, boolean includeNonInterrupting) {}
 }

@@ -18,6 +18,7 @@ import net.minecraft.world.entity.LivingEntity;
 /** Dimension effects published by their owners. Query and use entries on the server thread. */
 public final class WorldEffects {
 	private static volatile Map<String, Provider> providers = Map.of();
+	private static volatile Map<String, Coverage> coverages = Map.of();
 
 	private WorldEffects() {}
 
@@ -48,6 +49,33 @@ public final class WorldEffects {
 		};
 	}
 
+	/** Registers optional coverage for occurrences published by the same mod ID. */
+	public static synchronized Registration registerCoverage(String modId, Coverage coverage) {
+		Objects.requireNonNull(modId, "modId");
+		Objects.requireNonNull(coverage, "coverage");
+		Map<String, Coverage> updated = new LinkedHashMap<>(coverages);
+		if (updated.putIfAbsent(modId, coverage) != null) {
+			throw new IllegalArgumentException("Duplicate world-effects coverage: " + modId);
+		}
+		coverages = Map.copyOf(updated);
+		return new Registration() {
+			private boolean closed;
+
+			@Override
+			public void close() {
+				synchronized (WorldEffects.class) {
+					if (closed) {
+						return;
+					}
+					closed = true;
+					Map<String, Coverage> updated = new LinkedHashMap<>(coverages);
+					updated.remove(modId, coverage);
+					coverages = Map.copyOf(updated);
+				}
+			}
+		};
+	}
+
 	public static List<Entry> list(ServerLevel level) {
 		List<Entry> entries = new ArrayList<>();
 		providers.forEach((modId, provider) -> {
@@ -70,6 +98,15 @@ public final class WorldEffects {
 	public interface Provider {
 		/** Active occurrences in this level. An ID remains stable until that occurrence ends. */
 		List<Effect> list(ServerLevel level);
+	}
+
+	@FunctionalInterface
+	public interface Coverage {
+		/**
+		 * Whether the active occurrence would affect the subject before slow immunity is applied.
+		 * Use the effect's actual targeting, including spatial and perception restrictions.
+		 */
+		boolean covers(ServerLevel level, String effectId, LivingEntity subject);
 	}
 
 	@FunctionalInterface
@@ -153,6 +190,13 @@ public final class WorldEffects {
 		public @Nullable Bounds bounds() { return effect.bounds(); }
 		public boolean canCancel() { return effect.cancellation() != null; }
 		public boolean canAlter() { return effect.alteration() != null; }
+
+		/** Queries live coverage on the server thread. Undeclared and expired effects cover no subjects. */
+		public boolean covers(LivingEntity subject) {
+			Coverage coverage = coverages.get(key.modId());
+			return coverage != null && current(subject) != null
+					&& coverage.covers(level, key.effectId(), subject);
+		}
 
 		public boolean cancel(LivingEntity by) {
 			Entry current = current(by);
