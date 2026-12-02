@@ -1,5 +1,7 @@
 package rotp.core.gametest;
 
+import java.util.List;
+
 import rotp.core.api.creature.CoreOrders;
 import rotp.core.api.creature.CreatureBonds;
 import rotp.core.api.creature.CreatureOrders;
@@ -9,15 +11,20 @@ import rotp.core.api.creature.OwnerCombatMemory;
 import rotp.core.api.creature.Relation;
 import rotp.core.core.JojoMod;
 import rotp.core.impl.stands.goldexperience.GECreatedLifeformEffect;
+import rotp.core.init.ModEntityTypes;
+import rotp.core.init.ModStatusEffects;
+import rotp.core.mechanics.HypnosisEffect;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.animal.Cat;
 import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.entity.animal.Wolf;
+import net.minecraft.world.entity.animal.horse.Horse;
 import net.minecraft.world.entity.monster.Zombie;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -55,6 +62,41 @@ public final class CreatureBondRelationGameTests {
 				"CREATURE: a player the owner may harm is not NEUTRAL but " + CreatureBonds.relation(wolf, stranger));
 		helper.assertTrue(CreatureBonds.relation(cow, owner) == Relation.NEUTRAL,
 				"CREATURE: an unbonded cow has a relation to a player: " + CreatureBonds.relation(cow, owner));
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", batch = BATCH)
+	public static void directOwnershipChangesRefreshCreatureBondsInTheSameTick(GameTestHelper helper) {
+		CreatureScene scene = CreatureScene.open(helper, 364);
+		CreatureScene.TestPlayer owner = scene.player("BondOwner", scene.at(0, 0));
+		CreatureScene.TestPlayer hypnotizer = scene.player("BondHypnotist", scene.at(4, 0));
+		Wolf wolf = scene.tamed(EntityType.WOLF, owner, scene.at(1, 1), false);
+		Horse horse = scene.mob(EntityType.HORSE, scene.at(2, 1), false);
+		horse.tameWithName(owner);
+		CreatureBonds.invalidate(horse);
+
+		for (Mob animal : List.of(wolf, horse)) {
+			helper.assertTrue(animal.isAddedToLevel() && CreatureBonds.isBondedTo(animal, owner.getUUID()),
+					"CREATURE premise: the loaded animal lacks its original bond: " + animal.getType());
+			HypnosisEffect.hypnotizeEntity(animal, hypnotizer, 80);
+			helper.assertTrue(animal.hasEffect(ModStatusEffects.HYPNOSIS),
+					"CREATURE premise: hypnosis did not take effect: " + animal.getType());
+			helper.assertTrue(CreatureBonds.isBondedTo(animal, hypnotizer.getUUID()),
+					"CREATURE: hypnosis kept the old bond in the same tick: " + animal.getType());
+			helper.assertTrue(animal.removeEffect(ModStatusEffects.HYPNOSIS),
+					"CREATURE premise: could not remove hypnosis: " + animal.getType());
+			helper.assertTrue(CreatureBonds.isBondedTo(animal, owner.getUUID()),
+					"CREATURE: ending hypnosis kept the hypnotizer's bond: " + animal.getType());
+		}
+
+		var zombie = scene.mob(ModEntityTypes.HUNGRY_ZOMBIE.get(), scene.at(3, 1), false);
+		helper.assertTrue(!CreatureBonds.isBonded(zombie), "CREATURE premise: a fresh Hungry Zombie already has a bond");
+		zombie.setOwner(owner);
+		helper.assertTrue(CreatureBonds.isBondedTo(zombie, owner.getUUID()),
+				"CREATURE: the Hungry Zombie's new bond was not visible in the same tick");
+		zombie.setOwner(null);
+		helper.assertTrue(!CreatureBonds.isBonded(zombie),
+				"CREATURE: the Hungry Zombie kept its bond after it lost its owner");
 		helper.succeed();
 	}
 
