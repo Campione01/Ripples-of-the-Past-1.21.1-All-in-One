@@ -6,6 +6,7 @@ import java.util.UUID;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.creature.CreatureBonds;
 import rotp.core.init.ModEntityTypes;
 import rotp.core.mechanics.JojoDefinitions;
 import rotp.core.powersystem.playerpower.PlayerPower;
@@ -129,7 +130,11 @@ public class HungryZombieEntity extends Zombie {
 	}
 
 	private void setOwnerUUID(@Nullable UUID uuid) {
-		entityData.set(OWNER_UUID, Optional.ofNullable(uuid));
+		Optional<UUID> owner = Optional.ofNullable(uuid);
+		if (!owner.equals(entityData.get(OWNER_UUID))) {
+			entityData.set(OWNER_UUID, owner);
+			CreatureBonds.invalidate(this);
+		}
 	}
 
 	public void setOwner(@Nullable LivingEntity owner) {

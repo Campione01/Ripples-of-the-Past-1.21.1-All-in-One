@@ -4,6 +4,7 @@ import java.util.UUID;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.creature.CreatureBonds;
 import rotp.core.api.power.PowerEffectImmunity;
 import rotp.core.api.power.PowerEffectImmunity.Kind;
 import rotp.core.entityattachment.TickingEntityData;
@@ -76,6 +77,7 @@ public class HamonHypnosisState implements TickingEntityData, INBTSerializable<C
 			preHypnosisOwner = horse.getOwnerUUID();
 			horse.tameWithName(player);
 		}
+		CreatureBonds.invalidate(entity);
 		entity.level().broadcastEntityEvent(entity, (byte) 7);
 		PowerEffectImmunity.runAfterPass(entity, Kind.STATE,
 				() -> entity.addEffect(new MobEffectInstance(ModStatusEffects.HYPNOSIS, duration, 0, false, false, true)));
@@ -89,11 +91,13 @@ public class HamonHypnosisState implements TickingEntityData, INBTSerializable<C
 			tameable.setOrderedToSit(false);
 			tameable.setTame(preHypnosisOwner != null, true);
 			tameable.setOwnerUUID(preHypnosisOwner);
+			CreatureBonds.invalidate(tameable);
 			entity.level().broadcastEntityEvent(entity, (byte) 6);
 		}
 		else if (entity instanceof AbstractHorse horse) {
 			horse.setTamed(preHypnosisOwner != null);
 			horse.setOwnerUUID(preHypnosisOwner);
+			CreatureBonds.invalidate(horse);
 			horse.makeMad();
 			entity.level().broadcastEntityEvent(entity, (byte) 6);
 		}
