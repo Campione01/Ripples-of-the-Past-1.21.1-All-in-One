@@ -9,8 +9,10 @@ import org.spongepowered.asm.mixin.injection.ModifyVariable;
 
 import rotp.core.api.time.EntityTimeRates;
 import rotp.core.api.time.LevelTimeRates;
+import rotp.core.api.time.TimeFlowFields;
 import rotp.core.subsystems.time.LevelTickRateState;
 
+import net.minecraft.core.SectionPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.ticks.LevelTicks;
 import net.minecraft.world.ticks.ScheduledTick;
@@ -48,7 +50,7 @@ public abstract class LevelTicksRateMixin implements LevelTickRateState.Schedule
 	@ModifyVariable(method = "schedule", at = @At("HEAD"), argsOnly = true, require = 1)
 	private ScheduledTick<?> jojo_ripples$scaleDelay(ScheduledTick<?> tick) {
 		ServerLevel level = jojo_ripples$rateLevel;
-		if (level == null || !LevelTimeRates.hasProviders()) {
+		if (level == null || (!LevelTimeRates.hasProviders() && !TimeFlowFields.hasFields(level.getServer()))) {
 			return tick;
 		}
 		long now = level.getGameTime();
@@ -57,7 +59,19 @@ public abstract class LevelTicksRateMixin implements LevelTickRateState.Schedule
 			jojo_ripples$rate = Math.min(LevelTimeRates.rate(jojo_ripples$rateChannel, level), EntityTimeRates.MAX_RATE);
 		}
 		long delay = tick.triggerTick() - now;
-		if (jojo_ripples$rate == 1.0F || delay <= 0) {
+		if (delay <= 0) {
+			return tick;
+		}
+		if (TimeFlowFields.hasFields(level.getServer())) {
+			float scoped = Math.min(EntityTimeRates.MAX_RATE, LevelTimeRates.rateAt(jojo_ripples$rateChannel, level,
+					SectionPos.blockToSectionCoord(tick.pos().getX()), SectionPos.blockToSectionCoord(tick.pos().getZ())));
+			if (scoped != jojo_ripples$rate) {
+				// Keep regional rounding independent of the dimension-wide schedule's carry.
+				long scaledDelay = Math.max(1L, Math.round(delay / (double) scoped));
+				return scaledDelay == delay ? tick : LevelTickRateState.rescheduled(tick, now + scaledDelay);
+			}
+		}
+		if (jojo_ripples$rate == 1.0F) {
 			return tick;
 		}
 		double scaled = delay / (double) jojo_ripples$rate + jojo_ripples$delayCarry;

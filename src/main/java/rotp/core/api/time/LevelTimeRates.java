@@ -9,6 +9,7 @@ import javax.annotation.Nullable;
 import rotp.core.core.JojoMod;
 
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
 
 /**
@@ -76,12 +77,18 @@ public final class LevelTimeRates {
 
 	/** The slowest rate the providers answer for the level on this channel, 1 when none does. */
 	public static float rate(Channel channel, Level level) {
-		return resolve(channel, level, null);
+		return resolve(channel, level, null, Float.POSITIVE_INFINITY);
+	}
+
+	/** Includes time-flow fields that cover this chunk. TIME remains the dimension-wide clock query. */
+	public static float rateAt(Channel channel, ServerLevel level, int chunkX, int chunkZ) {
+		float scoped = channel == Channel.TIME ? NO_RATE : TimeFlowFields.chunkRate(level, chunkX, chunkZ);
+		return resolve(channel, level, null, Float.isNaN(scoped) ? Float.POSITIVE_INFINITY : scoped);
 	}
 
 	/** The slowest rate any provider but this owner answers for the level on this channel, 1 when none does. */
 	public static float rateExcluding(Channel channel, Level level, ResourceLocation owner) {
-		return resolve(channel, level, owner);
+		return resolve(channel, level, owner, Float.POSITIVE_INFINITY);
 	}
 
 	/** The owner whose rate counts for the level on this channel (the slowest; the earliest on a tie), null if none answers. */
@@ -101,13 +108,9 @@ public final class LevelTimeRates {
 		return governing;
 	}
 
-	private static float resolve(Channel channel, Level level, @Nullable ResourceLocation excluded) {
+	private static float resolve(Channel channel, Level level, @Nullable ResourceLocation excluded, float slowest) {
 		Provider[] all = providers;
-		if (all.length == 0) {
-			return 1.0F;
-		}
 		ResourceLocation[] keys = owners;
-		float slowest = Float.POSITIVE_INFINITY;
 		for (int i = 0; i < all.length && i < keys.length; i++) {
 			if (excluded == null || !excluded.equals(keys[i])) {
 				slowest = Math.min(slowest, ask(all[i], keys[i], level, channel));

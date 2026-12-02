@@ -1,0 +1,36 @@
+package rotp.core.mixin.timeflow;
+
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+
+import rotp.core.subsystems.time.TimeFlowPlayerActions;
+
+@Mixin(ServerPlayer.class)
+public abstract class ServerPlayerTimeFlowMotionMixin {
+	@Unique private float jojo_ripples$motionRate = 1.0F;
+	@Unique private double jojo_ripples$baseGravity;
+	@Unique private double jojo_ripples$baseJumpPower;
+
+	@Inject(method = "doTick", at = @At("HEAD"))
+	private void jojo_ripples$updateFieldMotion(CallbackInfo ci) {
+		ServerPlayer player = (ServerPlayer) (Object) this;
+		float rate = TimeFlowPlayerActions.motionRate(player);
+		if (rate == 1.0F && jojo_ripples$motionRate == 1.0F) {
+			return;
+		}
+		double gravity = player.getAttributeBaseValue(Attributes.GRAVITY);
+		double jumpPower = player.getAttributeBaseValue(Attributes.JUMP_STRENGTH);
+		if (rate != jojo_ripples$motionRate || gravity != jojo_ripples$baseGravity || jumpPower != jojo_ripples$baseJumpPower) {
+			TimeFlowPlayerActions.updateMotionAttributes(player, rate);
+			jojo_ripples$motionRate = rate;
+			jojo_ripples$baseGravity = gravity;
+			jojo_ripples$baseJumpPower = jumpPower;
+		}
+	}
+}
