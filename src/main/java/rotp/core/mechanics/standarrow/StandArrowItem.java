@@ -527,34 +527,19 @@ public class StandArrowItem extends ArrowItem implements ProjectileItem {
     });
     static List<Object> tlArgs = new ArrayList<>(2);
     
+    // The full list filled the screen once many add-on Stands were installed (owner, 2026-12-02): show only how
+    // many Stands the arrow can give this player.
     public static void addStandNamesToTooltip(List<Component> tooltipComponents, TooltipContext context) {
         Player player = ClientProxy.getClientPlayer();
         if (player != null) {
-            // client side: the server's synced ban list
-            Stream<StandType> stands = StandUtil.standsForPlayerArrow(true);
-            // 1.16: Stands outside the player's /jojoconfig assign_stand list are struck through
+            // client side: the server's synced ban list; Stands outside the player's assign_stand list are left out
             List<ResourceLocation> assigned = PlayerStandAssignmentConfig.getAssignedStands(player);
-            stands.map(StandInstance::new)
-            .sorted(discsOrder(context.registries()))
-            .forEach(stand -> {
-            	StandSkin defaultSkin = StandSkinsLoader.getInstance().getSkin(stand);
-            	MutableComponent nameText = stand.getStandName(true).plainCopy();
-            	if (assigned != null && !assigned.contains(stand.getStandId())) {
-            		nameText.withStyle(ChatFormatting.STRIKETHROUGH, ChatFormatting.DARK_GRAY);
-            	}
-            	else {
-            		nameText.withStyle(ChatFormatting.GRAY);
-            	}
-            	Component standName = nameText;
-            	if (defaultSkin != null) {
-            		Holder<StoryPart> storyPart = defaultSkin.getStoryPart(context.registries());
-            		if (storyPart != null) {
-            			Component partIcon = storyPart.value().getPartIconAsText();
-            			standName = partIcon.copy().append(standName);
-            		}
-            	}
-                tooltipComponents.add(standName);
-            });
+            long count = StandUtil.standsForPlayerArrow(true)
+                    .map(StandInstance::new)
+                    .filter(stand -> assigned == null || assigned.contains(stand.getStandId()))
+                    .count();
+            tooltipComponents.add(Component.translatable("jojo.arrow.stand_pool_count", count)
+                    .withStyle(ChatFormatting.GRAY));
         }
     }
 

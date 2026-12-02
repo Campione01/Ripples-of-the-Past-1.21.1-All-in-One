@@ -702,6 +702,7 @@
   "jojo.arrow.all_stands_taken": "All Stands available on this server are already taken",
   "jojo.arrow.least_taken_mode": "Gives a Stand fewer players on the server have",
   "jojo.arrow.not_taken_mode": "Gives a Stand no other player on the server has",
+  "jojo.arrow.stand_pool_count": "Can awaken %s Stands",
   "jojo.arrow.all_stands_held": "Every Stand this Arrow could give is held by another player",
   "jojo.uniqueness.held": "%s is already held by another player",
   "jojo.uniqueness.held_by": "%s is already held by %s",

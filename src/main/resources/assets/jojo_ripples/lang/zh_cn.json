@@ -703,6 +703,7 @@
   "jojo.arrow.all_stands_taken": "本服务器上所有可用的替身都已被人觉醒",
   "jojo.arrow.least_taken_mode": "觉醒服务器内拥有人数最少的替身",
   "jojo.arrow.not_taken_mode": "觉醒服务器内没有其他玩家拥有的替身",
+  "jojo.arrow.stand_pool_count": "可觉醒的替身：%s 种",
   "jojo.arrow.all_stands_held": "这支『箭』能给予的替身都已被其他玩家持有",
   "jojo.uniqueness.held": "%s已被其他玩家持有",
   "jojo.uniqueness.held_by": "%s已被%s持有",
