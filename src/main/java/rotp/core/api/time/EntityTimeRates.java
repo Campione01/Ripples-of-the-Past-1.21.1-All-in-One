@@ -10,6 +10,8 @@ import rotp.core.core.JojoMod;
 
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
 
 /**
  * Owner-keyed per-entity time rates, for add-ons that slow an entity's time down or speed it up (Made in Heaven's
@@ -90,31 +92,36 @@ public final class EntityTimeRates {
 
 	/** Whether any provider is registered; every rate is 1 while none is. */
 	public static boolean hasProviders() {
-		return providers.length > 0;
+		return providers.length > 0 || TimeFlowFields.hasAnyFields();
 	}
 
 	/** The slowest rate the providers answer for the entity on this channel, 1 when none does. */
 	public static float rate(Channel channel, Entity entity) {
-		Provider[] all = providers;
-		return all.length == 0 ? 1.0F : resolve(channel, entity, null, all, owners);
+		return rateExcluding(channel, entity, null);
 	}
 
 	/**
 	 * How slow (or fast) the other providers make the entity on this channel: the slowest rate any provider but this
 	 * owner answers, 1 when none does.
 	 */
-	public static float rateExcluding(Channel channel, Entity entity, ResourceLocation owner) {
-		Provider[] all = providers;
-		return all.length == 0 ? 1.0F : resolve(channel, entity, owner, all, owners);
+	public static float rateExcluding(Channel channel, Entity entity, @Nullable ResourceLocation owner) {
+		float legacy = legacyRate(channel, entity, owner, providers, owners);
+		float field = eligibleFieldRate(channel, entity, owner);
+		float minimum = Math.min(legacy, field);
+		return minimum == Float.POSITIVE_INFINITY ? 1.0F : minimum;
+	}
+
+	/** The field rate when its implementation owns this channel, or NO_RATE if an earlier provider prevails. */
+	public static float fieldRate(Channel channel, Entity entity) {
+		float field = eligibleFieldRate(channel, entity, null);
+		return field != Float.POSITIVE_INFINITY && field < legacyRate(channel, entity, null, providers, owners)
+				? field : NO_RATE;
 	}
 
 	/** The owner whose rate counts for the entity on this channel (the slowest; the earliest on a tie), null if none answers. */
 	@Nullable
 	public static ResourceLocation governing(Channel channel, Entity entity) {
 		Provider[] all = providers;
-		if (all.length == 0) {
-			return null;
-		}
 		ResourceLocation[] keys = owners;
 		float slowest = Float.POSITIVE_INFINITY;
 		ResourceLocation governing = null;
@@ -125,7 +132,7 @@ public final class EntityTimeRates {
 				governing = keys[i];
 			}
 		}
-		return governing;
+		return eligibleFieldRate(channel, entity, null) < slowest ? TimeFlowFields.OWNER : governing;
 	}
 
 	/** Whether this owner's answer is the one that counts for the entity on this channel. */
@@ -133,7 +140,23 @@ public final class EntityTimeRates {
 		return owner.equals(governing(channel, entity));
 	}
 
-	private static float resolve(Channel channel, Entity entity, @Nullable ResourceLocation excluded,
+	private static float eligibleFieldRate(Channel channel, Entity entity, @Nullable ResourceLocation excluded) {
+		if (TimeFlowFields.OWNER.equals(excluded)
+				|| ((channel == Channel.MOTION || channel == Channel.STAND_ACTIONS) && !(entity instanceof Player))) {
+			return Float.POSITIVE_INFINITY;
+		}
+		float field = TimeFlowFields.entityRate(entity);
+		if (Float.isNaN(field)) {
+			return Float.POSITIVE_INFINITY;
+		}
+		if (channel != Channel.BEING && entity instanceof LivingEntity
+				&& field >= legacyRate(Channel.BEING, entity, excluded, providers, owners)) {
+			return Float.POSITIVE_INFINITY;
+		}
+		return field;
+	}
+
+	private static float legacyRate(Channel channel, Entity entity, @Nullable ResourceLocation excluded,
 			Provider[] all, ResourceLocation[] keys) {
 		float slowest = Float.POSITIVE_INFINITY;
 		for (int i = 0; i < all.length && i < keys.length; i++) {
@@ -142,7 +165,7 @@ public final class EntityTimeRates {
 			}
 			slowest = Math.min(slowest, ask(all[i], keys[i], entity, channel));
 		}
-		return slowest == Float.POSITIVE_INFINITY ? 1.0F : slowest;
+		return slowest;
 	}
 
 	// POSITIVE_INFINITY for no answer

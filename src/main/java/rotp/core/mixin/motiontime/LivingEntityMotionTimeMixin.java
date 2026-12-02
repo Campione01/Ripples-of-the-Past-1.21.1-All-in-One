@@ -24,8 +24,8 @@ import net.minecraft.world.phys.Vec3;
  * snow so that each tick rises r times as far, the climbing caps times r, Slow Falling's gravity cap times r squared, and
  * a jump the power that reaches its full height under that gravity and drag. In water and lava: vanilla's sinking rule
  * on the velocity divided by r and the gravity divided by r squared, lava's own sinking likewise, and the climb out of
- * water and the boost out of a fluid times r. Everywhere aiStep's rest threshold (0.003) times r, so that a slowed
- * velocity is not stopped as too small. At r = 1 every value is vanilla.
+ * water and the boost out of a fluid times r. Shrinks aiStep's rest threshold when time flows more slowly, so that a
+ * new gravity or movement step survives. At r = 1 every value is vanilla.
  */
 @Mixin(LivingEntity.class)
 public abstract class LivingEntityMotionTimeMixin {
@@ -127,6 +127,10 @@ public abstract class LivingEntityMotionTimeMixin {
 			return magnitude;
 		}
 		float rate = jojo_ripples$motionRate();
+		if (rate < 1.0F && EntityTimeRates.fieldRate(EntityTimeRates.Channel.MOTION, (LivingEntity) (Object) this) < 1.0F) {
+			// A field scales acceleration by r squared. At 1/40, a linear dead zone would erase the first fall step.
+			return magnitude / ((double) rate * rate);
+		}
 		return rate < 1.0F ? magnitude / rate : magnitude;
 	}
 

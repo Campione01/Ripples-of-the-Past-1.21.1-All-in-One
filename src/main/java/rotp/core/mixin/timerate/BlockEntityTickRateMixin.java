@@ -8,9 +8,9 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-import rotp.core.api.time.LevelTimeRates;
 import rotp.core.subsystems.time.LevelTickRateState;
 
+import net.minecraft.core.SectionPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.TickingBlockEntity;
@@ -27,18 +27,18 @@ public abstract class BlockEntityTickRateMixin {
 
 	@Inject(method = "tick", at = @At("HEAD"), cancellable = true, require = 1)
 	private void jojo_ripples$holdBackBlockEntity(CallbackInfo ci) {
-		if (!jojo_ripples$extraTick && LevelTimeRates.hasProviders() && blockEntity.getLevel() instanceof ServerLevel level
-				&& LevelTickRateState.blockEntitySteps(level) <= 0) {
+		if (!jojo_ripples$extraTick && blockEntity.getLevel() instanceof ServerLevel level
+				&& jojo_ripples$blockEntitySteps(level) <= 0) {
 			ci.cancel();
 		}
 	}
 
 	@Inject(method = "tick", at = @At("TAIL"), require = 1)
 	private void jojo_ripples$runExtraBlockEntityTicks(CallbackInfo ci) {
-		if (jojo_ripples$extraTick || !LevelTimeRates.hasProviders() || !(blockEntity.getLevel() instanceof ServerLevel level)) {
+		if (jojo_ripples$extraTick || !(blockEntity.getLevel() instanceof ServerLevel level)) {
 			return;
 		}
-		int steps = LevelTickRateState.blockEntitySteps(level);
+		int steps = jojo_ripples$blockEntitySteps(level);
 		if (steps <= 1) {
 			return;
 		}
@@ -52,5 +52,12 @@ public abstract class BlockEntityTickRateMixin {
 		finally {
 			jojo_ripples$extraTick = false;
 		}
+	}
+
+	@Unique
+	private int jojo_ripples$blockEntitySteps(ServerLevel level) {
+		var pos = blockEntity.getBlockPos();
+		return LevelTickRateState.blockEntitySteps(level, SectionPos.blockToSectionCoord(pos.getX()),
+				SectionPos.blockToSectionCoord(pos.getZ()));
 	}
 }

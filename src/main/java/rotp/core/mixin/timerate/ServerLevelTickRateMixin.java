@@ -12,6 +12,7 @@ import rotp.core.subsystems.time.LevelTickRateState;
 
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.chunk.LevelChunk;
 
 /**
  * The server level's side of the tick rates: random ticks, the delays of scheduled fluid and block ticks, and the extra
@@ -36,9 +37,12 @@ public abstract class ServerLevelTickRateMixin implements LevelTickRateState.Hol
 		((LevelTickRateState.ScheduledTicks) level.getBlockTicks()).jojo_ripples$bindTickRate(level, LevelTimeRates.Channel.BLOCK_TICKS);
 	}
 
-	@ModifyVariable(method = "tickChunk", at = @At("HEAD"), argsOnly = true, require = 1)
-	private int jojo_ripples$scaleRandomTickSpeed(int randomTickSpeed) {
-		return LevelTickRateState.randomTickSpeed((ServerLevel) (Object) this, randomTickSpeed);
+	// Charge the regional budget only after the time-stop check at the method head has let the chunk tick.
+	@ModifyVariable(method = "tickChunk", at = @At(value = "INVOKE",
+			target = "Lnet/minecraft/server/level/ServerLevel;getProfiler()Lnet/minecraft/util/profiling/ProfilerFiller;"),
+			argsOnly = true, index = 2, require = 1)
+	private int jojo_ripples$scaleRandomTickSpeed(int randomTickSpeed, LevelChunk chunk) {
+		return LevelTickRateState.randomTickSpeed((ServerLevel) (Object) this, chunk, randomTickSpeed);
 	}
 
 	@Inject(method = "tickNonPassenger", at = @At("TAIL"), require = 1)

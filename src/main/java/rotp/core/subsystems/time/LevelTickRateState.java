@@ -6,11 +6,17 @@ import org.jetbrains.annotations.ApiStatus;
 
 import rotp.core.api.time.EntityTimeRates;
 import rotp.core.api.time.LevelTimeRates;
+import rotp.core.api.time.TimeFlowFields;
+import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.timestop.TimeStopState;
 
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.vehicle.AbstractMinecart;
+import net.minecraft.world.entity.vehicle.Boat;
+import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.ticks.ScheduledTick;
 import net.neoforged.neoforge.event.EventHooks;
 
@@ -22,6 +28,7 @@ import net.neoforged.neoforge.event.EventHooks;
  */
 @ApiStatus.Internal
 public final class LevelTickRateState {
+	private static final int MAX_EXTRA_REGIONAL_RANDOM_TICKS = 1024;
 
 	/** Implemented by ServerLevel. */
 	public interface Holder {
@@ -43,11 +50,13 @@ public final class LevelTickRateState {
 	private long tick = Long.MIN_VALUE;
 	private int extraEntityTicks;
 	private int extraBlockEntityTicks;
+	private int extraRegionalRandomTicks;
 	private int blockEntitySteps = -1;
 	private int randomTickSpeedIn = -1;
 	private int randomTickSpeedOut;
 	@Nullable private Entity pendingEntity;
 	private int pendingExtraTicks;
+	private float pendingFieldRate;
 
 	public static LevelTickRateState of(ServerLevel level) {
 		return ((Holder) level).jojo_ripples$tickRateState();
@@ -68,6 +77,7 @@ public final class LevelTickRateState {
 			tick = time;
 			extraEntityTicks = 0;
 			extraBlockEntityTicks = 0;
+			extraRegionalRandomTicks = 0;
 			blockEntitySteps = -1;
 			randomTickSpeedIn = -1;
 			pendingEntity = null;
@@ -79,10 +89,16 @@ public final class LevelTickRateState {
 	 * back this tick; remembers its extra ticks for {@link #endEntityTick}.
 	 */
 	public static boolean beginEntityTick(ServerLevel level, Entity entity) {
-		if (!EntityTimeRates.hasProviders() || entity instanceof LivingEntity || entity.isVehicle()) {
+		if (!EntityTimeRates.hasProviders() || entity instanceof Player || entity instanceof StandEntity
+				|| entity.isVehicle()) {
 			return true;
 		}
-		float rate = EntityTimeRates.rate(EntityTimeRates.Channel.ENTITY_TICK, entity);
+		float field = EntityTimeRates.fieldRate(EntityTimeRates.Channel.ENTITY_TICK, entity);
+		if (Float.isNaN(field) && entity instanceof LivingEntity
+				|| !Float.isNaN(field) && (entity instanceof Boat || entity instanceof AbstractMinecart)) {
+			return true;
+		}
+		float rate = Float.isNaN(field) ? EntityTimeRates.rate(EntityTimeRates.Channel.ENTITY_TICK, entity) : field;
 		if (rate == 1.0F) {
 			return true;
 		}
@@ -95,6 +111,7 @@ public final class LevelTickRateState {
 		if (steps > 1) {
 			state.pendingEntity = entity;
 			state.pendingExtraTicks = steps - 1;
+			state.pendingFieldRate = field;
 		}
 		return true;
 	}
@@ -109,7 +126,8 @@ public final class LevelTickRateState {
 		if (state.pendingEntity != entity) {
 			return;
 		}
-		int extra = Math.min(state.pendingExtraTicks, EntityTimeRates.MAX_EXTRA_ENTITY_TICKS - state.extraEntityTicks);
+		int extra = state.pendingExtraTicks;
+		float field = state.pendingFieldRate;
 		state.pendingEntity = null;
 		state.pendingExtraTicks = 0;
 		for (int i = 0; i < extra; i++) {
@@ -117,7 +135,12 @@ public final class LevelTickRateState {
 					|| TimeStopState.shouldFreezeOnServer(entity)) {
 				return;
 			}
-			state.extraEntityTicks++;
+			if (!Float.isNaN(field) && field != EntityTimeRates.fieldRate(EntityTimeRates.Channel.ENTITY_TICK, entity)) {
+				return;
+			}
+			if (!takeExtraEntityTick(level)) {
+				return;
+			}
 			entity.setOldPosAndRot();
 			entity.tickCount++;
 			if (!EventHooks.fireEntityTickPre(entity).isCanceled()) {
@@ -125,6 +148,17 @@ public final class LevelTickRateState {
 				EventHooks.fireEntityTickPost(entity);
 			}
 		}
+	}
+
+	/** Shares a level's extra-entity-work budget with vehicle motion substeps. */
+	public static boolean takeExtraEntityTick(ServerLevel level) {
+		LevelTickRateState state = of(level);
+		state.roll(level);
+		if (state.extraEntityTicks >= EntityTimeRates.MAX_EXTRA_ENTITY_TICKS) {
+			return false;
+		}
+		state.extraEntityTicks++;
+		return true;
 	}
 
 	/** The random tick speed a chunk of the level gets this tick. */
@@ -142,6 +176,30 @@ public final class LevelTickRateState {
 		return state.randomTickSpeedOut;
 	}
 
+	/** Uses the chunk's field rate and budgets only the extra work it adds to existing providers. */
+	public static int randomTickSpeed(ServerLevel level, LevelChunk chunk, int randomTickSpeed) {
+		int baseline = randomTickSpeed(level, randomTickSpeed);
+		if (randomTickSpeed <= 0 || !TimeFlowFields.hasFields(level.getServer())) {
+			return baseline;
+		}
+		LevelTickRateState state = of(level);
+		state.roll(level);
+		int scoped = stepsAt(state.tick, LevelTimeRates.rateAt(LevelTimeRates.Channel.RANDOM_TICKS, level,
+				chunk.getPos().x, chunk.getPos().z), randomTickSpeed);
+		int extra = scoped - baseline;
+		if (extra > 0) {
+			int passes = 1; // Precipitation also makes one attempt per point of random tick speed.
+			for (var section : chunk.getSections()) {
+				if (section.isRandomlyTicking()) {
+					passes++;
+				}
+			}
+			extra = Math.min(extra, (MAX_EXTRA_REGIONAL_RANDOM_TICKS - state.extraRegionalRandomTicks) / passes);
+			state.extraRegionalRandomTicks += extra * passes;
+		}
+		return baseline + extra;
+	}
+
 	/** How many times the level's ticking block entities run this tick: 1 at rate 1, 0 while they wait. */
 	public static int blockEntitySteps(ServerLevel level) {
 		if (!LevelTimeRates.hasProviders()) {
@@ -153,6 +211,14 @@ public final class LevelTickRateState {
 			state.blockEntitySteps = stepsAt(state.tick, LevelTimeRates.rate(LevelTimeRates.Channel.BLOCK_ENTITIES, level), 1);
 		}
 		return state.blockEntitySteps;
+	}
+
+	public static int blockEntitySteps(ServerLevel level, int chunkX, int chunkZ) {
+		if (!TimeFlowFields.hasFields(level.getServer())) {
+			return blockEntitySteps(level);
+		}
+		return stepsAt(level.getGameTime(), LevelTimeRates.rateAt(LevelTimeRates.Channel.BLOCK_ENTITIES,
+				level, chunkX, chunkZ), 1);
 	}
 
 	/** Takes up to {@code wanted} extra block entity ticks from the level's budget of this tick. */
