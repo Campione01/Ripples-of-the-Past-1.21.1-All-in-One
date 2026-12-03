@@ -79,6 +79,7 @@ import rotp.core.subsystems.target.ActionTarget.TargetType;
 import rotp.core.subsystems.target.ActionTargetRange;
 import rotp.core.subsystems.timestop.TimeStopLearning;
 import rotp.core.subsystems.timestop.TimeStopState;
+import rotp.core.api.time.EntityTimeRates;
 import rotp.core.util.functions.AttributeUtil;
 import rotp.core.util.functions.DamageUtil;
 import rotp.core.util.functions.CollisionHelper;
@@ -231,6 +232,8 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 	private static final EntityDataAccessor<Byte> HELD_ITEM_LOCKS = SynchedEntityData.defineId(StandEntity.class, EntityDataSerializers.BYTE);
 	// the lane width of its user's formation, set on a Stand of an extra slot (StandSlotHolder#refreshFormation)
 	private static final EntityDataAccessor<Float> FORMATION_WIDTH = SynchedEntityData.defineId(StandEntity.class, EntityDataSerializers.FLOAT);
+	private static final EntityDataAccessor<Float> OWNER_ACTION_RATE = SynchedEntityData.defineId(StandEntity.class, EntityDataSerializers.FLOAT);
+	private static final EntityDataAccessor<Float> OWNER_MOTION_RATE = SynchedEntityData.defineId(StandEntity.class, EntityDataSerializers.FLOAT);
 	
 	public double Y_OFFSET = 0.2;
 	public StandOffsetFromUser offsetFromUser;
@@ -366,6 +369,8 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 		builder.define(MANUAL_MOVEMENT_LOCK, (byte) 0);
 		builder.define(HELD_ITEM_LOCKS, (byte) 0);
 		builder.define(FORMATION_WIDTH, 0.0F);
+		builder.define(OWNER_ACTION_RATE, 1.0F);
+		builder.define(OWNER_MOTION_RATE, 1.0F);
 	}
 	
 	// it joined its level once: a Stand not in it now (hidden in a section nothing loads) is still in its storage
@@ -435,6 +440,7 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 				entityData.set(USER_ID, user.getId());
 				setUserRef(user);
 			}
+			syncOwnerTimeRates();
 		}
 		
 		if (standSlot > 0) {
@@ -696,6 +702,34 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 			standSlot = power != null ? power.getSlot() : 0;
 		}
 		this.userPower = power;
+		if (!level().isClientSide()) {
+			syncOwnerTimeRates();
+		}
+	}
+
+	/** Whether body motion is paced separately from the Stand's lifecycle and follow update. */
+	public boolean hasOwnerTime() {
+		return level().isClientSide() ? hasUser() : EntityTimeRates.timeSubject(this) != this;
+	}
+
+	/** The action clock as seen by the server and the tracked client Stand. */
+	public float ownerTimeActionRate() {
+		return level().isClientSide() && hasUser() ? entityData.get(OWNER_ACTION_RATE)
+				: EntityTimeRates.standRate(EntityTimeRates.Channel.STAND_ACTIONS, this);
+	}
+
+	/** The multiplier on authored relative movement. World-space owner translation is separate. */
+	public float ownerTimeMotionRate() {
+		if (!hasOwnerTime()) {
+			return 1.0F;
+		}
+		return level().isClientSide() ? entityData.get(OWNER_MOTION_RATE)
+				: EntityTimeRates.standRate(EntityTimeRates.Channel.MOTION, this);
+	}
+
+	private void syncOwnerTimeRates() {
+		entityData.set(OWNER_ACTION_RATE, ownerTimeActionRate());
+		entityData.set(OWNER_MOTION_RATE, ownerTimeMotionRate());
 	}
 
 	/** The user's Stand slot this Stand is of (StandSlots): 0 for its ordinary Stand power. */
@@ -1194,7 +1228,7 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 			if (_offsetFromUserVec == null) {
 				updateUserOffset(user);
 			}
-			Vec3 step = _manualControlInput.scale(MANUAL_STEP_FACTOR);
+			Vec3 step = _manualControlInput.scale(MANUAL_STEP_FACTOR * ownerTimeMotionRate());
 			_manualControlInput = Vec3.ZERO;
 
 			if (_offsetFromUserVec != null) {

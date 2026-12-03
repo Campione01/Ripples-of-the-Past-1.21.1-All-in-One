@@ -14,6 +14,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.entity.vehicle.AbstractMinecart;
 import net.minecraft.world.entity.vehicle.Boat;
 import net.minecraft.world.level.chunk.LevelChunk;
@@ -56,7 +57,8 @@ public final class LevelTickRateState {
 	private int randomTickSpeedOut;
 	@Nullable private Entity pendingEntity;
 	private int pendingExtraTicks;
-	private float pendingFieldRate;
+	@Nullable private Entity pendingTimeSubject;
+	private float pendingRate;
 
 	public static LevelTickRateState of(ServerLevel level) {
 		return ((Holder) level).jojo_ripples$tickRateState();
@@ -81,6 +83,7 @@ public final class LevelTickRateState {
 			blockEntitySteps = -1;
 			randomTickSpeedIn = -1;
 			pendingEntity = null;
+			pendingTimeSubject = null;
 		}
 	}
 
@@ -89,16 +92,13 @@ public final class LevelTickRateState {
 	 * back this tick; remembers its extra ticks for {@link #endEntityTick}.
 	 */
 	public static boolean beginEntityTick(ServerLevel level, Entity entity) {
-		if (!EntityTimeRates.hasProviders() || entity instanceof Player || entity instanceof StandEntity
+		if (!EntityTimeRates.hasProviders() || entity instanceof Player
+				|| (entity instanceof StandEntity && EntityTimeRates.timeSubject(entity) != entity)
 				|| entity.isVehicle()) {
 			return true;
 		}
-		float field = EntityTimeRates.fieldRate(EntityTimeRates.Channel.ENTITY_TICK, entity);
-		if (Float.isNaN(field) && entity instanceof LivingEntity
-				|| !Float.isNaN(field) && (entity instanceof Boat || entity instanceof AbstractMinecart)) {
-			return true;
-		}
-		float rate = Float.isNaN(field) ? EntityTimeRates.rate(EntityTimeRates.Channel.ENTITY_TICK, entity) : field;
+		Entity subject = EntityTimeRates.timeSubject(entity);
+		float rate = entityTickRate(entity, subject);
 		if (rate == 1.0F) {
 			return true;
 		}
@@ -111,9 +111,22 @@ public final class LevelTickRateState {
 		if (steps > 1) {
 			state.pendingEntity = entity;
 			state.pendingExtraTicks = steps - 1;
-			state.pendingFieldRate = field;
+			state.pendingTimeSubject = subject;
+			state.pendingRate = rate;
 		}
 		return true;
+	}
+
+	private static float entityTickRate(Entity entity, Entity subject) {
+		if (entity instanceof Projectile && subject != entity) {
+			return EntityTimeRates.rate(EntityTimeRates.Channel.ENTITY_TICK, entity);
+		}
+		float field = EntityTimeRates.fieldRate(EntityTimeRates.Channel.ENTITY_TICK, entity);
+		if (Float.isNaN(field) && entity instanceof LivingEntity
+				|| !Float.isNaN(field) && (entity instanceof Boat || entity instanceof AbstractMinecart)) {
+			return 1.0F;
+		}
+		return Float.isNaN(field) ? EntityTimeRates.rate(EntityTimeRates.Channel.ENTITY_TICK, entity) : field;
 	}
 
 	/** At the tail of its server tick: the extra ticks {@link #beginEntityTick} gave it, within the level's budget. */
@@ -127,15 +140,18 @@ public final class LevelTickRateState {
 			return;
 		}
 		int extra = state.pendingExtraTicks;
-		float field = state.pendingFieldRate;
+		Entity subject = state.pendingTimeSubject;
+		float rate = state.pendingRate;
 		state.pendingEntity = null;
+		state.pendingTimeSubject = null;
 		state.pendingExtraTicks = 0;
 		for (int i = 0; i < extra; i++) {
 			if (entity.isRemoved() || entity.level() != level || entity.isPassenger() || entity.isVehicle()
 					|| TimeStopState.shouldFreezeOnServer(entity)) {
 				return;
 			}
-			if (!Float.isNaN(field) && field != EntityTimeRates.fieldRate(EntityTimeRates.Channel.ENTITY_TICK, entity)) {
+			Entity currentSubject = EntityTimeRates.timeSubject(entity);
+			if (currentSubject != subject || entityTickRate(entity, currentSubject) != rate) {
 				return;
 			}
 			if (!takeExtraEntityTick(level)) {

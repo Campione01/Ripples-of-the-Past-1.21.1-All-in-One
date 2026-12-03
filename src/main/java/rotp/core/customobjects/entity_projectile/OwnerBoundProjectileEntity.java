@@ -75,6 +75,11 @@ public abstract class OwnerBoundProjectileEntity extends ModdedProjectileEntity 
 		return false;
 	}
 
+	/** The body part advances relative motion and lifetime itself while its body is updated every server tick. */
+	public final boolean usesOwnerTimeSteps() {
+		return runsInOwnerTime();
+	}
+
 	/** This part's age in its owner's time; tickCount at rate 1. */
 	protected final double ownerTicks() {
 		return ownerTicks;
@@ -93,6 +98,10 @@ public abstract class OwnerBoundProjectileEntity extends ModdedProjectileEntity 
 	private float ownerTimeRate() {
 		if (!runsInOwnerTime() || !EntityTimeRates.hasProviders()) {
 			return 1.0F;
+		}
+		Entity subject = EntityTimeRates.timeSubject(this);
+		if (subject != this) {
+			return EntityTimeRates.standRate(EntityTimeRates.Channel.STAND_ACTIONS, subject);
 		}
 		LivingEntity owner = getOwner();
 		LivingEntity user = owner instanceof StandEntity stand ? stand.getUser() : owner;
@@ -114,7 +123,8 @@ public abstract class OwnerBoundProjectileEntity extends ModdedProjectileEntity 
 	// a smaller share of its owner's time, or its owner's rate would count twice. Clients tick it once a tick.
 	private float nextOwnerTimeStep() {
 		float step = ownerTimeRate();
-		if (runsInOwnerTime() && !level().isClientSide() && EntityTimeRates.hasProviders()) {
+		if (runsInOwnerTime() && !level().isClientSide() && EntityTimeRates.hasProviders()
+				&& EntityTimeRates.timeSubject(this) == this) {
 			step /= Math.min(EntityTimeRates.rate(EntityTimeRates.Channel.ENTITY_TICK, this), EntityTimeRates.MAX_RATE);
 		}
 		return step;

@@ -836,7 +836,7 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 			cooldownClock = null;
 			return 1;
 		}
-		float rate = EntityTimeRates.rate(EntityTimeRates.Channel.STAND_ACTIONS, user);
+		float rate = standCooldownRate();
 		if (rate == 1.0F && cooldownClock == null) {
 			return 1;
 		}
@@ -852,9 +852,16 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 			return;
 		}
 		float rate = EntityTimeRates.hasProviders()
-				? Math.min(EntityTimeRates.rate(EntityTimeRates.Channel.STAND_ACTIONS, user), EntityTimeRates.MAX_RATE)
+				? Math.min(standCooldownRate(), EntityTimeRates.MAX_RATE)
 				: 1.0F;
 		abilityFatigue.tick(rate);
+	}
+
+	private float standCooldownRate() {
+		// A mob's own tick already carries ENTITY_TICK/BEING scheduling. Player ticks stay at server cadence.
+		return user instanceof Player
+				? EntityTimeRates.standRate(EntityTimeRates.Channel.STAND_ACTIONS, user)
+				: EntityTimeRates.rate(EntityTimeRates.Channel.STAND_ACTIONS, user);
 	}
 
 	/** The fatigue of the no-cooldown mode per ability (StandAbilityFatigue), kept on the server. */
