@@ -210,12 +210,13 @@ public final class CreatureDisguiseGameTests {
 		CreatureScene scene = CreatureScene.open(helper, 146);
 		CreatureScene.TestPlayer owner = scene.player("HoldOwner", scene.at(0, 0));
 		Spider spider = scene.mob(EntityType.SPIDER, scene.at(2, 2), false);
+		helper.assertTrue(spider.isPickable(), "CREATURE premise: a visible spider cannot be picked");
 		Husk husk = scene.mob(EntityType.HUSK, scene.at(-6, 6), false);
 		BlockPos stone = scene.blockAt(3, 2);
 		scene.block(stone, Blocks.STONE.defaultBlockState());
 		helper.assertTrue(!CreatureDisguise.fits(spider), "CREATURE premise: a spider fits the core's Disguise order");
 		helper.assertTrue(CreatureDisguise.hold(spider, stone) && CreatureDisguise.isHeld(spider) && CreatureDisguise.isDisguised(spider)
-				&& spider.isInvisible() && spider.position().distanceTo(Vec3.atBottomCenterOf(stone)) < 0.01D,
+				&& spider.isInvisible() && !spider.isPickable() && spider.position().distanceTo(Vec3.atBottomCenterOf(stone)) < 0.01D,
 				"CREATURE: a spider (medium) was not held hidden in the stone: " + spider.position());
 		helper.assertTrue(!spider.hurt(scene.mobAttack(husk), 4.0F), "CREATURE: a held spider was hurt");
 		helper.assertTrue(!TargetingConditions.forCombat().ignoreLineOfSight().test(husk, spider),
@@ -226,14 +227,14 @@ public final class CreatureDisguiseGameTests {
 		spider.saveWithoutId(saved);
 		Spider copy = EntityType.SPIDER.create(scene.level);
 		copy.load(saved);
-		helper.assertTrue(CreatureDisguise.isHeld(copy) && stone.equals(CreatureDisguise.hidingPlace(copy).block()),
+		helper.assertTrue(CreatureDisguise.isHeld(copy) && !copy.isPickable() && stone.equals(CreatureDisguise.hidingPlace(copy).block()),
 				"CREATURE: a held spider came back from a save not held");
 		copy.discard();
 		helper.runAfterDelay(5, () -> {
 			helper.assertTrue(CreatureDisguise.isHeld(spider) && MobAiPause.remainingTicks(spider) > 0,
 					"CREATURE: a held spider let go by itself, or thinks");
 			helper.assertTrue(CreatureDisguise.release(spider) && !CreatureDisguise.isHeld(spider) && !spider.isInvisible()
-					&& !spider.noPhysics && !spider.getBoundingBox().intersects(new AABB(stone)),
+					&& spider.isPickable() && !spider.noPhysics && !spider.getBoundingBox().intersects(new AABB(stone)),
 					"CREATURE: a released spider did not come out beside its stone: " + spider.position());
 			helper.assertTrue(!CreatureDisguise.release(spider), "CREATURE: a spider not held was released again");
 			helper.succeed();
