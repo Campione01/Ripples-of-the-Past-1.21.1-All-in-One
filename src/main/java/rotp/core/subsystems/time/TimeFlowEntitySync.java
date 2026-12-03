@@ -69,9 +69,9 @@ public final class TimeFlowEntitySync {
 
 	/** The rate a client keeps this entity's ticks to: the level's own for it, 1 for one a client ticks as ever. */
 	public static float rateFor(Entity entity) {
-		// A rider ticks with what it rides. A part bound to its owner ticks once a tick on a client whatever its rate,
-		// and scales its own steps.
-		if (entity.isPassenger() || entity instanceof OwnerBoundProjectileEntity) {
+		// A rider ticks with what it rides. A part that keeps its owner's time ticks once a tick on a client whatever
+		// rate the level holds it to, and scales its own steps; one that counts plain ticks is told its rate.
+		if (entity.isPassenger() || entity instanceof OwnerBoundProjectileEntity part && part.usesOwnerTimeSteps()) {
 			return 1.0F;
 		}
 		float rate = LevelTickRateState.scheduledRate(entity);

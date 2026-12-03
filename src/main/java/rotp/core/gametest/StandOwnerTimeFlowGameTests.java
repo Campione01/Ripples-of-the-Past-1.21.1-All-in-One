@@ -38,6 +38,8 @@ import rotp.core.api.time.TimeFlowFields.Thought;
 import rotp.core.api.time.TimeFlowFields.ThoughtStage;
 import rotp.core.core.JojoMod;
 import rotp.core.core.JojoRegistries;
+import rotp.core.impl.powers.hamon.entity.HamonZoomPunchEntity;
+import rotp.core.impl.stands.hierophant.HGBarrierEntity;
 import rotp.core.impl.stands._entitybase.StandEntityBarrageAbility.StandEntityBarrage;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.ModEntityAttributes;
@@ -59,6 +61,8 @@ import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.entity.StandEntityAbility;
 import rotp.core.powersystem.standpower.entity.StandStatFormulas;
 import rotp.core.powersystem.standpower.type.StandType;
+import rotp.core.subsystems.time.LevelTickRateState;
+import rotp.core.subsystems.time.TimeFlowEntityClock;
 import rotp.core.subsystems.time.TimeFlowEntitySync;
 import rotp.core.subsystems.timestop.TimeStopState;
 
@@ -326,6 +330,48 @@ public final class StandOwnerTimeFlowGameTests {
 			helper.assertTrue(restored.getOwner() == null && EntityTimeRates.timeSubject(restored) == caster.user()
 					&& Float.isNaN(TimeFlowFields.entityRate(restored)),
 					"The saved Stand shot lost its caster's exemption when its original Stand was gone");
+			helper.succeed();
+		});
+	}
+
+	@GameTest(template = "empty", batch = "stand_owner_time_flow_part")
+	public static void partsAreToldTheRateTheirClientsTickThemAt(GameTestHelper helper) {
+		Fixture fixture = new Fixture(helper);
+		Actor actor = fixture.summon(fixture.origin);
+		park(actor);
+		// A barrier counts plain ticks, which the level holds to its user's clock. A punch keeps its owner's time in a
+		// step of its own each tick, however many ticks the level gives it.
+		HGBarrierEntity barrier = new HGBarrierEntity(actor.stand(), fixture.level);
+		BlockPos held = BlockPos.containing(fixture.origin.add(0, 0, -5));
+		barrier.setOriginBlockPos(held);
+		barrier.attachToBlockPos(held);
+		fixture.entities.add(barrier);
+		helper.assertTrue(fixture.level.addFreshEntity(barrier), "Fixture: could not add the barrier");
+		HamonZoomPunchEntity punch = new HamonZoomPunchEntity(actor.user(), fixture.level);
+		punch.setPos(fixture.origin.add(0, 0, 5));
+		fixture.add(new Field(JojoMod.resLoc("test_stand_owner_part"), fixture.area(), AREA_RATE,
+				entity -> entity == actor.user() || entity == punch));
+		helper.assertTrue(TimeFlowFields.entityRate(actor.user()) == AREA_RATE && !barrier.usesOwnerTimeSteps()
+				&& punch.usesOwnerTimeSteps() && punch.chunkPosition().equals(fixture.chunk)
+				&& LevelTickRateState.scheduledRate(punch) == AREA_RATE,
+				"Fixture: a slowed user's barrier, and a punch the level ticks at the rate of the field it is in");
+		float told = TimeFlowEntitySync.rateFor(barrier);
+		helper.assertTrue(told == AREA_RATE,
+				"A part that counts plain ticks is told to its clients at " + told + ", not at its user's rate");
+		helper.assertTrue(TimeFlowEntitySync.rateFor(punch) == 1.0F,
+				"A part that keeps its owner's time was told to its clients at a rate: they tick it once a tick");
+		int age = barrier.tickCount;
+		long from = fixture.level.getGameTime();
+		helper.runAfterDelay(8, () -> {
+			// A client steps the barrier as the level does: the same count through the same step indices.
+			int onClient = 0;
+			for (long index = from + 1; index <= fixture.level.getGameTime(); index++) {
+				onClient += TimeFlowEntityClock.stepsAt(index, told);
+			}
+			int onServer = barrier.tickCount - age;
+			helper.assertTrue(!barrier.isRemoved() && onServer == 2 && onClient == onServer,
+					"In eight server ticks the barrier aged " + onServer + " and a client told its rate " + onClient
+							+ ", not 2 each");
 			helper.succeed();
 		});
 	}

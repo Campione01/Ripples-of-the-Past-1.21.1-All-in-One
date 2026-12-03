@@ -119,7 +119,8 @@ public final class TimeFlowEntitySyncGameTests {
 				level.tickNonPassenger(item);
 				level.tickNonPassenger(slowed);
 				helper.assertTrue(wire.sent.isEmpty(), "An unchanged rate was told again: " + wire.sent);
-				helper.assertTrue(!item.hasImpulse && !slowed.hasImpulse, "An entity at an unchanged rate was placed afresh");
+				// An item at rest marks itself on every fourth tick of its own; the armor stand never does.
+				helper.assertTrue(!slowed.hasImpulse, "An entity at an unchanged rate was placed afresh");
 
 				TimeFlowFields.update(level.getServer(), field, new TimeFlowFields.Field(JojoMod.resLoc("gametest_entity_sync"),
 						TimeFlowFields.Scope.dimension(level.dimension()), 4.0F,
@@ -127,7 +128,6 @@ public final class TimeFlowEntitySyncGameTests {
 				level.tickNonPassenger(item);
 				helper.assertTrue(wire.sent.size() == 1 && isRate(wire.sent.getFirst(), item, 4.0F)
 						&& TimeFlowEntitySync.toldRate(item) == 4.0F, "A changed rate was not told: " + wire.sent);
-				helper.assertTrue(item.hasImpulse, "An entity whose rate changed was not placed afresh");
 
 				// With a rider it ticks once a tick, carrying the rider: its clients are told it keeps to no rate now.
 				wire.sent.clear();
@@ -136,10 +136,12 @@ public final class TimeFlowEntitySyncGameTests {
 						"Fixture: the armor stand should be told of at the new rate: " + wire.sent);
 				wire.sent.clear();
 				helper.assertTrue(plain.startRiding(slowed, true), "Fixture: could not seat the rider");
+				slowed.hasImpulse = false;
 				level.tickNonPassenger(slowed);
 				helper.assertTrue(wire.sent.size() == 1 && isReleased(wire.sent.getFirst(), slowed)
 						&& Float.isNaN(TimeFlowEntitySync.toldRate(slowed)) && TimeFlowEntitySync.rateFor(slowed) == 1.0F,
 						"An entity that took a rider on was not released: " + wire.sent);
+				helper.assertTrue(slowed.hasImpulse, "A released entity was not placed afresh");
 				NeoForge.EVENT_BUS.post(new PlayerEvent.StartTracking(late.player, plain));
 				helper.assertTrue(wire.sent.size() == 1 && TimeFlowEntitySync.rateFor(plain) == 1.0F,
 						"A new client was told a rate for a rider, which ticks with what it rides: " + wire.sent);
@@ -149,11 +151,9 @@ public final class TimeFlowEntitySyncGameTests {
 			}
 
 			wire.sent.clear();
-			item.hasImpulse = false;
 			level.tickNonPassenger(item);
 			helper.assertTrue(wire.sent.size() == 1 && isReleased(wire.sent.getFirst(), item)
 					&& Float.isNaN(TimeFlowEntitySync.toldRate(item)), "Leaving the field did not release the item: " + wire.sent);
-			helper.assertTrue(item.hasImpulse, "A released entity was not placed afresh");
 			wire.sent.clear();
 			NeoForge.EVENT_BUS.post(new PlayerEvent.StartTracking(late.player, item));
 			level.tickNonPassenger(item);
