@@ -35,6 +35,7 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.multiplayer.PlayerInfo;
+import net.minecraft.locale.Language;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.resources.ResourceLocation;
@@ -148,7 +149,7 @@ final class FollowerControls {
 					Component name = variantName(variant);
 					AbstractWidget choice = button(font, variant == type ? name.copy().withStyle(ChatFormatting.UNDERLINE) : name,
 							() -> chooseVariant(variant, minecraft));
-					choice.setTooltip(Tooltip.create(variant.description()));
+					choice.setTooltip(tip(variant.description()));
 					widgets.add(choice);
 				}
 			}
@@ -156,7 +157,7 @@ final class FollowerControls {
 				int max = maxTicks(type, minecraft);
 				FollowerTimeSlider time = new FollowerTimeSlider(Mth.clamp(ticks, Math.min(OrderVariants.TICKS_STEP, max), max),
 						max, chosen -> ticks = chosen);
-				time.setTooltip(Tooltip.create(type.description()));
+				time.setTooltip(tip(type.description()));
 				widgets.add(time);
 				widgets.add(button(font, Component.translatable(TEXT + "give"), () -> give(ids, type, OrderParam.ticks(time.ticks()))));
 			}
@@ -177,12 +178,18 @@ final class FollowerControls {
 			}
 			else if (!type.modes().isEmpty()) {
 				ResourceLocation typeId = type.id();
-				for (String mode : type.modes()) {
-					String key = type.translationKey() + ".mode." + mode;
-					AbstractWidget choice = choice(font, Component.translatable(key),
+				List<String> modes = type.modes();
+				for (int i = 0; i < modes.size(); i++) {
+					String mode = modes.get(i);
+					String key = modeKey(type.translationKey(), mode);
+					AbstractWidget choice = choice(font, modeName(type.translationKey(), mode),
 							chosen(picked, row -> mode.equals(modeOf(row, typeId))),
 							() -> give(ids, type, OrderParam.mode(mode)));
-					choice.setTooltip(Tooltip.create(Component.translatable(key + ".desc")));
+					Component tooltip = modeTooltip(Language.getInstance().has(key + ".desc")
+							? Component.translatable(key + ".desc") : null, i == 0);
+					if (tooltip != null) {
+						choice.setTooltip(tip(tooltip));
+					}
 					widgets.add(choice);
 				}
 			}
@@ -219,13 +226,13 @@ final class FollowerControls {
 			if (entry.grouped()) {
 				CreatureOrderType parent = CreatureOrders.type(entry.id());
 				AbstractWidget order = button(font, parent.name(), () -> pickEntry(entry, minecraft));
-				order.setTooltip(Tooltip.create(variantsText(entry)));
+				order.setTooltip(tip(variantsText(entry)));
 				widgets.add(order);
 			}
 			else {
 				CreatureOrderType type = CreatureOrders.type(entry.first());
 				AbstractWidget order = button(font, type.name(), () -> pick(ids, type, minecraft));
-				order.setTooltip(Tooltip.create(type.description()));
+				order.setTooltip(tip(type.description()));
 				widgets.add(order);
 			}
 		}
@@ -386,14 +393,61 @@ final class FollowerControls {
 		return y - top + PaperKit.CONTROL_HEIGHT;
 	}
 
-	/** An order's name, with the seconds left while it has a time (no countdown for an unlimited one). */
+	/** An order's name and its named mode, with the seconds left while it has a time (no countdown for an unlimited one). */
 	static Component orderText(OrderView order, long elapsedTicks) {
 		CreatureOrderType type = CreatureOrders.type(order.id());
 		Component name = type != null ? type.name() : Component.literal(order.id().getPath());
-		if (order.isUnlimited()) {
-			return name;
+		Component mode = type != null && order.param().mode() != null ? givenMode(type, order.param().mode()) : null;
+		return orderText(name, mode, order.isUnlimited(), order.ticksLeft(), elapsedTicks);
+	}
+
+	/** "Name", "Name: Mode", and either with the seconds left (rounded up) for an order with a time. */
+	static Component orderText(Component name, @Nullable Component mode, boolean unlimited, int ticksLeft, long elapsedTicks) {
+		Component named = mode != null ? Component.translatable(TEXT + "order_mode", name, mode) : name;
+		if (unlimited) {
+			return named;
 		}
-		long left = Math.max(0L, order.ticksLeft() - elapsedTicks);
-		return Component.translatable(TEXT + "order_left", name, (left + 19) / 20);
+		long left = Math.max(0L, ticksLeft - elapsedTicks);
+		return Component.translatable(TEXT + "order_left", named, (left + 19) / 20);
+	}
+
+	// the mode an order was given in: one of its named modes, or the Stance order's stance; null for anything else
+	@Nullable
+	private static Component givenMode(CreatureOrderType type, String mode) {
+		if (type.modes().contains(mode)) {
+			return modeName(type.translationKey(), mode);
+		}
+		if (type.id().equals(CoreOrders.STANCE.getId())) {
+			Stance stance = Stance.byId(mode);
+			return stance != null ? Component.translatable(stance.translationKey()) : null;
+		}
+		return null;
+	}
+
+	static String modeKey(String orderKey, String mode) {
+		return orderKey + ".mode." + mode;
+	}
+
+	/** A named mode's name; an add-on that wrote none shows the mode's id. */
+	static Component modeName(String orderKey, String mode) {
+		return Component.translatableWithFallback(modeKey(orderKey, mode), mode);
+	}
+
+	/**
+	 * A mode button's tooltip: its description, and for the first mode (the one an order without a mode takes) a line that
+	 * says it is the default; null when there is neither.
+	 */
+	@Nullable
+	static Component modeTooltip(@Nullable Component description, boolean isDefault) {
+		if (!isDefault) {
+			return description;
+		}
+		Component marker = Component.translatable(TEXT + "mode_default").withColor(PaperKit.INK_FAINT & 0xFFFFFF);
+		return description != null ? Component.empty().append(description).append("\n").append(marker) : marker;
+	}
+
+	/** A button's tooltip in the paper's ink (the panels draw their tooltips on paper: FollowerTooltips). */
+	static Tooltip tip(Component text) {
+		return Tooltip.create(FollowerTooltips.ink(text));
 	}
 }

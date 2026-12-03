@@ -43,6 +43,7 @@ public class ClientModSettings {
 		public boolean compactStandHotbar = false;
 		public boolean standExpBar = false;
 		public ResolveHudLayout resolveHudLayout = ResolveHudLayout.STRIP;
+		public LeapIconMode leapIcon = LeapIconMode.WHILE_RECHARGING;
 		public boolean showBreakBlocksToggle = false;
 		public boolean showPickUpItemsToggle = false;
 		public boolean showBeyondRangeToggle = false;
@@ -87,6 +88,9 @@ public class ClientModSettings {
 			}
 			if (resolveHudLayout == null) {
 				resolveHudLayout = ResolveHudLayout.STRIP;
+			}
+			if (leapIcon == null) {
+				leapIcon = LeapIconMode.WHILE_RECHARGING;
 			}
 			phantomMomentLeadTicks = Math.max(PhantomMoments.MIN_LEAD_TICKS,
 					Math.min(PhantomMoments.MAX_LEAD_TICKS, phantomMomentLeadTicks));

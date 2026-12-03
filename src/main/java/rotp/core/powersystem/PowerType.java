@@ -142,7 +142,7 @@ public abstract class PowerType implements JsonConfigurable {
 								.forEach(targetGroup.additionalSeparateBinds::add);
 					}
 				}
-				targetGroup.hotbars.addAll(sourceGroup.hotbars);
+				ControlSchemeTemplate.addOtherSchemeHotbars(targetGroup.hotbars, sourceGroup.hotbars);
 			}
 		}
 		return merged;

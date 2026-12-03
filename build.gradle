@@ -652,7 +652,7 @@ tasks.register('lifeformFrontendSmokeTest', JavaExec) {
 
 tasks.register('followerPageSmokeTest', JavaExec) {
     group = 'verification'
-    description = 'Verifies the follower pages without a game: the Stand row, the choices in force and the rows of the overall panel.'
+    description = 'Verifies the follower pages without a game: the Stand row, the choices in force, the rows of the overall panel (their Stand, time and points), the named order modes, the search and Pick all, the row tooltip and the panel and Arrow words.'
     dependsOn tasks.named('testClasses')
     classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
     mainClass = 'rotp.core.client.ui.screen.follower.FollowerPageSmokeTest'
@@ -706,6 +706,24 @@ tasks.register('manualControlIconSmokeTest', JavaExec) {
     dependsOn tasks.named('testClasses')
     classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
     mainClass = 'rotp.core.client.ui.hud_power.ManualControlIconSmokeTest'
+    workingDir projectDir
+}
+
+tasks.register('leapIconVisibilitySmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks when the leap icon beside the hotbar shows: while recharging by default, always or never by the client setting.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.client.ui.hud_power.LeapIconVisibilitySmokeTest'
+    workingDir projectDir
+}
+
+tasks.register('hotbarMergeSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks that a skill bar two control schemes repeat slot for slot is drawn once, and different bars as before.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.powersystem.ability.controls.HotbarMergeSmokeTest'
     workingDir projectDir
 }
 
@@ -886,6 +904,8 @@ tasks.named('check').configure {
     dependsOn tasks.named('standRangeLayoutSmokeTest')
     dependsOn tasks.named('unusableAbilityIconTintSmokeTest')
     dependsOn tasks.named('manualControlIconSmokeTest')
+    dependsOn tasks.named('hotbarMergeSmokeTest')
+    dependsOn tasks.named('leapIconVisibilitySmokeTest')
     dependsOn tasks.named('officialParitySmokeTest')
     dependsOn tasks.named('creativeTabSectionsSmokeTest')
     dependsOn tasks.named('configScreenLogicSmokeTest')

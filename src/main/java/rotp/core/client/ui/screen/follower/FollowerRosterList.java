@@ -6,25 +6,29 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import javax.annotation.Nullable;
+
 import rotp.core.api.creature.FollowerRow;
 import rotp.core.client.ui.screen_jojomenu.PaperButton;
 import rotp.core.config.client.screen.PaperKit;
 import rotp.core.impl.stands.goldexperience.client.GoldExperienceLifeformText;
 import rotp.core.impl.stands.goldexperience.client.LifeformFrame;
 import rotp.core.impl.stands.goldexperience.client.LifeformPortrait;
+import rotp.core.impl.stands.goldexperience.client.LifeformStandHead;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractButton;
 import net.minecraft.client.gui.components.ContainerObjectSelectionList;
-import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.narration.NarratableEntry;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.phys.Vec3;
 
@@ -41,6 +45,11 @@ final class FollowerRosterList extends PaperKit.PaperListBase<FollowerRosterList
 	static final int PORTRAIT = FRAME - 2 * LifeformFrame.RIM;
 	private static final int TEXT_X = FRAME + 5;
 	private static final int PAGE_BUTTON = 14;
+	// half the head's 16 pixels: whole texels at every even GUI scale (the owner's 4K is 6)
+	static final int STAND_HEAD = LifeformStandHead.LINE_SIZE;
+	static final int STAND_GAP = 6;
+	// the fewest pixels of a Stand's name worth showing after its head
+	static final int MIN_STAND_NAME = 18;
 	private static final String TEXT = FollowerRosterScreen.TEXT;
 
 	private final FollowerRosterScreen screen;
@@ -72,6 +81,29 @@ final class FollowerRosterList extends PaperKit.PaperListBase<FollowerRosterList
 		}
 	}
 
+	/**
+	 * How wide a row's Stand (its head and name) is drawn after its title, {@code available} wide between them: whole when
+	 * both fit, else the Stand keeps at least half or what the title leaves, cut to fit; 0 when not even its head and a few
+	 * letters fit (the title keeps the line).
+	 */
+	static int standRoom(int available, int titleWidth, int standNameWidth) {
+		int whole = STAND_HEAD + 2 + standNameWidth;
+		if (titleWidth + STAND_GAP + whole <= available) {
+			return whole;
+		}
+		int room = Math.min(whole, Math.max((available - STAND_GAP) / 2, available - STAND_GAP - titleWidth));
+		return room >= STAND_HEAD + 2 + MIN_STAND_NAME ? room : 0;
+	}
+
+	@Nullable
+	Entry hoveredEntry() {
+		return getHovered();
+	}
+
+	int topOf(Entry entry) {
+		return getRowTop(children().indexOf(entry));
+	}
+
 	static Component kindName(FollowerRow row) {
 		return BuiltInRegistries.ENTITY_TYPE.getOptional(row.type()).map(EntityType::getDescription)
 				.orElse(Component.literal(row.type().toString()));
@@ -89,12 +121,31 @@ final class FollowerRosterList extends PaperKit.PaperListBase<FollowerRosterList
 
 		private Entry(FollowerRow row) {
 			this.row = row;
-			page.setTooltip(Tooltip.create(Component.translatable(TEXT + "open_page")));
-			forget.setTooltip(Tooltip.create(Component.translatable(TEXT + "forget.tooltip")));
+			page.setTooltip(FollowerControls.tip(Component.translatable(TEXT + "open_page")));
+			forget.setTooltip(FollowerControls.tip(Component.translatable(TEXT + "forget.tooltip")));
 		}
 
 		private boolean hasPage() {
 			return row.page() && row.orderable();
+		}
+
+		/** Whether the pointer is on the row's own button (its page, or a permanent one's remove), which has its own tooltip. */
+		boolean overSideButton(double mouseX, double mouseY) {
+			return hasPage() && page.isMouseOver(mouseX, mouseY) || row.permanent() && forget.isMouseOver(mouseX, mouseY);
+		}
+
+		/** All the row says and cannot fit, for its tooltip. */
+		List<Component> tooltip() {
+			LocalPlayer player = minecraft.player;
+			Vec3 pos = screen.livePos(row, 1.0F);
+			MutableComponent place = Component.translatable(TEXT + "tooltip.place",
+					GoldExperienceLifeformText.dimensionName(row.dimension()), GoldExperienceLifeformText.coordinates(pos));
+			if (player != null && player.level().dimension().location().equals(row.dimension())) {
+				place.append(FollowerRosterLine.SEPARATOR).append(Component.translatable(TEXT + "distance",
+						Math.round(Math.sqrt(pos.distanceToSqr(player.position())))));
+			}
+			return FollowerTooltips.row(row, screen.elapsedTicks(), title(row), LifeformStandHead::name, place,
+					screen.isPicked(row));
 		}
 
 		@Override
@@ -136,7 +187,7 @@ final class FollowerRosterList extends PaperKit.PaperListBase<FollowerRosterList
 			int right = side ? rowRight - PAGE_BUTTON - 5 : rowRight - 3;
 			long elapsed = screen.elapsedTicks();
 
-			// line one: who, and how far
+			// line one: who, its Stand (its own head and its name) when there is room, and how far
 			int oneRight = right;
 			LocalPlayer player = minecraft.player;
 			Vec3 pos = screen.livePos(row, partialTick);
@@ -146,8 +197,19 @@ final class FollowerRosterList extends PaperKit.PaperListBase<FollowerRosterList
 					: GoldExperienceLifeformText.dimensionName(row.dimension()).getString();
 			PaperKit.text(graphics, font, Component.literal(where), oneRight - font.width(where), lineOne, soft);
 			oneRight -= font.width(where) + 6;
-			String name = PaperKit.oneLine(font, title(row).getString(), oneRight - textX);
+			String titleText = title(row).getString();
+			ResourceLocation stand = row.standId();
+			String standName = stand != null ? LifeformStandHead.name(stand).getString() : null;
+			int standRoom = standName != null
+					? standRoom(oneRight - textX, font.width(titleText), font.width(standName)) : 0;
+			String name = PaperKit.oneLine(font, titleText, oneRight - textX - (standRoom > 0 ? standRoom + STAND_GAP : 0));
 			PaperKit.text(graphics, font, Component.literal(name), textX, lineOne, strong);
+			if (standRoom > 0) {
+				int standX = textX + font.width(name) + STAND_GAP;
+				LifeformStandHead.render(graphics, stand, standX, lineOne - 1, STAND_HEAD);
+				String shownStand = PaperKit.oneLine(font, standName, standRoom - STAND_HEAD - 2);
+				PaperKit.text(graphics, font, Component.literal(shownStand), standX + STAND_HEAD + 2, lineOne, soft);
+			}
 
 			// line two, in plain words: its age, how long it still counts, its orders and settings
 			List<FollowerRosterLine.Segment> segments = FollowerRosterLine.segments(row, elapsed, strong, soft);

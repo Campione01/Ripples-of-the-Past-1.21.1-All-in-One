@@ -215,14 +215,14 @@ final class GoldExperienceLifeformList extends PaperKit.PaperListBase<GoldExperi
             // a gene copy's Stand after its name: the Stand's head and name, when there is room for them
             ResourceLocation stand = screen.standId(row);
             String standName = stand != null ? LifeformStandHead.name(stand).getString() : null;
-            int standWidth = standName != null ? 11 + font.width(standName) : 0;
+            int standWidth = standName != null ? LifeformStandHead.LINE_NAME_X + font.width(standName) : 0;
             boolean standShown = standName != null && oneRight - textX - standWidth - 6 >= 40;
             int titleEnd = drawTitle(graphics, font, textX, lineOne,
                     oneRight - textX - (standShown ? standWidth + 6 : 0), strong, soft);
             if (standShown) {
                 int standX = titleEnd + 6;
-                LifeformStandHead.render(graphics, stand, standX, lineOne - 1, 9);
-                PaperKit.text(graphics, font, Component.literal(standName), standX + 11, lineOne, soft);
+                LifeformStandHead.render(graphics, stand, standX, lineOne - 1, LifeformStandHead.LINE_SIZE);
+                PaperKit.text(graphics, font, Component.literal(standName), standX + LifeformStandHead.LINE_NAME_X, lineOne, soft);
             }
 
             int twoRight = rowRight - 3;

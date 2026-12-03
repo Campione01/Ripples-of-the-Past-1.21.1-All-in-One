@@ -328,9 +328,9 @@ final class GoldExperienceChooseLifeformList extends PaperKit.PaperListBase<Gold
             PaperKit.text(graphics, font, time, x, y, PaperKit.INK_SOFT);
             int standX = x + font.width(time) + 6;
             if (gene.standId() != null && room - (standX - x) > 30) {
-                LifeformStandHead.render(graphics, gene.standId(), standX, y - 1, 9);
-                String stand = PaperKit.oneLine(font, LifeformStandHead.name(gene.standId()).getString(), room - (standX - x) - 11);
-                PaperKit.text(graphics, font, Component.literal(stand), standX + 11, y, PaperKit.INK_SOFT);
+                LifeformStandHead.render(graphics, gene.standId(), standX, y - 1, LifeformStandHead.LINE_SIZE);
+                String stand = PaperKit.oneLine(font, LifeformStandHead.name(gene.standId()).getString(), room - (standX - x) - LifeformStandHead.LINE_NAME_X);
+                PaperKit.text(graphics, font, Component.literal(stand), standX + LifeformStandHead.LINE_NAME_X, y, PaperKit.INK_SOFT);
             }
         }
 
