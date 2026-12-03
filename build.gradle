@@ -763,6 +763,17 @@ tasks.register('resetConfirmationSmokeTest', JavaExec) {
     systemProperty 'rotp.reset.root', project.findProperty('resetConfirmationRoot') ?: projectDir.path
 }
 
+tasks.register('standEntityNameSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks that a summoned Stand entity is named without the brackets its Stand name is listed with.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.powersystem.standpower.entity.StandEntityNameSmokeTest'
+    workingDir projectDir
+    // a mutant copy of the sources can be checked with -PstandEntityNameRoot=<dir>
+    systemProperty 'rotp.stand.name.root', project.findProperty('standEntityNameRoot') ?: projectDir.path
+}
+
 tasks.register('creativeTabSectionsSmokeTest', JavaExec) {
     group = 'verification'
     description = 'Verifies the creative tab section layout and that the keys of the toggles and control tweaks have no default.'
@@ -949,6 +960,7 @@ tasks.named('check').configure {
     dependsOn tasks.named('creativeTabSectionsSmokeTest')
     dependsOn tasks.named('configScreenLogicSmokeTest')
     dependsOn tasks.named('resetConfirmationSmokeTest')
+    dependsOn tasks.named('standEntityNameSmokeTest')
     dependsOn tasks.named('runBackendConfigGameTestServer')
     dependsOn tasks.named('screenSplashSmokeTest')
     dependsOn tasks.named('standOxygenTankHudSmokeTest')
