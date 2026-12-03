@@ -5,6 +5,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 import javax.annotation.Nullable;
 
@@ -110,7 +111,15 @@ final class FollowerRosterList extends PaperKit.PaperListBase<FollowerRosterList
 	}
 
 	static Component title(FollowerRow row) {
-		return row.name() != null ? Component.empty().append(row.name()).append("  ").append(kindName(row)) : kindName(row);
+		return title(row.name(), () -> kindName(row));
+	}
+
+	/**
+	 * Its own name alone, else its kind's: a gene copy carries its kind's name as its own ("狼"), which beside the
+	 * kind's read "狼  狼" (R773 G5-D10). The copy's marks stay on the row's second line.
+	 */
+	static Component title(@Nullable Component name, Supplier<Component> kindName) {
+		return name != null && !name.getString().isBlank() ? name : kindName.get();
 	}
 
 	final class Entry extends ContainerObjectSelectionList.Entry<Entry> {

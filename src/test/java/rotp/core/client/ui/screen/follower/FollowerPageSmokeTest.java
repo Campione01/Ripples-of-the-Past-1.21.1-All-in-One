@@ -40,6 +40,7 @@ public final class FollowerPageSmokeTest {
 		CHECKS.put("verifyRowTooltip", FollowerPageSmokeTest::verifyRowTooltip);
 		CHECKS.put("verifyPanelWords", FollowerPageSmokeTest::verifyPanelWords);
 		CHECKS.put("verifyPaperOnScreen", FollowerPageSmokeTest::verifyPaperOnScreen);
+		CHECKS.put("verifyRowTitle", FollowerPageSmokeTest::verifyRowTitle);
 	}
 
 	private FollowerPageSmokeTest() {}
@@ -357,6 +358,21 @@ public final class FollowerPageSmokeTest {
 				"on paper: the title in ink, the rest softer, the hint faint");
 		check(FollowerTooltips.ink(Component.literal("x")).getStyle().getColor().getValue() == (PaperKit.INK & 0xFFFFFF),
 				"a button's tooltip in ink, for the paper");
+	}
+
+	// R773 G5-D10: a gene copy carries its kind's name as its own name, and its row read "狼  狼". A row shows its own
+	// name alone, else its kind's; a blank name is no name.
+	private static void verifyRowTitle() {
+		// literals: a translatable needs the game's language files to be read here
+		Component wolf = Component.literal("狼");
+		String copy = FollowerRosterList.title(Component.literal("狼"), () -> wolf).getString();
+		check(copy.equals(wolf.getString()), "a gene copy named after its kind shows the name once: \"" + copy + "\"");
+		String named = FollowerRosterList.title(Component.literal("Rex"), () -> wolf).getString();
+		check(named.equals("Rex"), "a follower with its own name shows that name alone: \"" + named + "\"");
+		String unnamed = FollowerRosterList.title(null, () -> wolf).getString();
+		check(unnamed.equals(wolf.getString()), "a follower without a name shows its kind: \"" + unnamed + "\"");
+		String blank = FollowerRosterList.title(Component.literal(" "), () -> wolf).getString();
+		check(blank.equals(wolf.getString()), "a blank name is no name: \"" + blank + "\"");
 	}
 
 	// A paper tooltip keeps its whole frame (4 px around the text) on the screen: moved in from the right and the bottom,
