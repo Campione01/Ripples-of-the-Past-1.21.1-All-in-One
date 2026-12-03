@@ -44,6 +44,7 @@ public final class StandSurfaceDiagnosticSmokeTest {
 		verifyPostChainsKeepMainDepth();
 		verifyDrainReadsTheUpscaledWorldDepth();
 		verifyStandsJoinTheWorldBeforeTranslucentTerrain();
+		verifyShaderLitNearestSurface();
 		StandSurfaceOverlaySmokeTest.runChecks();
 		System.out.println("Stand surface policy, blend math and source-scope checks passed; live draw validation remains required");
 	}
@@ -402,7 +403,8 @@ public final class StandSurfaceDiagnosticSmokeTest {
 		int splitEnd = renderTypes.indexOf("static final class SurfaceBodyState");
 		check(splitStart >= 0 && splitEnd > splitStart, "the Stand render's buffer funnel is missing");
 		String funnel = renderTypes.substring(splitStart, splitEnd);
-		require(funnel, "swing -> new SurfaceVertexConsumer(delegate.getBuffer(");
+		require(funnel, "return new BarrageVertexConsumer(body, swing -> {");
+		require(funnel, "return new SurfaceVertexConsumer(delegate.getBuffer(fist));");
 		require(funnel, "return new SurfaceVertexConsumer(body);");
 		check(funnel.split("return body;", -1).length == 2
 				&& funnel.indexOf("if (!(renderType instanceof StandSurfaceRenderType surface)) {")
@@ -588,6 +590,41 @@ public final class StandSurfaceDiagnosticSmokeTest {
 		catch (ReflectiveOperationException error) {
 			throw new AssertionError("the Stand composite pass cannot be read", error);
 		}
+	}
+
+	// Under an Iris pack the translucent body was composited after the pack's final image with plain lighting: flat and dark
+	// beside the pack-lit opaque Stand. The nearest-surface body now goes into the pack's entity pass (Iris hands the vanilla
+	// translucent entity shader to the pack): depth alone first, then colour at equal depth, so only the nearest surface
+	// reaches the pack. Shadow pass, mask capture, overlays and the setting keep the earlier path.
+	private static void verifyShaderLitNearestSurface() {
+		Path root = Path.of(System.getProperty("user.dir"));
+		String lit = read(root.resolve("src/main/java/rotp/core/client/rendertype/StandShaderLitSurface.java"));
+		require(lit, "return ClientModSettings.getSettingsReadOnly().standShaderLighting\n"
+				+ "				&& ClientRenderCompatibility.snapshot().irisShaderPackInUse()\n"
+				+ "				&& !ClientRenderCompatibility.isIrisShadowPass()\n"
+				+ "				&& !EntityMaskPostEffect.isCapturePass();");
+		int depthOnly = lit.indexOf("RenderSystem.colorMask(false, false, false, false);");
+		int depthPass = lit.indexOf("buffer.drawWithShader(modelView, projection, shader);", depthOnly);
+		int colourOn = lit.indexOf("RenderSystem.colorMask(true, true, true, true);", depthPass);
+		int noDepthWrite = lit.indexOf("RenderSystem.depthMask(false);", colourOn);
+		int colourPass = lit.indexOf("buffer.drawWithShader(modelView, projection, shader);", noDepthWrite);
+		check(lit.indexOf("material.setupRenderState();") < depthOnly && depthOnly >= 0 && depthPass > depthOnly
+						&& colourOn > depthPass && noDepthWrite > colourOn && colourPass > noDepthWrite,
+				"the lit body must write its depth alone before its colour, so only its nearest surface is coloured");
+		check(lit.lastIndexOf("RenderSystem.depthMask(true);") > colourPass
+						&& lit.lastIndexOf("material.clearRenderState();") > colourPass,
+				"the lit body must hand back colour and depth writes and its material state");
+		String types = read(root.resolve("src/main/java/rotp/core/client/rendertype/ModRenderTypes.java"));
+		require(types, "surface.shaderLitMaterial = cull ? RenderType.entityTranslucentCull(texture) : RenderType.entityTranslucent(texture);");
+		require(types, "return shaderLitMaterial != null && replayShader == null && !requiresQueuedBody && !requiresSurfaceBody\n"
+				+ "					&& StandShaderLitSurface.active();");
+		require(types, "if (drawsShaderLit()) {\n"
+				+ "				StandShaderLitSurface.draw(meshData, shaderLitMaterial);");
+		require(types, "RenderType material = drawsShaderLit() ? shaderLitMaterial\n");
+		require(types, "body.shaderLitMaterial = surface.shaderLitMaterial;");
+		require(types, "fist.shaderLitMaterial = surface.shaderLitMaterial;");
+		check(types.split("shaderLitMaterial = cull", -1).length == 2 && !types.contains("shaderLitMaterial = RenderType"),
+				"only the nearest-surface body may take the lit material");
 	}
 
 	private static String read(Path path) {

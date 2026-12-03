@@ -179,10 +179,12 @@ public final class ModRenderTypes extends RenderType {
 			if (surface.replayShader != null) {
 				return renderType;
 			}
-			return new StandSurfaceRenderType(surface.surfaceMaterial, surface.ordinaryMaterial,
+			StandSurfaceRenderType body = new StandSurfaceRenderType(surface.surfaceMaterial, surface.ordinaryMaterial,
 					surface.fallbackMaterial, surface.shadowMaterial,
 					surface.viewDepth, surface.ownerId, surface.consolidate, surface.groupKey,
 					surface.emissionOrder, true, surface.nearestSurface);
+			body.shaderLitMaterial = surface.shaderLitMaterial;
+			return body;
 		}
 		return renderType;
 	}
@@ -208,12 +210,16 @@ public final class ModRenderTypes extends RenderType {
 					bodyState.observe(surface.bodyPass, surface.nearestSurface);
 					if (bodyState.hasNearestBody(true)) {
 						// Each translucent fist keeps its nearest surface, while distinct fists still blend together.
-						return new BarrageVertexConsumer(body, swing -> new SurfaceVertexConsumer(delegate.getBuffer(
-								new StandSurfaceRenderType(surface.surfaceMaterial, surface.ordinaryMaterial,
-										surface.fallbackMaterial, surface.shadowMaterial, surface.viewDepth,
-										surface.ownerId, false, barrageGroups.computeIfAbsent(swing, key -> new Object()),
-										surface.emissionOrder, surface.bodyPass, surface.nearestSurface,
-										false, surface.replayShader, false))));
+						return new BarrageVertexConsumer(body, swing -> {
+							StandSurfaceRenderType fist = new StandSurfaceRenderType(surface.surfaceMaterial,
+									surface.ordinaryMaterial, surface.fallbackMaterial, surface.shadowMaterial,
+									surface.viewDepth, surface.ownerId, false,
+									barrageGroups.computeIfAbsent(swing, key -> new Object()),
+									surface.emissionOrder, surface.bodyPass, surface.nearestSurface,
+									false, surface.replayShader, false);
+							fist.shaderLitMaterial = surface.shaderLitMaterial;
+							return new SurfaceVertexConsumer(delegate.getBuffer(fist));
+						});
 					}
 				}
 				return new SurfaceVertexConsumer(body);
@@ -276,12 +282,14 @@ public final class ModRenderTypes extends RenderType {
 	public static RenderType standSurfaceDiagnostic(ResourceLocation texture, boolean cull,
 			double viewDepth, int ownerId) {
 		// Iris batches by RenderType identity without consulting canConsolidateConsecutiveGeometry.
-		return new StandSurfaceRenderType(
+		StandSurfaceRenderType surface = new StandSurfaceRenderType(
 				STAND_TRANSLUCENT.apply(texture, new StandTranslucentState(true, cull, true)),
 				STAND_TRANSLUCENT.apply(texture, new StandTranslucentState(true, cull, false, true)),
 				STAND_TRANSLUCENT.apply(texture, new StandTranslucentState(true, cull)),
 				RenderType.entityTranslucent(texture), viewDepth, ownerId, false,
 				surfaceGroupKey(), nextSurfaceOrder(), true, true);
+		surface.shaderLitMaterial = cull ? RenderType.entityTranslucentCull(texture) : RenderType.entityTranslucent(texture);
+		return surface;
 	}
 
 	public static RenderType standTranslucentDirectCull(ResourceLocation texture) {
@@ -343,6 +351,8 @@ public final class ModRenderTypes extends RenderType {
 		private final boolean requiresSurfaceBody;
 		private final Supplier<ShaderInstance> replayShader;
 		private final boolean requiresQueuedBody;
+		/** The pack-lit material of a nearest-surface body (StandShaderLitSurface); null for every other surface. */
+		private RenderType shaderLitMaterial;
 		private RenderType stateSetUp;
 
 		private StandSurfaceRenderType(RenderType surfaceMaterial, RenderType ordinaryMaterial,
@@ -417,7 +427,9 @@ public final class ModRenderTypes extends RenderType {
 		// native fallback; with no state of its own, the state the previous draw left drew the geometry black.
 		@Override
 		public void setupRenderState() {
-			RenderType material = ClientRenderCompatibility.isIrisShadowPass() ? shadowMaterial : fallbackMaterial;
+			// The shader-lit body never touches the private queue, whose setup would bind and clear its target for nothing.
+			RenderType material = drawsShaderLit() ? shaderLitMaterial
+					: ClientRenderCompatibility.isIrisShadowPass() ? shadowMaterial : fallbackMaterial;
 			material.setupRenderState();
 			stateSetUp = material;
 		}
@@ -431,8 +443,17 @@ public final class ModRenderTypes extends RenderType {
 			}
 		}
 
+		private boolean drawsShaderLit() {
+			return shaderLitMaterial != null && replayShader == null && !requiresQueuedBody && !requiresSurfaceBody
+					&& StandShaderLitSurface.active();
+		}
+
 		@Override
 		public void draw(MeshData meshData) {
+			if (drawsShaderLit()) {
+				StandShaderLitSurface.draw(meshData, shaderLitMaterial);
+				return;
+			}
 			ModShaders shaders = ModShaders.getInstance();
 			StandTranslucencyFramebuffer framebuffer = shaders != null ? shaders.standTranslucencyFramebuffer : null;
 			if (!requiresQueuedBody && framebuffer != null && framebuffer.canResolveBodySurface()

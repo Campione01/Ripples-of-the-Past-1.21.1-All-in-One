@@ -57,6 +57,8 @@ public class ClientModSettings {
 		public float standOthersTransparency = DEFAULT_STAND_TRANSPARENCY;
 		public boolean classicStandObstruction = true;
 		public boolean standOutline = true;
+		/** A translucent Stand under an Iris shader pack is lit by the pack (rotp.core.client.rendertype.StandShaderLitSurface). */
+		public boolean standShaderLighting = true;
 		public StandAuraSettings standAura = new StandAuraSettings();
 
 		public boolean menacingParticles = true;
@@ -200,6 +202,7 @@ public class ClientModSettings {
 		normalizeTransparencyField(settings, "standOthersTransparency");
 		normalizeBooleanField(settings, "classicStandObstruction");
 		normalizeBooleanField(settings, "standOutline");
+		normalizeBooleanField(settings, "standShaderLighting");
 		normalizeBooleanField(settings, "compactStandHotbar");
 		if (settings.has("broadcasted") && settings.get("broadcasted").isJsonObject()) {
 			normalizeBooleanField(settings.getAsJsonObject("broadcasted"), "standAttackTargetLock");

@@ -88,7 +88,7 @@ public final class ConfigWidgetRules {
 					"broadcasted.standAttackTargetLock", "broadcasted.standAimAssist", "broadcasted.standBreaksBlocks",
 					"broadcasted.standPicksUpItems", "broadcasted.standMovesBeyondEffectiveRange"),
 			section("stand_display", "standMotionTilt", "standAimMarker", "standTransparency", "standOthersTransparency",
-					"classicStandObstruction", "standOutline"),
+					"classicStandObstruction", "standOutline", "standShaderLighting"),
 			section("hamon_vampire", "thirdPersonHamonAura", "firstPersonHamonAura", "hamonAuraBlur",
 					"broadcasted.vampireGlowingEyes"),
 			section("clothes", "clothesArmorPriority"),

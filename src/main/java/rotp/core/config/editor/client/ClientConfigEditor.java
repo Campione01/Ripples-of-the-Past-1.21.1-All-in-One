@@ -196,6 +196,7 @@ public final class ClientConfigEditor {
 						s -> s.standOthersTransparency, (s, v) -> s.standOthersTransparency = v),
 				bool("classicStandObstruction", DISPLAY, DISPLAY_LABEL + "classic_obstruction", s -> s.classicStandObstruction, (s, v) -> s.classicStandObstruction = v),
 				bool("standOutline", DISPLAY, DISPLAY_LABEL + "classic_outline", s -> s.standOutline, (s, v) -> s.standOutline = v),
+				bool("standShaderLighting", DISPLAY, CLIENT_LABEL + "standShaderLighting", s -> s.standShaderLighting, (s, v) -> s.standShaderLighting = v),
 
 				bool("resolveShaders", EFFECTS, CLIENT_LABEL + "resolveShaders", s -> s.resolveShaders, (s, v) -> s.resolveShaders = v),
 				bool("timeStopAnimation", EFFECTS, CLIENT_LABEL + "timeStopAnimation", s -> s.timeStopAnimation, (s, v) -> s.timeStopAnimation = v),

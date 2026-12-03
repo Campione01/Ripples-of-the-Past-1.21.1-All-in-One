@@ -39,6 +39,7 @@ public final class StandTranslucencyFramebuffer extends RotpShader {
 	static final float IRIS_TRANSLUCENT_COVER = 0.5F;
 	/** Coverage from which a Stand writes its depth into the main target, as vanilla's translucent entities discard below 0.1. */
 	static final float MAIN_DEPTH_WRITE_ALPHA = 0.1F;
+	private static final GpuSectionTimer COMPOSITE_TIMER = new GpuSectionTimer("stand_translucency_composite");
 
 	private final RenderTarget buffer;
 	private final RenderTarget sceneDepthBuffer;
@@ -435,12 +436,14 @@ public final class StandTranslucencyFramebuffer extends RotpShader {
 
 	/** @param earlyTarget where the Stands join the world before translucent terrain; null for the late composite */
 	private void compositeAndReset(@Nullable RenderTarget earlyTarget) {
+		COMPOSITE_TIMER.begin();
 		try {
 			RenderTarget earlyWorld = earlyTarget != null ? Minecraft.getInstance().getMainRenderTarget() : null;
 			drainBodySurfaces(earlyWorld);
 			compositeToTarget(earlyWorld, earlyTarget);
 		}
 		finally {
+			COMPOSITE_TIMER.end();
 			preparedThisFrame = false;
 			usedThisFrame = false;
 		}
