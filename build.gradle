@@ -718,6 +718,15 @@ tasks.register('leapIconVisibilitySmokeTest', JavaExec) {
     workingDir projectDir
 }
 
+tasks.register('hotbarMergeSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks that a skill bar two control schemes repeat slot for slot is drawn once, and different bars as before.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.powersystem.ability.controls.HotbarMergeSmokeTest'
+    workingDir projectDir
+}
+
 tasks.register('officialParitySmokeTest', JavaExec) {
     group = 'verification'
     description = 'Verifies the rules, wiring and text of the HUD items taken over from the official port.'
@@ -895,6 +904,7 @@ tasks.named('check').configure {
     dependsOn tasks.named('standRangeLayoutSmokeTest')
     dependsOn tasks.named('unusableAbilityIconTintSmokeTest')
     dependsOn tasks.named('manualControlIconSmokeTest')
+    dependsOn tasks.named('hotbarMergeSmokeTest')
     dependsOn tasks.named('leapIconVisibilitySmokeTest')
     dependsOn tasks.named('officialParitySmokeTest')
     dependsOn tasks.named('creativeTabSectionsSmokeTest')

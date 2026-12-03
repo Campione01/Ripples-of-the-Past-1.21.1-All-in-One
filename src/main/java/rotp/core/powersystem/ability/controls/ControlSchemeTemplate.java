@@ -116,6 +116,20 @@ public class ControlSchemeTemplate {
 		}
 	}
 
+	/**
+	 * Adds another control scheme's bars to a group's, all but those with the same ability slots as a bar the group had
+	 * already: the HUD shows every scheme's bars, and an add-on that declares one bar in two schemes ("hotbar" and
+	 * "keybinds") had it drawn twice. Different bars, and repeats within one scheme, are kept as they were.
+	 */
+	public static void addOtherSchemeHotbars(List<AbilitiesHotbar> target, List<AbilitiesHotbar> source) {
+		List<AbilitiesHotbar> before = List.copyOf(target);
+		for (AbilitiesHotbar hotbar : source) {
+			if (before.stream().noneMatch(existing -> existing.slots.equals(hotbar.slots))) {
+				target.add(hotbar);
+			}
+		}
+	}
+
 	public ControlSchemeTemplate() {
 		groups.put(defaultGroup.name, defaultGroup);
 	}
