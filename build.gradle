@@ -796,6 +796,17 @@ tasks.register('cjkWrapSmokeTest', JavaExec) {
     systemProperty 'rotp.cjk.root', project.findProperty('cjkWrapRoot') ?: projectDir.path
 }
 
+tasks.register('thoughtTriggerSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks that a held movement input ends the stillness of a time-flow field thought trigger.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.api.time.ThoughtTriggerSmokeTest'
+    workingDir projectDir
+    // a mutant copy of the sources can be checked with -PthoughtTriggerRoot=<dir>
+    systemProperty 'rotp.thought.root', project.findProperty('thoughtTriggerRoot') ?: projectDir.path
+}
+
 tasks.register('paperTooltipInkSmokeTest', JavaExec) {
     group = 'verification'
     description = 'Checks that a line of no colour is black on a paper style tooltip.'
@@ -996,6 +1007,7 @@ tasks.named('check').configure {
     dependsOn tasks.named('standEntityNameSmokeTest')
     dependsOn tasks.named('configResetGuardSmokeTest')
     dependsOn tasks.named('cjkWrapSmokeTest')
+    dependsOn tasks.named('thoughtTriggerSmokeTest')
     dependsOn tasks.named('paperTooltipInkSmokeTest')
     dependsOn tasks.named('runBackendConfigGameTestServer')
     dependsOn tasks.named('screenSplashSmokeTest')

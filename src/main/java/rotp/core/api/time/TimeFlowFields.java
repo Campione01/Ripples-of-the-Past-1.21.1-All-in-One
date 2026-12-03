@@ -292,7 +292,7 @@ public final class TimeFlowFields {
 					continue;
 				}
 				Trigger trigger = triggers.get(thought.trigger);
-				if (trigger == null || !trigger.still || !trigger.inScope(field.scope)) {
+				if (trigger == null || !trigger.tracker.still || !trigger.inScope(field.scope)) {
 					continue;
 				}
 				if (thought.trigger.equals(activeTrigger)) {
@@ -306,13 +306,36 @@ public final class TimeFlowFields {
 		}
 	}
 
+	/**
+	 * Whether a player counts as still, from one sample a tick. Still begins after {@link #STOP_TICKS} ticks without moving
+	 * and ends after {@link #MOVING_TICKS} ticks of moving. Moving is a displacement or a movement input: pressing against a
+	 * wall moves nobody, and is still not standing still.
+	 */
+	static final class StillTracker {
+		private boolean still;
+		private int consecutive;
+
+		void update(double distanceSquared, boolean movingInput) {
+			boolean moved = distanceSquared > STOP_DISTANCE_SQUARED || movingInput;
+			boolean qualifies = still ? moved : !moved && distanceSquared < STOP_DISTANCE_SQUARED;
+			consecutive = qualifies ? consecutive + 1 : 0;
+			if (consecutive >= (still ? MOVING_TICKS : STOP_TICKS)) {
+				still = !still;
+				consecutive = 0;
+			}
+		}
+
+		boolean still() {
+			return still;
+		}
+	}
+
 	private static final class Trigger {
 		private final ServerPlayer player;
 		private double x;
 		private double z;
 		private int sampleTick = Integer.MIN_VALUE;
-		private boolean still;
-		private int consecutive;
+		private final StillTracker tracker = new StillTracker();
 
 		private Trigger(ServerPlayer player) {
 			this.player = player;
@@ -329,12 +352,7 @@ public final class TimeFlowFields {
 			PlayerMovementInputData input = PlayerMovementInputData.get(player);
 			boolean moving = input.left != 0.0F || input.forward != 0.0F || input.jumping
 					|| input.shiftKeyDown && (player.isInWater() || player.getAbilities().flying);
-			boolean qualifies = still ? distance > STOP_DISTANCE_SQUARED : !moving && distance < STOP_DISTANCE_SQUARED;
-			consecutive = qualifies ? consecutive + 1 : 0;
-			if (consecutive >= (still ? MOVING_TICKS : STOP_TICKS)) {
-				still = !still;
-				consecutive = 0;
-			}
+			tracker.update(distance, moving);
 		}
 
 		private boolean inScope(Scope scope) {
