@@ -18,6 +18,7 @@ import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.vehicle.Boat;
 import net.minecraft.world.phys.Vec3;
+import rotp.core.subsystems.time.TimeFlowVehicleSync;
 import rotp.core.subsystems.time.TimeFlowVehicles;
 import rotp.core.subsystems.timestop.TimeStopState;
 
@@ -33,6 +34,8 @@ public abstract class BoatTimeFlowMixin {
 
 	// Native seat alignment reads deltaRotation once per server tick.
 	@Unique private float jojo_ripples$simulationTurnVelocity = Float.NaN;
+	// The yaw a tick ago while the driver's client steers: its turn a tick is the turn velocity the server never kept.
+	@Unique private float jojo_ripples$steeredYaw = Float.NaN;
 
 	@WrapOperation(method = "tick", at = @At(value = "INVOKE",
 			target = "Lnet/minecraft/world/entity/vehicle/Boat;isControlledByLocalInstance()Z"))
@@ -41,11 +44,30 @@ public abstract class BoatTimeFlowMixin {
 		float rate = TimeFlowVehicles.motionRate(boat);
 		fieldRate.set(rate);
 		if (!Float.isNaN(rate)) {
+			if (Float.isNaN(jojo_ripples$simulationTurnVelocity)
+					&& boat.getControllingPassenger() instanceof ServerPlayer driver) {
+				// The driver's client moved the boat until now, and the server kept neither its speed nor its turn.
+				boat.setDeltaMovement(driver.getKnownMovement());
+				deltaRotation = Float.isNaN(jojo_ripples$steeredYaw)
+						? 0.0F : Mth.wrapDegrees(boat.getYRot() - jojo_ripples$steeredYaw);
+			}
+			TimeFlowVehicleSync.beforeMotion(boat, rate);
 			return true;
 		}
-		if (!Float.isNaN(jojo_ripples$simulationTurnVelocity)) {
-			deltaRotation = boat.getControllingPassenger() instanceof Player ? 0.0F : jojo_ripples$simulationTurnVelocity;
-			jojo_ripples$simulationTurnVelocity = Float.NaN;
+		if (!boat.level().isClientSide) {
+			if (!Float.isNaN(jojo_ripples$simulationTurnVelocity)) {
+				TimeFlowVehicleSync.handBack(boat, jojo_ripples$simulationTurnVelocity);
+				if (boat.getControllingPassenger() instanceof ServerPlayer driver) {
+					// Its client steers again at one step a tick: a field entered again at once starts from that.
+					driver.setKnownMovement(boat.getDeltaMovement());
+				}
+				deltaRotation = boat.getControllingPassenger() instanceof Player ? 0.0F : jojo_ripples$simulationTurnVelocity;
+				jojo_ripples$simulationTurnVelocity = Float.NaN;
+			}
+			else {
+				TimeFlowVehicleSync.beforeMotion(boat, rate);
+			}
+			jojo_ripples$steeredYaw = boat.getYRot();
 		}
 		return original.call(boat);
 	}
@@ -96,10 +118,13 @@ public abstract class BoatTimeFlowMixin {
 		jojo_ripples$simulationTurnVelocity = deltaRotation;
 		deltaRotation = Mth.wrapDegrees(boat.getYRot() - startingYaw);
 
-		if (!boat.isRemoved() && boat.getControllingPassenger() instanceof ServerPlayer driver
-				&& driver.getRootVehicle() == boat && driver.connection != null) {
-			driver.setKnownMovement(boat.position().subtract(start));
-			driver.connection.send(new ClientboundMoveVehiclePacket(boat));
+		if (!boat.isRemoved()) {
+			TimeFlowVehicleSync.afterMotion(boat);
+			if (boat.getControllingPassenger() instanceof ServerPlayer driver
+					&& driver.getRootVehicle() == boat && driver.connection != null) {
+				driver.setKnownMovement(boat.position().subtract(start));
+				driver.connection.send(new ClientboundMoveVehiclePacket(boat));
+			}
 		}
 	}
 }

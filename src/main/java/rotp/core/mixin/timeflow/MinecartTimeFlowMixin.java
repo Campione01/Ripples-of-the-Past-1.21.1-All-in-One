@@ -21,6 +21,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.BaseRailBlock;
 import net.minecraft.world.level.block.PoweredRailBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import rotp.core.subsystems.time.TimeFlowVehicleSync;
 import rotp.core.subsystems.time.TimeFlowVehicles;
 
 @Mixin(AbstractMinecart.class)
@@ -39,6 +40,7 @@ public abstract class MinecartTimeFlowMixin extends VehicleEntity {
 			@Share("cartFieldRate") LocalFloatRef fieldRate, @Share("cartSteps") LocalIntRef steps) {
 		float rate = TimeFlowVehicles.motionRate(cart);
 		fieldRate.set(rate);
+		TimeFlowVehicleSync.beforeMotion(cart, rate);
 		steps.set(Float.isNaN(rate) ? 1 : TimeFlowVehicles.steps((ServerLevel) cart.level(), rate));
 		if (steps.get() > 0) {
 			original.call(cart);
@@ -88,6 +90,14 @@ public abstract class MinecartTimeFlowMixin extends VehicleEntity {
 			else {
 				comeOffTrack();
 			}
+		}
+	}
+
+	// The cart has its yaw of this tick only after the motion: the pose for its clients is read at the end.
+	@Inject(method = "tick", at = @At("TAIL"), require = 1)
+	private void jojo_ripples$sendFieldCartPose(CallbackInfo ci) {
+		if (!level().isClientSide) {
+			TimeFlowVehicleSync.afterMotion(this);
 		}
 	}
 }

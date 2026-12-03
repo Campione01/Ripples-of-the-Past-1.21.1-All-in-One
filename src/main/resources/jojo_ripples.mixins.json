@@ -25,6 +25,7 @@
 	"timeflow.BoatTimeFlowMixin",
 	"timeflow.MinecartTimeFlowMixin",
 	"timeflow.ServerVehicleTimeFlowMixin",
+	"timeflow.ServerEntityTimeFlowMixin",
 	"motiontime.FireworkRocketBoostTimeMixin",
 	"motiontime.LivingEntityMotionTimeMixin",
 	"motiontime.PlayerSwimMotionTimeMixin",
@@ -234,6 +235,10 @@
 	"client.time.DeltaTrackerTimerRegionalTimeDilationMixin",
 	"client.time.ParticleEngineRegionalTimeDilationMixin",
 	"client.time.ParticleRegionalTimeDilationInterpolationAccessor",
+	"client.timeflow.BoatTimeFlowPlaybackMixin",
+	"client.timeflow.MinecartTimeFlowPlaybackMixin",
+	"client.timeflow.ClientPacketListenerTimeFlowVehicleMixin",
+	"client.timeflow.LocalPlayerTimeFlowVehicleMixin",
 	
     "client.modelanim.LevelRendererMixin",
     "client.modelanim.AnimatedEntityMixin",
