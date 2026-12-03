@@ -785,6 +785,17 @@ tasks.register('configResetGuardSmokeTest', JavaExec) {
     systemProperty 'rotp.config.reset.root', project.findProperty('configResetGuardRoot') ?: projectDir.path
 }
 
+tasks.register('paperTooltipInkSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks that a line of no colour is black on a paper style tooltip.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.client.ui.utils.tooltip.PaperTooltipInkSmokeTest'
+    workingDir projectDir
+    // a mutant copy of the sources can be checked with -PpaperTooltipRoot=<dir>
+    systemProperty 'rotp.paper.root', project.findProperty('paperTooltipRoot') ?: projectDir.path
+}
+
 tasks.register('creativeTabSectionsSmokeTest', JavaExec) {
     group = 'verification'
     description = 'Verifies the creative tab section layout and that the keys of the toggles and control tweaks have no default.'
@@ -973,6 +984,7 @@ tasks.named('check').configure {
     dependsOn tasks.named('resetConfirmationSmokeTest')
     dependsOn tasks.named('standEntityNameSmokeTest')
     dependsOn tasks.named('configResetGuardSmokeTest')
+    dependsOn tasks.named('paperTooltipInkSmokeTest')
     dependsOn tasks.named('runBackendConfigGameTestServer')
     dependsOn tasks.named('screenSplashSmokeTest')
     dependsOn tasks.named('standOxygenTankHudSmokeTest')
