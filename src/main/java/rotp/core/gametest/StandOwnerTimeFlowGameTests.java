@@ -59,6 +59,7 @@ import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.entity.StandEntityAbility;
 import rotp.core.powersystem.standpower.entity.StandStatFormulas;
 import rotp.core.powersystem.standpower.type.StandType;
+import rotp.core.subsystems.time.TimeFlowEntitySync;
 import rotp.core.subsystems.timestop.TimeStopState;
 
 @GameTestHolder(JojoMod.MOD_ID)
@@ -101,6 +102,8 @@ public final class StandOwnerTimeFlowGameTests {
 				&& caster.stand().chunkPosition().equals(fixture.chunk)
 				&& TimeFlowFields.entityRate(affected.user()) == AREA_RATE
 				&& Float.isNaN(TimeFlowFields.entityRate(caster.user())), "Fixture: owner UUID exemptions disagreed with the area");
+		helper.assertTrue(TimeFlowEntitySync.rateFor(affected.stand()) == 1.0F && TimeFlowEntitySync.rateFor(caster.stand()) == 1.0F,
+				"A linked Stand's clients were told a rate for its whole ticks: it ticks every tick and paces itself");
 
 		for (int tick = 0; tick < 8; tick++) {
 			fixture.level.tickNonPassenger(affected.user());
@@ -279,6 +282,8 @@ public final class StandOwnerTimeFlowGameTests {
 				entity -> entity == stand));
 		helper.assertTrue(TimeFlowFields.entityRate(stand) == AREA_RATE,
 				"The surviving Stand must fall back to its own field eligibility");
+		helper.assertTrue(TimeFlowEntitySync.rateFor(stand) == AREA_RATE,
+				"The clients of a Stand that outlived its owner are not told the rate the level ticks it at");
 		int age = stand.tickCount;
 		helper.runAfterDelay(8, () -> {
 			helper.assertTrue(stand.isAlive() && stand.tickCount - age == 2,
@@ -300,6 +305,8 @@ public final class StandOwnerTimeFlowGameTests {
 		helper.assertTrue(standShot.chunkPosition().equals(fixture.chunk) && ordinaryShot.chunkPosition().equals(fixture.chunk)
 				&& caster.user().chunkPosition().equals(fixture.chunk) && Float.isNaN(TimeFlowFields.entityRate(caster.user())),
 				"Fixture: both shots must start in the field with an exempt caster");
+		helper.assertTrue(TimeFlowEntitySync.rateFor(standShot) == 1.0F && TimeFlowEntitySync.rateFor(ordinaryShot) == AREA_RATE,
+				"The clients of a Stand's shot and of an ordinary one are not told the rates the level ticks them at");
 		int standShotAge = standShot.tickCount;
 		int ordinaryShotAge = ordinaryShot.tickCount;
 		helper.runAfterDelay(8, () -> {
