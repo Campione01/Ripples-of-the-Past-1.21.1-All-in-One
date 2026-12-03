@@ -566,15 +566,13 @@ public class LivingComponentAction implements SynchronizablePlayerData, TickingE
 	 * user's, and the user's own in both slots (his Stand power's and his non-Stand power's, Hamon, vampirism...).
 	 */
 	private int actionSteps() {
-		if (!EntityTimeRates.hasProviders()) {
+		StandEntity stand = entity instanceof StandEntity standEntity ? standEntity : null;
+		if (stand == null && !EntityTimeRates.hasProviders()) {
 			actionClock = null;
 			return 1;
 		}
-		LivingEntity user = entity instanceof StandEntity stand ? stand.getUser() : entity;
-		if (user == null) {
-			return 1;
-		}
-		float rate = EntityTimeRates.rate(EntityTimeRates.Channel.STAND_ACTIONS, user);
+		float rate = stand != null ? stand.ownerTimeActionRate()
+				: EntityTimeRates.rate(EntityTimeRates.Channel.STAND_ACTIONS, entity);
 		if (rate == 1.0F && actionClock == null) {
 			return 1;
 		}
