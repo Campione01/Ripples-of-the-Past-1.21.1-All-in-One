@@ -652,7 +652,7 @@ tasks.register('lifeformFrontendSmokeTest', JavaExec) {
 
 tasks.register('followerPageSmokeTest', JavaExec) {
     group = 'verification'
-    description = 'Verifies the follower pages without a game: the Stand row, the choices in force and the rows of the overall panel.'
+    description = 'Verifies the follower pages without a game: the Stand row, the choices in force, the rows of the overall panel (their Stand, time and points), the named order modes, the search and Pick all, the row tooltip and the panel and Arrow words.'
     dependsOn tasks.named('testClasses')
     classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
     mainClass = 'rotp.core.client.ui.screen.follower.FollowerPageSmokeTest'

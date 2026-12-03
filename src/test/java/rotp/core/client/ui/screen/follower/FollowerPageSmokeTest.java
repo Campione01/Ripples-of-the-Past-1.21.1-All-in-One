@@ -9,6 +9,7 @@ import javax.annotation.Nullable;
 
 import rotp.core.api.creature.FollowerMode;
 import rotp.core.api.creature.FollowerRow;
+import rotp.core.client.ui.utils.SearchQuery;
 import rotp.core.config.client.screen.PaperKit;
 
 import net.minecraft.network.chat.Component;
@@ -30,6 +31,11 @@ public final class FollowerPageSmokeTest {
 		CHECKS.put("verifyChoices", FollowerPageSmokeTest::verifyChoices);
 		CHECKS.put("verifyPageText", FollowerPageSmokeTest::verifyPageText);
 		CHECKS.put("verifyRosterLine", FollowerPageSmokeTest::verifyRosterLine);
+		CHECKS.put("verifyOrderModes", FollowerPageSmokeTest::verifyOrderModes);
+		CHECKS.put("verifyRosterStand", FollowerPageSmokeTest::verifyRosterStand);
+		CHECKS.put("verifyRosterSearch", FollowerPageSmokeTest::verifyRosterSearch);
+		CHECKS.put("verifyRowTooltip", FollowerPageSmokeTest::verifyRowTooltip);
+		CHECKS.put("verifyPanelWords", FollowerPageSmokeTest::verifyPanelWords);
 	}
 
 	private FollowerPageSmokeTest() {}
@@ -166,6 +172,221 @@ public final class FollowerPageSmokeTest {
 			}
 		}
 		check(paperButtons == 2, "the page and remove buttons: " + paperButtons);
+	}
+
+	// An order given in a named mode shows the mode after its name, with or without its countdown; a mode an add-on wrote
+	// no name for shows its id; the first mode's tooltip says it is the default, the others only their description.
+	private static void verifyOrderModes() {
+		String order = "scary_monsters.order.pose_as_source";
+		Component mode = FollowerControls.modeName(order, "on_use");
+		TranslatableContents modeWords = translatable(mode);
+		check(modeWords != null && modeWords.getKey().equals(order + ".mode.on_use") && "on_use".equals(modeWords.getFallback()),
+				"a mode's name: <order key>.mode.<mode>, its id when no string was written: " + modeWords);
+
+		Component name = Component.literal("Pose as source");
+		Component plain = FollowerControls.orderText(name, null, true, 0, 0L);
+		check(plain == name, "an order without a mode and without a time is its name alone");
+		Component named = FollowerControls.orderText(name, mode, true, 0, 0L);
+		TranslatableContents namedWords = translatable(named);
+		check(namedWords != null && namedWords.getKey().equals("jojo_ripples.followers.order_mode")
+				&& namedWords.getArgs()[0] == name && namedWords.getArgs()[1] == mode,
+				"an order in a mode: its name, then the mode: " + namedWords);
+		Component timed = FollowerControls.orderText(name, mode, false, 45, 5L);
+		TranslatableContents timedWords = translatable(timed);
+		check(timedWords != null && timedWords.getKey().equals("jojo_ripples.followers.order_left")
+				&& Long.valueOf(2L).equals(timedWords.getArgs()[1]), "a timed order counts on: 45 - 5 ticks is 2 s: " + timedWords);
+		check(timedWords.getArgs()[0] instanceof Component inner && key(inner).equals("jojo_ripples.followers.order_mode"),
+				"the countdown keeps the mode: " + timedWords);
+		check(Long.valueOf(3L).equals(translatable(FollowerControls.orderText(name, null, false, 41, 0L)).getArgs()[1]),
+				"the seconds left are rounded up: 41 ticks is 3 s");
+
+		Component description = Component.translatable(order + ".mode.on_use.desc");
+		Component first = FollowerControls.modeTooltip(description, true);
+		List<String> firstKeys = all(first).stream().map(TranslatableContents::getKey).toList();
+		check(firstKeys.equals(List.of(order + ".mode.on_use.desc", "jojo_ripples.followers.mode_default")),
+				"the first mode's tooltip: its description, then that it is the default: " + firstKeys);
+		check(FollowerControls.modeTooltip(description, false) == description, "another mode's tooltip: its description only");
+		check(key(FollowerControls.modeTooltip(null, true)).equals("jojo_ripples.followers.mode_default"),
+				"a default mode without a description still says it is the default");
+		check(FollowerControls.modeTooltip(null, false) == null, "no description, not the default: no tooltip");
+	}
+
+	// The overall panel's rows show a follower's Stand: the gene copy's time and points as the lifeform menu says them, a
+	// Stand-bearer's Resolve, and a counting lifeform's points; the Stand's head and name share line one with the title.
+	private static void verifyRosterStand() {
+		int strong = PaperKit.INK;
+		int soft = PaperKit.INK_SOFT;
+		FollowerRow copy = standRow(MR_PRESIDENT, 840, 8, 1);
+		List<FollowerRosterLine.Segment> copyLine = FollowerRosterLine.segments(copy, 40L, strong, soft);
+		Component copyTime = copyLine.get(1).text();
+		TranslatableContents copyWords = translatable(copyTime);
+		check(copyWords != null && copyWords.getKey().equals("jojo_ripples.lifeform_points.menu.copy")
+				&& "0:40".equals(copyWords.getArgs()[0]) && copyLine.get(1).color() == PaperKit.ACCENT,
+				"a gene copy: the lifeform menu's \"gene · 0:40 left\", 840 - 40 ticks, purple: " + copyWords);
+		check(all(copyTime).stream().anyMatch(words -> words.getKey().equals("jojo_ripples.lifeform_points.points")
+				&& Integer.valueOf(8).equals(words.getArgs()[0])), "a gene copy's line holds its 8 points");
+		check(copyLine.stream().noneMatch(segment -> key(segment.text()).equals("jojo_ripples.followers.stand.resolve")),
+				"a gene copy's line has no Resolve (its tooltip has it)");
+
+		FollowerRow bearer = standRow(MR_PRESIDENT, -1, 0, 2);
+		List<FollowerRosterLine.Segment> bearerLine = FollowerRosterLine.segments(bearer, 0L, strong, soft);
+		check(bearerLine.size() == 3, "age, Resolve, following: " + bearerLine.size());
+		TranslatableContents resolve = translatable(bearerLine.get(1).text());
+		check(resolve != null && resolve.getKey().equals("jojo_ripples.followers.stand.resolve")
+				&& Integer.valueOf(2).equals(resolve.getArgs()[0]) && bearerLine.get(1).color() == soft,
+				"a Stand-bearer that is no copy: its Stand's Resolve 2, soft: " + resolve);
+		check(FollowerRosterLine.segments(row(new UUID(9, 9), FollowerMode.IDLE), 0L, strong, soft).stream()
+				.noneMatch(segment -> key(segment.text()).equals("jojo_ripples.followers.stand.resolve")),
+				"no Stand, no Resolve");
+
+		FollowerRow counting = new FollowerRow(new UUID(5, 5), 42, ResourceLocation.withDefaultNamespace("cat"), null,
+				GOLD_EXPERIENCE, 10F, 10F, ResourceLocation.withDefaultNamespace("overworld"), Vec3.ZERO, true, false,
+				FollowerMode.IDLE, null, List.of(), List.of(), 0, false, 100L, 6000L, false, null, 0, -1, 2);
+		Component countingTime = FollowerRosterLine.timeText(counting, 0L);
+		check(key(countingTime).equals("jojo_ripples.followers.counts") && all(countingTime).stream().anyMatch(
+				words -> words.getKey().equals("jojo_ripples.lifeform_points.points") && Integer.valueOf(2).equals(words.getArgs()[0])),
+				"a counting lifeform: counts 5:00 and its 2 points");
+		FollowerRow noPoints = new FollowerRow(new UUID(6, 6), 42, ResourceLocation.withDefaultNamespace("cat"), null,
+				GOLD_EXPERIENCE, 10F, 10F, ResourceLocation.withDefaultNamespace("overworld"), Vec3.ZERO, true, false,
+				FollowerMode.IDLE, null, List.of(), List.of(), 0, false, 100L, 6000L, false);
+		check(all(FollowerRosterLine.timeText(noPoints, 0L)).stream()
+				.noneMatch(words -> words.getKey().startsWith("jojo_ripples.lifeform_points.points")),
+				"no points held, no points shown");
+		check(FollowerRosterLine.timeText(row(new UUID(9, 9), FollowerMode.IDLE), 0L) == null, "a bond without an end: no time");
+
+		int head = FollowerRosterList.STAND_HEAD + 2;
+		check(FollowerRosterList.standRoom(200, 60, 50) == head + 50, "room for both: the Stand whole");
+		check(FollowerRosterList.standRoom(200, 30, 400) == 200 - FollowerRosterList.STAND_GAP - 30,
+				"a short title leaves the Stand all the rest: " + FollowerRosterList.standRoom(200, 30, 400));
+		check(FollowerRosterList.standRoom(200, 400, 400) == (200 - FollowerRosterList.STAND_GAP) / 2,
+				"both long: the Stand keeps half: " + FollowerRosterList.standRoom(200, 400, 400));
+		check(FollowerRosterList.standRoom(40, 400, 50) == 0, "too narrow for its head and a few letters: the title keeps it");
+		check(FollowerRosterList.STAND_HEAD * 2 == 16, "the head at half its 16 texels: whole texels at even GUI scales");
+	}
+
+	// The search keeps a follower by its name, its kind's name or id, its Stand's name, and mod: by its kind's mod; Pick all
+	// takes what the search keeps that may be ordered, after the picked, up to the most one order names.
+	private static void verifyRosterSearch() {
+		FollowerRow named = new FollowerRow(new UUID(11, 11), 42, ResourceLocation.fromNamespaceAndPath("scary_monsters", "raptor"),
+				Component.literal("Blue"), null, 10F, 10F, ResourceLocation.withDefaultNamespace("overworld"), Vec3.ZERO, true,
+				false, FollowerMode.IDLE, null, List.of(), List.of(), 0);
+		FollowerRow turtle = standRow(MR_PRESIDENT, -1, 0, 0);
+		FollowerRow permanent = new FollowerRow(new UUID(12, 12), -1, ResourceLocation.withDefaultNamespace("cow"), null,
+				GOLD_EXPERIENCE, 10F, 10F, ResourceLocation.withDefaultNamespace("overworld"), Vec3.ZERO, true, false,
+				FollowerMode.IDLE, null, List.of(), List.of(), 0, false, 9000L, -1L, true);
+		java.util.function.Function<FollowerRow, String> kind = row -> row == named ? "Velociraptor" : row == turtle
+				? "Coco Jumbo" : "Cow";
+		java.util.function.Function<FollowerRow, String> stand = row -> row == turtle ? "Mr. President" : null;
+		List<FollowerRow> rows = List.of(named, turtle, permanent);
+		check(FollowerRosterFilter.shown(rows, SearchQuery.EMPTY, kind, stand) == rows, "an empty search keeps every row");
+		check(FollowerRosterFilter.shown(rows, SearchQuery.parse("blue"), kind, stand).equals(List.of(named)), "by its name");
+		check(FollowerRosterFilter.shown(rows, SearchQuery.parse("velo"), kind, stand).equals(List.of(named)), "by its kind's name");
+		check(FollowerRosterFilter.shown(rows, SearchQuery.parse("raptor"), kind, stand).equals(List.of(named)), "by its kind's id");
+		check(FollowerRosterFilter.shown(rows, SearchQuery.parse("president"), kind, stand).equals(List.of(turtle)),
+				"by its Stand's name");
+		check(FollowerRosterFilter.shown(rows, SearchQuery.parse("mod:scary"), kind, stand).equals(List.of(named)),
+				"mod: by its kind's mod");
+		check(FollowerRosterFilter.shown(rows, SearchQuery.parse("co"), kind, stand).equals(List.of(turtle, permanent)),
+				"in the server's order");
+		check(FollowerRosterFilter.shown(rows, SearchQuery.parse("nobody"), kind, stand).isEmpty(), "nothing matches");
+
+		java.util.Set<UUID> none = java.util.Set.of();
+		check(FollowerRosterFilter.pickAll(List.of(named, turtle, permanent), none, 8)
+				.equals(new java.util.LinkedHashSet<>(List.of(named.id(), turtle.id()))), "a permanent row is never picked");
+		java.util.Set<UUID> before = new java.util.LinkedHashSet<>(List.of(new UUID(99, 99)));
+		java.util.Set<UUID> after = FollowerRosterFilter.pickAll(List.of(turtle), before, 8);
+		check(after.equals(new java.util.LinkedHashSet<>(List.of(new UUID(99, 99), turtle.id()))) && before.size() == 1,
+				"those picked stay picked (hidden by the search or not), the shown are added: " + after);
+		check(FollowerRosterFilter.pickAll(List.of(named, turtle), before, 2).size() == 2, "no more than one order names");
+		FollowerRow away = new FollowerRow(new UUID(13, 13), -1, ResourceLocation.withDefaultNamespace("cat"), null, null, 10F,
+				10F, ResourceLocation.withDefaultNamespace("overworld"), Vec3.ZERO, false, false, FollowerMode.IDLE, null,
+				List.of(), List.of(), 0);
+		check(FollowerRosterFilter.pickAll(List.of(away), none, 8).isEmpty(), "a follower that is not loaded is never picked");
+	}
+
+	// A row's tooltip says what the line cannot fit: its Stand and Resolve, the points it holds, its health, where it is,
+	// its settings, and last what a click does.
+	private static void verifyRowTooltip() {
+		Component title = Component.literal("Coco Jumbo");
+		Component place = Component.literal("Overworld, at 1 2 3");
+		java.util.function.Function<ResourceLocation, Component> standName = id -> Component.literal("Mr. President");
+		List<Component> copy = FollowerTooltips.row(standRow(MR_PRESIDENT, 840, 8, 1), 40L, title, standName, place, false);
+		check(copy.get(0) == title, "the title first");
+		TranslatableContents stand = translatable(copy.get(1));
+		check(stand != null && stand.getKey().equals("jojo_ripples.followers.tooltip.stand")
+				&& literal((Component) stand.getArgs()[0]).equals("Mr. President") && Integer.valueOf(1).equals(stand.getArgs()[1]),
+				"its Stand and Resolve: " + stand);
+		TranslatableContents holds = translatable(copy.get(2));
+		check(holds != null && holds.getKey().equals("jojo_ripples.lifeforms.tooltip.holds_copy")
+				&& "0:40".equals(holds.getArgs()[1]), "a gene copy holds its points until it turns back, 0:40: " + holds);
+		check(key(copy.get(3)).equals("jojo_ripples.followers.tooltip.health"), "its health");
+		check(copy.contains(place), "where it is");
+		check(key(copy.get(copy.size() - 2)).equals("jojo_ripples.followers.following"), "that it follows");
+		check(key(copy.get(copy.size() - 1)).equals("jojo_ripples.followers.tooltip.pick"), "last: a click picks it");
+		check(key(FollowerTooltips.hint(standRow(MR_PRESIDENT, -1, 0, 0), true)).equals("jojo_ripples.followers.tooltip.unpick"),
+				"a picked one: a click drops it");
+
+		FollowerRow dinosaur = new FollowerRow(new UUID(14, 14), 42, ResourceLocation.fromNamespaceAndPath("scary_monsters", "raptor"),
+				null, null, 0F, 0F, ResourceLocation.withDefaultNamespace("overworld"), Vec3.ZERO, true, false, FollowerMode.IDLE,
+				null, List.of(), List.of(), 0);
+		List<Component> plain = FollowerTooltips.row(dinosaur, 0L, title, standName, place, false);
+		check(plain.size() == 3 && plain.get(1) == place, "no Stand, no points, no health known: title, place, hint: " + plain.size());
+
+		FollowerRow permanent = new FollowerRow(new UUID(4, 4), -1, ResourceLocation.withDefaultNamespace("cow"), null,
+				GOLD_EXPERIENCE, 10F, 10F, ResourceLocation.withDefaultNamespace("overworld"), Vec3.ZERO, true, false,
+				FollowerMode.IDLE, null, List.of(), List.of(), 0, false, 9000L, -1L, true);
+		List<Component> still = FollowerTooltips.row(permanent, 0L, title, standName, place, false);
+		check(still.stream().anyMatch(line -> key(line).equals("jojo_ripples.lifeforms.tooltip.holds_none")),
+				"a permanent lifeform holds no points any more");
+		check(key(still.get(still.size() - 1)).equals("jojo_ripples.followers.forget.tooltip"),
+				"a permanent lifeform: view only, it may only be taken off");
+		FollowerRow away = new FollowerRow(new UUID(13, 13), -1, ResourceLocation.withDefaultNamespace("cat"), null, null, 10F,
+				10F, ResourceLocation.withDefaultNamespace("overworld"), Vec3.ZERO, false, false, FollowerMode.IDLE, null,
+				List.of(), List.of(), 0);
+		check(key(FollowerTooltips.hint(away, false)).equals("jojo_ripples.followers.tooltip.away"),
+				"one away: it takes no orders until loaded");
+
+		List<Component> colored = FollowerTooltips.colored(copy);
+		check(colored.get(0).getStyle().getColor().getValue() == (PaperKit.INK & 0xFFFFFF)
+				&& colored.get(1).getStyle().getColor().getValue() == (PaperKit.INK_SOFT & 0xFFFFFF)
+				&& colored.get(colored.size() - 1).getStyle().getColor().getValue() == (PaperKit.INK_FAINT & 0xFFFFFF),
+				"on paper: the title in ink, the rest softer, the hint faint");
+		check(FollowerTooltips.ink(Component.literal("x")).getStyle().getColor().getValue() == (PaperKit.INK & 0xFFFFFF),
+				"a button's tooltip in ink, for the paper");
+	}
+
+	// The panel's new words and the Arrow's in English and both Chinese, with as many values as they are given; zh_tw has
+	// every Arrow line zh_cn has.
+	private static void verifyPanelWords() {
+		List<String> keys = List.of("search", "no_match", "order_mode", "mode_default", "tooltip.stand", "tooltip.health",
+				"tooltip.place", "tooltip.pick", "tooltip.unpick", "tooltip.away");
+		com.google.gson.JsonObject en = langFile("en_us");
+		for (String locale : List.of("en_us", "zh_tw", "zh_cn")) {
+			com.google.gson.JsonObject lang = langFile(locale);
+			for (String key : keys) {
+				String full = "jojo_ripples.followers." + key;
+				check(lang.has(full), locale + " misses " + full);
+				check(placeholders(lang.get(full).getAsString()) == placeholders(en.get(full).getAsString()),
+						locale + " " + full + " takes another number of values than en_us");
+			}
+		}
+		com.google.gson.JsonObject tw = langFile("zh_tw");
+		com.google.gson.JsonObject cn = langFile("zh_cn");
+		for (String key : en.keySet()) {
+			if (key.startsWith("jojo.arrow.") || key.contains("stand_arrow")) {
+				check(!cn.has(key) || tw.has(key), "zh_tw misses " + key);
+				if (tw.has(key)) {
+					check(placeholders(tw.get(key).getAsString()) == placeholders(en.get(key).getAsString()),
+							"zh_tw " + key + " takes another number of values than en_us");
+				}
+			}
+		}
+		check("可覺醒的替身：%s 種".equals(tw.get("jojo.arrow.stand_pool_count").getAsString()),
+				"the Arrow's count in Taiwan wording: " + tw.get("jojo.arrow.stand_pool_count"));
+	}
+
+	private static int placeholders(String text) {
+		return text.split("%(\\d\\$)?s", -1).length - 1;
 	}
 
 	// the literal words of a text without asking the game's language, which the core's smoke test tasks do not load
