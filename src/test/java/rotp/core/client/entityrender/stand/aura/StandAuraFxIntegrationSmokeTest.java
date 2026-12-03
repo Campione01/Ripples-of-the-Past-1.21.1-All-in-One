@@ -735,16 +735,9 @@ public final class StandAuraFxIntegrationSmokeTest {
         require(layer, "ModRenderTypes.standTranslucent(texture)");
         require(layer, "state.skin == null || state.skin.drawsAura()");
         require(compositor, "EntityMaskPostEffect.register(");
-        requireOrder(
-                compositor,
-                "ClientRenderCompatibility.snapshot()",
-                ".irisShaderPackInUse()) {",
-                "return false;");
-        requireOrder(
-                compositor,
-                ".irisShaderPackInUse()) {",
-                "return false;",
-                "StandAuraSettings settings = settings();");
+        // R773 G7-D1: the aura is composited over an Iris pack's final image too (EntityMaskPostEffectSmokeTest).
+        check(!compositor.contains("irisShaderPackInUse"),
+                "the Stand aura still refuses an Iris pack");
         requireOrder(
                 compositor,
                 "StandAuraSettings settings = settings();",

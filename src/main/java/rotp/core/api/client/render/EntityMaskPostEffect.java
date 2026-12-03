@@ -17,7 +17,9 @@ import org.joml.Matrix4fStack;
 import org.joml.Vector4f;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL13;
+import org.lwjgl.opengl.GL30;
 
+import rotp.core.client.cosmos.CosmosRenderExtent;
 import rotp.core.client.shader.ModShaders;
 import rotp.core.client.shader.core.RenderTargetState;
 import rotp.core.core.JojoMod;
@@ -88,6 +90,8 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 
 	@Nullable private static TextureTarget maskTarget;
 	@Nullable private static TextureTarget auraTarget;
+	/** Under an Iris pack: the world's depth at the mask's size, read from the pack's final target (see packSceneDepth). */
+	@Nullable private static TextureTarget packSceneDepth;
 	private static int maskTargetWidth = -1;
 	private static int maskTargetHeight = -1;
 	private static int auraTargetWidth = -1;
@@ -298,6 +302,21 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 	@Nullable
 	private static WorldTarget compositeIntoWorld;
 
+	/**
+	 * Under an Iris pack, AFTER_LEVEL's bound framebuffer holds the pack's final image and the world's depth: the effects are
+	 * composited there and the depth read from there, as the Stand queue's late composite does, never through the main
+	 * target's logical binding (rebinding it under a pack lost the player once, 2026-08-25).
+	 */
+	record PackFinalTarget(int framebuffer, int x, int y, int width, int height) {
+		void bind() {
+			GlStateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, framebuffer);
+			GlStateManager._viewport(x, y, width, height);
+		}
+	}
+
+	@Nullable
+	private static PackFinalTarget compositeOverPack;
+
 	private static void runFrame(RenderLevelStageEvent event, @Nullable WorldTarget worldTarget) {
 		List<FrameEffect> frameEffects = new ArrayList<>();
 		for (EntityMaskPostEffect effect : snapshot) {
@@ -319,7 +338,17 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 
 		RenderStateScope state = RenderStateScope.capture();
 		compositeIntoWorld = worldTarget;
+		PackFinalTarget pack = worldTarget == null && ClientRenderCompatibility.snapshot().irisShaderPackInUse()
+				? state.packFinalTarget() : null;
+		compositeOverPack = pack;
 		try {
+			RenderTarget sceneTarget = mainTarget;
+			if (pack != null) {
+				sceneTarget = preparePackSceneDepth(mainTarget, pack);
+				if (sceneTarget == null) {
+					return;
+				}
+			}
 			ensureMaskTarget(
 					mainTarget.viewWidth,
 					mainTarget.viewHeight);
@@ -328,7 +357,8 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 						frameEffect,
 						event,
 						minecraft,
-						mainTarget);
+						mainTarget,
+						sceneTarget);
 			}
 		}
 		catch (RuntimeException exception) {
@@ -338,9 +368,39 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 					exception);
 		}
 		finally {
-			state.restore();
+			state.restore(pack != null ? mainTarget : null);
 			compositeIntoWorld = null;
+			compositeOverPack = null;
 		}
+	}
+
+	/**
+	 * The world's depth under an Iris pack, copied from the pack's final framebuffer into a target of the mask's size. An
+	 * upscaler (Super Resolution) leaves the world in the lower-left corner of that depth: the copy stretches that extent.
+	 */
+	@Nullable
+	private static RenderTarget preparePackSceneDepth(RenderTarget mainTarget, PackFinalTarget pack) {
+		int width = mainTarget.viewWidth;
+		int height = mainTarget.viewHeight;
+		if (packSceneDepth == null) {
+			packSceneDepth = new TextureTarget(width, height, true, Minecraft.ON_OSX);
+		}
+		else if (packSceneDepth.viewWidth != width || packSceneDepth.viewHeight != height) {
+			packSceneDepth.resize(width, height, Minecraft.ON_OSX);
+		}
+		// A depth blit needs the same format on both sides: with a stencil the main target's depth is combined with it.
+		if (mainTarget.isStencilEnabled() && !packSceneDepth.isStencilEnabled()) {
+			packSceneDepth.enableStencil();
+		}
+		int[] extent = CosmosRenderExtent.scaledOrNull(pack.width(), pack.height());
+		int sourceWidth = extent != null ? Math.clamp(extent[0], 1, pack.width()) : pack.width();
+		int sourceHeight = extent != null ? Math.clamp(extent[1], 1, pack.height()) : pack.height();
+		GlStateManager._glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, pack.framebuffer());
+		GlStateManager._glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, packSceneDepth.frameBufferId);
+		GL30.glBlitFramebuffer(pack.x(), pack.y(), pack.x() + sourceWidth, pack.y() + sourceHeight,
+				0, 0, width, height, GL11.GL_DEPTH_BUFFER_BIT, GL11.GL_NEAREST);
+		pack.bind();
+		return packSceneDepth;
 	}
 
 	private static boolean canSampleSceneDepth(
@@ -357,7 +417,8 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 			FrameEffect frameEffect,
 			RenderLevelStageEvent event,
 			Minecraft minecraft,
-			RenderTarget mainTarget) {
+			RenderTarget mainTarget,
+			RenderTarget sceneTarget) {
 		int outputWidth = Math.max(
 				1,
 				Math.round(
@@ -419,7 +480,7 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 								mainTarget.viewHeight,
 								Objects.requireNonNull(maskTarget),
 								currentAuraTarget,
-								mainTarget);
+								sceneTarget);
 				frameEffect.effect().compositor.composite(context);
 				renderedAny |= context.drewComposite();
 			}
@@ -441,6 +502,9 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 			WorldTarget worldTarget = compositeIntoWorld;
 			if (worldTarget != null) {
 				blitAuraIntoWorld(currentAuraTarget, worldTarget);
+			}
+			else if (compositeOverPack != null) {
+				blitAuraOverPack(currentAuraTarget, compositeOverPack);
 			}
 			else {
 				blitAuraToMain(currentAuraTarget, mainTarget);
@@ -708,6 +772,19 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 	private static void blitAuraToMain(
 			RenderTarget aura,
 			RenderTarget mainTarget) {
+		blitAura(aura, () -> mainTarget.bindWrite(true));
+	}
+
+	/** Over an Iris pack's final image, in its own framebuffer (see PackFinalTarget). */
+	private static void blitAuraOverPack(
+			RenderTarget aura,
+			PackFinalTarget pack) {
+		blitAura(aura, pack::bind);
+	}
+
+	private static void blitAura(
+			RenderTarget aura,
+			Runnable bindDrawTarget) {
 		RenderSystem.enableBlend();
 		blendPremultiplied();
 		RenderSystem.disableDepthTest();
@@ -723,7 +800,7 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 		shader.setSampler("Sampler0", aura.getColorTextureId());
 		drawClipQuad(
 				shader,
-				() -> mainTarget.bindWrite(true),
+				bindDrawTarget,
 				0.0F,
 				0.0F,
 				1.0F,
@@ -1049,6 +1126,10 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 			auraTarget.destroyBuffers();
 			auraTarget = null;
 		}
+		if (packSceneDepth != null) {
+			packSceneDepth.destroyBuffers();
+			packSceneDepth = null;
+		}
 		maskTargetWidth = -1;
 		maskTargetHeight = -1;
 		auraTargetWidth = -1;
@@ -1083,7 +1164,7 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 
 	@ApiStatus.Internal
 	public static void closeLoadedTargets() {
-		if (maskTarget == null && auraTarget == null) {
+		if (maskTarget == null && auraTarget == null && packSceneDepth == null) {
 			return;
 		}
 		Minecraft minecraft = Minecraft.getInstance();
@@ -1093,7 +1174,7 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 				releaseTargetsRaw();
 			}
 			finally {
-				state.restore();
+				state.restore(null);
 			}
 		};
 		if (RenderSystem.isOnRenderThread()) {
@@ -1551,8 +1632,19 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 					shaderTextures);
 		}
 
-		private void restore() {
-			targetState.restore();
+		private PackFinalTarget packFinalTarget() {
+			return new PackFinalTarget(targetState.drawFramebuffer(), targetState.viewportX(), targetState.viewportY(),
+					Math.max(1, targetState.viewportWidth()), Math.max(1, targetState.viewportHeight()));
+		}
+
+		/** @param logicalMainTarget under an Iris pack, the main target that takes the logical binding back first */
+		private void restore(@Nullable RenderTarget logicalMainTarget) {
+			if (logicalMainTarget != null) {
+				targetState.restoreAfterLogicalMainTarget(logicalMainTarget);
+			}
+			else {
+				targetState.restore();
+			}
 			RenderSystem.restoreGlState(glState);
 			RenderSystem.setProjectionMatrix(
 					projection, vertexSorting);

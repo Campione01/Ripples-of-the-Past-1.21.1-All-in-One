@@ -29,6 +29,7 @@ public final class EntityMaskPostEffectSmokeTest {
 		verifyDepthWriteResetBetweenGroups();
 		verifyAuraJoinsTheWorldBeforeTranslucentTerrain();
 		verifyPremultipliedAuraTarget();
+		verifyAuraOverAnIrisPack();
 		verifyBlockScale();
 		verifySourceBoundary();
 		verifyStateNeutralPrivateCaptureBoundary();
@@ -240,9 +241,11 @@ public final class EntityMaskPostEffectSmokeTest {
 				"aura depth: every covered texel in the item-entity layer, vanilla's translucent cutoff in the main target");
 		int run = source.indexOf("privatestaticvoidrunFrame(");
 		check(run >= 0 && source.indexOf("compositeIntoWorld=worldTarget;", run) > run
-						&& source.indexOf("finally{state.restore();compositeIntoWorld=null;}", run) > run,
+						&& source.indexOf("finally{state.restore(pack!=null?mainTarget:null);compositeIntoWorld=null;"
+								+ "compositeOverPack=null;}", run) > run,
 				"the in-world mode must not outlive its frame");
 		check(source.contains("if(worldTarget!=null){blitAuraIntoWorld(currentAuraTarget,worldTarget);}"
+						+ "elseif(compositeOverPack!=null){blitAuraOverPack(currentAuraTarget,compositeOverPack);}"
 						+ "else{blitAuraToMain(currentAuraTarget,mainTarget);}"),
 				"an in-world aura must keep its depth when it reaches the world");
 		int blit = source.indexOf("privatestaticvoidblitAuraIntoWorld(");
@@ -278,6 +281,37 @@ public final class EntityMaskPostEffectSmokeTest {
 		check(read(root.resolve("src/main/java/rotp/core/client/shader/ModShaders.java"))
 						.contains("JojoMod.resLoc(\"private_target_depth_resolve\")"),
 				"the depth resolve shader is not loaded");
+	}
+
+	// R773 G7-D1: under an Iris pack the aura was refused outright and fell back to faint shells drawn over the body, so no
+	// aura showed. The mask effects now run there too, composited at AFTER_LEVEL over the pack's final image in the pack's
+	// own framebuffer, against the world depth read from it (the upscaled extent stretched), and the logical binding goes
+	// back to the main target afterwards.
+	static void verifyAuraOverAnIrisPack() {
+		Path root = Path.of(System.getProperty("user.dir"));
+		String source = compact(read(root.resolve(
+				"src/main/java/rotp/core/api/client/render/EntityMaskPostEffect.java")));
+		check(source.contains("PackFinalTargetpack=worldTarget==null&&ClientRenderCompatibility.snapshot().irisShaderPackInUse()"
+						+ "?state.packFinalTarget():null;"),
+				"an Iris pack must take the late path over its final framebuffer");
+		check(source.contains("sceneTarget=preparePackSceneDepth(mainTarget,pack);")
+						&& source.contains("CosmosRenderExtent.scaledOrNull(pack.width(),pack.height())")
+						&& source.contains("GL30.glBlitFramebuffer(pack.x(),pack.y(),pack.x()+sourceWidth,pack.y()+sourceHeight,"
+								+ "0,0,width,height,GL11.GL_DEPTH_BUFFER_BIT,GL11.GL_NEAREST);"),
+				"under a pack the aura must test the world depth read from the pack, its upscaled extent stretched");
+		check(source.contains("privatestaticvoidblitAuraOverPack(RenderTargetaura,PackFinalTargetpack){blitAura(aura,pack::bind);}")
+						&& source.contains("targetState.restoreAfterLogicalMainTarget(logicalMainTarget);"),
+				"under a pack the aura must go to the pack's framebuffer and hand the logical binding back to the main target");
+		check(source.contains("if(packSceneDepth!=null){packSceneDepth.destroyBuffers();packSceneDepth=null;}")
+						&& source.contains("if(maskTarget==null&&auraTarget==null&&packSceneDepth==null){"),
+				"the pack depth copy must be released with the other targets on reload, resize and world exit");
+		String compositor = compact(read(root.resolve(
+				"src/main/java/rotp/core/client/entityrender/stand/aura/StandAuraMaskCompositor.java")));
+		check(!compositor.contains("irisShaderPackInUse"), "the Stand aura must not refuse an Iris pack");
+		for (String file : new String[] {"stand_aura_composite.json", "stand_aura_composite.fsh"}) {
+			check(!read(root.resolve("src/main/resources/assets/jojo_ripples/shaders/core/" + file)).contains("uTexelSize"),
+					"an unused uniform declared in " + file + " is reported at every resource reload");
+		}
 	}
 
 	// R773 TWOH armament (gate A ruling 1): the composite leaves premultiplied colour in the aura target, and the blit
@@ -492,7 +526,7 @@ public final class EntityMaskPostEffectSmokeTest {
 						&& source.contains(
 								"() -> mainTarget.bindWrite(true)"),
 				"aura composition can still run in the Iris G-buffer stage");
-		check(source.contains("finally {\n\t\t\tstate.restore();")
+		check(source.contains("finally {\n\t\t\tstate.restore(pack != null ? mainTarget : null);")
 						&& source.contains(
 								"RenderSystem.setProjectionMatrix(")
 						&& source.contains(
