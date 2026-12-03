@@ -879,6 +879,15 @@ tasks.register('ironSpellReturnContractTest', JavaExec) {
     }
 }
 
+tasks.register('timeFlowClientLogicSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks what a client draws of a time-flow field: item use progress, vehicle pose playback, and the client bindings.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.subsystems.time.TimeFlowClientLogicSmokeTest'
+    workingDir projectDir
+}
+
 tasks.named('check').configure {
     dependsOn tasks.named('ironSpellReturnContractTest')
     dependsOn tasks.named('standAfterimageRuleSmokeTest')
@@ -937,6 +946,7 @@ tasks.named('check').configure {
     dependsOn tasks.named('listPagingSmokeTest')
     dependsOn tasks.named('choiceIconFallbackSmokeTest')
     dependsOn tasks.named('skillBarExtraRowSmokeTest')
+    dependsOn tasks.named('timeFlowClientLogicSmokeTest')
 }
 
 // IDEA no longer automatically downloads sources/javadoc jars for dependencies, so we need to explicitly enable the behavior.

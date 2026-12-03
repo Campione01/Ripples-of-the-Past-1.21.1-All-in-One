@@ -246,6 +246,20 @@ public final class LevelTickRateState {
 		return granted;
 	}
 
+	/**
+	 * The rate {@link #beginEntityTick} holds this entity's whole ticks to, 1 for an entity it lets tick once a tick as
+	 * ever: a player, a Stand that keeps its user's time, a vehicle with a rider. Its clients are told this rate, so
+	 * the two ask the same function.
+	 */
+	public static float scheduledRate(Entity entity) {
+		if (!EntityTimeRates.hasProviders() || entity instanceof Player
+				|| (entity instanceof StandEntity && EntityTimeRates.timeSubject(entity) != entity)
+				|| entity.isVehicle()) {
+			return 1.0F;
+		}
+		return entityTickRate(entity, EntityTimeRates.timeSubject(entity));
+	}
+
 	/** A scheduled tick moved to {@code triggerTick}. */
 	public static <T> ScheduledTick<T> rescheduled(ScheduledTick<T> tick, long triggerTick) {
 		return new ScheduledTick<>(tick.type(), tick.pos(), triggerTick, tick.priority(), tick.subTickOrder());

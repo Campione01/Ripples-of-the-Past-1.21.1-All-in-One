@@ -261,6 +261,11 @@ public final class EntityTimeRates {
 				|| ((channel == Channel.MOTION || channel == Channel.STAND_ACTIONS) && !(entity instanceof Player))) {
 			return Float.POSITIVE_INFINITY;
 		}
+		if (rotp.core.subsystems.time.TimeFlowPlayerActions.usesSyncedRates(entity)) {
+			// A client's player: the server weighed its field against the other providers before it sent this rate.
+			float synced = rotp.core.subsystems.time.TimeFlowPlayerActions.syncedFieldRate(channel, entity);
+			return Float.isNaN(synced) ? Float.POSITIVE_INFINITY : synced;
+		}
 		float field = TimeFlowFields.entityRate(entity);
 		if (Float.isNaN(field)) {
 			return Float.POSITIVE_INFINITY;

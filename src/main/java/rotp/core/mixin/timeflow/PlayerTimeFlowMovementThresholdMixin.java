@@ -4,8 +4,8 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.Constant;
 import org.spongepowered.asm.mixin.injection.ModifyConstant;
 
-import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.player.Player;
 
 import rotp.core.subsystems.time.TimeFlowPlayerActions;
 import rotp.core.powersystem.standpower.entity.StandEntity;
@@ -16,7 +16,7 @@ public abstract class PlayerTimeFlowMovementThresholdMixin {
 	@ModifyConstant(method = "move", constant = @Constant(doubleValue = 1.0E-7, ordinal = 1))
 	private double jojo_ripples$scaleMinimumDisplacement(double threshold) {
 		float rate = 1.0F;
-		if ((Object) this instanceof ServerPlayer player) {
+		if ((Object) this instanceof Player player) {
 			rate = TimeFlowPlayerActions.motionRate(player);
 		}
 		else if ((Object) this instanceof StandEntity stand) {

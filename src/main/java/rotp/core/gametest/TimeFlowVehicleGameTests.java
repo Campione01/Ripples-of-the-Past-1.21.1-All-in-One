@@ -81,6 +81,8 @@ public final class TimeFlowVehicleGameTests {
 			helper.assertTrue(boat.position().distanceTo(vanillaTarget) < EPS,
 					"Fixture: the plain boat did not accept ordinary client movement");
 
+			// A field takes a driven boat over at the speed its driver's client had: this one starts from rest.
+			driver.player.setKnownMovement(Vec3.ZERO);
 			UUID field = addField(level, 4, entity -> entity == boat);
 			try {
 				Vec3 start = boat.position();

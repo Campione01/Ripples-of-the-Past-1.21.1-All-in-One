@@ -5,6 +5,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+import rotp.core.client.timeflow.ClientEntityTimeFlow;
 import rotp.core.subsystems.timestop.TimeStopState;
 
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -15,7 +16,8 @@ public class ClientLevelTimeStopTickMixin {
 
 	@Inject(method = "tickNonPassenger", at = @At("HEAD"), cancellable = true)
 	private void jojo_ripples$cancelClientEntityTickInTimeStop(Entity entity, CallbackInfo ci) {
-		if (TimeStopState.shouldFreezeClientEntity(entity)) {
+		// after stopped time, which an entity's own time rate never overrides
+		if (TimeStopState.shouldFreezeClientEntity(entity) || !ClientEntityTimeFlow.beginTick(entity)) {
 			ci.cancel();
 		}
 	}

@@ -12,18 +12,30 @@ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemStack;
 
+import rotp.core.subsystems.time.TimeFlowItemUse;
 import rotp.core.subsystems.time.TimeFlowPlayerActions;
+import rotp.core.subsystems.time.TimeFlowProgress;
 
 @Mixin(LivingEntity.class)
-public abstract class LivingEntityTimeFlowItemUseMixin {
+public abstract class LivingEntityTimeFlowItemUseMixin implements TimeFlowItemUse {
 	@Unique private double jojo_ripples$itemUseFraction;
+	// The rate the last tick advanced the use by: a frame between two ticks draws that advance.
+	@Unique private float jojo_ripples$itemUseStepRate = 1.0F;
 	@Unique private boolean jojo_ripples$holdItemUseStep;
 
 	@WrapOperation(method = "tick", at = @At(value = "INVOKE",
 			target = "Lnet/minecraft/world/entity/LivingEntity;updatingUsingItem()V"))
 	private void jojo_ripples$advanceFieldItemUse(LivingEntity entity, Operation<Void> original) {
+		if (!entity.isUsingItem()) {
+			// A client's copy can end a use without stopUsingItem (the synced flag): no fraction outlives it.
+			jojo_ripples$itemUseFraction = 0.0;
+			jojo_ripples$itemUseStepRate = 1.0F;
+			original.call(entity);
+			return;
+		}
 		float rate = TimeFlowPlayerActions.actionRate(entity);
-		if (rate == 1.0F || !entity.isUsingItem()) {
+		jojo_ripples$itemUseStepRate = rate;
+		if (rate == 1.0F) {
 			original.call(entity);
 			return;
 		}
@@ -58,5 +70,11 @@ public abstract class LivingEntityTimeFlowItemUseMixin {
 	@Inject(method = "stopUsingItem", at = @At("HEAD"))
 	private void jojo_ripples$clearItemUseFraction(CallbackInfo ci) {
 		jojo_ripples$itemUseFraction = 0.0;
+		jojo_ripples$itemUseStepRate = 1.0F;
+	}
+
+	@Override
+	public float jojo_ripples$itemUsePartialTick(float partialTick) {
+		return TimeFlowProgress.usePartialTick(jojo_ripples$itemUseFraction, jojo_ripples$itemUseStepRate, partialTick);
 	}
 }
