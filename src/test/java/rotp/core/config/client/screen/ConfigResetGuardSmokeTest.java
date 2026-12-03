@@ -64,21 +64,35 @@ public final class ConfigResetGuardSmokeTest {
 		check(ConfigResetHooks.missing(section(true, true, true), list(true)).isEmpty(), "all hooks there: nothing is missing");
 	}
 
-	private static void aMissingHookIsNamed() {
-		check(ConfigResetHooks.missing(section(false, true, true), list(true)).equals(List.of("ConfigurationSectionScreen.createResetButton()V")),
-				"the section's method");
-		check(ConfigResetHooks.missing(section(true, false, true), list(true)).equals(List.of("ConfigurationSectionScreen.resetButton")),
-				"the section's button field");
-		check(ConfigResetHooks.missing(section(true, true, false), list(true)).equals(List.of("ConfigurationSectionScreen.context")),
-				"the section's context field");
-		check(ConfigResetHooks.missing(section(true, true, true), list(false)).equals(List.of("ConfigurationListScreen.createResetButton()V")),
-				"the list's method");
-		check(ConfigResetHooks.missing(null, null).equals(List.of("ConfigurationSectionScreen", "ConfigurationListScreen")),
-				"a class that is gone");
+	private static final String SECTION = "net/neoforged/neoforge/client/gui/ConfigurationScreen$ConfigurationSectionScreen";
+	private static final String LIST = "net/neoforged/neoforge/client/gui/ConfigurationScreen$ConfigurationListScreen";
+	private static final String PREFIX = "[jojo_ripples] hook unavailable: config-reset-confirm -> ";
+
+	private static List<String> lines(ClassNode section, ClassNode list) {
+		return ConfigResetHooks.missing(section, list).stream().map(ConfigResetHooks.Missing::line).toList();
 	}
 
-	private static void theWarningLineIsFixed() {
-		check(ConfigResetHooks.WARN_FORMAT.equals("ROTP config reset confirmation is off: hook not found: {}"), "the line's format");
+	private static void aMissingHookIsNamed() {
+		check(lines(section(false, true, true), list(true)).equals(List.of(PREFIX + SECTION + "#createResetButton()V (method createResetButton()V)")),
+				"the section's method: " + lines(section(false, true, true), list(true)));
+		check(lines(section(true, false, true), list(true)).equals(List.of(
+				PREFIX + SECTION + "#createResetButton()V (field resetButton:Lnet/minecraft/client/gui/components/Button;)")), "the section's button field");
+		check(lines(section(true, true, false), list(true)).equals(List.of(PREFIX + SECTION + "#createResetButton()V (field context)")),
+				"the section's context field");
+		check(lines(section(true, true, true), list(false)).equals(List.of(PREFIX + LIST + "#createResetButton()V (method createResetButton()V)")),
+				"the list's method");
+		check(lines(null, null).equals(List.of(PREFIX + SECTION + "#createResetButton()V (class " + SECTION + ")",
+				PREFIX + LIST + "#createResetButton()V (class " + LIST + ")")), "a class that is gone: " + lines(null, null));
+		check(lines(section(false, false, false), list(false)).size() == 4, "each missing hook is a line of its own");
+	}
+
+	// the line every add-on's guard writes, which the hook registry's scan for "hook unavailable" finds
+	private static void theWarningLineIsFixed() throws IOException {
+		check(ConfigResetHooks.BRANCH.equals("config-reset-confirm"), "the branch the registry lists the hooks under");
+		String line = lines(null, list(true)).getFirst();
+		check(line.matches("\\[jojo_ripples\\] hook unavailable: config-reset-confirm -> [\\w/$]+#\\w+\\(\\)V \\(.+\\)"), "the fixed format: " + line);
+		String hooks = read("src/main/java/rotp/core/core/ConfigResetHooks.java");
+		check(hooks.contains("LOGGER.warn(\"{}\", lacking.line());"), "the line is logged as it is, once per missing hook");
 	}
 
 	private static void theGuardAsksBeforeItResets() throws IOException {

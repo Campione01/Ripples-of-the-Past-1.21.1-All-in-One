@@ -12,42 +12,54 @@ import org.spongepowered.asm.service.MixinService;
 
 /**
  * The places in NeoForge's settings page that the Reset confirmation (ConfigResetGuard and its mixins) hangs on. All there:
- * the mixins apply and nothing is said. One missing: they are left out of the game and one WARN line says which.
+ * the mixins apply and nothing is said. One missing: they are left out of the game and one WARN line per missing hook says
+ * which, in the line every add-on's guard writes (and the add-on hook registry scans for):
+ * {@code [jojo_ripples] hook unavailable: config-reset-confirm -> <Class>#<method><desc> (<missing>)}.
  */
 public final class ConfigResetHooks {
-	public static final String SECTION = "net.neoforged.neoforge.client.gui.ConfigurationScreen$ConfigurationSectionScreen";
-	public static final String LIST = "net.neoforged.neoforge.client.gui.ConfigurationScreen$ConfigurationListScreen";
-	public static final String WARN_FORMAT = "ROTP config reset confirmation is off: hook not found: {}";
+	public static final String BRANCH = "config-reset-confirm";
+	public static final String SECTION = "net/neoforged/neoforge/client/gui/ConfigurationScreen$ConfigurationSectionScreen";
+	public static final String LIST = "net/neoforged/neoforge/client/gui/ConfigurationScreen$ConfigurationListScreen";
+	public static final String METHOD = "createResetButton";
+	public static final String DESC = "()V";
 
 	private static final Logger LOGGER = LoggerFactory.getLogger("rotp_core");
 	private static final String BUTTON = "Lnet/minecraft/client/gui/components/Button;";
 	private static boolean checked;
-	private static List<String> missing = List.of();
+	private static List<Missing> missing = List.of();
 
 	private ConfigResetHooks() {}
 
-	/** What is not there, as short names; empty when every hook is. */
-	public static List<String> missing(@Nullable ClassNode section, @Nullable ClassNode list) {
-		List<String> lacking = new ArrayList<>();
+	/** A hook that is not there: the method a mixin hangs on, and what of it or of its class is missing. */
+	public record Missing(String hookClass, String hookMethod, String hookDesc, String what) {
+		/** The WARN line, in the fixed format. */
+		public String line() {
+			return "[jojo_ripples] hook unavailable: " + BRANCH + " -> " + hookClass + "#" + hookMethod + hookDesc + " (" + what + ")";
+		}
+	}
+
+	/** What is not there; empty when every hook is. */
+	public static List<Missing> missing(@Nullable ClassNode section, @Nullable ClassNode list) {
+		List<Missing> lacking = new ArrayList<>();
 		if (section == null) {
-			lacking.add("ConfigurationSectionScreen");
+			lacking.add(new Missing(SECTION, METHOD, DESC, "class " + SECTION));
 		}
 		else {
-			if (section.methods.stream().noneMatch(method -> method.name.equals("createResetButton") && method.desc.equals("()V"))) {
-				lacking.add("ConfigurationSectionScreen.createResetButton()V");
+			if (section.methods.stream().noneMatch(method -> method.name.equals(METHOD) && method.desc.equals(DESC))) {
+				lacking.add(new Missing(SECTION, METHOD, DESC, "method " + METHOD + DESC));
 			}
 			if (section.fields.stream().noneMatch(field -> field.name.equals("resetButton") && field.desc.equals(BUTTON))) {
-				lacking.add("ConfigurationSectionScreen.resetButton");
+				lacking.add(new Missing(SECTION, METHOD, DESC, "field resetButton:" + BUTTON));
 			}
 			if (section.fields.stream().noneMatch(field -> field.name.equals("context"))) {
-				lacking.add("ConfigurationSectionScreen.context");
+				lacking.add(new Missing(SECTION, METHOD, DESC, "field context"));
 			}
 		}
 		if (list == null) {
-			lacking.add("ConfigurationListScreen");
+			lacking.add(new Missing(LIST, METHOD, DESC, "class " + LIST));
 		}
-		else if (list.methods.stream().noneMatch(method -> method.name.equals("createResetButton") && method.desc.equals("()V"))) {
-			lacking.add("ConfigurationListScreen.createResetButton()V");
+		else if (list.methods.stream().noneMatch(method -> method.name.equals(METHOD) && method.desc.equals(DESC))) {
+			lacking.add(new Missing(LIST, METHOD, DESC, "method " + METHOD + DESC));
 		}
 		return lacking;
 	}
@@ -57,8 +69,8 @@ public final class ConfigResetHooks {
 		if (!checked) {
 			checked = true;
 			missing = missing(load(SECTION), load(LIST));
-			if (!missing.isEmpty()) {
-				LOGGER.warn(WARN_FORMAT, String.join(", ", missing));
+			for (Missing lacking : missing) {
+				LOGGER.warn("{}", lacking.line());
 			}
 		}
 		return missing.isEmpty();
