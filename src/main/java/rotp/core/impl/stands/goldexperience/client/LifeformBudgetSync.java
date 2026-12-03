@@ -262,6 +262,12 @@ public final class LifeformBudgetSync implements LifeformBudgetData {
         return state != null ? state.geneCapFromSync() : 16;
     }
 
+    @Override
+    public int hiddenGenes() {
+        GoldExperienceLifeformState state = state();
+        return state != null ? state.hiddenGeneCountFromSync() : 0;
+    }
+
     @Nullable
     @Override
     public String chosenGene() {

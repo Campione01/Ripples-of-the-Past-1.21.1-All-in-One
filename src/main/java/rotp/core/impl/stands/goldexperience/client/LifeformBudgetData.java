@@ -47,6 +47,9 @@ public interface LifeformBudgetData {
     /** How many genes the library holds at most. */
     int geneCap();
 
+    /** Undead genes the library keeps but does not show while the server refuses undead lifeforms; they take no slot. */
+    int hiddenGenes();
+
     /** The gene Create Lifeform makes a copy from next, null for none. */
     @Nullable
     String chosenGene();
