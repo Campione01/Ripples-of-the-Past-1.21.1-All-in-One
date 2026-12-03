@@ -774,6 +774,17 @@ tasks.register('standEntityNameSmokeTest', JavaExec) {
     systemProperty 'rotp.stand.name.root', project.findProperty('standEntityNameRoot') ?: projectDir.path
 }
 
+tasks.register('configResetGuardSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks that the Reset button of a ROTP mod settings page asks first, and that the hooks it hangs on are checked.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.config.client.screen.ConfigResetGuardSmokeTest'
+    workingDir projectDir
+    // a mutant copy of the sources can be checked with -PconfigResetGuardRoot=<dir>
+    systemProperty 'rotp.config.reset.root', project.findProperty('configResetGuardRoot') ?: projectDir.path
+}
+
 tasks.register('creativeTabSectionsSmokeTest', JavaExec) {
     group = 'verification'
     description = 'Verifies the creative tab section layout and that the keys of the toggles and control tweaks have no default.'
@@ -961,6 +972,7 @@ tasks.named('check').configure {
     dependsOn tasks.named('configScreenLogicSmokeTest')
     dependsOn tasks.named('resetConfirmationSmokeTest')
     dependsOn tasks.named('standEntityNameSmokeTest')
+    dependsOn tasks.named('configResetGuardSmokeTest')
     dependsOn tasks.named('runBackendConfigGameTestServer')
     dependsOn tasks.named('screenSplashSmokeTest')
     dependsOn tasks.named('standOxygenTankHudSmokeTest')

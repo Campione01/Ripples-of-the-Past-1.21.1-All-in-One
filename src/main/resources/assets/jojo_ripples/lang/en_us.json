@@ -247,6 +247,8 @@
   "jojo_ripples.config.screen.reset_all": "Reset all",
   "jojo_ripples.config.screen.reset_all_title": "Reset all %s settings?",
   "jojo_ripples.config.screen.confirm_reset": "Reset",
+  "jojo_ripples.config.neoforge_reset.title": "Reset this page?",
+  "jojo_ripples.config.neoforge_reset.confirm": "Every setting on this page goes back to its default value. Undo brings your changes back until you press Done.",
   "jojo_ripples.config.screen.default": "Default: %s",
   "jojo_ripples.config.screen.range": "From %s to %s",
   "jojo_ripples.config.screen.range_from": "%s or more",
