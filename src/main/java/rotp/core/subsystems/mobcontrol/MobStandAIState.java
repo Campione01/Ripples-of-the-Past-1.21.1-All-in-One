@@ -19,7 +19,9 @@ import net.minecraft.world.entity.Mob;
 public final class MobStandAIState {
 	final Map<ResourceLocation, MobStandAI.Use> uses = new LinkedHashMap<>();
 	final Map<ResourceLocation, MobStandAI.Combat> combats = new LinkedHashMap<>();
-	final Map<ResourceLocation, Function<Mob, LivingEntity>> targets = new LinkedHashMap<>();
+	final Map<ResourceLocation, TargetSupplier> targets = new LinkedHashMap<>();
+
+	public record TargetSupplier(Function<Mob, LivingEntity> select, boolean useNativeFallback) {}
 
 	@Nullable
 	public static MobStandAIState existing(Mob mob) {
@@ -39,7 +41,7 @@ public final class MobStandAIState {
 		return combats;
 	}
 
-	public Map<ResourceLocation, Function<Mob, LivingEntity>> targets() {
+	public Map<ResourceLocation, TargetSupplier> targets() {
 		return targets;
 	}
 

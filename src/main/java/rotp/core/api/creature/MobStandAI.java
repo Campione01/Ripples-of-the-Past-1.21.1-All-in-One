@@ -7,6 +7,7 @@ import java.util.function.Function;
 import javax.annotation.Nullable;
 
 import rotp.core.subsystems.mobcontrol.MobStandAIState;
+import rotp.core.subsystems.mobcontrol.MobStandAIState.TargetSupplier;
 import rotp.core.subsystems.mobcontrol.StandCombatEngine;
 
 import net.minecraft.resources.ResourceLocation;
@@ -23,7 +24,7 @@ import net.minecraft.world.entity.Mob;
  * <li>{@link #setCombat}: STAND_ONLY, its Stands fight but the mob itself is never moved or turned
  * (StandCombatControl#engage answers NATIVE and asks for no MOVE or LOOK), so its own AI keeps every choice;</li>
  * <li>{@link #setTargetSupplier}: whom its Stands fight, asked before {@code mob.getTarget()} and never written into
- * its target or its brain.</li>
+ * its target or its brain. {@link #setTargetOverride} also suppresses the native fallback.</li>
  * </ul>
  * The AI calls {@link #think} where it picks a press and {@link #target} for whom it fights. Server only.
  */
@@ -94,29 +95,44 @@ public final class MobStandAI {
 
 	/** Sets (null: takes back) whom the mob's Stands fight, asked before its own target. */
 	public static void setTargetSupplier(Mob mob, ResourceLocation owner, @Nullable Function<Mob, LivingEntity> supplier) {
+		setTargetSupplier(mob, owner, supplier, true);
+	}
+
+	/**
+	 * Sets a Stand target supplier that also suppresses the mob's own target as a fallback.
+	 * Other registered suppliers can still give a valid target. Passing null removes this owner's setting.
+	 */
+	public static void setTargetOverride(Mob mob, ResourceLocation owner, @Nullable Function<Mob, LivingEntity> supplier) {
+		setTargetSupplier(mob, owner, supplier, false);
+	}
+
+	private static void setTargetSupplier(Mob mob, ResourceLocation owner, @Nullable Function<Mob, LivingEntity> supplier,
+			boolean useNativeFallback) {
 		Objects.requireNonNull(owner, "owner");
-		Map<ResourceLocation, Function<Mob, LivingEntity>> targets = MobStandAIState.get(mob).targets();
+		Map<ResourceLocation, TargetSupplier> targets = MobStandAIState.get(mob).targets();
 		if (supplier == null) {
 			targets.remove(owner);
 		}
 		else {
-			targets.put(owner, supplier);
+			targets.put(owner, new TargetSupplier(supplier, useNativeFallback));
 		}
 	}
 
-	/** Whom the mob's Stands fight: the first living target a supplier gives, else the mob's own. */
+	/** Whom the mob's Stands fight: the first valid supplied target, else the mob's own if fallback is allowed. */
 	@Nullable
 	public static LivingEntity target(Mob mob) {
 		MobStandAIState state = MobStandAIState.existing(mob);
+		boolean useNativeFallback = true;
 		if (state != null) {
-			for (Function<Mob, LivingEntity> supplier : state.targets().values()) {
-				LivingEntity target = supplier.apply(mob);
+			for (TargetSupplier supplier : state.targets().values()) {
+				LivingEntity target = supplier.select().apply(mob);
 				if (target != null && target != mob && !target.isRemoved() && target.isAlive() && target.level() == mob.level()) {
 					return target;
 				}
+				useNativeFallback &= supplier.useNativeFallback();
 			}
 		}
-		return mob.getTarget();
+		return useNativeFallback ? mob.getTarget() : null;
 	}
 
 	/** Takes back every setting of this setter on the mob. */
