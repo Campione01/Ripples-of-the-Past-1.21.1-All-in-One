@@ -46,7 +46,7 @@ final class FollowerRosterList extends PaperKit.PaperListBase<FollowerRosterList
 	private static final int TEXT_X = FRAME + 5;
 	private static final int PAGE_BUTTON = 14;
 	// half the head's 16 pixels: whole texels at every even GUI scale (the owner's 4K is 6)
-	static final int STAND_HEAD = 8;
+	static final int STAND_HEAD = LifeformStandHead.LINE_SIZE;
 	static final int STAND_GAP = 6;
 	// the fewest pixels of a Stand's name worth showing after its head
 	static final int MIN_STAND_NAME = 18;

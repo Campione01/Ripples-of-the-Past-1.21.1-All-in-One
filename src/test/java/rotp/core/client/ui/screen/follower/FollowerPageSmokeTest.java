@@ -7,9 +7,12 @@ import java.util.UUID;
 
 import javax.annotation.Nullable;
 
+import org.joml.Vector2i;
+
 import rotp.core.api.creature.FollowerMode;
 import rotp.core.api.creature.FollowerRow;
 import rotp.core.client.ui.utils.SearchQuery;
+import rotp.core.client.ui.utils.tooltip.TooltipParams;
 import rotp.core.config.client.screen.PaperKit;
 
 import net.minecraft.network.chat.Component;
@@ -36,6 +39,7 @@ public final class FollowerPageSmokeTest {
 		CHECKS.put("verifyRosterSearch", FollowerPageSmokeTest::verifyRosterSearch);
 		CHECKS.put("verifyRowTooltip", FollowerPageSmokeTest::verifyRowTooltip);
 		CHECKS.put("verifyPanelWords", FollowerPageSmokeTest::verifyPanelWords);
+		CHECKS.put("verifyPaperOnScreen", FollowerPageSmokeTest::verifyPaperOnScreen);
 	}
 
 	private FollowerPageSmokeTest() {}
@@ -353,6 +357,23 @@ public final class FollowerPageSmokeTest {
 				"on paper: the title in ink, the rest softer, the hint faint");
 		check(FollowerTooltips.ink(Component.literal("x")).getStyle().getColor().getValue() == (PaperKit.INK & 0xFFFFFF),
 				"a button's tooltip in ink, for the paper");
+	}
+
+	// A paper tooltip keeps its whole frame (4 px around the text) on the screen: moved in from the right and the bottom,
+	// and from the left and the top, which win when it is larger than the screen; one that fits stays where it was put.
+	private static void verifyPaperOnScreen() {
+		checkAt(TooltipParams.onScreen(100, 80, 120, 40, 640, 400), 100, 80, "a tooltip that fits stays put");
+		checkAt(TooltipParams.onScreen(516, 80, 120, 40, 640, 400), 516, 80, "a frame that just touches the right edge stays");
+		checkAt(TooltipParams.onScreen(517, 80, 120, 40, 640, 400), 516, 80, "a frame 1 px past the right edge moves in");
+		checkAt(TooltipParams.onScreen(600, 80, 120, 40, 640, 400), 516, 80, "past the right edge: moved in");
+		checkAt(TooltipParams.onScreen(100, 370, 120, 40, 640, 400), 100, 356, "past the bottom: moved up");
+		checkAt(TooltipParams.onScreen(100, -30, 120, 40, 640, 400), 100, 4, "past the top (above a widget): moved down");
+		checkAt(TooltipParams.onScreen(-10, 80, 120, 40, 640, 400), 4, 80, "past the left: moved in");
+		checkAt(TooltipParams.onScreen(300, 300, 700, 450, 640, 400), 4, 4, "larger than the screen: the top left wins");
+	}
+
+	private static void checkAt(Vector2i at, int x, int y, String message) {
+		check(at.x == x && at.y == y, message + ": " + at.x + ", " + at.y + " (expected " + x + ", " + y + ")");
 	}
 
 	// The panel's new words and the Arrow's in English and both Chinese, with as many values as they are given; zh_tw has

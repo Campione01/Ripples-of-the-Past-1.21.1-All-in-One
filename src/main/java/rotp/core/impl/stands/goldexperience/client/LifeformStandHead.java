@@ -13,6 +13,11 @@ import net.minecraft.resources.ResourceLocation;
 
 /** A Stand by its own head (its default skin's icon) and its name, where a gene or a gene copy shows the Stand it has. */
 public final class LifeformStandHead {
+    /** A head in a line of text: half the 16-texel icon, so whole texels at every even GUI scale. */
+    public static final int LINE_SIZE = 8;
+    /** From a head in a line of text to the Stand's name after it. */
+    public static final int LINE_NAME_X = LINE_SIZE + 2;
+
     private LifeformStandHead() {}
 
     public static void render(GuiGraphics graphics, ResourceLocation standId, int x, int y, int size) {
