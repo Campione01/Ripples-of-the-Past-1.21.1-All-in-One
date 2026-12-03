@@ -5,27 +5,60 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import com.mojang.authlib.GameProfile;
 
+import io.netty.buffer.Unpooled;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.Holder;
+import net.minecraft.core.SectionPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestInfo;
 import net.minecraft.gametest.framework.GameTestListener;
 import net.minecraft.gametest.framework.GameTestRunner;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.protocol.game.ClientboundSetEntityDataPacket;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ClientInformation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.players.PlayerList;
+import net.minecraft.sounds.SoundEvent;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.TickRateManager;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.monster.Zombie;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.Snowball;
+import net.minecraft.world.flag.FeatureFlagSet;
+import net.minecraft.world.item.alchemy.PotionBrewing;
+import net.minecraft.world.item.crafting.RecipeManager;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.biome.Biome;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.ChunkSource;
+import net.minecraft.world.level.entity.EntityLookup;
+import net.minecraft.world.level.entity.EntitySectionStorage;
+import net.minecraft.world.level.entity.LevelEntityGetter;
+import net.minecraft.world.level.entity.LevelEntityGetterAdapter;
+import net.minecraft.world.level.entity.Visibility;
+import net.minecraft.world.level.gameevent.GameEvent;
+import net.minecraft.world.level.material.Fluid;
+import net.minecraft.world.level.saveddata.maps.MapId;
+import net.minecraft.world.level.saveddata.maps.MapItemSavedData;
+import net.minecraft.world.level.storage.WritableLevelData;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.scores.Scoreboard;
+import net.minecraft.world.ticks.LevelTickAccess;
 import net.neoforged.neoforge.event.EventHooks;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -40,9 +73,11 @@ import rotp.core.core.JojoMod;
 import rotp.core.core.JojoRegistries;
 import rotp.core.impl.powers.hamon.entity.HamonZoomPunchEntity;
 import rotp.core.impl.stands.hierophant.HGBarrierEntity;
+import rotp.core.impl.stands.starplatinum.SPStarFingerEntity;
 import rotp.core.impl.stands._entitybase.StandEntityBarrageAbility.StandEntityBarrage;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.ModEntityAttributes;
+import rotp.core.init.ModEntityTypes;
 import rotp.core.init.power.ModStandAbilities;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.Ability;
@@ -73,6 +108,9 @@ public final class StandOwnerTimeFlowGameTests {
 	private static final String COOLDOWN = "gametest_owner_time_cooldown";
 	private static final float AREA_RATE = 0.25F;
 	private static final float THOUGHT_RATE = 0.025F;
+	private static final ResourceLocation PART_TICK_PROVIDER = JojoMod.resLoc("gametest_stand_part_ticks");
+	private static final String PART_TICK_TAG = "gametest_stand_part_ticks";
+	private static final AtomicBoolean PART_TICKS_REGISTERED = new AtomicBoolean();
 	private static final Vec3 TRAVEL = new Vec3(0.125D, 0.0D, 0.0D);
 	private static final List<ThoughtStage> MIH_STAGES = List.of(new ThoughtStage(0.20F, 0.5F),
 			new ThoughtStage(0.40F, 0.25F), new ThoughtStage(0.60F, 0.125F),
@@ -374,6 +412,159 @@ public final class StandOwnerTimeFlowGameTests {
 							+ ", not 2 each");
 			helper.succeed();
 		});
+	}
+
+	@GameTest(template = "empty", batch = BATCH)
+	public static void aMobStandsFingerReadsItsSyncedActionRate(GameTestHelper helper) {
+		Fixture fixture = new Fixture(helper);
+		Actor actor = fixture.summonForMob(fixture.origin);
+		park(actor);
+		fixture.add(new Field(JojoMod.resLoc("test_mob_stand_part_rate"), fixture.area(), AREA_RATE,
+				entity -> entity == actor.user()));
+		fixture.level.tickNonPassenger(actor.stand());
+
+		FingerProbe serverFinger = new FingerProbe(actor.stand(), fixture.level);
+		fixture.entities.add(serverFinger);
+		serverFinger.setPos(actor.stand().position());
+		fixture.level.tickNonPassenger(serverFinger);
+		float serverStep = serverFinger.lastStep();
+		helper.assertTrue(serverStep == AREA_RATE, "Fixture: the server finger did not advance at " + AREA_RATE);
+
+		TrackedClientLevel client = new TrackedClientLevel(fixture.level);
+		Zombie clientUser = new Zombie(EntityType.ZOMBIE, client);
+		client.track(clientUser, actor.user());
+		StandEntity clientStand = new TrackedStand(fixture.level, client);
+		client.track(clientStand, actor.stand());
+		var tracked = actor.stand().getEntityData().getNonDefaultValues();
+		helper.assertTrue(tracked != null, "Fixture: no tracked data was emitted for the server Stand");
+		RegistryFriendlyByteBuf wire = new RegistryFriendlyByteBuf(Unpooled.buffer(), fixture.level.registryAccess());
+		try {
+			ClientboundSetEntityDataPacket.STREAM_CODEC.encode(wire, new ClientboundSetEntityDataPacket(actor.stand().getId(), tracked));
+			ClientboundSetEntityDataPacket received = ClientboundSetEntityDataPacket.STREAM_CODEC.decode(wire);
+			client.getEntity(received.id()).getEntityData().assignValues(received.packedItems());
+		}
+		finally {
+			wire.release();
+		}
+		helper.assertTrue(clientStand.getUser() == clientUser && clientStand.ownerTimeActionRate() == serverStep
+				&& EntityTimeRates.standRate(EntityTimeRates.Channel.STAND_ACTIONS, clientUser) == 1.0F,
+				"Fixture: the replicated mob Stand must know the server rate through its tracked data");
+		FingerProbe clientFinger = new FingerProbe(clientStand, client);
+		clientFinger.setPos(clientStand.position());
+		clientFinger.tick();
+		float clientStep = clientFinger.lastStep();
+		helper.assertTrue(clientStep == serverStep,
+				"A mob Stand's finger used client rate " + clientStep + " but advanced at " + serverStep + " on the server");
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", batch = BATCH)
+	public static void aStandPartKeepsItsDirectTickRateAndAdvancesOwnerTimeOnce(GameTestHelper helper) {
+		if (PART_TICKS_REGISTERED.compareAndSet(false, true)) {
+			EntityTimeRates.register(PART_TICK_PROVIDER, (entity, channel) -> channel == EntityTimeRates.Channel.ENTITY_TICK
+					&& entity instanceof FingerProbe && entity.getTags().contains(PART_TICK_TAG) ? 3.0F : EntityTimeRates.NO_RATE);
+		}
+		Fixture fixture = new Fixture(helper);
+		Actor actor = fixture.summonForMob(fixture.origin);
+		park(actor);
+		fixture.add(new Field(JojoMod.resLoc("test_stand_part_whole_ticks"), fixture.area(), 3.0F, entity -> entity == actor.user()));
+		FingerProbe finger = new FingerProbe(actor.stand(), fixture.level);
+		fixture.entities.add(finger);
+		finger.setPos(actor.stand().position());
+		finger.addTag(PART_TICK_TAG);
+		helper.assertTrue(fixture.level.addFreshEntity(finger) && EntityTimeRates.timeSubject(finger) == actor.user(),
+				"Fixture: the finger did not link to the Stand's mob user");
+
+		fixture.level.tickNonPassenger(finger);
+		helper.assertTrue(finger.tickCount == 3,
+				"An explicitly paced owner-time part must get three server ticks, got " + finger.tickCount);
+		helper.assertTrue(finger.lastStep() == 1.0F && finger.ageInOwnerTime() == 3.0D,
+				"Three server ticks must advance the part by three owner ticks, got " + finger.ageInOwnerTime());
+		helper.assertTrue(EntityTimeRates.governs(EntityTimeRates.Channel.ENTITY_TICK, finger, PART_TICK_PROVIDER)
+				&& EntityTimeRates.rateExcluding(EntityTimeRates.Channel.ENTITY_TICK, finger, PART_TICK_PROVIDER) == 1.0F
+				&& TimeFlowEntitySync.rateFor(finger) == 1.0F,
+				"The direct part provider must govern the server schedule without pacing the client frame");
+		helper.succeed();
+	}
+
+	private static final class FingerProbe extends SPStarFingerEntity {
+		private FingerProbe(StandEntity stand, Level level) {
+			super(stand, level);
+		}
+
+		private float lastStep() {
+			return ownerTimeStep();
+		}
+
+		private double ageInOwnerTime() {
+			return ownerTicks();
+		}
+	}
+
+	/** Build the headless Stand before binding it to the logical client that receives its data. */
+	private static final class TrackedStand extends StandEntity {
+		private TrackedStand(ServerLevel server, TrackedClientLevel client) {
+			super(ModEntityTypes.HUMANOID_STAND.get(), server);
+			setLevel(client);
+		}
+
+		@Override
+		public boolean isPickable() {
+			// Client picking normally consults the viewer's camera, which this packet receiver does not have.
+			return false;
+		}
+	}
+
+	/** Models client-side entity lookup and tracked data on a dedicated server, without a renderer or client world. */
+	private static final class TrackedClientLevel extends Level {
+		private final ServerLevel source;
+		private final EntityLookup<Entity> visible = new EntityLookup<>();
+		private final EntitySectionStorage<Entity> sections = new EntitySectionStorage<>(Entity.class, key -> Visibility.TRACKED);
+		private final LevelEntityGetter<Entity> tracked = new LevelEntityGetterAdapter<>(visible, sections);
+
+		private TrackedClientLevel(ServerLevel source) {
+			super((WritableLevelData) source.getLevelData(), source.dimension(), source.registryAccess(),
+					source.dimensionTypeRegistration(), source::getProfiler, true, false, 0L, 0);
+			this.source = source;
+		}
+
+		private void track(Entity copy, Entity original) {
+			copy.setId(original.getId());
+			copy.setUUID(original.getUUID());
+			copy.setPos(original.position());
+			visible.add(copy);
+			sections.getOrCreateSection(SectionPos.asLong(copy.blockPosition())).add(copy);
+		}
+
+		@Override public Entity getEntity(int id) { return tracked.get(id); }
+		@Override public List<? extends Player> players() { return List.of(); }
+		@Override public ChunkSource getChunkSource() { return source.getChunkSource(); }
+		@Override protected LevelEntityGetter<Entity> getEntities() { return tracked; }
+		@Override public LevelTickAccess<Block> getBlockTicks() { throw new UnsupportedOperationException(); }
+		@Override public LevelTickAccess<Fluid> getFluidTicks() { throw new UnsupportedOperationException(); }
+		@Override public TickRateManager tickRateManager() { return source.tickRateManager(); }
+		@Override public FeatureFlagSet enabledFeatures() { return source.enabledFeatures(); }
+		@Override public RecipeManager getRecipeManager() { return source.getRecipeManager(); }
+		@Override public PotionBrewing potionBrewing() { return source.potionBrewing(); }
+		@Override public Scoreboard getScoreboard() { return source.getScoreboard(); }
+		@Override public Holder<Biome> getUncachedNoiseBiome(int x, int y, int z) { return source.getUncachedNoiseBiome(x, y, z); }
+		@Override public float getShade(Direction direction, boolean shade) { return 1.0F; }
+		@Override public String gatherChunkSourceStats() { return "tracked entities only"; }
+		@Override public MapItemSavedData getMapData(MapId id) { throw new UnsupportedOperationException(); }
+		@Override public void setMapData(MapId id, MapItemSavedData data) { throw new UnsupportedOperationException(); }
+		@Override public MapId getFreeMapId() { throw new UnsupportedOperationException(); }
+		@Override public void setDayTimeFraction(float fraction) { throw new UnsupportedOperationException(); }
+		@Override public float getDayTimeFraction() { return 0.0F; }
+		@Override public void setDayTimePerTick(float rate) { throw new UnsupportedOperationException(); }
+		@Override public float getDayTimePerTick() { return 1.0F; }
+		@Override public void sendBlockUpdated(BlockPos pos, BlockState before, BlockState after, int flags) {}
+		@Override public void destroyBlockProgress(int breaker, BlockPos pos, int progress) {}
+		@Override public void levelEvent(Player player, int type, BlockPos pos, int data) {}
+		@Override public void gameEvent(Holder<GameEvent> event, Vec3 pos, GameEvent.Context context) {}
+		@Override public void playSeededSound(Player player, double x, double y, double z, Holder<SoundEvent> sound,
+				SoundSource category, float volume, float pitch, long seed) {}
+		@Override public void playSeededSound(Player player, Entity entity, Holder<SoundEvent> sound,
+				SoundSource category, float volume, float pitch, long seed) {}
 	}
 
 	private static Vec3 snowballTravel(int ticks) {
