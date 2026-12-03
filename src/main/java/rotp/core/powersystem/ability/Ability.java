@@ -868,6 +868,11 @@ public class Ability {
 		return ResourceLocation.fromNamespaceAndPath(
 				getResourceNamespace(), getSpriteName(context));
 	}
+
+	/** The icon by the ability's own name, before {@link #getSpriteName} picks one for the moment (a back shot, a variant). */
+	public final ResourceLocation getBaseSpriteId() {
+		return ResourceLocation.fromNamespaceAndPath(getResourceNamespace(), spriteName);
+	}
 	
 	public void renderAbilityIcon(Power<?> context, GuiGraphics guiGraphics, TextureAtlasSprite sprite, float x, float y, int color) {
 		BlitFloat.blit(guiGraphics.pose(), Minecraft.getInstance(), sprite, x, y, 16, 16, 0, color);

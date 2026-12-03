@@ -181,6 +181,7 @@ public final class TimeFlowFields {
 
 	/** Effective answer from fields alone, or NO_RATE when none affects this entity. */
 	public static float entityRate(Entity entity) {
+		entity = EntityTimeRates.timeSubject(entity);
 		return entity.level() instanceof ServerLevel level
 				? resolve(level, entity.chunkPosition().x, entity.chunkPosition().z, entity)
 				: EntityTimeRates.NO_RATE;

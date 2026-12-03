@@ -3,15 +3,22 @@ package rotp.core.api.time;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
+import java.util.UUID;
 
 import javax.annotation.Nullable;
 
 import rotp.core.core.JojoMod;
+import rotp.core.customobjects.entity_projectile.DamagingEntity;
+import rotp.core.customobjects.entity_projectile.OwnerBoundProjectileEntity;
+import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.subsystems.time.StandProjectileClock;
 
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.projectile.Projectile;
 
 /**
  * Owner-keyed per-entity time rates, for add-ons that slow an entity's time down or speed it up (Made in Heaven's
@@ -61,10 +68,10 @@ public final class EntityTimeRates {
 		 */
 		MOTION,
 		/**
-		 * The server tick of a non-living entity that carries no passenger (never a living one, so never a player or a
-		 * Stand): above 1 it ticks again in the same server tick, within {@link #MAX_EXTRA_ENTITY_TICKS} a level and
-		 * not while stopped time freezes it; below 1 it waits; the fraction carried. Asked for every such entity each
-		 * tick while any provider is registered, so a provider answers it cheaply.
+		 * Whole entity ticks. The core excludes players, linked Stands, and vehicles carrying a passenger. A
+		 * Stand-authored projectile advances by its user's action clock, unless it already advances its own owner-time
+		 * steps once a tick. Other eligible entities use this channel: above 1 they tick again within the level budget,
+		 * below 1 they wait. Stopped time takes priority.
 		 */
 		ENTITY_TICK
 	}
@@ -105,34 +112,143 @@ public final class EntityTimeRates {
 	 * owner answers, 1 when none does.
 	 */
 	public static float rateExcluding(Channel channel, Entity entity, @Nullable ResourceLocation owner) {
+		if (!hasProviders()) {
+			return 1.0F;
+		}
+		Entity subject = timeSubject(entity);
+		if (inheritsProjectileTicks(channel, entity, subject)) {
+			if (entity instanceof OwnerBoundProjectileEntity part && part.usesOwnerTimeSteps()) {
+				return 1.0F;
+			}
+			channel = projectileTickChannel(subject, owner);
+			return Math.min(orNormal(effectiveRate(channel, subject, owner)), MAX_RATE);
+		}
+		return orNormal(effectiveRate(channel, subject, owner));
+	}
+
+	/** A linked Stand and a Stand-authored projectile are evaluated at their live user's position. */
+	public static Entity timeSubject(Entity entity) {
+		if (entity instanceof StandEntity stand) {
+			LivingEntity user = stand.getUser();
+			if (user != stand && isLive(user)) {
+				return user;
+			}
+		}
+		else if (entity instanceof Projectile projectile) {
+			LivingEntity user = projectileUser(projectile);
+			if (user != null) {
+				return user;
+			}
+		}
+		return entity;
+	}
+
+	@Nullable
+	private static LivingEntity projectileUser(Projectile projectile) {
+		boolean standAbility = projectile instanceof DamagingEntity damaging && damaging.hasStandAbilitySource();
+		Entity owner = projectile.getOwner();
+		UUID savedUser = projectile instanceof StandProjectileClock clock ? clock.jojo_ripples$standTimeUser() : null;
+		if (owner instanceof StandEntity stand && timeSubject(stand) instanceof LivingEntity user && user != stand) {
+			return user;
+		}
+		if (owner instanceof LivingEntity living && !(living instanceof StandEntity) && isLive(living)
+				&& (living.getUUID().equals(savedUser) || standAbility)) {
+			return living;
+		}
+		if (savedUser != null && projectile.level() instanceof ServerLevel level) {
+			LivingEntity player = level.getServer().getPlayerList().getPlayer(savedUser);
+			if (isLive(player)) {
+				return player;
+			}
+			if (level.getEntity(savedUser) instanceof LivingEntity living && isLive(living)) {
+				return living;
+			}
+		}
+		return null;
+	}
+
+	private static boolean isLive(@Nullable LivingEntity entity) {
+		return entity != null && entity.isAlive() && !entity.isRemoved();
+	}
+
+	/**
+	 * An action or motion rate for a Stand, or for its user's Stand cooldown.
+	 * The slowest valid answer of the channel and the user's general clock applies.
+	 * An orphan Stand already runs in its own entity ticks.
+	 */
+	public static float standRate(Channel channel, Entity entity) {
+		if (!hasProviders()) {
+			return 1.0F;
+		}
+		Entity subject = timeSubject(entity);
+		float rate = effectiveRate(channel, subject, null);
+		if (!(entity instanceof StandEntity) || subject != entity) {
+			rate = Math.min(rate, effectiveRate(Channel.BEING, subject, null));
+		}
+		return Math.min(orNormal(rate), MAX_RATE);
+	}
+
+	private static float effectiveRate(Channel channel, Entity entity, @Nullable ResourceLocation owner) {
 		float legacy = legacyRate(channel, entity, owner, providers, owners);
 		float field = eligibleFieldRate(channel, entity, owner);
-		float minimum = Math.min(legacy, field);
-		return minimum == Float.POSITIVE_INFINITY ? 1.0F : minimum;
+		return Math.min(legacy, field);
+	}
+
+	private static float orNormal(float rate) {
+		return rate == Float.POSITIVE_INFINITY ? 1.0F : rate;
+	}
+
+	private static boolean inheritsProjectileTicks(Channel channel, Entity entity, Entity subject) {
+		return channel == Channel.ENTITY_TICK && entity instanceof Projectile && subject != entity;
+	}
+
+	private static Channel projectileTickChannel(Entity subject, @Nullable ResourceLocation excluded) {
+		return effectiveRate(Channel.STAND_ACTIONS, subject, excluded) <= effectiveRate(Channel.BEING, subject, excluded)
+				? Channel.STAND_ACTIONS : Channel.BEING;
 	}
 
 	/** The field rate when its implementation owns this channel, or NO_RATE if an earlier provider prevails. */
 	public static float fieldRate(Channel channel, Entity entity) {
-		float field = eligibleFieldRate(channel, entity, null);
-		return field != Float.POSITIVE_INFINITY && field < legacyRate(channel, entity, null, providers, owners)
+		if (!TimeFlowFields.hasAnyFields()) {
+			return NO_RATE;
+		}
+		Entity subject = timeSubject(entity);
+		if (inheritsProjectileTicks(channel, entity, subject)) {
+			if (entity instanceof OwnerBoundProjectileEntity part && part.usesOwnerTimeSteps()) {
+				return NO_RATE;
+			}
+			channel = projectileTickChannel(subject, null);
+		}
+		float field = eligibleFieldRate(channel, subject, null);
+		return field != Float.POSITIVE_INFINITY && field < legacyRate(channel, subject, null, providers, owners)
 				? field : NO_RATE;
 	}
 
 	/** The owner whose rate counts for the entity on this channel (the slowest; the earliest on a tie), null if none answers. */
 	@Nullable
 	public static ResourceLocation governing(Channel channel, Entity entity) {
+		if (!hasProviders()) {
+			return null;
+		}
+		Entity subject = timeSubject(entity);
+		if (inheritsProjectileTicks(channel, entity, subject)) {
+			if (entity instanceof OwnerBoundProjectileEntity part && part.usesOwnerTimeSteps()) {
+				return null;
+			}
+			channel = projectileTickChannel(subject, null);
+		}
 		Provider[] all = providers;
 		ResourceLocation[] keys = owners;
 		float slowest = Float.POSITIVE_INFINITY;
 		ResourceLocation governing = null;
 		for (int i = 0; i < all.length && i < keys.length; i++) {
-			float rate = ask(all[i], keys[i], entity, channel);
+			float rate = ask(all[i], keys[i], subject, channel);
 			if (rate < slowest) {
 				slowest = rate;
 				governing = keys[i];
 			}
 		}
-		return eligibleFieldRate(channel, entity, null) < slowest ? TimeFlowFields.OWNER : governing;
+		return eligibleFieldRate(channel, subject, null) < slowest ? TimeFlowFields.OWNER : governing;
 	}
 
 	/** Whether this owner's answer is the one that counts for the entity on this channel. */

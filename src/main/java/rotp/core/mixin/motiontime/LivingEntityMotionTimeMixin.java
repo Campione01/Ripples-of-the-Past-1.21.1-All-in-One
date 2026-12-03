@@ -12,9 +12,11 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 
 import rotp.core.api.time.EntityTimeRates;
+import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.time.MotionTimeScale;
 
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.phys.Vec3;
 
 /**
@@ -33,7 +35,23 @@ public abstract class LivingEntityMotionTimeMixin {
 	private static final double FLUID_EXIT_BOOST = (double) 0.3F;
 
 	private float jojo_ripples$motionRate() {
-		return EntityTimeRates.rate(EntityTimeRates.Channel.MOTION, (LivingEntity) (Object) this);
+		LivingEntity self = (LivingEntity) (Object) this;
+		return self instanceof StandEntity stand && stand.hasOwnerTime() ? 1.0F
+				: EntityTimeRates.rate(EntityTimeRates.Channel.MOTION, self);
+	}
+
+	@WrapOperation(method = {"travel", "handleRelativeFrictionAndCalculateMovement"}, at = @At(value = "INVOKE",
+			target = "Lnet/minecraft/world/entity/LivingEntity;move(Lnet/minecraft/world/entity/MoverType;Lnet/minecraft/world/phys/Vec3;)V"),
+			require = 1)
+	private void jojo_ripples$travelInStandOwnerTime(LivingEntity self, MoverType type, Vec3 displacement,
+			Operation<Void> original) {
+		if (self instanceof StandEntity stand && !stand.isFollowingUser()) {
+			float rate = stand.ownerTimeMotionRate();
+			if (rate != 1.0F) {
+				displacement = displacement.scale(rate);
+			}
+		}
+		original.call(self, type, displacement);
 	}
 
 	@ModifyConstant(method = "handleRelativeFrictionAndCalculateMovement", constant = @Constant(doubleValue = 0.2))

@@ -5,6 +5,7 @@ import org.spongepowered.asm.mixin.injection.Constant;
 import org.spongepowered.asm.mixin.injection.ModifyConstant;
 
 import rotp.core.api.time.EntityTimeRates;
+import rotp.core.powersystem.standpower.entity.StandEntity;
 
 import net.minecraft.world.entity.Entity;
 
@@ -16,7 +17,9 @@ import net.minecraft.world.entity.Entity;
 @Mixin(Entity.class)
 public abstract class EntityBubbleColumnTimeMixin {
 	private float jojo_ripples$motionRate() {
-		return EntityTimeRates.rate(EntityTimeRates.Channel.MOTION, (Entity) (Object) this);
+		Entity self = (Entity) (Object) this;
+		return self instanceof StandEntity stand && stand.hasOwnerTime() ? 1.0F
+				: EntityTimeRates.rate(EntityTimeRates.Channel.MOTION, self);
 	}
 
 	@ModifyConstant(method = "onAboveBubbleCol", constant = { @Constant(doubleValue = -0.9), @Constant(doubleValue = 1.8) })

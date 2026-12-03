@@ -16,6 +16,7 @@
 	"damage.WitchMagicResistanceMixin",
 	"motiontime.EntityBubbleColumnTimeMixin",
 	"timeflow.TimeFlowTeleportMixin",
+	"timeflow.ProjectileOwnerTimeMixin",
 	"timeflow.ServerPlayerTimeFlowMotionMixin",
 	"timeflow.PlayerTimeFlowMovementThresholdMixin",
 	"timeflow.LivingEntityTimeFlowMovementMixin",

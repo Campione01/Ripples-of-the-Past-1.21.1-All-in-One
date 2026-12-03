@@ -1745,6 +1745,7 @@ public class InputHandler {
 			playerPower.setLeapCooldown(playerPower.getLeapCooldownPeriod());
 		}
 		PacketDistributor.sendToServer(ClNoParamsPacket.of(leapPacketType));
+		PowerHud.Leap.onClientLeap();
 		IPlayerLeap.onLeapFixWrongMovement(player);
 		if (playerVehicle != null) {
 			StandUtil.leap(playerVehicle, leapStrength);

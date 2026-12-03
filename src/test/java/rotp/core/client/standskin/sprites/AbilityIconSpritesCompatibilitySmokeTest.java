@@ -26,6 +26,12 @@ import net.minecraft.resources.ResourceLocation;
 public final class AbilityIconSpritesCompatibilitySmokeTest {
 	private AbilityIconSpritesCompatibilitySmokeTest() {}
 
+	/** Alone, for a mutant run; the add-on API smoke test runs it with the rest. */
+	public static void main(String[] args) {
+		run();
+		System.out.println("AbilityIconSpritesCompatibilitySmokeTest: passed");
+	}
+
 	public static void run() {
 		ResourceLocation legacy = AbilityIconSprites.memoize2.apply("heavy_punch");
 		check("jojo_ripples".equals(legacy.getNamespace()),
@@ -97,6 +103,31 @@ public final class AbilityIconSpritesCompatibilitySmokeTest {
 
 		checkSkillIconAgreesWithHud();
 		checkCancelArtFallsBackOnTheSkinsOwnStartArt();
+		checkMissingVariantIconShowsTheBase();
+	}
+
+	// R773: an add-on's back-shot or variant icon that does not exist (The World OH's ts_punch_back) showed the missing
+	// texture; the ability's own icon shows instead, and the miss is logged once
+	private static void checkMissingVariantIconShowsTheBase() {
+		ResourceLocation back = ResourceLocation.fromNamespaceAndPath("rotp_test", "ts_punch_back");
+		ResourceLocation base = ResourceLocation.fromNamespaceAndPath("rotp_test", "ts_punch");
+		Map<ResourceLocation, String> onlyBase = Map.of(base, "ts_punch icon");
+		List<ResourceLocation> misses = new java.util.ArrayList<>();
+		checkEquals("ts_punch icon", AbilityIconSprites.iconOrBase(back, base,
+				id -> onlyBase.getOrDefault(id, "missing"), "missing", misses::add),
+				"a missing back-shot icon must show the ability's own icon");
+		check(misses.equals(List.of(back)), "the missing icon must be reported: " + misses);
+		Map<ResourceLocation, String> both = Map.of(base, "ts_punch icon", back, "ts_punch_back icon");
+		checkEquals("ts_punch_back icon", AbilityIconSprites.iconOrBase(back, base,
+				id -> both.getOrDefault(id, "missing"), "missing", misses::add),
+				"an icon of the moment that exists must be shown");
+		checkEquals("missing", AbilityIconSprites.iconOrBase(base, base,
+				id -> Map.<ResourceLocation, String>of().getOrDefault(id, "missing"), "missing", misses::add),
+				"an ability with no icon at all still shows the missing texture");
+		check(misses.size() == 1, "only a fallback is reported: " + misses);
+		ResourceLocation once = ResourceLocation.fromNamespaceAndPath("rotp_test", "reported_once_" + System.nanoTime());
+		check(AbilityIconSprites.reportMissingIcon(once) && !AbilityIconSprites.reportMissingIcon(once),
+				"a missing icon is logged the first time only");
 	}
 
 	// R773: every Cancel shows the resume art; a skin with no resume art keeps its own start art, never another skin's

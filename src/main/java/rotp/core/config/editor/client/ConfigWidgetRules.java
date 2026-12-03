@@ -80,7 +80,7 @@ public final class ConfigWidgetRules {
 	private static final List<SectionRule> CLIENT_SECTIONS = List.of(
 			section("effects", "characterVoiceLines", "menacingParticles", "ownAfkMenacingFirstPerson", "screenSplash", "phantomMomentLeadTicks",
 					"resolveShaders", "timeStopAnimation"),
-			section("hud", "showLockedSlots", "compactStandHotbar", "standExpBar", "resolveHudLayout", "showBreakBlocksToggle",
+			section("hud", "showLockedSlots", "compactStandHotbar", "standExpBar", "resolveHudLayout", "leapIcon", "showBreakBlocksToggle",
 					"showPickUpItemsToggle", "showBeyondRangeToggle", "standStatsTranslucency", "standStatsInvertBnW"),
 			section("controls", "abilitySelectionWheel", "abilitySelectionScroll", "releaseToUseAbility", "toggleDisableHotbars",
 					"tutorialEnabled"),

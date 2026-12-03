@@ -2,6 +2,8 @@ package rotp.core.client.ui.utils.tooltip;
 
 import java.util.OptionalInt;
 
+import org.joml.Vector2i;
+
 import rotp.core.core.JojoMod;
 
 import net.minecraft.util.FastColor;
@@ -70,5 +72,23 @@ public class TooltipParams {
 	
 	public static void renderTooltipPost() {
 		instance = null;
+	}
+
+	/** Whether the tooltip drawn now is one of these (set for it, not yet drawn). */
+	public static boolean active() {
+		return instance != null;
+	}
+
+	// TooltipRenderUtil draws the background and border 4 px out from the text on every side
+	static final int FRAME = 4;
+
+	/**
+	 * Where a tooltip the positioner put at {@code x}, {@code y} goes so that its whole frame stays on the screen: moved in
+	 * from the right and bottom edges, then from the left and top ones, which win for a tooltip larger than the screen.
+	 */
+	public static Vector2i onScreen(int x, int y, int width, int height, int screenWidth, int screenHeight) {
+		return new Vector2i(
+				Math.max(FRAME, Math.min(x, screenWidth - FRAME - width)),
+				Math.max(FRAME, Math.min(y, screenHeight - FRAME - height)));
 	}
 }

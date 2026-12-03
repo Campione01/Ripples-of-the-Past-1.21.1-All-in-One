@@ -158,6 +158,11 @@ public abstract class DamagingEntity extends Projectile implements IEntityWithCo
 				: standDamage() || getOwner() instanceof StandEntity ? PowerClass.STAND : null;
 	}
 
+	/** Explicitly recorded ability origin, also present in saved projectiles predating the Stand clock link. */
+	public boolean hasStandAbilitySource() {
+		return abilityPowerClass == PowerClass.STAND;
+	}
+
 	/** Checks only the effect added to a hit. Damage itself does not use this test. */
 	public boolean affects(Entity target, Kind kind) {
 		getOwner();
