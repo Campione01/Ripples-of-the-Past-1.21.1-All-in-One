@@ -7,12 +7,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.ExperienceOrb;
-import net.minecraft.world.entity.item.FallingBlockEntity;
-import net.minecraft.world.entity.item.ItemEntity;
-import net.minecraft.world.entity.item.PrimedTnt;
-import net.minecraft.world.entity.projectile.EyeOfEnder;
-import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.level.Level;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -25,6 +19,7 @@ import rotp.core.api.time.EntityTimeRates;
 import rotp.core.core.JojoMod;
 import rotp.core.network.s2c.TrTimeFlowEntityPacket;
 import rotp.core.subsystems.time.TimeFlowEntityClock;
+import rotp.core.subsystems.time.TimeFlowEntitySync;
 import rotp.core.subsystems.time.TimeFlowStepIndex;
 import rotp.core.subsystems.timestop.TimeStopState;
 
@@ -179,11 +174,8 @@ public final class ClientEntityTimeFlow {
 		return !CLOCKS.isEmpty() && level != null && entity.level() == level && CLOCKS.containsKey(entity.getId());
 	}
 
-	// An item, a projectile, an orb, a falling block, primed TNT and an eye of ender move by their own ticks on a
-	// client too.
 	private static boolean simulatesItsMotion(Entity entity) {
-		return entity instanceof ItemEntity || entity instanceof Projectile || entity instanceof ExperienceOrb
-				|| entity instanceof FallingBlockEntity || entity instanceof PrimedTnt || entity instanceof EyeOfEnder;
+		return TimeFlowEntitySync.simulatedByClients(entity);
 	}
 
 	// The Overworld's time is sent before the server moves it on, every other level's after.
