@@ -727,6 +727,15 @@ tasks.register('hotbarMergeSmokeTest', JavaExec) {
     workingDir projectDir
 }
 
+tasks.register('soundDefinitionCoverageSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks that every sound event the core registers has a sounds.json entry and every jojo_ripples file an entry names exists.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.resource.SoundDefinitionCoverageSmokeTest'
+    workingDir projectDir
+}
+
 tasks.register('officialParitySmokeTest', JavaExec) {
     group = 'verification'
     description = 'Verifies the rules, wiring and text of the HUD items taken over from the official port.'
@@ -904,6 +913,7 @@ tasks.named('check').configure {
     dependsOn tasks.named('standRangeLayoutSmokeTest')
     dependsOn tasks.named('unusableAbilityIconTintSmokeTest')
     dependsOn tasks.named('manualControlIconSmokeTest')
+    dependsOn tasks.named('soundDefinitionCoverageSmokeTest')
     dependsOn tasks.named('hotbarMergeSmokeTest')
     dependsOn tasks.named('leapIconVisibilitySmokeTest')
     dependsOn tasks.named('officialParitySmokeTest')
