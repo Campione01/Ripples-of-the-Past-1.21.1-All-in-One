@@ -803,6 +803,15 @@ tasks.register('standAuraFxIntegrationSmokeTest', JavaExec) {
     systemProperty 'standAuraProjectDir', project.projectDir.absolutePath
 }
 
+tasks.register('entityOutlineColourSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Verifies the entity outline passes keep the outlined Stand\'s colour instead of fading it to black.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.client.shader.core.EntityOutlineColourSmokeTest'
+    systemProperty 'coreProjectDir', project.projectDir.absolutePath
+}
+
 tasks.register('guiDepthHeadroomSmokeTest', JavaExec) {
     group = 'verification'
     description = 'Verifies the GUI far-plane headroom: every HUD layer keeps room above its base, nothing drawn moves.'
@@ -935,6 +944,7 @@ tasks.named('check').configure {
     dependsOn tasks.named('clothesModelLoaderSmokeTest')
     dependsOn tasks.named('firstPersonExtraArmContractSmokeTest')
     dependsOn tasks.named('standAuraFxIntegrationSmokeTest')
+    dependsOn tasks.named('entityOutlineColourSmokeTest')
     dependsOn tasks.named('entityMaskPostEffectSmokeTest')
     dependsOn tasks.named('animationLoaderForeignFilesSmokeTest')
     dependsOn tasks.named('molangUnaryNegationSmokeTest')
