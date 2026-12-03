@@ -202,6 +202,91 @@ public final class StandOutItemUseGameTests {
 		});
 	}
 
+	/**
+	 * The coordinator's rule (12-03, with RMB-4): the main hand's item decides the right click, and an empty main hand leaves
+	 * it to the off hand, in vanilla's order. So a tagged item in the off hand behind an empty main hand keeps the bare right
+	 * click: the client reads both hands, and the server lets the off hand's held use run with The World out.
+	 */
+	@GameTest(template = "empty", batch = "stand_out_item_use_off_hand", timeoutTicks = 80)
+	public static void anEmptyMainHandLeavesTheRightClickToATaggedOffHandItem(GameTestHelper helper) {
+		Runnable restoreTags = bindTag(TAGGED);
+		try {
+			ItemStack tagged = new ItemStack(TAGGED);
+			boolean offHandFirst = UsableWithStandOutItems.inUseHand(ItemStack.EMPTY, tagged);
+			helper.assertTrue(offHandFirst && UsableWithStandOutItems.keepsRightClick(true, true, true, offHandFirst),
+					"With the main hand empty, a tagged item in the off hand does not keep the bare right click with the Stand out");
+			helper.assertTrue(!UsableWithStandOutItems.keepsRightClick(true, true, false, offHandFirst),
+					"With the main hand empty, Shift or the Variation key let the off hand's tagged item take the right click");
+			helper.assertTrue(!UsableWithStandOutItems.inUseHand(new ItemStack(UNTAGGED), tagged),
+					"An untagged item in the main hand let the off hand's tagged item take the right click (RMB-4)");
+		}
+		finally {
+			restoreTags.run();
+		}
+		helper.assertTrue(passesBothHands(), "InputHandler does not hand the off hand's item to UsableWithStandOutItems.inUseHand");
+
+		Player player = GameTestPlayers.makeServerMockPlayer(helper, GameType.SURVIVAL);
+		Vec3 at = Vec3.atBottomCenterOf(helper.absolutePos(new BlockPos(1, 2, 1)));
+		player.moveTo(at.x, at.y, at.z, 0, 0);
+		helper.assertTrue(helper.getLevel().addFreshEntity(player), "Could not add the player");
+		StandPower power = PowerClass.STAND.attachGet(player);
+		try {
+			helper.assertTrue(StandPowerTransitions.insert(power, new StandInstance(ModStands.THE_WORLD.get())).status()
+					== StandPowerTransitions.Status.APPLIED, "Could not give The World");
+			helper.assertTrue(ModStands.THE_WORLD.get().summon(player, power) && power.getSummonedStandEntity() != null,
+					"Could not summon The World");
+			ItemStack bottle = new ItemStack(Items.HONEY_BOTTLE);
+			player.setItemInHand(InteractionHand.OFF_HAND, bottle);
+			// vanilla's order: the empty main hand passes, then the off hand is used
+			helper.assertTrue(!player.getMainHandItem().use(helper.getLevel(), player, InteractionHand.MAIN_HAND).getResult()
+					.consumesAction(), "Setup: the empty main hand took the use");
+			bottle.use(helper.getLevel(), player, InteractionHand.OFF_HAND);
+			helper.assertTrue(player.isUsingItem() && player.getUsedItemHand() == InteractionHand.OFF_HAND,
+					"The off hand's held use did not start with The World out");
+		}
+		catch (RuntimeException setupFailed) {
+			GameTestPlayers.discardAfterFailedSetup(player);
+			throw setupFailed;
+		}
+		helper.runAfterDelay(50, () -> {
+			try {
+				helper.assertTrue(!player.isUsingItem() && player.getOffhandItem().is(Items.GLASS_BOTTLE),
+						"The off hand's use held with The World out did not run to its end: using " + player.isUsingItem()
+								+ ", in the off hand " + player.getOffhandItem());
+				helper.assertTrue(power.isSummoned(), "The World went away while its user held the off hand's use");
+			}
+			finally {
+				GameTestPlayers.discardAfterFailedSetup(player);
+			}
+			helper.succeed();
+		});
+	}
+
+	/** The guard hands both hands' items to the two-stack inUseHand: the main hand's, then the off hand's. */
+	private static boolean passesBothHands() {
+		String player = "net/minecraft/world/entity/player/Player";
+		String twoStacks = "(Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/world/item/ItemStack;)Z";
+		return read(INPUT).methods.stream()
+				.filter(candidate -> candidate.name.equals(GUARD))
+				.anyMatch(guard -> {
+					List<String> order = new ArrayList<>();
+					for (var insn : guard.instructions.toArray()) {
+						if (insn instanceof MethodInsnNode call) {
+							if (call.owner.equals(player) && (call.name.equals("getMainHandItem") || call.name.equals("getOffhandItem"))) {
+								order.add(call.name);
+							}
+							else if (call.owner.equals(RULE) && call.name.equals("inUseHand") && call.desc.equals(twoStacks)) {
+								order.add("inUseHand");
+							}
+						}
+					}
+					int main = order.indexOf("getMainHandItem");
+					int off = order.indexOf("getOffhandItem");
+					int rule = order.indexOf("inUseHand");
+					return main >= 0 && off == main + 1 && rule == off + 1;
+				});
+	}
+
 	private static Runnable bindTag(Item... added) {
 		Map<TagKey<Item>, List<Holder<Item>>> original = new IdentityHashMap<>();
 		BuiltInRegistries.ITEM.getTags().forEach(pair -> original.put(pair.getFirst(), pair.getSecond().stream().toList()));
