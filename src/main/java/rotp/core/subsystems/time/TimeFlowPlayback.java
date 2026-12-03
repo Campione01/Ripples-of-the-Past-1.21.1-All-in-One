@@ -53,6 +53,23 @@ public final class TimeFlowPlayback {
 		return poseInterval(rate) + (driven ? 1 : 2);
 	}
 
+	/**
+	 * The ticks over which the driver's boat glides one step of its own motion on when a field below rate 1 takes it
+	 * over. Its first pose is up to a pose interval away, and the boat would stand still until then; at this pace
+	 * it is still short of that pose when it comes.
+	 */
+	public static int entrySteps(float rate) {
+		return 2 * poseInterval(rate) + 1;
+	}
+
+	/**
+	 * The ticks the driver's boat takes to cover what its playback had left when the field hands it back: it reaches
+	 * the pose the server stopped at in even parts and moves itself from there, instead of leaping to it in one tick.
+	 */
+	public static int handBackSteps(int remaining) {
+		return Math.max(0, Math.min(remaining, 3));
+	}
+
 	/** Whether the server should tell clients to place the vehicle instead of gliding it there. */
 	public static boolean isRelocation(double dx, double dy, double dz) {
 		return dx * dx + dy * dy + dz * dz > RELOCATION_DISTANCE * RELOCATION_DISTANCE;

@@ -86,6 +86,9 @@ public final class TimeFlowClientLogicSmokeTest {
 		clock.stepped(3, 101);
 		require(clock.partialTick(103, 0.0F) == 0.5F && clock.partialTick(105, 0.0F) == 1.0F,
 				"a quarter-rate step is drawn over four ticks");
+		require(TimeFlowPlayback.entrySteps(0.25F) == 9 && TimeFlowPlayback.entrySteps(0.5F) == 5
+				&& TimeFlowPlayback.handBackSteps(5) == 3 && TimeFlowPlayback.handBackSteps(1) == 1
+				&& TimeFlowPlayback.handBackSteps(0) == 0, "the ticks a boat glides over when taken over and handed back");
 	}
 
 	private static void clientClassesAreBound() {
@@ -98,6 +101,16 @@ public final class TimeFlowClientLogicSmokeTest {
 				+ "RATES.clear();HANDOFFS.clear();TimeFlowPlayerActions.forgetSyncedRates();}"), "leaving the server forgets all");
 		require(vehicles.contains("RATES.remove(event.getEntity().getId());HANDOFFS.remove(event.getEntity().getId());"),
 				"a vehicle that leaves the level is forgotten");
+		require(vehicles.contains("if(!played&&packet.rate()<1.0F&&level.getEntity(id)instanceofBoatboat&&drivenByLocalPlayer(boat)")
+				&& vehicles.contains("boat.getYRot(),boat.getXRot(),TimeFlowPlayback.entrySteps(packet.rate()));"),
+				"a boat a slow field takes over from its driver glides on until its first pose");
+		require(vehicles.contains("target.jojo_ripples$glideOn(boat.getX()+motion.x,boat.getY()+motion.y,boat.getZ()+motion.z,")
+				&& vehicles.contains("booleancovered=target.jojo_ripples$coversNextPose();if(packet.relocated()){")
+				&& vehicles.contains("if(covered){"),
+				"the pose of the moment a slow field took the boat over does not stop its glide");
+		require(vehicles.contains("(playsBack(vehicle)||isHandedBack(vehicle))&&drivenByLocalPlayer(vehicle);")
+				&& vehicles.contains("publicstaticvoidhandoffTaken(Boatboat){HANDOFFS.remove(boat.getId());}"),
+				"a boat stays the server's until it has taken up what was handed back");
 
 		String boat = compact(source("mixin/client/timeflow/BoatTimeFlowPlaybackMixin.java"));
 		require(boat.contains("@WrapOperation(method={\"tick\",\"tickLerp\"}") && boat.contains("require=2")
@@ -107,6 +120,14 @@ public final class TimeFlowClientLogicSmokeTest {
 		require(boat.contains("boat.setPos(handoff.x(),handoff.y(),handoff.z());")
 				&& boat.contains("boat.setDeltaMovement(handoff.vx(),handoff.vy(),handoff.vz());")
 				&& boat.contains("deltaRotation=handoff.turnVelocity();"), "the hand-back sets pose, velocity and turn");
+		require(boat.contains("jojo_ripples$lerpToward(handoff.x(),handoff.y(),handoff.z(),handoff.yRot(),boat.getXRot(),"
+				+ "TimeFlowPlayback.handBackSteps(lerpSteps));")
+				&& boat.contains("if(lerpSteps<=0){jojo_ripples$handingBack=false;ClientVehicleTimeFlow.handoffTaken(boat);"
+						+ "jojo_ripples$takeUpMotion(boat,handoff);}"),
+				"a handed-back boat covers what its playback had left before it moves itself");
+		require(boat.contains("booleancovered=jojo_ripples$glidingOn;jojo_ripples$glidingOn=false;returncovered;")
+				&& boat.contains("jojo_ripples$lerpToward(x,y,z,yRot,xRot,steps);jojo_ripples$glidingOn=true;"),
+				"a boat that glides on says so once");
 
 		String listener = compact(source("mixin/client/timeflow/ClientPacketListenerTimeFlowVehicleMixin.java"));
 		require(listener.contains("minecraft.isSameThread()&&minecraft.player!=null&&ClientVehicleTimeFlow.isServerDriven("
@@ -130,15 +151,19 @@ public final class TimeFlowClientLogicSmokeTest {
 
 		String entities = compact(source("client/timeflow/ClientEntityTimeFlow.java"));
 		for (String bound : new String[] {
-				"returnlevel.getGameTime()+(level.dimension()==Level.OVERWORLD?1L:0L);",
+				"index=STEP_INDEX.next(ticking.getGameTime(),frameTicks,lostTicks);lostTicks=0;",
+				"frameTicks=Math.min(10,timerTicks);lostTicks=Math.max(0,timerTicks-10);",
+				"longupcoming=STEP_INDEX.upcoming(level.getGameTime());",
+				"if(packet.fresh()&&entity!=null&&simulatesItsMotion(entity)){clock.holdUntilPlaced();}",
+				"TimeFlowEntityClockclock=CLOCKS.get(id);if(clock!=null){clock.placed();}",
 				"intsteps=clock.steps(index,tick);if(steps<=0){returnfalse;}clock.stepped(index,tick);",
 				"if(steps>1&&simulatesItsMotion(entity)){repeating=entity;repeats=steps-1;}",
 				"entity.setOldPosAndRot();entity.tickCount++;",
 				"entity.xOld=x;entity.yOld=y;entity.zOld=z;",
 				"if(CLOCKS.isEmpty()||entity.isPassenger()||entity.isVehicle()||level==null||entity.level()!=level||TimeStopState.shouldFreezeClientEntity(entity)){returnpartialTick;}",
 				"returnclock==null?partialTick:clock.partialTick(tick,partialTick);",
-				"if(current!=level){level=current;CLOCKS.clear();repeating=null;}",
-				"publicstaticvoidonLoggingOut(ClientPlayerNetworkEvent.LoggingOutevent){level=null;CLOCKS.clear();repeating=null;}",
+				"if(current!=level){level=current;CLOCKS.clear();repeating=null;STEP_INDEX.forget();}",
+				"publicstaticvoidonLoggingOut(ClientPlayerNetworkEvent.LoggingOutevent){level=null;CLOCKS.clear();repeating=null;STEP_INDEX.forget();}",
 				"if(event.getLevel().isClientSide()&&!CLOCKS.isEmpty()){CLOCKS.remove(event.getEntity().getId());}",
 				"carryOnFrom(entity,clock==null?partialTick:clock.partialTick(tick,partialTick));",
 		}) {
@@ -157,10 +182,23 @@ public final class TimeFlowClientLogicSmokeTest {
 				&& drawnAt.contains("returnClientEntityTimeFlow.partialTick(entity,partialTick);"),
 				"an entity is drawn with the partial tick of its rate");
 
+		String frames = compact(source("mixin/client/timeflow/MinecraftTimeFlowFrameMixin.java"));
+		require(frames.contains("@ModifyExpressionValue(method=\"runTick\",at=@At(value=\"INVOKE\",target="
+				+ "\"Lnet/minecraft/client/DeltaTracker$Timer;advanceTime(JZ)I\"),require=0)")
+				&& frames.contains("ClientEntityTimeFlow.beginFrame(ticks);returnticks;"), "the entity rates hear how many ticks a frame runs");
+		String heard = compact(source("mixin/client/timeflow/ClientPacketListenerTimeFlowEntityMixin.java"));
+		require(heard.contains("@Inject(method=\"handleMoveEntity\",at=@At(\"TAIL\"),require=1)")
+				&& heard.contains("Entityentity=level!=null&&packet.hasPosition()?packet.getEntity(level):null;"
+						+ "if(entity!=null){ClientEntityTimeFlow.onTrackerPosition(entity.getId());}")
+				&& heard.contains("@Inject(method=\"handleTeleportEntity\",at=@At(\"TAIL\"),require=1)")
+				&& heard.contains("ClientEntityTimeFlow.onTrackerPosition(packet.getId());"),
+				"the entity rates hear of the positions the server's tracker sends");
+
 		String mixins = compact(resource("jojo_ripples.mixins.json"));
 		for (String mixin : new String[] { "BoatTimeFlowPlaybackMixin", "MinecartTimeFlowPlaybackMixin",
 				"ClientPacketListenerTimeFlowVehicleMixin", "LocalPlayerTimeFlowVehicleMixin", "ItemInHandRendererTimeFlowMixin",
-				"MultiPlayerGameModeTimeFlowMixin", "ClientLevelTimeFlowMixin", "LevelRendererTimeFlowMixin" }) {
+				"MultiPlayerGameModeTimeFlowMixin", "ClientLevelTimeFlowMixin", "LevelRendererTimeFlowMixin",
+				"MinecraftTimeFlowFrameMixin", "ClientPacketListenerTimeFlowEntityMixin" }) {
 			String entry = "\"client.timeflow." + mixin + "\"";
 			require(mixins.indexOf(entry) > mixins.indexOf("\"client\":["), mixin + " is a client mixin");
 		}

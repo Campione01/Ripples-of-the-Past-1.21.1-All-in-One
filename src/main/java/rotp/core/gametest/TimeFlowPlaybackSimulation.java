@@ -3,6 +3,7 @@ package rotp.core.gametest;
 import rotp.core.subsystems.time.TimeFlowEntityClock;
 import rotp.core.subsystems.time.TimeFlowPlayback;
 import rotp.core.subsystems.time.TimeFlowProgress;
+import rotp.core.subsystems.time.TimeFlowStepIndex;
 
 /**
  * A boat or minecart that a time-flow field moves one unit a step, as a client plays it back: the server's pose after
@@ -193,7 +194,89 @@ public final class TimeFlowPlaybackSimulation {
 				|| idle.steps(9000, 203) != 4 || idle.steps(9001, 204) != 4) {
 			return "An entity made up for ticks it was not there for";
 		}
-		return retimeFault();
+		String fault = freshFault();
+		if (fault == null) {
+			fault = stepIndexFault();
+		}
+		return fault != null ? fault : retimeFault();
+	}
+
+	// An entity the server has not ticked yet waits for the position the tracker sends before its first step.
+	private static String freshFault() {
+		TimeFlowEntityClock fresh = new TimeFlowEntityClock(4.0F, 300, 0, 0.0F);
+		fresh.holdUntilPlaced();
+		if (fresh.steps(300, 1) != 0) {
+			return "A new entity stepped before the server had placed it";
+		}
+		fresh.placed();
+		int first = fresh.steps(301, 2);
+		if (first != 4) {
+			return "Once placed, a new entity took " + first + " steps in its first tick at rate 4";
+		}
+		TimeFlowEntityClock unplaced = new TimeFlowEntityClock(4.0F, 300, 0, 0.0F);
+		unplaced.holdUntilPlaced();
+		if (unplaced.steps(300, 1) != 0 || unplaced.steps(301, 2) != 0) {
+			return "A new entity did not wait two ticks for its place";
+		}
+		int late = unplaced.steps(302, 3);
+		if (late != 4) {
+			return "A new entity that was never placed took " + late + " steps after its wait";
+		}
+		return null;
+	}
+
+	/**
+	 * Null when the client's step index goes on by one a tick through a frame that catches up with several and through
+	 * the tick the two clocks set each other back and on by, and takes the level's time where the server is that far
+	 * off, else what went wrong.
+	 */
+	public static String stepIndexFault() {
+		TimeFlowStepIndex index = new TimeFlowStepIndex();
+		if (index.upcoming(99) != 100 || index.next(100, 1, 0) != 101 || index.next(101, 1, 0) != 102
+				|| index.upcoming(500) != 103) {
+			return "The step index of a plain tick is not the time after the level's";
+		}
+		// The server's time, 107, comes to a frame that catches up with six ticks: the level counts them on top of it.
+		for (int i = 0; i < 6; i++) {
+			long got = index.next(107 + i, 6, 0);
+			if (got != 103 + i) {
+				return "In a frame of six ticks the step index went to " + got + ", not on to " + (103 + i);
+			}
+		}
+		// The level's count stays ahead until the server sends the time again: the index does not follow it.
+		if (index.next(113, 1, 0) != 109 || index.next(114, 1, 0) != 110) {
+			return "After a frame that caught up, the step index followed the level's count";
+		}
+		// The server puts the level back where the index is; then a tick back and a tick on, as the two clocks do.
+		if (index.next(110, 1, 0) != 111 || index.next(110, 1, 0) != 112 || index.next(111, 1, 0) != 113
+				|| index.next(113, 1, 0) != 114) {
+			return "The step index followed a time set by one tick";
+		}
+		// The level is set four ticks on in a frame of a single tick: the server is that far on.
+		if (index.next(118, 1, 0) != 119) {
+			return "The step index did not take a time the server set in a plain frame";
+		}
+		// A frame gave up two of its ticks; say they did go by on this client. Two ticks apart with no time set:
+		// the level is right once that has lasted for two of the times the server sends.
+		if (index.next(119, 1, 2) != 122) {
+			return "The ticks a frame gave up were not counted";
+		}
+		for (int i = 1; i <= 39; i++) {
+			long got = index.next(119 + i, 1, 0);
+			long due = i < 39 ? 122 + i : 159;
+			if (got != due) {
+				return "Two ticks off the level's time for " + i + " ticks, the step index was " + got + ", not " + due;
+			}
+		}
+		// Another time altogether is taken as it is.
+		if (index.next(9000, 3, 0) != 9001) {
+			return "The step index kept to a time far from the level's";
+		}
+		index.forget();
+		if (index.next(9010, 4, 0) != 9011) {
+			return "A forgotten step index did not start from the level's time";
+		}
+		return null;
 	}
 
 	// A rate that changes between two ticks: the frames carry on from what was drawn and reach the next step in time.
@@ -287,6 +370,104 @@ public final class TimeFlowPlaybackSimulation {
 				double reach = TimeFlowPlayback.poseInterval(rate) * Math.ceil(Math.max(1.0, rate));
 				if (driven && even.finalGap() > reach + 1.0E-6) {
 					return "The driven boat trails the server by " + even.finalGap() + " steps at rate " + rate;
+				}
+			}
+		}
+		String fault = handBackFault();
+		return fault != null ? fault : entryFault();
+	}
+
+	/**
+	 * Null when the boat its driver's client plays back is handed back without a leap: it covers what its playback
+	 * had left in even parts, is at the pose the server stopped at within three ticks, and moves itself from there one
+	 * unit a tick. Else what went wrong. As BoatTimeFlowPlaybackMixin does it, at every phase of the pose stream.
+	 */
+	public static String handBackFault() {
+		for (float rate : new float[] { 1.0F / 40.0F, 0.125F, 0.25F, 0.5F, 2.0F, 4.0F, 8.0F }) {
+			int interval = TimeFlowPlayback.poseInterval(rate);
+			for (int at = 4 * interval + 8; at < 6 * interval + 10; at++) {
+				double server = 0.0;
+				double client = 0.0;
+				double target = 0.0;
+				double steady = 0.0;
+				int left = 0;
+				for (int tick = 0; tick < at; tick++) {
+					int moved = stepsAt(tick, rate);
+					if (moved > 0) {
+						server += moved;
+						target = server;
+						left = TimeFlowPlayback.lerpSteps(rate, true);
+					}
+					double before = client;
+					if (left > 0) {
+						client += (target - client) / left;
+						left--;
+					}
+					if (tick >= at / 2) {
+						steady = Math.max(steady, client - before);
+					}
+				}
+				left = TimeFlowPlayback.handBackSteps(left);
+				double widest = 0.0;
+				int ownFrom = -1;
+				for (int tick = 0; tick < 6; tick++) {
+					double before = client;
+					if (ownFrom < 0 && left <= 0) {
+						client = server;
+						ownFrom = tick;
+					}
+					if (ownFrom >= 0) {
+						client += 1.0;
+					}
+					else {
+						client += (server - client) / left;
+						left--;
+					}
+					widest = Math.max(widest, client - before);
+				}
+				if (widest > Math.max(steady, 1.0) + 1.0E-6) {
+					return "Handed back at rate " + rate + ", the driver's boat leapt " + widest + " in a tick: its playback moved "
+							+ steady + " at most and its own motion 1";
+				}
+				if (ownFrom < 0 || ownFrom > 3) {
+					return "Handed back at rate " + rate + ", the driver's boat did not move itself within three ticks";
+				}
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * Null when the boat a slow field takes over from its driver's client keeps moving until its first pose comes and
+	 * after it, never back and never faster than it moved itself. Else what went wrong. One unit a tick before the
+	 * field; as ClientVehicleTimeFlow starts it, at every phase of the pose stream.
+	 */
+	public static String entryFault() {
+		for (float rate : new float[] { 1.0F / 16.0F, 0.125F, 0.2F, 0.25F, 0.3F, 0.5F, 0.7F }) {
+			int interval = TimeFlowPlayback.poseInterval(rate);
+			for (int at = 100; at < 100 + interval; at++) {
+				double server = 0.0;
+				double client = 0.0;
+				double target = 1.0;
+				int left = TimeFlowPlayback.entrySteps(rate);
+				for (int tick = at; tick < at + 4 * interval; tick++) {
+					if (stepsAt(tick, rate) > 0) {
+						server += 1.0;
+						target = server;
+						left = TimeFlowPlayback.lerpSteps(rate, true);
+					}
+					double before = client;
+					if (left > 0) {
+						client += (target - client) / left;
+						left--;
+					}
+					double move = client - before;
+					if (move <= 1.0E-9) {
+						return "Taken over at rate " + rate + ", the driver's boat stood still or went back, tick " + (tick - at);
+					}
+					if (move > 1.0 + 1.0E-9) {
+						return "Taken over at rate " + rate + ", the driver's boat sped up to " + move;
+					}
 				}
 			}
 		}

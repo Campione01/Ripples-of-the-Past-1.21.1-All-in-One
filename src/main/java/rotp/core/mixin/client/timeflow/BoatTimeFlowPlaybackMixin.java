@@ -21,6 +21,7 @@ import rotp.core.subsystems.time.TimeFlowPlayback;
 /**
  * A boat on a client while a time-flow field moves it on the server: it follows the pose stream, and when this
  * client's player drives it, it leaves its motion to the server and turns its rider with the yaw it is shown at.
+ * Handed back, it first covers what the playback had left, then moves itself again.
  */
 @Mixin(Boat.class)
 public abstract class BoatTimeFlowPlaybackMixin implements TimeFlowLerpTarget {
@@ -31,6 +32,8 @@ public abstract class BoatTimeFlowPlaybackMixin implements TimeFlowLerpTarget {
 	@Shadow private double lerpZ;
 	@Shadow private double lerpYRot;
 	@Shadow private double lerpXRot;
+	@Unique private boolean jojo_ripples$handingBack;
+	@Unique private boolean jojo_ripples$glidingOn;
 
 	// Asked by the boat's motion and by its packet interpolation.
 	@WrapOperation(method = { "tick", "tickLerp" }, at = @At(value = "INVOKE",
@@ -46,9 +49,23 @@ public abstract class BoatTimeFlowPlaybackMixin implements TimeFlowLerpTarget {
 			original.call(boat);
 			return;
 		}
-		TimeFlowPlayback.Handoff handoff = ClientVehicleTimeFlow.takeHandoff(boat);
-		if (handoff != null) {
-			jojo_ripples$takeUpMotion(boat, handoff);
+		TimeFlowPlayback.Handoff handoff = ClientVehicleTimeFlow.pendingHandoff(boat);
+		if (handoff == null) {
+			jojo_ripples$handingBack = false;
+		}
+		else {
+			if (!jojo_ripples$handingBack) {
+				// A leap to the pose the server stopped at would jolt the rider: the boat gets there in a few even ticks.
+				jojo_ripples$handingBack = true;
+				jojo_ripples$glidingOn = false;
+				jojo_ripples$lerpToward(handoff.x(), handoff.y(), handoff.z(), handoff.yRot(), boat.getXRot(),
+						TimeFlowPlayback.handBackSteps(lerpSteps));
+			}
+			if (lerpSteps <= 0) {
+				jojo_ripples$handingBack = false;
+				ClientVehicleTimeFlow.handoffTaken(boat);
+				jojo_ripples$takeUpMotion(boat, handoff);
+			}
 		}
 		boolean driven = ClientVehicleTimeFlow.isServerDriven(boat);
 		float yaw = boat.getYRot();
@@ -93,6 +110,20 @@ public abstract class BoatTimeFlowPlaybackMixin implements TimeFlowLerpTarget {
 		lerpYRot = yRot;
 		lerpXRot = xRot;
 		lerpSteps = steps;
+		jojo_ripples$glidingOn = false;
+	}
+
+	@Override
+	public void jojo_ripples$glideOn(double x, double y, double z, float yRot, float xRot, int steps) {
+		jojo_ripples$lerpToward(x, y, z, yRot, xRot, steps);
+		jojo_ripples$glidingOn = true;
+	}
+
+	@Override
+	public boolean jojo_ripples$coversNextPose() {
+		boolean covered = jojo_ripples$glidingOn;
+		jojo_ripples$glidingOn = false;
+		return covered;
 	}
 
 	@Override

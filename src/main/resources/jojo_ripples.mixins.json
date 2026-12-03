@@ -243,6 +243,8 @@
 	"client.timeflow.MultiPlayerGameModeTimeFlowMixin",
 	"client.timeflow.ClientLevelTimeFlowMixin",
 	"client.timeflow.LevelRendererTimeFlowMixin",
+	"client.timeflow.MinecraftTimeFlowFrameMixin",
+	"client.timeflow.ClientPacketListenerTimeFlowEntityMixin",
 	
     "client.modelanim.LevelRendererMixin",
     "client.modelanim.AnimatedEntityMixin",

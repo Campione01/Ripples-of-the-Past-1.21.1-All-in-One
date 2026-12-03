@@ -61,6 +61,7 @@ public final class TimeFlowEntitySyncGameTests {
 				scene.set(floor.offset(x, 0, 0), Blocks.STONE.defaultBlockState());
 			}
 			ItemEntity item = scene.add(item(level, floor, 0));
+			ItemEntity born = scene.add(item(level, floor, 1));
 			ArmorStand slowed = scene.spawn(EntityType.ARMOR_STAND, above(floor, 2));
 			ArmorStand plain = scene.spawn(EntityType.ARMOR_STAND, above(floor, 4));
 			Boat boat = scene.spawn(EntityType.BOAT, above(floor, 6));
@@ -72,13 +73,22 @@ public final class TimeFlowEntitySyncGameTests {
 
 			UUID field = TimeFlowFields.add(level.getServer(), new TimeFlowFields.Field(JojoMod.resLoc("gametest_entity_sync"),
 					TimeFlowFields.Scope.dimension(level.dimension()), 0.25F,
-					entity -> entity == item || entity == slowed || entity == boat || entity == late.player));
+					entity -> entity == item || entity == born || entity == slowed || entity == boat || entity == late.player));
 			try {
 				// A new client hears the rate before the entity's first tick in the field has told the others.
 				NeoForge.EVENT_BUS.post(new PlayerEvent.StartTracking(late.player, item));
 				helper.assertTrue(wire.sent.size() == 1 && wire.toPlayer == late.player && isRate(wire.sent.getFirst(), item, 0.25F)
 						&& Float.isNaN(TimeFlowEntitySync.toldRate(item)),
 						"A client that came to track a slowed item was not told its rate: " + wire.sent);
+				helper.assertTrue(!((TrTimeFlowEntityPacket) wire.sent.getFirst()).fresh(),
+						"An item that has ticked was told of as new: " + wire.sent);
+				wire.sent.clear();
+				wire.toPlayer = null;
+				// One the server has not ticked yet is new to its clients: they wait for its first position.
+				NeoForge.EVENT_BUS.post(new PlayerEvent.StartTracking(late.player, born));
+				helper.assertTrue(wire.sent.size() == 1 && isRate(wire.sent.getFirst(), born, 0.25F)
+						&& ((TrTimeFlowEntityPacket) wire.sent.getFirst()).fresh(),
+						"An item the server has not ticked yet was not told of as new: " + wire.sent);
 				wire.sent.clear();
 				wire.toPlayer = null;
 
@@ -265,13 +275,14 @@ public final class TimeFlowEntitySyncGameTests {
 	@GameTest(template = "empty", batch = BATCH)
 	public static void timeFlowEntityRatePacketSurvivesTheWire(GameTestHelper helper) {
 		for (TrTimeFlowEntityPacket packet : List.of(TrTimeFlowEntityPacket.paced(7, TimeFlowFields.MIN_RATE),
-				TrTimeFlowEntityPacket.paced(1 << 21, 64.0F), TrTimeFlowEntityPacket.released(12))) {
+				TrTimeFlowEntityPacket.paced(1 << 21, 64.0F), TrTimeFlowEntityPacket.paced(9, 4.0F, true),
+				TrTimeFlowEntityPacket.released(12))) {
 			RegistryFriendlyByteBuf wire = new RegistryFriendlyByteBuf(Unpooled.buffer(), helper.getLevel().registryAccess());
 			try {
 				TrTimeFlowEntityPacket.Handler.STREAM_CODEC.encode(wire, packet);
 				TrTimeFlowEntityPacket read = TrTimeFlowEntityPacket.Handler.STREAM_CODEC.decode(wire);
 				helper.assertTrue(read.entityId() == packet.entityId() && wire.readableBytes() == 0
-						&& Float.floatToIntBits(read.rate()) == Float.floatToIntBits(packet.rate()),
+						&& Float.floatToIntBits(read.rate()) == Float.floatToIntBits(packet.rate()) && read.fresh() == packet.fresh(),
 						"The wire changed " + packet + " into " + read);
 			}
 			finally {

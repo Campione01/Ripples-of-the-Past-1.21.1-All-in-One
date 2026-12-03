@@ -76,7 +76,8 @@ public final class TimeFlowEntitySync {
 		}
 		float rate = rateFor(event.getTarget());
 		if (rate != 1.0F) {
-			TimeFlowVehicleSync.transport().toPlayer(player, TrTimeFlowEntityPacket.paced(event.getTarget().getId(), rate));
+			TimeFlowVehicleSync.transport().toPlayer(player, TrTimeFlowEntityPacket.paced(event.getTarget().getId(), rate,
+					event.getTarget().tickCount == 0));
 		}
 	}
 

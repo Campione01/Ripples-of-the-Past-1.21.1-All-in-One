@@ -13,7 +13,6 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.item.PrimedTnt;
 import net.minecraft.world.entity.projectile.EyeOfEnder;
 import net.minecraft.world.entity.projectile.Projectile;
-import net.minecraft.world.level.Level;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -25,6 +24,7 @@ import rotp.core.api.time.EntityTimeRates;
 import rotp.core.core.JojoMod;
 import rotp.core.network.s2c.TrTimeFlowEntityPacket;
 import rotp.core.subsystems.time.TimeFlowEntityClock;
+import rotp.core.subsystems.time.TimeFlowStepIndex;
 import rotp.core.subsystems.timestop.TimeStopState;
 
 /**
@@ -32,8 +32,9 @@ import rotp.core.subsystems.timestop.TimeStopState;
  * {@link TimeFlowEntityClock}. Such an entity takes its client ticks as the server takes its own: it waits below rate
  * 1, and above it an entity whose motion a client simulates itself ticks again in the same client tick. An entity that
  * only follows the server's positions is never ticked again: that would use its interpolation up at once. Between two
- * steps of a slowed entity its frames go on, by the partial tick its clock gives. Nothing here outlives its level, its
- * entity or the connection. Client thread only.
+ * steps of a slowed entity its frames go on, by the partial tick its clock gives. An entity the server has not ticked
+ * yet waits for the position the tracker sends before its first step. Nothing here outlives its level, its entity or
+ * the connection. Client thread only.
  */
 @EventBusSubscriber(modid = JojoMod.MOD_ID, value = Dist.CLIENT)
 public final class ClientEntityTimeFlow {
@@ -41,6 +42,11 @@ public final class ClientEntityTimeFlow {
 	@Nullable private static ClientLevel level;
 	// Client ticks of the level, counted here: the game time can be set back or forward by the server.
 	private static long tick;
+	// The server's step index of the level tick under way, and what the frame said of its ticks
+	private static final TimeFlowStepIndex STEP_INDEX = new TimeFlowStepIndex();
+	private static long index;
+	private static int frameTicks = 1;
+	private static int lostTicks;
 	private static int extraTicks;
 	@Nullable private static Entity repeating;
 	private static int repeats;
@@ -66,11 +72,32 @@ public final class ClientEntityTimeFlow {
 			// What is drawn now becomes where the frames at the new rate start from.
 			carryOnFrom(entity, clock == null ? partialTick : clock.partialTick(tick, partialTick));
 		}
+		long upcoming = STEP_INDEX.upcoming(level.getGameTime());
 		if (clock == null) {
-			CLOCKS.put(id, new TimeFlowEntityClock(packet.rate(), stepIndex(level), tick, partialTick));
+			clock = new TimeFlowEntityClock(packet.rate(), upcoming, tick, partialTick);
+			if (packet.fresh() && entity != null && simulatesItsMotion(entity)) {
+				clock.holdUntilPlaced();
+			}
+			CLOCKS.put(id, clock);
 		}
 		else {
-			clock.retime(packet.rate(), stepIndex(level), tick, partialTick);
+			clock.retime(packet.rate(), upcoming, tick, partialTick);
+		}
+	}
+
+	/** A frame begins that runs this many ticks by its timer, of which the game runs ten at most. */
+	public static void beginFrame(int timerTicks) {
+		frameTicks = Math.min(10, timerTicks);
+		lostTicks = Math.max(0, timerTicks - 10);
+	}
+
+	/** The server's tracker sent this entity's position. */
+	public static void onTrackerPosition(int id) {
+		if (!CLOCKS.isEmpty() && inLevel()) {
+			TimeFlowEntityClock clock = CLOCKS.get(id);
+			if (clock != null) {
+				clock.placed();
+			}
 		}
 	}
 
@@ -80,6 +107,10 @@ public final class ClientEntityTimeFlow {
 			tick++;
 			extraTicks = 0;
 			repeating = null;
+			if (inLevel()) {
+				index = STEP_INDEX.next(ticking.getGameTime(), frameTicks, lostTicks);
+				lostTicks = 0;
+			}
 		}
 	}
 
@@ -93,7 +124,6 @@ public final class ClientEntityTimeFlow {
 		if (clock == null) {
 			return true;
 		}
-		long index = stepIndex(level);
 		int steps = clock.steps(index, tick);
 		if (steps <= 0) {
 			return false;
@@ -155,15 +185,6 @@ public final class ClientEntityTimeFlow {
 				|| entity instanceof FallingBlockEntity || entity instanceof PrimedTnt || entity instanceof EyeOfEnder;
 	}
 
-	/**
-	 * The server's step index of the entity tick that the next client tick repeats. A client's entities tick before
-	 * its game time moves on, the server's after; and the Overworld's time is sent before the server moves it on,
-	 * every other level's after.
-	 */
-	private static long stepIndex(ClientLevel level) {
-		return level.getGameTime() + (level.dimension() == Level.OVERWORLD ? 1L : 0L);
-	}
-
 	private static void carryOnFrom(Entity entity, float shown) {
 		entity.xOld = Mth.lerp(shown, entity.xOld, entity.getX());
 		entity.yOld = Mth.lerp(shown, entity.yOld, entity.getY());
@@ -182,6 +203,7 @@ public final class ClientEntityTimeFlow {
 			level = current;
 			CLOCKS.clear();
 			repeating = null;
+			STEP_INDEX.forget();
 		}
 		return current != null;
 	}
@@ -198,5 +220,6 @@ public final class ClientEntityTimeFlow {
 		level = null;
 		CLOCKS.clear();
 		repeating = null;
+		STEP_INDEX.forget();
 	}
 }
