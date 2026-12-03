@@ -6,8 +6,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
 import java.util.function.BiFunction;
+import java.util.function.Consumer;
 import java.util.function.Function;
 
 import javax.annotation.Nullable;
@@ -136,7 +138,39 @@ public class AbilityIconSprites implements AutoCloseable {
 				curStandSkin = ownSkin;
 			}
 		}
-		return getAbilityIcon(ability.getSpriteId(context), skinOfPower(ability.abilityId.powerClass(), PowerClass.STAND, curStandSkin));
+		StandSkin skin = skinOfPower(ability.abilityId.powerClass(), PowerClass.STAND, curStandSkin);
+		return iconOrBase(ability.getSpriteId(context), ability.getBaseSpriteId(),
+				spriteId -> getAbilityIcon(spriteId, skin), textureAtlas.missingSprite, AbilityIconSprites::reportMissingIcon);
+	}
+
+	/** Whether this is the atlas's missing texture (the magenta and black squares). */
+	public boolean isMissing(TextureAtlasSprite sprite) {
+		return sprite == textureAtlas.missingSprite;
+	}
+
+	/**
+	 * The icon of the moment (an add-on's variant or back-shot icon may not exist), else the ability's own, rather than
+	 * the missing texture; {@code onMiss} hears of the icon that was not found.
+	 */
+	static <S> S iconOrBase(ResourceLocation shown, ResourceLocation base, Function<ResourceLocation, S> icons, S missing,
+			Consumer<ResourceLocation> onMiss) {
+		S icon = icons.apply(shown);
+		if (icon != missing || shown.equals(base)) {
+			return icon;
+		}
+		onMiss.accept(shown);
+		return icons.apply(base);
+	}
+
+	private static final Set<ResourceLocation> REPORTED_MISSES = ConcurrentHashMap.newKeySet();
+
+	/** Logs a missing icon the first time only: the HUD asks for it every frame. */
+	public static boolean reportMissingIcon(ResourceLocation spriteId) {
+		if (!REPORTED_MISSES.add(spriteId)) {
+			return false;
+		}
+		JojoMod.getLogger().debug("No ability icon {}: showing the base ability's icon instead", spriteId);
+		return true;
 	}
 
 	/** A Stand skin's icons are its Stand's: a move of another power with the same name keeps its own icon. */

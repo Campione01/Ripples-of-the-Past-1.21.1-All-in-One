@@ -749,12 +749,25 @@ public class PowerHudControlsElement extends HudElement {
 		if (boundAbilities.isEmpty()) {
 			return null;
 		}
-		AbilityConditionCheck ability = ClientControlScheme.prioritizedAbility(boundAbilities, 
+		AbilityConditionCheck ability = ClientControlScheme.prioritizedAbility(boundAbilities,
 				state -> AbilityInputState.showAbilityInHUD(state, forContainerMenu));
-		return makeAbilityBindUI(key, withModifierName ? modifier : KeyModifier.NONE, 
-				inputMethod, ability, 
-				abilitySprites, standSkin, 
+		AbilityBindUI bindUI = makeAbilityBindUI(key, withModifierName ? modifier : KeyModifier.NONE,
+				inputMethod, ability,
+				abilitySprites, standSkin,
 				font, forContainerMenu);
+		// a slot's variant (Shift, Ctrl) with no icon of its own shows the slot's base ability's icon, not the missing one
+		if (bindUI != null && modifier != KeyModifier.NONE && abilitySprites.isMissing(bindUI.sprite)) {
+			List<AbilityControlsEntry> baseAbilities = binds.getAll(KeyModifier.NONE, inputMethod);
+			AbilityConditionCheck base = baseAbilities.isEmpty() ? null : ClientControlScheme.prioritizedAbility(baseAbilities,
+					state -> AbilityInputState.showAbilityInHUD(state, forContainerMenu));
+			if (base != null && base.ability != null) {
+				AbilityIconSprites.reportMissingIcon(bindUI.ability.ability.getSpriteId(
+						ClientPowerCache.getPower(bindUI.ability.ability.abilityId.powerClass())));
+				bindUI.sprite = abilitySprites.getAbilityIcon(base.ability,
+						ClientPowerCache.getPower(base.ability.abilityId.powerClass()), standSkin);
+			}
+		}
+		return bindUI;
 	}
 
 	@Nullable
