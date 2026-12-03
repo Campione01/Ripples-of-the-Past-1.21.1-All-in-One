@@ -491,7 +491,9 @@ public class PowerHudControlsElement extends HudElement {
 				if (hotbar.switchAbilityKey != null) {
 					ClientKey boundKey = hotbar.switchAbilityKey.getKey();
 					if (boundKey != null) {
-						hotbarUI.switchHint = Component.translatable("ripples_hud.hotbar_switch",
+						ClientModSettings.Settings settings = ClientModSettings.getSettingsReadOnly();
+						hotbarUI.switchHint = Component.translatable(HotbarSelectionRules.switchHintKey(
+								settings.abilitySelectionWheel, settings.abilitySelectionScroll),
 								getKeyName(boundKey, hotbar.switchAbilityKey.getKeyModifier()));
 					}
 				}
@@ -1055,7 +1057,7 @@ public class PowerHudControlsElement extends HudElement {
 	}
 
 	/** The text cut to the width with an ellipsis, whole when it fits. */
-	static FormattedCharSequence fitted(Font font, Component text, int width) {
+	public static FormattedCharSequence fitted(Font font, Component text, int width) {
 		if (font.width(text) <= width) {
 			return text.getVisualOrderText();
 		}

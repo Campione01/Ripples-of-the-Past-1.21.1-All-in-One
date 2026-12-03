@@ -79,8 +79,8 @@ public final class SkillBarExtraRowSmokeTest {
 				"the row sees a press before the HUD's own keys, so it works with no power HUD at all");
 		require(between(input, "caseInputConstants.RELEASE->{", "checkStopHotbarSelection(key);").contains("ExtraRowControls.onRelease(key);"),
 				"the row's own selection ends with its switch key");
-		require(input.contains("if(curWheel==null&&!inputsDisabled&&ExtraRowControls.onScroll(this,scrollDelta))returntrue;"),
-				"the scroll runs on into the row, outside the wheel");
+		require(input.contains("if(!inputsDisabled&&ExtraRowControls.onScroll(this,scrollDelta,curWheel))returntrue;"),
+				"the scroll runs on into the row, outside the wheel and inside it on the row's bar (H1-D19)");
 		require(between(input, "publicbooleanisSelectingAnyHotbar(){", "publicbooleanisSelectingAbility(").contains(
 				"returnExtraRowControls.isSelectingAlone(this);"), "the tenth number key works for the row alone too");
 		require(input.contains("ExtraRowControls.clear();"), "logging out forgets the row's selection");
@@ -128,7 +128,8 @@ public final class SkillBarExtraRowSmokeTest {
 		require(compact(source("client/ui/hud_power/PowerHud.java")).contains("if(hotbar.selected!=null&&!hotbar.yieldsUseKey){"),
 				"a bar that gave the use key away has no selected ability");
 		require(compact(source("client/ui/AbilitySelectionWheel.java")).contains(
-				"publicvoidcloseKeepingSelection(){hoveredSlotIndex=-1;onClose();}"), "the wheel can close without its hover");
+				"publicvoidcloseKeepingSelection(){hoveredSlotIndex=-1;hoveredExtraSlot=-1;onClose();}"),
+				"the wheel can close without its hover, on the ring or on the row's arc");
 	}
 
 	// the registry and the rows are loaded by the game test server too: nothing of the client's in them

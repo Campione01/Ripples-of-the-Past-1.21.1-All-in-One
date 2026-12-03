@@ -95,7 +95,7 @@ public final class TemporalSlotHintSmokeTest {
 		require(between(hud, "staticComponenttemporalActionName(", "//Howthebaseabilityisbound").contains("returnskin.translatable(key);"),
 				"the skin's text wins, as for an ability's own name");
 
-		int switchHint = hud.indexOf("hotbarUI.switchHint=Component.translatable(\"ripples_hud.hotbar_switch\"");
+		int switchHint = hud.indexOf("hotbarUI.switchHint=Component.translatable(HotbarSelectionRules.switchHintKey(");
 		int temporalHint = hud.indexOf("applyTemporalHint(hotbarUI,rowTemporal,hotbarKey);");
 		require(switchHint >= 0 && temporalHint > switchHint, "the temporal line takes the switch hint's place");
 		require(hud.contains("TemporalSlotHint.colour(textColor,hotbar.hintDimmed)"), "a locked Temporary Cancel's line is dimmed");

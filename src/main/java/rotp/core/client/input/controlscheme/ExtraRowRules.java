@@ -52,6 +52,14 @@ public final class ExtraRowRules {
 		return -1;
 	}
 
+	/**
+	 * Whether a scroll step while the bar selects runs on into the add-on's row: without the selection wheel, and with it
+	 * open on the bar the row sits beside (H1-D19: the wheel shows the row too).
+	 */
+	public static boolean scrollReachesRow(boolean wheelOpen, boolean wheelOnRowsBar) {
+		return !wheelOpen || wheelOnRowsBar;
+	}
+
 	/** Where the bar's selection is, as {@link #cycle} counts it. */
 	public static int position(boolean extraFocused, int powerSlot, int extraSlot, int powerSlots) {
 		return extraFocused ? powerSlots + extraSlot : powerSlot;

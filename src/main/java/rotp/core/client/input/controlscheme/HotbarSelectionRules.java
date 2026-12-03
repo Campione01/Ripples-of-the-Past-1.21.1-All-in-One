@@ -45,6 +45,14 @@ public final class HotbarSelectionRules {
 		return -1;
 	}
 
+	/**
+	 * The line under a bar, by what holding its switch key does in the mode the player set (H1-D19): the wheel opens, or the
+	 * number keys (and the scroll, with scroll picking on) choose.
+	 */
+	public static String switchHintKey(boolean wheel, boolean scroll) {
+		return wheel ? "ripples_hud.hotbar_switch.wheel" : scroll ? "ripples_hud.hotbar_switch.scroll" : "ripples_hud.hotbar_switch";
+	}
+
 	/** The nine vanilla hotbar keys and the bar's own tenth key; selectable slots past these are reached by the wheel. */
 	public static final int NUMBER_KEYS = 10;
 

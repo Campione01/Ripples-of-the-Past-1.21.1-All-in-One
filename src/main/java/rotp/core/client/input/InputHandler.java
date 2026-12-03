@@ -1468,8 +1468,8 @@ public class InputHandler {
 		// turned off on its own. Inside the wheel the scroll still moves the highlight, since there the wheel itself
 		// is the mechanism the player asked for.
 		if (curWheel == null && !ClientModSettings.getSettingsReadOnly().abilitySelectionScroll) return false;
-		// the wheel shows the HUD's own bar only, so its scroll stays there
-		if (curWheel == null && !inputsDisabled && ExtraRowControls.onScroll(this, scrollDelta)) return true;
+		// an add-on's row beside the bar takes its turn in the scroll, with the wheel open too (H1-D19: the wheel shows it)
+		if (!inputsDisabled && ExtraRowControls.onScroll(this, scrollDelta, curWheel)) return true;
 		
 		boolean scrolledAHotbar = false;
 		ClientControlScheme controlScheme = getActiveControlSchemeForHotbarOperation();
