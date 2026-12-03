@@ -37,6 +37,7 @@ import rotp.core.client.input.controlscheme.ClientControlScheme.HotbarSlot;
 import rotp.core.client.input.controlscheme.ClientControlScheme.PressBindings;
 import rotp.core.client.input.controlscheme.ClientInputBind;
 import rotp.core.client.input.controlscheme.HotbarSelectionRules;
+import rotp.core.client.input.controlscheme.ScreenHeldAbilities;
 import rotp.core.client.input.controlscheme.VariationKey;
 import rotp.core.client.input.controlscheme.ClientKey;
 import rotp.core.client.ui.AbilitySelectionWheel;
@@ -157,6 +158,17 @@ public class InputHandler {
 	public static boolean screenHoldsAbilities() {
 		Screen screen = Minecraft.getInstance().screen;
 		return screen != null && !(screen instanceof AbilitySelectionWheel);
+	}
+
+	private boolean screenHeldAbilities;
+
+	/** As soon as a screen that held the abilities is gone, their states are computed again (ScreenHeldAbilities). */
+	private void refreshAbilityStatesIfScreenLetGo() {
+		boolean held = screenHoldsAbilities();
+		if (ScreenHeldAbilities.mustRecompute(screenHeldAbilities, held)) {
+			ClientPowerCache.recomputeAvailableAbilities();
+		}
+		screenHeldAbilities = held;
 	}
 
 	private boolean keyReachesAbilities(ClientKey key, KeyModifier keyModifier) {
@@ -297,6 +309,7 @@ public class InputHandler {
 	
 	@SubscribeEvent(priority = EventPriority.HIGH)
 	public void onFrameUpdate(RenderFrameEvent.Pre event) {
+		refreshAbilityStatesIfScreenLetGo();
 		if (!ClientModSettings.getSettingsReadOnly().toggleDisableHotbars) {
 			// a variation key set on this key must not turn off what it is held for
 			inputsDisabled = !vanillaKeybinds.disableHUDControls.getKey().equals(vanillaKeybinds.variationKey.getKey())
@@ -880,7 +893,9 @@ public class InputHandler {
 			}
 			return false;
 		}
-		
+		// a press can come before the next frame after the screen closed; the closing key's own press stays out (above)
+		refreshAbilityStatesIfScreenLetGo();
+
 		switch (inputType) {
 			case InputConstants.PRESS -> {
 				KeyModifier keyModifier = getCurModifier();
