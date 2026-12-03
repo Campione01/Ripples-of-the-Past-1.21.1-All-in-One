@@ -45,6 +45,19 @@ public final class WheelExtraRowRules {
 		return Math.min(slots - 1, (int) Math.floor(fromLeft / SLOT_SPAN));
 	}
 
+	/** How far the hovered sector is lifted over its neighbours (the ring lifts its own by as much). */
+	public static float highlightDepth() {
+		return 10;
+	}
+
+	/**
+	 * How far the arc's icons, cooldowns and digits are lifted. Unlike the ring's icons they sit inside the band, so they must
+	 * lie above the lifted sector, or the depth test hides the hovered slot's icon.
+	 */
+	public static float iconDepth() {
+		return 20;
+	}
+
 	/** Offsets from the centre to a point of a slot at a distance, for its icon, its digit or the pointer. */
 	public static double[] slotPoint(int slot, int slots, double distance) {
 		double angle = slotAngle(slot, slots);

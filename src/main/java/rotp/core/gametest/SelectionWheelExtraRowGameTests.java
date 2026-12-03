@@ -133,6 +133,17 @@ public final class SelectionWheelExtraRowGameTests {
 		helper.succeed();
 	}
 
+	// the first stills showed the hovered slot's icon gone: the lifted sector hid it through the depth test
+	@GameTest(template = "empty", batch = "selection_wheel_extra_row", timeoutTicks = 20)
+	public static void theRowsIconsStayAboveTheHoveredSector(GameTestHelper helper) {
+		helper.assertTrue(WheelExtraRowRules.iconDepth() > WheelExtraRowRules.highlightDepth(),
+				"The arc's icons are not drawn above its hovered sector, which then hides the hovered slot's icon");
+		helper.assertTrue(calls(WHEEL, "renderExtraRow", WHEEL_RULES, "highlightDepth")
+				&& calls(WHEEL, "renderExtraRow", WHEEL_RULES, "iconDepth"),
+				"The wheel does not lift the arc's icons above its hovered sector (AbilitySelectionWheel.renderExtraRow)");
+		helper.succeed();
+	}
+
 	@GameTest(template = "empty", batch = "selection_wheel_extra_row", timeoutTicks = 20)
 	public static void theBarsHintSaysWhatTheSwitchKeyDoesInEachMode(GameTestHelper helper) {
 		String wheel = HotbarSelectionRules.switchHintKey(true, true);

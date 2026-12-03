@@ -404,7 +404,7 @@ public class AbilitySelectionWheel extends Screen implements ScreenLetsUseWASD {
 				pose.pushPose();
 				pose.translate(centreX, centreY, 0);
 				pose.scale(EXTRA_ROW_HIGHLIGHT_SCALE, EXTRA_ROW_HIGHLIGHT_SCALE, 1);
-				pose.translate(-centreX, -centreY, 10);
+				pose.translate(-centreX, -centreY, WheelExtraRowRules.highlightDepth());
 			}
 			BlitFloat.blitRadial(pose, minecraft, EXTRA_ROW_TEXTURE, x, y, size, size, 0,
 					(float) WheelExtraRowRules.slotStartAngle(i, slots), fill, ARGB.white(highlight ? 0.5f : 0.25f));
@@ -417,9 +417,12 @@ public class AbilitySelectionWheel extends Screen implements ScreenLetsUseWASD {
 			int iconY = centreY + Mth.floor(icon[1]) - 8;
 			RenderSystem.enableBlend();
 			RenderSystem.defaultBlendFunc();
+			pose.pushPose();
+			pose.translate(0, 0, WheelExtraRowRules.iconDepth());
 			BlitFloat.blit(pose, minecraft, slot.icon(), iconX, iconY, 16, 16, 0,
 					slot.usable() ? BlitFloat.NO_TINT : ARGB32.multiply(BlitFloat.NO_TINT, PowerHudControlsElement.UNUSABLE_ICON_TINT));
 			PowerHudControlsElement.renderCooldownFill(guiGraphics, iconX - 3, iconY - 3, slot.cooldown());
+			pose.popPose();
 			RenderSystem.enableBlend();
 			RenderSystem.defaultBlendFunc();
 			obstacles.add(new ScreenRectangle(iconX, iconY, 16, 16));
