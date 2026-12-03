@@ -1,0 +1,295 @@
+package rotp.core.gametest;
+
+import rotp.core.subsystems.time.TimeFlowEntityClock;
+import rotp.core.subsystems.time.TimeFlowPlayback;
+import rotp.core.subsystems.time.TimeFlowProgress;
+
+/**
+ * A boat or minecart that a time-flow field moves one unit a step, as a client plays it back: the server's pose after
+ * each tick that moved it, approached by vanilla's packet interpolation over the steps {@link TimeFlowPlayback} gives.
+ * Beside it the pause a client keeps between two blocks it breaks. Plain arithmetic, shared by the GameTests and the
+ * plain-JVM smoke test: it loads no game class.
+ */
+public final class TimeFlowPlaybackSimulation {
+	private TimeFlowPlaybackSimulation() {}
+
+	/** How evenly the client's vehicle moved after its start-up, against its mean move a tick. */
+	public record Pace(double mean, double slowest, double fastest, int stalls, double finalGap) {}
+
+	/** LevelTickRateState.stepsAt for one step a tick at rate 1. */
+	public static int stepsAt(long time, float rate) {
+		double perTick = Math.min(rate, 64.0F);
+		return (int) (Math.floor((time + 1) * perTick) - Math.floor(time * perTick));
+	}
+
+	/**
+	 * Runs the vehicle for this many ticks. Every {@code lateEvery}-th pose reaches the client a tick late, none when 0.
+	 * {@code extraSteps} is added to the interpolation steps, for telling what fewer or more of them would do.
+	 */
+	public static Pace run(float rate, boolean driven, int ticks, int lateEvery, int extraSteps) {
+		int steps = TimeFlowPlayback.lerpSteps(rate, driven) + extraSteps;
+		double server = 0.0;
+		double client = 0.0;
+		double target = 0.0;
+		int left = 0;
+		int poses = 0;
+		double heldPose = Double.NaN;
+		double sum = 0.0;
+		double slowest = Double.POSITIVE_INFINITY;
+		double fastest = 0.0;
+		int stalls = 0;
+		int counted = 0;
+		for (int tick = 0; tick < ticks; tick++) {
+			double arrived = heldPose;
+			heldPose = Double.NaN;
+			int moved = stepsAt(tick, rate);
+			if (moved > 0) {
+				server += moved;
+				poses++;
+				if (lateEvery > 0 && poses % lateEvery == 0) {
+					heldPose = server;
+				}
+				else {
+					arrived = server;
+				}
+			}
+			if (!Double.isNaN(arrived)) {
+				target = arrived;
+				left = Math.max(steps, 1);
+			}
+			double before = client;
+			if (left > 0) {
+				// Entity.lerpPositionAndRotationStep
+				client += (target - client) / left;
+				left--;
+			}
+			if (tick >= ticks / 4) {
+				double move = client - before;
+				sum += move;
+				slowest = Math.min(slowest, move);
+				fastest = Math.max(fastest, move);
+				if (move <= 1.0E-12) {
+					stalls++;
+				}
+				counted++;
+			}
+		}
+		double mean = sum / counted;
+		return new Pace(mean, slowest / mean, fastest / mean, stalls, server - client);
+	}
+
+	/**
+	 * The ticks a client lets pass between two blocks at this rate, counted as MultiPlayerGameModeTimeFlowMixin counts
+	 * them before vanilla's continueDestroyBlock: a pause above 0 takes the tick and one off, a pause of 0 lets the
+	 * next block start.
+	 */
+	public static int breakPauseTicks(int pause, float rate) {
+		int delay = pause;
+		double fraction = 0.0;
+		int ticks = 0;
+		while (delay > 0 && ticks < 100_000) {
+			if (rate != 1.0F) {
+				double elapsed = fraction + rate;
+				int steps = (int) elapsed;
+				fraction = elapsed - steps;
+				delay = TimeFlowProgress.pauseBeforeVanillaStep(delay, steps);
+			}
+			if (delay > 0) {
+				delay--;
+				ticks++;
+			}
+		}
+		return ticks;
+	}
+
+	/** Null when the pause between two blocks passes at every rate as fast as the rate says, else what went wrong. */
+	public static String breakPauseFault() {
+		int vanilla = 5;
+		for (float rate : rates()) {
+			// The whole ticks in which the rate adds up to the pause; a tick always, as the pause is counted in ticks.
+			int expected = Math.max(1, (int) Math.ceil(vanilla / (double) rate - 1.0E-6));
+			int ticks = breakPauseTicks(vanilla, rate);
+			if (ticks != expected) {
+				return "The pause between two blocks took " + ticks + " ticks at rate " + rate + ", not " + expected;
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * Null when an entity a client keeps to the server's rate takes the server's steps and is drawn on its way through
+	 * each of them without a halt or a jump, else what went wrong. The entity moves one unit a step; four frames are
+	 * drawn after each client tick.
+	 */
+	public static String entityClockFault() {
+		for (float rate : new float[] { 1.0F / 40.0F, 1.0F / 16.0F, 0.125F, 0.2F, 0.25F, 0.3F, 0.5F, 0.7F, 0.9F, 1.5F, 2.0F,
+				2.5F, 4.0F, 8.0F, 64.0F }) {
+			long index = 1000;
+			long tick = 0;
+			TimeFlowEntityClock clock = new TimeFlowEntityClock(rate, index, tick, 0.0F);
+			long position = 0;
+			long old = 0;
+			long expected = 0;
+			double drawn = 0.0;
+			double widest = 0.0;
+			double narrowest = Double.POSITIVE_INFINITY;
+			boolean moving = false;
+			int ticks = Math.max(200, (int) (200.0F / rate));
+			for (int i = 0; i < ticks; i++) {
+				tick++;
+				int steps = clock.steps(index, tick);
+				expected += stepsAt(index, rate);
+				if (steps > 0) {
+					clock.stepped(index, tick);
+					old = position;
+					position += steps;
+				}
+				index++;
+				for (int frame = 0; frame < 4; frame++) {
+					double shown = old + (position - old) * (double) clock.partialTick(tick, frame / 4.0F);
+					if (shown < drawn - 1.0E-6) {
+						return "The entity was drawn going back at rate " + rate + ": " + drawn + " then " + shown;
+					}
+					if (moving) {
+						widest = Math.max(widest, shown - drawn);
+						narrowest = Math.min(narrowest, shown - drawn);
+					}
+					moving |= steps > 0 && frame > 0;
+					drawn = shown;
+				}
+			}
+			if (position != expected) {
+				return "The entity took " + position + " steps of the server's " + expected + " at rate " + rate;
+			}
+			// A quarter of a tick shows a quarter of what the quickest tick covers at most, of the slowest at least.
+			double most = rate >= 1.0F ? Math.ceil(rate) / 4.0 : 0.25 / Math.floor(1.0 / rate + 1.0E-4);
+			double least = rate >= 1.0F ? Math.floor(rate) / 4.0 : 0.25 / TimeFlowPlayback.poseInterval(rate);
+			if (widest > most + 1.0E-4 || narrowest < least - 1.0E-4) {
+				return "The entity's frames at rate " + rate + " cover between " + narrowest + " and " + widest
+						+ " of a step, not between " + least + " and " + most;
+			}
+
+			// The client's game time is set back a tick, then forward: every step is taken once.
+			TimeFlowEntityClock jumpy = new TimeFlowEntityClock(rate, 5000, 0, 0.0F);
+			long taken = 0;
+			long asked = 0;
+			for (long at : new long[] { 5000, 5001, 5002, 5002, 5001, 5003, 5006, 5007, 5007, 5008, 5020, 5021 }) {
+				// A count below one is a tick the entity waits.
+				taken += Math.max(0, jumpy.steps(at, ++asked));
+			}
+			long due = 0;
+			for (long at = 5000; at <= 5021; at++) {
+				due += stepsAt(at, rate);
+			}
+			if (taken != due) {
+				return "Through a game time set back and forward the entity took " + taken + " steps of " + due
+						+ " at rate " + rate;
+			}
+		}
+		// An entity that was not ticked for a while (stopped time, a ride) does not make up for it, nor one whose
+		// game time turns out to be another altogether.
+		TimeFlowEntityClock idle = new TimeFlowEntityClock(4.0F, 700, 0, 0.0F);
+		if (idle.steps(700, 1) != 4 || idle.steps(900, 201) != 4 || idle.steps(901, 202) != 4
+				|| idle.steps(9000, 203) != 4 || idle.steps(9001, 204) != 4) {
+			return "An entity made up for ticks it was not there for";
+		}
+		return retimeFault();
+	}
+
+	// A rate that changes between two ticks: the frames carry on from what was drawn and reach the next step in time.
+	private static String retimeFault() {
+		for (float next : new float[] { 0.5F, 1.0F / 16.0F, 0.3F, 1.5F, 4.0F }) {
+			long index = 2003;
+			long tick = 10;
+			TimeFlowEntityClock clock = new TimeFlowEntityClock(0.25F, index, tick, 0.0F);
+			double old = 0.0;
+			double position = 0.0;
+			// Up to a step and one tick beyond it.
+			for (boolean stepped = false; !stepped;) {
+				tick++;
+				int steps = clock.steps(index, tick);
+				if (steps > 0) {
+					clock.stepped(index, tick);
+					old = position;
+					position += steps;
+					stepped = true;
+				}
+				index++;
+			}
+			tick++;
+			clock.steps(index, tick);
+			index++;
+			double before = old + (position - old) * (double) clock.partialTick(tick, 0.6F);
+			if (!(before > old + 0.3 && before < position - 0.3)) {
+				return "Fixture: the entity should be drawn between two steps, at " + before;
+			}
+			old = before;
+			clock.retime(next, index, tick, 0.6F);
+			double after = old + (position - old) * (double) clock.partialTick(tick, 0.6F);
+			if (Math.abs(after - before) > 1.0E-6) {
+				return "A change of rate to " + next + " moved the entity from " + before + " to " + after;
+			}
+			double drawn = after;
+			for (int waited = 0; waited < 100; waited++) {
+				// The last frame before the next tick.
+				double last = old + (position - old) * (double) clock.partialTick(tick, 0.999F);
+				if (last < drawn - 1.0E-6) {
+					return "After a change of rate to " + next + " the entity was drawn going back";
+				}
+				drawn = last;
+				tick++;
+				if (clock.steps(index, tick) > 0) {
+					if (drawn < position - 0.02) {
+						return "The entity stepped at the new rate " + next + " before its frames had covered the step"
+								+ " before: " + drawn + " of " + position;
+					}
+					if (stepsAt(index, next) <= 0) {
+						return "After a change of rate to " + next + " the entity stepped out of the server's turn";
+					}
+					break;
+				}
+				if (drawn > position - 1.0E-3) {
+					return "After a change of rate to " + next + " the frames stood still before the next step";
+				}
+				index++;
+			}
+		}
+		return null;
+	}
+
+	/** The rates the playback is checked at: both ends, whole and broken rates on either side of 1. */
+	public static float[] rates() {
+		return new float[] { 1.0F / 40.0F, 1.0F / 16.0F, 0.125F, 0.2F, 0.25F, 0.3F, 0.4F, 0.5F, 0.7F, 0.9F, 1.0F, 1.5F, 2.0F,
+				2.5F, 3.0F, 4.0F, 8.0F };
+	}
+
+	/** Null when the playback keeps an even pace at every rate, else what went wrong. */
+	public static String check() {
+		for (float rate : rates()) {
+			int ticks = Math.max(400, (int) (400.0F / rate));
+			for (boolean driven : new boolean[] { true, false }) {
+				Pace even = run(rate, driven, ticks, 0, 0);
+				if (even.stalls() > 0 || even.slowest() < 0.7 || even.fastest() > 1.25) {
+					return "Uneven playback at rate " + rate + (driven ? " (driven): " : " (watched): ") + even;
+				}
+				if (Math.abs(even.mean() - rate) > rate * 0.01) {
+					return "The playback fell behind at rate " + rate + ": " + even;
+				}
+				// A pose that comes a tick late must not stop the vehicle for a tick.
+				for (int lateEvery : new int[] { 3, 7 }) {
+					Pace late = run(rate, driven, ticks, lateEvery, 0);
+					if (late.stalls() > 0 || late.slowest() < 0.55 || late.fastest() > 1.35) {
+						return "A late pose upset the playback at rate " + rate + (driven ? " (driven): " : " (watched): ")
+								+ late;
+					}
+				}
+				// The driver's boat stays within one pose interval of the server's: that is all a hand-back has to cover.
+				double reach = TimeFlowPlayback.poseInterval(rate) * Math.ceil(Math.max(1.0, rate));
+				if (driven && even.finalGap() > reach + 1.0E-6) {
+					return "The driven boat trails the server by " + even.finalGap() + " steps at rate " + rate;
+				}
+			}
+		}
+		return null;
+	}
+}
