@@ -22,6 +22,7 @@ import org.jetbrains.annotations.ApiStatus;
 import org.lwjgl.glfw.GLFW;
 
 import rotp.core.api.entity.PlayerVessels;
+import rotp.core.api.stand.UsableWithStandOutItems;
 import rotp.core.api.stand.ZeroingSpectatorAccess;
 import rotp.core.client.ClientGlobals;
 import rotp.core.impl.stands.crazydiamond.client.MisshapenControls;
@@ -611,6 +612,9 @@ public class InputHandler {
 				keyModifier)) {
 			return null;
 		}
+		if (shouldPreserveStandOutItemUse(activeControlScheme, vanillaUseTrigger, keyModifier)) {
+			return null;
+		}
 		ClientControlScheme directPlayerPowerControlScheme = getDirectPlayerPowerControlScheme(key, keyModifier);
 		if (directPlayerPowerControlScheme != null) {
 			return directPlayerPowerControlScheme;
@@ -637,7 +641,19 @@ public class InputHandler {
 		return shouldPreserveStandDiscUse(true)
 				|| shouldPreserveStoneMaskKnifeUse(true)
 				|| shouldPreserveUnsummonedStandVanillaUsePress(
-				getActiveControlScheme(), true, getCurModifier());
+				getActiveControlScheme(), true, getCurModifier())
+				|| shouldPreserveStandOutItemUse(getActiveControlScheme(), true, getCurModifier());
+	}
+
+	// G6-D4: an item tagged jojo_ripples:usable_with_stand_out keeps a bare right click while the Stand's controls are up
+	private boolean shouldPreserveStandOutItemUse(@Nullable ClientControlScheme controlScheme, boolean vanillaUseTrigger,
+			KeyModifier keyModifier) {
+		Player player = mc.player;
+		return player != null && UsableWithStandOutItems.keepsRightClick(
+				controlScheme != null && controlScheme.powerClassCosmetic == PowerClass.STAND,
+				vanillaUseTrigger,
+				keyModifier == KeyModifier.NONE && !isVariationKeyHeld(),
+				UsableWithStandOutItems.inUseHand(player.getMainHandItem(), player.getOffhandItem()));
 	}
 
 	boolean usesModifiedGrabBinding(ClientKey key, KeyModifier modifier) {

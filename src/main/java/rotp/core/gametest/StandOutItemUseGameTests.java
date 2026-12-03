@@ -1,0 +1,243 @@
+package rotp.core.gametest;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Stream;
+
+import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.FieldInsnNode;
+import org.objectweb.asm.tree.MethodInsnNode;
+
+import rotp.core.api.stand.StandPowerTransitions;
+import rotp.core.api.stand.UsableWithStandOutItems;
+import rotp.core.core.JojoMod;
+import rotp.core.init.ModItems;
+import rotp.core.init.power.ModStands;
+import rotp.core.powersystem.PowerClass;
+import rotp.core.powersystem.standpower.StandInstance;
+import rotp.core.powersystem.standpower.StandPower;
+
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Holder;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.tags.TagKey;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.gametest.GameTestHolder;
+import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+
+/**
+ * R773 G6-D4: with The World out, DIO's Diary never got a right click - a tap was the heavy punch, a hold the guard - so
+ * its ascension hold could not start; only Left Alt (the Stand controls off) let the click through. An item of
+ * jojo_ripples:usable_with_stand_out now keeps a bare right click while the Stand's controls are up, a tap and a hold
+ * alike (both start with the same press, which is where the client decides). Shift (the default grab chord), the
+ * Variation key and every other item go to the Stand as before. The client's routing is read from
+ * UsableWithStandOutItems' decisions, which InputHandler calls (checked in its bytecode, as the dedicated server loads
+ * no client class).
+ */
+@GameTestHolder(JojoMod.MOD_ID)
+@PrefixGameTestTemplate(false)
+public final class StandOutItemUseGameTests {
+	private static final String INPUT = "rotp/core/client/input/InputHandler";
+	private static final String CLICK = "rotp/core/client/input/StandVanillaClickInput";
+	private static final String RULE = "rotp/core/api/stand/UsableWithStandOutItems";
+	private static final String GUARD = "shouldPreserveStandOutItemUse";
+	/** Stands in for DIO's Diary, an add-on item: bound into the tag only while a test reads it. */
+	private static final Item TAGGED = Items.WRITABLE_BOOK;
+	private static final Item UNTAGGED = Items.STICK;
+
+	private StandOutItemUseGameTests() {}
+
+	private enum Press { TAP, HOLD }
+
+	// what InputHandler reads as a bare press: no modifier key (getCurModifier() == NONE) and no Variation key held
+	private enum Modifier {
+		NONE(true), SNEAK(false), VARIATION(false), GRAB_CHORD(false);
+
+		final boolean bare;
+
+		Modifier(boolean bare) {
+			this.bare = bare;
+		}
+	}
+
+	private record Hands(String name, Item main, Item off, boolean taggedFirst) {
+		ItemStack mainStack() {
+			return main == null ? ItemStack.EMPTY : new ItemStack(main);
+		}
+
+		ItemStack offStack() {
+			return off == null ? ItemStack.EMPTY : new ItemStack(off);
+		}
+	}
+
+	private static List<Hands> hands() {
+		return List.of(
+				new Hands("tagged item in the main hand", TAGGED, null, true),
+				new Hands("tagged item in the main hand, another in the off hand", TAGGED, UNTAGGED, true),
+				new Hands("tagged item in the off hand, main hand empty", null, TAGGED, true),
+				// vanilla tries the main hand first: its item keeps today's Stand routing
+				new Hands("tagged item in the off hand, another item in the main hand", UNTAGGED, TAGGED, false),
+				new Hands("untagged item in the main hand", UNTAGGED, null, false),
+				new Hands("untagged items in both hands", UNTAGGED, UNTAGGED, false),
+				new Hands("empty hands", null, null, false));
+	}
+
+	/** Where the client sends a right click with the Stand's controls up: true for vanilla, false for the Stand. */
+	private static boolean keepsRightClick(boolean standControls, boolean useKey, Modifier modifier, Hands hands) {
+		return UsableWithStandOutItems.keepsRightClick(standControls, useKey, modifier.bare,
+				UsableWithStandOutItems.inUseHand(hands.mainStack(), hands.offStack()));
+	}
+
+	@GameTest(template = "empty", batch = "stand_out_item_use_routing", timeoutTicks = 20)
+	public static void aTaggedItemKeepsTheBareRightClickWithTheStandOut(GameTestHelper helper) {
+		Runnable restoreTags = bindTag(TAGGED);
+		List<String> wrong = new ArrayList<>();
+		try {
+			helper.assertTrue(new ItemStack(TAGGED).is(UsableWithStandOutItems.TAG)
+					&& !new ItemStack(UNTAGGED).is(UsableWithStandOutItems.TAG), "Setup: the test item is not in the tag");
+			for (Hands hands : hands()) {
+				for (Press press : Press.values()) {
+					for (Modifier modifier : Modifier.values()) {
+						boolean expected = hands.taggedFirst() && modifier.bare;
+						if (keepsRightClick(true, true, modifier, hands) != expected) {
+							wrong.add(hands.name() + " / " + press + " / " + modifier + ": "
+									+ (expected ? "went to the Stand, not to the item" : "left the Stand's controls"));
+						}
+						if (keepsRightClick(false, true, modifier, hands)) {
+							wrong.add(hands.name() + " / " + press + " / " + modifier + ": another power's right-button move lost the click");
+						}
+						if (keepsRightClick(true, false, modifier, hands)) {
+							wrong.add(hands.name() + " / " + press + " / " + modifier + ": a key other than use left the Stand's controls");
+						}
+					}
+				}
+			}
+		}
+		finally {
+			restoreTags.run();
+		}
+		helper.assertTrue(wrong.isEmpty(), "A right click with the Stand out went the wrong way:\n  " + String.join("\n  ", wrong));
+		helper.assertTrue(!UsableWithStandOutItems.isTagged(new ItemStack(TAGGED)), "The test's tag binding was not undone");
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", batch = "stand_out_item_use_routing", timeoutTicks = 20)
+	public static void everyRightClickOfTheClientAsksTheTag(GameTestHelper helper) {
+		helper.assertTrue(calls(INPUT, "findControlSchemeForInput", INPUT, GUARD),
+				"A raw right-button press finds the Stand's controls without asking the item's tag (the tap and the hold of G6-D4)");
+		helper.assertTrue(calls(INPUT, "shouldPreserveSemanticVanillaUsePress", INPUT, GUARD)
+				&& calls(CLICK, "onVanillaClickInput", INPUT, "shouldPreserveSemanticVanillaUsePress"),
+				"Vanilla's use click (StandVanillaClickInput, the grab chord's conflict context) does not ask the item's tag");
+		helper.assertTrue(calls(INPUT, GUARD, RULE, "keepsRightClick") && calls(INPUT, GUARD, RULE, "inUseHand"),
+				"InputHandler decides the item's right click without UsableWithStandOutItems");
+		helper.assertTrue(calls(INPUT, GUARD, INPUT, "isVariationKeyHeld")
+				&& reads(INPUT, GUARD, "net/neoforged/neoforge/client/settings/KeyModifier", "NONE"),
+				"A press with Shift or the Variation key could leave the Stand's controls with a tagged item in hand");
+		helper.assertTrue(calls(INPUT, GUARD, "net/minecraft/world/entity/player/Player", "getMainHandItem")
+				&& calls(INPUT, GUARD, "net/minecraft/world/entity/player/Player", "getOffhandItem"),
+				"The item's tag is not read from the player's hands");
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", batch = "stand_out_item_use_data", timeoutTicks = 20)
+	public static void theCoreTagsItsKnivesForTheWorldsVolley(GameTestHelper helper) {
+		// StandEntity.onKnivesThrow: The World throws knives with its user only while it is out
+		ItemStack knives = new ItemStack(ModItems.KNIFE.get(), 8);
+		helper.assertTrue(UsableWithStandOutItems.isTagged(knives), "jojo_ripples:knife is not in jojo_ripples:usable_with_stand_out");
+		helper.assertTrue(UsableWithStandOutItems.inUseHand(knives, ItemStack.EMPTY)
+				&& UsableWithStandOutItems.keepsRightClick(true, true, true, true),
+				"A right click with knives still goes to The World's heavy punch and guard");
+		helper.assertTrue(UsableWithStandOutItems.TAG.location().toString().equals("jojo_ripples:usable_with_stand_out"),
+				"The tag's name changed: add-ons' data files name jojo_ripples:usable_with_stand_out");
+		helper.succeed();
+	}
+
+	// the hold half of G6-D4 on the server: nothing there ends a use that the client let through with The World out
+	@GameTest(template = "empty", batch = "stand_out_item_use_hold", timeoutTicks = 80)
+	public static void aUseHeldWithTheWorldOutRunsToItsEnd(GameTestHelper helper) {
+		Player player = GameTestPlayers.makeServerMockPlayer(helper, GameType.SURVIVAL);
+		Vec3 at = Vec3.atBottomCenterOf(helper.absolutePos(new BlockPos(1, 2, 1)));
+		player.moveTo(at.x, at.y, at.z, 0, 0);
+		helper.assertTrue(helper.getLevel().addFreshEntity(player), "Could not add the player");
+		StandPower power = PowerClass.STAND.attachGet(player);
+		try {
+			helper.assertTrue(StandPowerTransitions.insert(power, new StandInstance(ModStands.THE_WORLD.get())).status()
+					== StandPowerTransitions.Status.APPLIED, "Could not give The World");
+			helper.assertTrue(ModStands.THE_WORLD.get().summon(player, power) && power.getSummonedStandEntity() != null,
+					"Could not summon The World");
+			ItemStack bottle = new ItemStack(Items.HONEY_BOTTLE);
+			player.setItemInHand(InteractionHand.MAIN_HAND, bottle);
+			bottle.use(helper.getLevel(), player, InteractionHand.MAIN_HAND);
+			helper.assertTrue(player.isUsingItem(), "The held use did not start with The World out");
+		}
+		catch (RuntimeException setupFailed) {
+			GameTestPlayers.discardAfterFailedSetup(player);
+			throw setupFailed;
+		}
+		helper.runAfterDelay(50, () -> {
+			try {
+				helper.assertTrue(!player.isUsingItem() && player.getMainHandItem().is(Items.GLASS_BOTTLE),
+						"The use held with The World out did not run to its end: using " + player.isUsingItem() + ", in hand "
+								+ player.getMainHandItem());
+				helper.assertTrue(power.isSummoned(), "The World went away while its user held the use");
+			}
+			finally {
+				GameTestPlayers.discardAfterFailedSetup(player);
+			}
+			helper.succeed();
+		});
+	}
+
+	private static Runnable bindTag(Item... added) {
+		Map<TagKey<Item>, List<Holder<Item>>> original = new IdentityHashMap<>();
+		BuiltInRegistries.ITEM.getTags().forEach(pair -> original.put(pair.getFirst(), pair.getSecond().stream().toList()));
+		Map<TagKey<Item>, List<Holder<Item>>> modified = new IdentityHashMap<>(original);
+		List<Holder<Item>> present = original.getOrDefault(UsableWithStandOutItems.TAG, List.of());
+		modified.put(UsableWithStandOutItems.TAG, Stream.concat(present.stream(),
+				Arrays.stream(added).<Holder<Item>>map(Item::builtInRegistryHolder)).toList());
+		BuiltInRegistries.ITEM.bindTags(modified);
+		return () -> BuiltInRegistries.ITEM.bindTags(original);
+	}
+
+	private static ClassNode read(String type) {
+		try (InputStream in = StandOutItemUseGameTests.class.getResourceAsStream("/" + type + ".class")) {
+			if (in == null) {
+				throw new IllegalStateException("Missing class file " + type);
+			}
+			ClassNode node = new ClassNode();
+			new ClassReader(in).accept(node, ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
+			return node;
+		}
+		catch (IOException e) {
+			throw new IllegalStateException("Could not read " + type, e);
+		}
+	}
+
+	private static boolean calls(String type, String method, String owner, String name) {
+		return read(type).methods.stream()
+				.filter(candidate -> candidate.name.equals(method))
+				.flatMap(candidate -> Arrays.stream(candidate.instructions.toArray()))
+				.anyMatch(insn -> insn instanceof MethodInsnNode call && call.owner.equals(owner) && call.name.equals(name));
+	}
+
+	private static boolean reads(String type, String method, String owner, String field) {
+		return read(type).methods.stream()
+				.filter(candidate -> candidate.name.equals(method))
+				.flatMap(candidate -> Arrays.stream(candidate.instructions.toArray()))
+				.anyMatch(insn -> insn instanceof FieldInsnNode get && get.owner.equals(owner) && get.name.equals(field));
+	}
+}
