@@ -29,6 +29,7 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.phys.Vec3;
@@ -110,16 +111,43 @@ final class FollowerRosterList extends PaperKit.PaperListBase<FollowerRosterList
 				.orElse(Component.literal(row.type().toString()));
 	}
 
-	static Component title(FollowerRow row) {
+	static Title title(FollowerRow row) {
 		return title(row.name(), () -> kindName(row));
 	}
 
+	/** Who a row is: its name, then its kind's name (lighter) when that says something more. */
+	record Title(Component name, @Nullable Component kind) {
+		static final String GAP = "  ";
+
+		/** As one line, for the tooltip and narration: the kind's name in {@code kindColor}. */
+		Component line(int kindColor) {
+			return kind == null ? name
+					: Component.empty().append(name).append(GAP).append(kind.copy().withColor(kindColor & 0xFFFFFF));
+		}
+	}
+
 	/**
-	 * Its own name alone, else its kind's: a gene copy carries its kind's name as its own ("狼"), which beside the
-	 * kind's read "狼  狼" (R773 G5-D10). The copy's marks stay on the row's second line.
+	 * Its own name and its kind's, or one of them when they are the same name: a gene copy carries its kind's name as
+	 * its own, and its row read "狼  狼" (R773 G5-D10). A blank name is no name. The copy's marks stay on the second line.
 	 */
-	static Component title(@Nullable Component name, Supplier<Component> kindName) {
-		return name != null && !name.getString().isBlank() ? name : kindName.get();
+	static Title title(@Nullable Component name, Supplier<Component> kindName) {
+		Component kind = kindName.get();
+		if (name == null || isBlank(name)) {
+			return new Title(kind, null);
+		}
+		return sameName(name, kind) ? new Title(name, null) : new Title(name, kind);
+	}
+
+	// a name made from the kind's own words is the kind's name in any language; else the words, around spaces aside
+	private static boolean sameName(Component name, Component kind) {
+		if (name.getContents() instanceof TranslatableContents own && kind.getContents() instanceof TranslatableContents kinds) {
+			return own.getKey().equals(kinds.getKey());
+		}
+		return name.getString().strip().equals(kind.getString().strip());
+	}
+
+	private static boolean isBlank(Component name) {
+		return !(name.getContents() instanceof TranslatableContents) && name.getString().isBlank();
 	}
 
 	final class Entry extends ContainerObjectSelectionList.Entry<Entry> {
@@ -153,8 +181,8 @@ final class FollowerRosterList extends PaperKit.PaperListBase<FollowerRosterList
 				place.append(FollowerRosterLine.SEPARATOR).append(Component.translatable(TEXT + "distance",
 						Math.round(Math.sqrt(pos.distanceToSqr(player.position())))));
 			}
-			return FollowerTooltips.row(row, screen.elapsedTicks(), title(row), LifeformStandHead::name, place,
-					screen.isPicked(row));
+			return FollowerTooltips.row(row, screen.elapsedTicks(), title(row).line(PaperKit.INK_SOFT), LifeformStandHead::name,
+					place, screen.isPicked(row));
 		}
 
 		@Override
@@ -206,15 +234,26 @@ final class FollowerRosterList extends PaperKit.PaperListBase<FollowerRosterList
 					: GoldExperienceLifeformText.dimensionName(row.dimension()).getString();
 			PaperKit.text(graphics, font, Component.literal(where), oneRight - font.width(where), lineOne, soft);
 			oneRight -= font.width(where) + 6;
-			String titleText = title(row).getString();
+			Title title = title(row);
+			String titleText = title.name().getString();
+			// the kind's name after its own, lighter; the first to go when the line is short
+			String kindText = title.kind() != null ? Title.GAP + title.kind().getString() : null;
+			int kindWidth = kindText != null ? font.width(kindText) : 0;
 			ResourceLocation stand = row.standId();
 			String standName = stand != null ? LifeformStandHead.name(stand).getString() : null;
 			int standRoom = standName != null
-					? standRoom(oneRight - textX, font.width(titleText), font.width(standName)) : 0;
-			String name = PaperKit.oneLine(font, titleText, oneRight - textX - (standRoom > 0 ? standRoom + STAND_GAP : 0));
+					? standRoom(oneRight - textX, font.width(titleText) + kindWidth, font.width(standName)) : 0;
+			int titleRoom = oneRight - textX - (standRoom > 0 ? standRoom + STAND_GAP : 0);
+			boolean kindShown = kindText != null && font.width(titleText) + kindWidth <= titleRoom;
+			String name = PaperKit.oneLine(font, titleText, titleRoom - (kindShown ? kindWidth : 0));
 			PaperKit.text(graphics, font, Component.literal(name), textX, lineOne, strong);
+			int titleEnd = textX + font.width(name);
+			if (kindShown) {
+				PaperKit.text(graphics, font, Component.literal(kindText), titleEnd, lineOne, soft);
+				titleEnd += kindWidth;
+			}
 			if (standRoom > 0) {
-				int standX = textX + font.width(name) + STAND_GAP;
+				int standX = titleEnd + STAND_GAP;
 				LifeformStandHead.render(graphics, stand, standX, lineOne - 1, STAND_HEAD);
 				String shownStand = PaperKit.oneLine(font, standName, standRoom - STAND_HEAD - 2);
 				PaperKit.text(graphics, font, Component.literal(shownStand), standX + STAND_HEAD + 2, lineOne, soft);
@@ -262,7 +301,7 @@ final class FollowerRosterList extends PaperKit.PaperListBase<FollowerRosterList
 
 			@Override
 			public Component getMessage() {
-				return title(row);
+				return title(row).line(PaperKit.INK_SOFT);
 			}
 
 			@Override
