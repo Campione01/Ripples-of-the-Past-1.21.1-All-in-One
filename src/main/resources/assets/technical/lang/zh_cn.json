@@ -3,7 +3,7 @@
   "key.mouse.left.shortened": "\uEAFD",
   "key.mouse.right.shortened": "\uEAFE",
   "key.mouse.middle.shortened": "\uEAFF",
-  "key.mouse.shortened": "MB%1$s",
+  "key.mouse.shortened": "%1$s键",
   "key.keyboard.backspace.shortened": "←BS",
   "key.keyboard.delete.shortened": "Del",
   "key.keyboard.escape.shortened": "Esc",
@@ -34,7 +34,5 @@
   "neoforge.controlsgui.control.mac.nospace": "CMD+%s",
   "neoforge.controlsgui.alt.nospace": "ALT+%s",
   
-  "ripples_hud.key_ability": "%s：%s",
-  "jojo_ripples.list.entry": "\n  - %s",
-  "jojo_ripples.list.entry.no_newline": "- %s"
+  "ripples_hud.key_ability": "%s：%s"
 }

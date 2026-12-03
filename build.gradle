@@ -818,6 +818,17 @@ tasks.register('paperTooltipInkSmokeTest', JavaExec) {
     systemProperty 'rotp.paper.root', project.findProperty('paperTooltipRoot') ?: projectDir.path
 }
 
+tasks.register('zhTwLangParitySmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks that the core zh_tw lang files have every key of zh_cn and en_us.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.resource.ZhTwLangParitySmokeTest'
+    workingDir projectDir
+    // a mutant copy of the sources can be checked with -PlangParityRoot=<dir>
+    systemProperty 'rotp.lang.root', project.findProperty('langParityRoot') ?: projectDir.path
+}
+
 tasks.register('creativeTabSectionsSmokeTest', JavaExec) {
     group = 'verification'
     description = 'Verifies the creative tab section layout and that the keys of the toggles and control tweaks have no default.'
@@ -1008,6 +1019,7 @@ tasks.named('check').configure {
     dependsOn tasks.named('configResetGuardSmokeTest')
     dependsOn tasks.named('cjkWrapSmokeTest')
     dependsOn tasks.named('thoughtTriggerSmokeTest')
+    dependsOn tasks.named('zhTwLangParitySmokeTest')
     dependsOn tasks.named('paperTooltipInkSmokeTest')
     dependsOn tasks.named('runBackendConfigGameTestServer')
     dependsOn tasks.named('screenSplashSmokeTest')
