@@ -7,8 +7,8 @@ import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 
-import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.PowderSnowBlock;
 import net.minecraft.world.level.block.state.BlockState;
@@ -20,6 +20,10 @@ import rotp.core.subsystems.directional_gravity.DirectionalGravityRuntime;
 import rotp.core.subsystems.time.MotionTimeScale;
 import rotp.core.subsystems.time.TimeFlowPlayerActions;
 
+/**
+ * A field player's travel on the paths no attribute scales. Both sides run it from {@link TimeFlowPlayerActions}: the
+ * server for its own reference of the motion, a client for the player it moves.
+ */
 @Mixin(LivingEntity.class)
 public abstract class LivingEntityTimeFlowMovementMixin {
 	// The water movement efficiency blend uses walking speed, then SWIM_SPEED scales the whole blend.
@@ -55,7 +59,7 @@ public abstract class LivingEntityTimeFlowMovementMixin {
 	@ModifyExpressionValue(method = "getFrictionInfluencedSpeed", at = @At(value = "INVOKE",
 			target = "Lnet/minecraft/world/entity/LivingEntity;getFlyingSpeed()F"))
 	private float jojo_ripples$scaleAirControl(float speed) {
-		return (Object) this instanceof ServerPlayer player && !player.getAbilities().flying
+		return (Object) this instanceof Player player && !player.getAbilities().flying
 				? speed * TimeFlowPlayerActions.motionRate(player) : speed;
 	}
 

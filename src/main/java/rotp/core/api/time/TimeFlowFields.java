@@ -12,6 +12,7 @@ import javax.annotation.Nullable;
 
 import rotp.core.core.JojoMod;
 import rotp.core.subsystems.movement_input_sync.PlayerMovementInputData;
+import rotp.core.subsystems.time.TimeFlowPlayerActions;
 
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
@@ -156,8 +157,9 @@ public final class TimeFlowFields {
 		return SERVERS.containsKey(server);
 	}
 
+	// A client of a remote server keeps no field: what it was told of one counts.
 	static boolean hasAnyFields() {
-		return !SERVERS.isEmpty();
+		return !SERVERS.isEmpty() || TimeFlowPlayerActions.syncedRatesSeen();
 	}
 
 	public static void resetMovementInput(ServerPlayer player) {
