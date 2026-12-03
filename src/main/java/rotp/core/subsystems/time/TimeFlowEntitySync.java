@@ -22,7 +22,8 @@ import rotp.core.network.s2c.TrTimeFlowEntityPacket;
  * Tells the clients tracking an entity the rate the server runs its whole ticks at, whenever that rate changes and to
  * each client that comes to track it. A client cannot work the rate out: the fields, their exemptions and the other
  * providers are the server's. Players are not told of here (their rates travel in their attributes), nor boats and
- * minecarts in a field ({@link TimeFlowVehicleSync}). Called on the server thread.
+ * minecarts in a field ({@link TimeFlowVehicleSync}). With the rate the tracker sends where the entity is, so that
+ * a client that moves it itself starts the new rate from the server's place. Called on the server thread.
  */
 @ApiStatus.Internal
 @EventBusSubscriber(modid = JojoMod.MOD_ID)
@@ -48,13 +49,22 @@ public final class TimeFlowEntitySync {
 			if (told != null) {
 				TOLD.remove(entity);
 				TimeFlowVehicleSync.transport().toTrackers(entity, TrTimeFlowEntityPacket.released(entity.getId()));
+				placeAfresh(entity);
 			}
 			return;
 		}
 		if (told == null || told != rate) {
 			TOLD.put(entity, rate);
 			TimeFlowVehicleSync.transport().toTrackers(entity, TrTimeFlowEntityPacket.paced(entity.getId(), rate));
+			placeAfresh(entity);
 		}
+	}
+
+	// The tracker sends the entity's place and motion before its next tick, not at its own next turn, which may be
+	// a second off. A client that moves the entity itself is a step ahead of the server or behind it as often as
+	// not: at a quick rate that is several steps, at a slow one a step that stays in sight for many ticks.
+	private static void placeAfresh(Entity entity) {
+		entity.hasImpulse = true;
 	}
 
 	/** The rate a client keeps this entity's ticks to: the level's own for it, 1 for one a client ticks as ever. */

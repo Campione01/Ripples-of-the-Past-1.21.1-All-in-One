@@ -170,16 +170,16 @@ public final class TimeFlowPlaybackSimulation {
 						+ " of a step, not between " + least + " and " + most;
 			}
 
-			// The client's game time is set back a tick, then forward: every step is taken once.
+			// The client's step index is set back a tick or two, then forward: every step is taken once.
 			TimeFlowEntityClock jumpy = new TimeFlowEntityClock(rate, 5000, 0, 0.0F);
 			long taken = 0;
 			long asked = 0;
-			for (long at : new long[] { 5000, 5001, 5002, 5002, 5001, 5003, 5006, 5007, 5007, 5008, 5020, 5021 }) {
+			for (long at : new long[] { 5000, 5001, 5002, 5002, 5001, 5003, 5006, 5007, 5007, 5008, 5010, 5011 }) {
 				// A count below one is a tick the entity waits.
 				taken += Math.max(0, jumpy.steps(at, ++asked));
 			}
 			long due = 0;
-			for (long at = 5000; at <= 5021; at++) {
+			for (long at = 5000; at <= 5011; at++) {
 				due += stepsAt(at, rate);
 			}
 			if (taken != due) {
@@ -193,6 +193,13 @@ public final class TimeFlowPlaybackSimulation {
 		if (idle.steps(700, 1) != 4 || idle.steps(900, 201) != 4 || idle.steps(901, 202) != 4
 				|| idle.steps(9000, 203) != 4 || idle.steps(9001, 204) != 4) {
 			return "An entity made up for ticks it was not there for";
+		}
+		// A step index set further than a tick or two is another count: the entity carries on from it. It does not
+		// make up for what the leap skipped, nor wait out what it had taken.
+		TimeFlowEntityClock leapt = new TimeFlowEntityClock(4.0F, 700, 0, 0.0F);
+		if (leapt.steps(700, 1) != 4 || leapt.steps(704, 2) != 4 || leapt.steps(705, 3) != 4
+				|| leapt.steps(702, 4) != 4 || leapt.steps(703, 5) != 4) {
+			return "An entity whose step index leapt made up for the leap, or waited it out";
 		}
 		String fault = freshFault();
 		if (fault == null) {
@@ -231,8 +238,19 @@ public final class TimeFlowPlaybackSimulation {
 	 * off, else what went wrong.
 	 */
 	public static String stepIndexFault() {
+		// The Overworld's time is sent before the server moves it on, every other level's after.
+		if (TimeFlowStepIndex.sentTime(100, true) != 100 || TimeFlowStepIndex.sentTime(100, false) != 99) {
+			return "The time the server sent is not the Overworld's own count, or not one less in another level";
+		}
 		TimeFlowStepIndex index = new TimeFlowStepIndex();
-		if (index.upcoming(99) != 100 || index.next(100, 1, 0) != 101 || index.next(101, 1, 0) != 102
+		if (index.upcoming(59) != 60) {
+			return "The step index of a plain tick is not the time after the level's";
+		}
+		// Two seconds in its level: after them the index is no longer new to it.
+		for (long time = 60; time < 100; time++) {
+			index.next(time, 1, 0);
+		}
+		if (index.upcoming(100) != 101 || index.next(100, 1, 0) != 101 || index.next(101, 1, 0) != 102
 				|| index.upcoming(500) != 103) {
 			return "The step index of a plain tick is not the time after the level's";
 		}
@@ -275,6 +293,21 @@ public final class TimeFlowPlaybackSimulation {
 		index.forget();
 		if (index.next(9010, 4, 0) != 9011) {
 			return "A forgotten step index did not start from the level's time";
+		}
+		// New to its level, the index takes the server's word for a single tick too: the time a client arrives with
+		// is older than it looks. Not a time that a frame's catching up has counted on, with or without a new send.
+		if (index.next(9011, 1, 0) != 9012 || index.next(9013, 3, 0) != 9013 || index.next(9014, 3, 0) != 9014
+				|| index.next(9015, 1, 0) != 9015 || index.next(9015, 1, 0) != 9016) {
+			return "New to its level, the step index took a time that a frame's catching up had counted on";
+		}
+		if (index.next(9017, 1, 0) != 9018) {
+			return "New to its level, the step index did not take a time the server set by one tick";
+		}
+		for (int i = 0; i < 40; i++) {
+			index.next(9018 + i, 1, 0);
+		}
+		if (index.next(9059, 1, 0) != 9059) {
+			return "Two seconds into its level, the step index still followed a time set by one tick";
 		}
 		return null;
 	}

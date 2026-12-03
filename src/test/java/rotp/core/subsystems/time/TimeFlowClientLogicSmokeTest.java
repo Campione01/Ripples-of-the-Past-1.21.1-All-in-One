@@ -151,9 +151,11 @@ public final class TimeFlowClientLogicSmokeTest {
 
 		String entities = compact(source("client/timeflow/ClientEntityTimeFlow.java"));
 		for (String bound : new String[] {
-				"index=STEP_INDEX.next(ticking.getGameTime(),frameTicks,lostTicks);lostTicks=0;",
+				"index=STEP_INDEX.next(sentTime(ticking),frameTicks,lostTicks);lostTicks=0;",
 				"frameTicks=Math.min(10,timerTicks);lostTicks=Math.max(0,timerTicks-10);",
-				"longupcoming=STEP_INDEX.upcoming(level.getGameTime());",
+				"longupcoming=STEP_INDEX.upcoming(sentTime(level));",
+				"privatestaticlongsentTime(ClientLevellevel){returnTimeFlowStepIndex.sentTime(level.getGameTime(),"
+						+ "level.dimension()==Level.OVERWORLD);}",
 				"if(packet.fresh()&&entity!=null&&simulatesItsMotion(entity)){clock.holdUntilPlaced();}",
 				"TimeFlowEntityClockclock=CLOCKS.get(id);if(clock!=null){clock.placed();}",
 				"intsteps=clock.steps(index,tick);if(steps<=0){returnfalse;}clock.stepped(index,tick);",

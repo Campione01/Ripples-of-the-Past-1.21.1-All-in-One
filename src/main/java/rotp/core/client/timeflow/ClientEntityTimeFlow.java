@@ -13,6 +13,7 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.item.PrimedTnt;
 import net.minecraft.world.entity.projectile.EyeOfEnder;
 import net.minecraft.world.entity.projectile.Projectile;
+import net.minecraft.world.level.Level;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -72,7 +73,7 @@ public final class ClientEntityTimeFlow {
 			// What is drawn now becomes where the frames at the new rate start from.
 			carryOnFrom(entity, clock == null ? partialTick : clock.partialTick(tick, partialTick));
 		}
-		long upcoming = STEP_INDEX.upcoming(level.getGameTime());
+		long upcoming = STEP_INDEX.upcoming(sentTime(level));
 		if (clock == null) {
 			clock = new TimeFlowEntityClock(packet.rate(), upcoming, tick, partialTick);
 			if (packet.fresh() && entity != null && simulatesItsMotion(entity)) {
@@ -108,7 +109,7 @@ public final class ClientEntityTimeFlow {
 			extraTicks = 0;
 			repeating = null;
 			if (inLevel()) {
-				index = STEP_INDEX.next(ticking.getGameTime(), frameTicks, lostTicks);
+				index = STEP_INDEX.next(sentTime(ticking), frameTicks, lostTicks);
 				lostTicks = 0;
 			}
 		}
@@ -183,6 +184,11 @@ public final class ClientEntityTimeFlow {
 	private static boolean simulatesItsMotion(Entity entity) {
 		return entity instanceof ItemEntity || entity instanceof Projectile || entity instanceof ExperienceOrb
 				|| entity instanceof FallingBlockEntity || entity instanceof PrimedTnt || entity instanceof EyeOfEnder;
+	}
+
+	// The Overworld's time is sent before the server moves it on, every other level's after.
+	private static long sentTime(ClientLevel level) {
+		return TimeFlowStepIndex.sentTime(level.getGameTime(), level.dimension() == Level.OVERWORLD);
 	}
 
 	private static void carryOnFrom(Entity entity, float shown) {

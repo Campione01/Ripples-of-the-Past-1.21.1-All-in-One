@@ -14,8 +14,8 @@ public final class TimeFlowEntityClock {
 	// EntityTimeRates.MAX_RATE, repeated here so that this class stays free of game classes
 	private static final float MAX_RATE = 64.0F;
 	private static final int LONGEST_WAIT = 65536;
-	// A client's game time is corrected by a tick or two; a wider gap is another time altogether.
-	private static final int WIDEST_CORRECTION = 20;
+	// A client's step index is corrected by a tick or two; a wider gap, either way, is another count altogether.
+	private static final int WIDEST_CORRECTION = 2;
 	// The client ticks a new entity waits at most for the position the server sends before its first step
 	private static final int FRESH_WAIT = 2;
 
@@ -46,9 +46,10 @@ public final class TimeFlowEntityClock {
 
 	/**
 	 * The steps the entity takes in client tick {@code tick}, of this step index: those of every index since the last
-	 * one taken, so a game time set forward a little loses no step and one set back repeats none. An entity that
-	 * was not asked in the tick before (it stood in stopped time, or rode another) takes up from this index: what
-	 * it missed is not made up for.
+	 * one taken, so an index set forward a tick or two loses no step and one set back repeats none. An entity that
+	 * was not asked in the tick before (it stood in stopped time, or rode another), or whose index is set further
+	 * than that, takes up from this index: what it missed is not made up for, and it does not wait for what it
+	 * had taken.
 	 */
 	public int steps(long index, long tick) {
 		if (held > 0) {
@@ -57,7 +58,7 @@ public final class TimeFlowEntityClock {
 			askedAt = tick;
 			return 0;
 		}
-		if (tick - askedAt > 1 || index - through > WIDEST_CORRECTION) {
+		if (tick - askedAt > 1 || Math.abs(index - through - 1) > WIDEST_CORRECTION) {
 			through = index - 1;
 		}
 		askedAt = tick;
