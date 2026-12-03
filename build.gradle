@@ -785,6 +785,17 @@ tasks.register('configResetGuardSmokeTest', JavaExec) {
     systemProperty 'rotp.config.reset.root', project.findProperty('configResetGuardRoot') ?: projectDir.path
 }
 
+tasks.register('cjkWrapSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks the kinsoku line breaks of Chinese skill text and that no skill text is drawn below its own size.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.client.ui.utils.CjkWrapSmokeTest'
+    workingDir projectDir
+    // a mutant copy of the sources can be checked with -PcjkWrapRoot=<dir>
+    systemProperty 'rotp.cjk.root', project.findProperty('cjkWrapRoot') ?: projectDir.path
+}
+
 tasks.register('paperTooltipInkSmokeTest', JavaExec) {
     group = 'verification'
     description = 'Checks that a line of no colour is black on a paper style tooltip.'
@@ -984,6 +995,7 @@ tasks.named('check').configure {
     dependsOn tasks.named('resetConfirmationSmokeTest')
     dependsOn tasks.named('standEntityNameSmokeTest')
     dependsOn tasks.named('configResetGuardSmokeTest')
+    dependsOn tasks.named('cjkWrapSmokeTest')
     dependsOn tasks.named('paperTooltipInkSmokeTest')
     dependsOn tasks.named('runBackendConfigGameTestServer')
     dependsOn tasks.named('screenSplashSmokeTest')

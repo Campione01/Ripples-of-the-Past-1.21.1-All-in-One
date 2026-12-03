@@ -1,5 +1,6 @@
 package rotp.core.client.ui.screen.follower;
 
+import rotp.core.client.ui.utils.CjkText;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -470,7 +471,7 @@ public class FollowerRosterScreen extends Screen implements IJojoMenuScreen {
 		int wrap = Math.min(230, Math.max(120, width - 40));
 		List<FormattedCharSequence> lines = new ArrayList<>();
 		for (Component line : FollowerTooltips.colored(shown.tooltip())) {
-			lines.addAll(font.split(line, wrap));
+			lines.addAll(CjkText.split(font, line, wrap));
 		}
 		int clampedTop = Mth.clamp(top - 2, list.getY(), list.getBottom());
 		setTooltipForNextRenderPass(lines, new BelowOrAboveWidgetTooltipPositioner(

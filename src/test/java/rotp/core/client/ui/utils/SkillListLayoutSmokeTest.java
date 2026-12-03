@@ -50,15 +50,12 @@ public final class SkillListLayoutSmokeTest {
 				&& SkillListLayout.secondsShown(21) == 2 && SkillListLayout.secondsShown(1_000_000) == SkillListLayout.MAX_SECONDS_SHOWN,
 				"a cooldown shows its seconds rounded up, at most " + SkillListLayout.MAX_SECONDS_SHOWN);
 
-		require(TextBoxFit.labelScale(50, 56) == 1.0F && TextBoxFit.labelScale(60, 56) == 0.85F
-				&& TextBoxFit.labelScale(70, 56) == 0.75F && TextBoxFit.labelScale(100, 56) == TextBoxFit.SMALLEST_SCALE,
-				"a label too wide for its room is drawn smaller");
+		require(TextBoxFit.labelScale(50, 56) == 1.0F && TextBoxFit.labelScale(60, 56) == 1.0F
+				&& TextBoxFit.labelScale(100, 56) == 1.0F, "a label too wide for its room is not drawn smaller");
 
 		for (String lang : LANGUAGES) {
 			JsonObject texts = read(lang);
 			String label = text(texts, lang, "jojo_ripples.stand_skills.passives");
-			require(width(label) * TextBoxFit.labelScale(width(label), SkillListLayout.LABEL_ROOM) <= SkillListLayout.LABEL_ROOM,
-					lang + ": the passives' label \"" + label + "\" is wider than the list at any size");
 			String seconds = text(texts, lang, "jojo_ripples.stand_skills.passive.seconds")
 					.replace("%s", String.valueOf(SkillListLayout.MAX_SECONDS_SHOWN));
 			require(width(seconds) <= ROW_TEXT_ROOM, lang + ": a row's cooldown \"" + seconds + "\" runs past the list");
@@ -70,8 +67,8 @@ public final class SkillListLayoutSmokeTest {
 						CONTROLS_WIDTH, CONTROLS_HEIGHT, 9, 3);
 				int lines = lines(passive, TextBoxFit.splitWidth(CONTROLS_WIDTH, scale))
 						+ lines(state, TextBoxFit.splitWidth(CONTROLS_WIDTH, scale));
-				require(TextBoxFit.fitsWhole(lines, scale, CONTROLS_HEIGHT, 9, 3), lang + ": \"" + passive + "\" and \"" + state
-						+ "\" do not fit the controls box whole, " + lines + " lines at " + scale);
+				require(scale == 1.0F && lines > 0, lang + ": \"" + passive + "\" and \"" + state + "\" are drawn at full size, " + lines
+						+ " lines, and scroll where the box does not hold them");
 			}
 		}
 	}

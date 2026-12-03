@@ -1,5 +1,6 @@
 package rotp.core.impl.powers.hamon.client;
 
+import rotp.core.client.ui.utils.CjkText;
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
 import java.util.ArrayList;
@@ -259,7 +260,7 @@ public class HamonSkillsScreen extends PlaceholderScreen {
 		Component selected = techniqueName.isEmpty() ? Component.literal("-") : Component.translatable("hamon.technique." + techniqueName);
 		Component header = Component.translatable("jojo_ripples.hamon.technique.selected", selected);
 		int headerWidth = DETAIL_X + DETAIL_WIDTH - LIST_X;
-		List<FormattedCharSequence> lines = font.split(header, headerWidth);
+		List<FormattedCharSequence> lines = CjkText.split(font, header, headerWidth);
 		// Two lines fit between the tab title and the list without moving either.
 		if (lines.size() == 2) {
 			gui.drawString(font, lines.get(0), x + LIST_X, y + 28, TEXT_COLOR, false);
@@ -278,7 +279,7 @@ public class HamonSkillsScreen extends PlaceholderScreen {
 		int lineY = y + LIST_Y + 12;
 		// techniques disabled by config: blank tab, not "level 2147483647"
 		for (Component locked : HamonSkillsText.techniquesLockedLines(data.techniquesEnabled(), HamonData.techniqueSkillRequirement(0))) {
-			for (FormattedCharSequence line : font.split(locked, 200)) {
+			for (FormattedCharSequence line : CjkText.split(font, locked, 200)) {
 				gui.drawString(font, line, x + getWindowWidth() / 2 - font.width(line) / 2, lineY, TEXT_COLOR, false);
 				lineY += 10;
 			}
@@ -311,7 +312,7 @@ public class HamonSkillsScreen extends PlaceholderScreen {
 		}
 		for (HamonSkillBranch branch : view.branches) {
 			if (BRANCH_INDEX.getOrDefault(branch, 0) == branchColumn) {
-				gui.renderTooltip(font, font.split(HamonSkillsText.branchDesc(branch), HamonSkillsText.BRANCH_DESC_WRAP), mouseX, mouseY);
+				gui.renderTooltip(font, CjkText.split(font, HamonSkillsText.branchDesc(branch), HamonSkillsText.BRANCH_DESC_WRAP), mouseX, mouseY);
 				return;
 			}
 		}
@@ -689,7 +690,7 @@ public class HamonSkillsScreen extends PlaceholderScreen {
 			// 1.16 HamonCharacterTechniqueBox: Caesar's soap resource hint
 			List<FormattedCharSequence> lines = new ArrayList<>();
 			lines.add(Component.translatable("hamon.caesar_soap_hint.name").getVisualOrderText());
-			lines.addAll(font.split(Component.translatable("hamon.caesar_soap_hint.desc").withStyle(ChatFormatting.ITALIC), 200));
+			lines.addAll(CjkText.split(font, Component.translatable("hamon.caesar_soap_hint.desc").withStyle(ChatFormatting.ITALIC), 200));
 			gui.renderTooltip(font, lines, mouseX, mouseY);
 		}
 	}
@@ -960,7 +961,7 @@ public class HamonSkillsScreen extends PlaceholderScreen {
 	}
 
 	private int drawWrapped(GuiGraphics gui, Component text, int x, int y, int width, int color, boolean shadow) {
-		for (FormattedCharSequence line : font.split(text, width)) {
+		for (FormattedCharSequence line : CjkText.split(font, text, width)) {
 			gui.drawString(font, line, x, y, color, shadow);
 			y += 10;
 		}

@@ -1,5 +1,6 @@
 package rotp.core.impl.powers.hamon.client;
 
+import rotp.core.client.ui.utils.CjkText;
 import java.util.List;
 
 import rotp.core.client.ClientTickHandler;
@@ -101,7 +102,7 @@ public class HamonIntroScreen extends PlaceholderScreen {
 	}
 
 	private int drawWrapped(GuiGraphics gui, Component text, int x, int y, int width, int color) {
-		for (FormattedCharSequence line : font.split(text, width)) {
+		for (FormattedCharSequence line : CjkText.split(font, text, width)) {
 			gui.drawString(font, line, x, y, color, false);
 			y += 10;
 		}

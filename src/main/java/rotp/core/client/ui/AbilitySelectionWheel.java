@@ -1,5 +1,6 @@
 package rotp.core.client.ui;
 
+import rotp.core.client.ui.utils.CjkText;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.OptionalInt;
@@ -319,7 +320,7 @@ public class AbilitySelectionWheel extends Screen implements ScreenLetsUseWASD {
 			TooltipParams.set(TooltipParams.paperStyle());
 			List<FormattedCharSequence> tooltipLines = new ArrayList<>();
 			for (Component name : abilityNames) {
-				tooltipLines.addAll(font.split(name, Math.max(1, this.width - TOOLTIP_MARGIN * 2)));
+				tooltipLines.addAll(CjkText.split(font, name, Math.max(1, this.width - TOOLTIP_MARGIN * 2)));
 			}
 			ClientTooltipPositioner positioner = (viewportWidth, viewportHeight,
 					anchorX, anchorY, tooltipWidth, tooltipHeight) -> positionTooltip(

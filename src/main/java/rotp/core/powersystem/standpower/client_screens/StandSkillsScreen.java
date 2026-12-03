@@ -1,5 +1,6 @@
 package rotp.core.powersystem.standpower.client_screens;
 
+import rotp.core.client.ui.utils.CjkText;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -584,11 +585,9 @@ public class StandSkillsScreen extends Screen implements IJojoMenuScreen {
 		setFittedText(skillDescription, desc, DESC_TEXT_WIDTH);
 	}
 
-	// a text with more lines than its box holds whole is drawn smaller rather than cut at the box's bottom
+	// a text is wrapped as Chinese is, at full size; what the box does not hold scrolls
 	private void setFittedText(ScrollingText box, Component text, int textWidth) {
-		float scale = TextBoxFit.scaleToFit(splitWidth -> font.split(text, splitWidth).size(),
-				textWidth, box.height, box.lineHeight, box.yOffset);
-		box.setText(font.split(text, TextBoxFit.splitWidth(textWidth, scale)), scale);
+		box.setText(CjkText.split(font, text, textWidth), 1.0F);
 	}
 
 	// a long name is cut with an ellipsis before the header's cross and Stand EXP box; hovering it shows it whole

@@ -1,5 +1,6 @@
 package rotp.core.client.ui;
 
+import rotp.core.client.ui.utils.CjkText;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumMap;
@@ -554,9 +555,9 @@ public class StandStatsRenderer {
 
 		// stand name and user
 		if (tick >= HEXAGON_TICK_START) {
-			var standName = mc.font.split(Component.translatable("jojo_ripples.stand_stat.stand_name", 
+			var standName = CjkText.split(mc.font, Component.translatable("jojo_ripples.stand_stat.stand_name", 
 					knownStand ? override.standName(power) : Component.translatable("multiplayer.status.unknown")), maxTextWidth);
-			var standUser = mc.font.split(Component.translatable("jojo_ripples.stand_stat.stand_user", 
+			var standUser = CjkText.split(mc.font, Component.translatable("jojo_ripples.stand_stat.stand_user", 
 					knownUser ? user.getDisplayName() : Component.translatable("multiplayer.status.unknown")), 
 					maxTextWidth);
 			int width = 0;

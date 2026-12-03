@@ -1,5 +1,6 @@
 package rotp.core.client.ui.screen_jojomenu;
 
+import rotp.core.client.ui.utils.CjkText;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -562,10 +563,10 @@ public class ControlSchemeScreen extends Screen implements IJojoMenuScreen {
 			}
 		}
 		else if (scheme != null && isInKeybindsHeader(mouseX, mouseY)) {
-			setTooltipForNextRenderPass(font.split(Component.translatable("jojo.screen.edit_hud_layout.hint.keybinds"), 200));
+			setTooltipForNextRenderPass(CjkText.split(font, Component.translatable("jojo.screen.edit_hud_layout.hint.keybinds"), 200));
 		}
 		else if (scheme != null && mouseY - y >= 4 && mouseY - y < HOTBARS_Y - 2 && mouseX - x >= EDITOR_X && mouseX - x < 226) {
-			setTooltipForNextRenderPass(font.split(Component.translatable("jojo.screen.edit_hud_layout.hint.hotbars"), 200));
+			setTooltipForNextRenderPass(CjkText.split(font, Component.translatable("jojo.screen.edit_hud_layout.hint.hotbars"), 200));
 		}
 		else {
 			renderTabTooltip(guiGraphics, this, mouseX, mouseY);
