@@ -27,11 +27,17 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.SpawnEggItem;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.client.event.RenderNameTagEvent;
+import net.neoforged.neoforge.common.util.TriState;
 
 /**
  * A lifeform's portrait in the lifeform menu and in Choose Lifeform: the creature itself drawn small, as an inventory
  * draws its player.
  */
+@EventBusSubscriber(modid = JojoMod.MOD_ID, value = Dist.CLIENT)
 public final class LifeformPortrait {
     // the owner: a lifeform that cannot be reverted from where the user is shows grey
     private static final int GREY_WASH = 0xB88A8F99;
@@ -39,8 +45,17 @@ public final class LifeformPortrait {
     private static final float CAMERA_PITCH = 10.0F;
     private static final int LETTERS_WIDTH = 12;
     private static final Set<ResourceLocation> UNDRAWABLE = new HashSet<>();
+    // the creature a portrait draws now: its name tag (a Coco Jumbo's shows always) stays out of the frame
+    @Nullable private static Entity drawing;
 
     private LifeformPortrait() {}
+
+    @SubscribeEvent
+    public static void hideNameTag(RenderNameTagEvent event) {
+        if (drawing != null && event.getEntity() == drawing) {
+            event.setCanRender(TriState.FALSE);
+        }
+    }
 
     /**
      * @param live the lifeform as this client has it, if it does; else a creature of its kind is drawn
@@ -121,6 +136,7 @@ public final class LifeformPortrait {
             Lighting.setupForEntityInInventory();
             dispatcher.overrideCameraOrientation(camera.conjugate(new Quaternionf()).rotateY((float) Math.PI));
             dispatcher.setRenderShadow(false);
+            drawing = entity;
             RenderSystem.runAsFancy(() -> dispatcher.render(entity, 0.0, 0.0, 0.0, 0.0F, partialTick, graphics.pose(),
                     graphics.bufferSource(), LightTexture.FULL_BRIGHT));
             graphics.flush();
@@ -134,6 +150,7 @@ public final class LifeformPortrait {
             return false;
         }
         finally {
+            drawing = null;
             dispatcher.setRenderShadow(true);
             graphics.pose().popPose();
             Lighting.setupFor3DItems();
