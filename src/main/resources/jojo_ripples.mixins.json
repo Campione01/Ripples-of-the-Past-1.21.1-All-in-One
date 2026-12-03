@@ -239,6 +239,8 @@
 	"client.timeflow.MinecartTimeFlowPlaybackMixin",
 	"client.timeflow.ClientPacketListenerTimeFlowVehicleMixin",
 	"client.timeflow.LocalPlayerTimeFlowVehicleMixin",
+	"client.timeflow.ItemInHandRendererTimeFlowMixin",
+	"client.timeflow.MultiPlayerGameModeTimeFlowMixin",
 	
     "client.modelanim.LevelRendererMixin",
     "client.modelanim.AnimatedEntityMixin",
