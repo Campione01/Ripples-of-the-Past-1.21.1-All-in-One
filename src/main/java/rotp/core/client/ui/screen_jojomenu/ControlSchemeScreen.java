@@ -295,12 +295,11 @@ public class ControlSchemeScreen extends Screen implements IJojoMenuScreen {
 				}).bounds(x + 204, rowY, 16, 18).tooltip(Tooltip.create(Component.translatable("jojo.screen.edit_hud_layout.remove"))).build());
 			}
 
-			addRenderableWidget(new FittedLabelButton(x + 6, y + BOTTOM_BUTTONS_Y, 56, 18,
-					Component.translatable("jojo.screen.edit_hud_layout.reset"), button -> {
+			addRenderableWidget(Button.builder(Component.translatable("jojo.screen.edit_hud_layout.reset"), button -> {
 				scheme = AllControlSchemes.reset(editedPower.getPowerType());
 				capturingBind = null;
 				rebuildWidgets();
-			}));
+			}).bounds(x + 6, y + BOTTOM_BUTTONS_Y, 56, 18).build());
 
 			addRenderableWidget(Button.builder(CommonComponents.optionStatus(
 					Component.translatable("jojo.screen.edit_hud_layout.hotbars"), scheme.hotbarsEnabled), button -> {
