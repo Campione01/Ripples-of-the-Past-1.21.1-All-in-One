@@ -1926,5 +1926,200 @@
         "type": "event"
       }
     ]
+  },
+  "cassette_white": {
+    "sounds": []
+  },
+  "cassette_orange": {
+    "sounds": []
+  },
+  "cassette_magenta": {
+    "sounds": []
+  },
+  "cassette_light_blue": {
+    "sounds": []
+  },
+  "cassette_yellow": {
+    "sounds": []
+  },
+  "cassette_lime": {
+    "sounds": []
+  },
+  "cassette_pink": {
+    "sounds": []
+  },
+  "cassette_gray": {
+    "sounds": []
+  },
+  "cassette_light_gray": {
+    "sounds": []
+  },
+  "cassette_cyan": {
+    "sounds": []
+  },
+  "cassette_purple": {
+    "sounds": []
+  },
+  "cassette_blue": {
+    "sounds": []
+  },
+  "cassette_brown": {
+    "sounds": []
+  },
+  "cassette_green": {
+    "sounds": []
+  },
+  "cassette_red": {
+    "sounds": []
+  },
+  "cassette_black": {
+    "sounds": []
+  },
+  "star_platinum_ost_30": {
+    "sounds": []
+  },
+  "star_platinum_ost_60": {
+    "sounds": []
+  },
+  "star_platinum_ost_75": {
+    "sounds": []
+  },
+  "star_platinum_ost_90": {
+    "sounds": []
+  },
+  "star_platinum_ost_120": {
+    "sounds": []
+  },
+  "star_platinum_ost_full": {
+    "sounds": []
+  },
+  "star_platinum_ost_cassette": {
+    "sounds": []
+  },
+  "the_world_ost_30": {
+    "sounds": []
+  },
+  "the_world_ost_60": {
+    "sounds": []
+  },
+  "the_world_ost_75": {
+    "sounds": []
+  },
+  "the_world_ost_90": {
+    "sounds": []
+  },
+  "the_world_ost_120": {
+    "sounds": []
+  },
+  "the_world_ost_full": {
+    "sounds": []
+  },
+  "the_world_ost_cassette": {
+    "sounds": []
+  },
+  "hierophant_green_ost_30": {
+    "sounds": []
+  },
+  "hierophant_green_ost_60": {
+    "sounds": []
+  },
+  "hierophant_green_ost_75": {
+    "sounds": []
+  },
+  "hierophant_green_ost_90": {
+    "sounds": []
+  },
+  "hierophant_green_ost_120": {
+    "sounds": []
+  },
+  "hierophant_green_ost_full": {
+    "sounds": []
+  },
+  "hierophant_green_ost_cassette": {
+    "sounds": []
+  },
+  "silver_chariot_ost_30": {
+    "sounds": []
+  },
+  "silver_chariot_ost_60": {
+    "sounds": []
+  },
+  "silver_chariot_ost_75": {
+    "sounds": []
+  },
+  "silver_chariot_ost_90": {
+    "sounds": []
+  },
+  "silver_chariot_ost_120": {
+    "sounds": []
+  },
+  "silver_chariot_ost_full": {
+    "sounds": []
+  },
+  "silver_chariot_ost_cassette": {
+    "sounds": []
+  },
+  "magicians_red_ost_30": {
+    "sounds": []
+  },
+  "magicians_red_ost_60": {
+    "sounds": []
+  },
+  "magicians_red_ost_75": {
+    "sounds": []
+  },
+  "magicians_red_ost_90": {
+    "sounds": []
+  },
+  "magicians_red_ost_120": {
+    "sounds": []
+  },
+  "magicians_red_ost_full": {
+    "sounds": []
+  },
+  "magicians_red_ost_cassette": {
+    "sounds": []
+  },
+  "crazy_diamond_ost_30": {
+    "sounds": []
+  },
+  "crazy_diamond_ost_60": {
+    "sounds": []
+  },
+  "crazy_diamond_ost_75": {
+    "sounds": []
+  },
+  "crazy_diamond_ost_90": {
+    "sounds": []
+  },
+  "crazy_diamond_ost_120": {
+    "sounds": []
+  },
+  "crazy_diamond_ost_full": {
+    "sounds": []
+  },
+  "crazy_diamond_ost_cassette": {
+    "sounds": []
+  },
+  "gold_experience_ost_30": {
+    "sounds": []
+  },
+  "gold_experience_ost_60": {
+    "sounds": []
+  },
+  "gold_experience_ost_75": {
+    "sounds": []
+  },
+  "gold_experience_ost_90": {
+    "sounds": []
+  },
+  "gold_experience_ost_120": {
+    "sounds": []
+  },
+  "gold_experience_ost_full": {
+    "sounds": []
+  },
+  "gold_experience_ost_cassette": {
+    "sounds": []
   }
 }
