@@ -50,8 +50,29 @@ public final class LifeformBudgets {
 
 	@Nullable
 	public static Refusal bossRefusal(StandPower power) {
-		LifeformBudget budget = of(power);
+		return bossRefusal(of(power));
+	}
+
+	@Nullable
+	public static Refusal bossRefusal(LifeformBudget budget) {
 		return budget.used() == 0 ? null : new Refusal(Reason.BOSS_NEEDS_EMPTY, budget.cap(), budget);
+	}
+
+	/** A humanoid creature, which only a user who makes humanoids (Requiem) creates. */
+	public static Component humanoidMessage(Component kind) {
+		return Component.translatable("jojo.message.action_condition.ge_lifeform_humanoid", kind);
+	}
+
+	/**
+	 * What a creating press is told about its choice, in the order the server asks: a humanoid without Requiem, then the
+	 * points against the budget (a boss needs them all free). Null when it may be created.
+	 */
+	@Nullable
+	public static Component choiceRefusal(LifeformBudget budget, int points, boolean humanoid, boolean createsHumanoids,
+			boolean boss, Component kind) {
+		if (humanoid && !createsHumanoids) return humanoidMessage(kind);
+		Refusal refusal = boss ? bossRefusal(budget) : refusal(budget, points);
+		return refusal != null ? refusal.message(kind) : null;
 	}
 
 	public static List<Held> held(StandPower power) {

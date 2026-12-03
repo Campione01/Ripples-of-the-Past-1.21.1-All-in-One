@@ -248,8 +248,8 @@ final class GoldExperienceChooseLifeformList extends PaperKit.PaperListBase<Gold
             Component[] lines = {Component.translatable(LifeformPointsMeter.TEXT + "humanoid.line1"),
                     Component.translatable(LifeformPointsMeter.TEXT + "humanoid.line2")};
             graphics.pose().pushPose();
-            // over the faded portrait, as the count would be
-            graphics.pose().translate(0, 0, 400);
+            // over the faded portrait and under a tooltip, as the count
+            graphics.pose().translate(0, 0, LifeformFrame.OVERLAY_Z);
             for (int i = 0; i < lines.length; i++) {
                 int width = font.width(lines[i]);
                 float scale = LifeformTileLook.scaleToFit(width, room);

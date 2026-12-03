@@ -174,7 +174,7 @@ public final class GoldExperienceLifeforms {
     }
 
     public static ConditionCheck humanoidRefusal(Component name) {
-        return ConditionCheck.createNegative(Component.translatable("jojo.message.action_condition.ge_lifeform_humanoid", name));
+        return ConditionCheck.createNegative(LifeformBudgets.humanoidMessage(name));
     }
 
     private static Predicate<EntitySubtype<?>> rosterFilter(Level level) {

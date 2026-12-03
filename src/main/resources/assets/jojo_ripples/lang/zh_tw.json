@@ -576,7 +576,7 @@
   "jojo_ripples.config.stand.special.lifeformPointsAtFull": "滿覺悟生命點數",
   "jojo_ripples.config.stand.special.lifeformPointsAtFull.tooltip": "覺悟達到最高等級時，計入預算的生命體可占用的點數上限。",
   "jojo_ripples.config.stand.special.geneLibrary": "基因庫名額",
-  "jojo_ripples.config.stand.special.geneLibrary.tooltip": "黃金體驗可以保存的基因數量上限。",
+  "jojo_ripples.config.stand.special.geneLibrary.tooltip": "這個替身可以保存的基因數量上限。",
   "jojo_ripples.config.stand.special.geneCopyHealth": "基因複製體生命倍率",
   "jojo_ripples.config.stand.special.geneCopyHealth.tooltip": "套用於複製體的基礎生命上限。",
   "jojo_ripples.config.stand.special.geneCopyAttack": "基因複製體攻擊倍率",
