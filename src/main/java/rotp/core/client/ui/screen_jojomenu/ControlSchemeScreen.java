@@ -21,6 +21,8 @@ import rotp.core.client.ui.hud_power.PowerHud;
 import rotp.core.client.ui.hud_power.PowerHudControlsElement;
 import rotp.core.client.ui.utils.BlitFloat;
 import rotp.core.client.ui.utils.GuiIcon;
+import rotp.core.client.ui.utils.ResetConfirmScreen;
+import rotp.core.client.ui.utils.ResetConfirmation;
 import rotp.core.client.ui.utils.ScrollGrip;
 import rotp.core.client.ui.utils.tooltip.TooltipParams;
 import rotp.core.config.client.screen.PaperKit;
@@ -295,11 +297,15 @@ public class ControlSchemeScreen extends Screen implements IJojoMenuScreen {
 				}).bounds(x + 204, rowY, 16, 18).tooltip(Tooltip.create(Component.translatable("jojo.screen.edit_hud_layout.remove"))).build());
 			}
 
-			addRenderableWidget(Button.builder(Component.translatable("jojo.screen.edit_hud_layout.reset"), button -> {
-				scheme = AllControlSchemes.reset(editedPower.getPowerType());
-				capturingBind = null;
-				rebuildWidgets();
-			}).bounds(x + 6, y + BOTTOM_BUTTONS_Y, 56, 18).build());
+			addRenderableWidget(Button.builder(Component.translatable("jojo.screen.edit_hud_layout.reset"), button -> ResetConfirmation.ask(
+					answer -> minecraft.setScreen(new ResetConfirmScreen(this,
+							Component.translatable("jojo.screen.edit_hud_layout.reset.title"),
+							Component.translatable("jojo.screen.edit_hud_layout.reset.confirm"), answer)),
+					() -> {
+						scheme = AllControlSchemes.reset(editedPower.getPowerType());
+						capturingBind = null;
+						rebuildWidgets();
+					})).bounds(x + 6, y + BOTTOM_BUTTONS_Y, 56, 18).build());
 
 			addRenderableWidget(Button.builder(CommonComponents.optionStatus(
 					Component.translatable("jojo.screen.edit_hud_layout.hotbars"), scheme.hotbarsEnabled), button -> {

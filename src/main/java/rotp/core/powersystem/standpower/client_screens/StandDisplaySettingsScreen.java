@@ -7,6 +7,8 @@ import rotp.core.client.ui.screen_jojomenu.Tab;
 import rotp.core.client.ui.screen_jojomenu.TabCategory;
 import rotp.core.client.ui.screen_widgets.HeightScaledSlider;
 import rotp.core.client.ui.utils.BlitFloat;
+import rotp.core.client.ui.utils.ResetConfirmScreen;
+import rotp.core.client.ui.utils.ResetConfirmation;
 import rotp.core.config.client.ClientModSettings;
 import rotp.core.config.client.StandAuraSettings;
 import rotp.core.core.JojoMod;
@@ -183,13 +185,17 @@ public class StandDisplaySettingsScreen extends Screen implements IJojoMenuScree
 		addRenderableWidget(Button.builder(
 				Component.translatable(
 						"jojo_ripples.stand_display.aura_reset"),
-				button -> {
-					ClientModSettings.edit(
-							settings -> settings.standAura
-									.resetParameters(),
-							false);
-					openAuraPage(auraParameterPage);
-				})
+				button -> ResetConfirmation.ask(
+						answer -> minecraft.setScreen(new ResetConfirmScreen(this,
+								Component.translatable("jojo_ripples.stand_display.aura_reset.title"),
+								Component.translatable("jojo_ripples.stand_display.aura_reset.confirm"), answer)),
+						() -> {
+							ClientModSettings.edit(
+									settings -> settings.standAura
+											.resetParameters(),
+									false);
+							openAuraPage(auraParameterPage);
+						}))
 				.bounds(x + 152, navigationY, 38, 20)
 				.build());
 	}

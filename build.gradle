@@ -752,6 +752,17 @@ tasks.register('configScreenLogicSmokeTest', JavaExec) {
     mainClass = 'rotp.core.config.editor.client.ConfigScreenLogicSmokeTest'
 }
 
+tasks.register('resetConfirmationSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks that the Reset Controls, Aura FX Reset and settings screen resets wait for a yes and change nothing on a no.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.client.ui.utils.ResetConfirmationSmokeTest'
+    workingDir projectDir
+    // a mutant copy of the sources can be checked with -PresetConfirmationRoot=<dir>
+    systemProperty 'rotp.reset.root', project.findProperty('resetConfirmationRoot') ?: projectDir.path
+}
+
 tasks.register('creativeTabSectionsSmokeTest', JavaExec) {
     group = 'verification'
     description = 'Verifies the creative tab section layout and that the keys of the toggles and control tweaks have no default.'
@@ -937,6 +948,7 @@ tasks.named('check').configure {
     dependsOn tasks.named('officialParitySmokeTest')
     dependsOn tasks.named('creativeTabSectionsSmokeTest')
     dependsOn tasks.named('configScreenLogicSmokeTest')
+    dependsOn tasks.named('resetConfirmationSmokeTest')
     dependsOn tasks.named('runBackendConfigGameTestServer')
     dependsOn tasks.named('screenSplashSmokeTest')
     dependsOn tasks.named('standOxygenTankHudSmokeTest')
