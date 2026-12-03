@@ -22,6 +22,7 @@ import rotp.core.client.ui.utils.BlitFloat;
 import rotp.core.client.ui.utils.GuiIcon;
 import rotp.core.client.ui.utils.tooltip.MultiLineScreenTooltip;
 import rotp.core.client.util.functions.ClientUtil;
+import rotp.core.client.util.functions.RGBUtil;
 import rotp.core.config.client.ClientModSettings;
 import rotp.core.config.client.ResolveHudLayout;
 import rotp.core.core.JojoMod;
@@ -57,6 +58,7 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.client.AttackIndicatorStatus;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
+import net.minecraft.Util;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.LayeredDraw;
@@ -1243,7 +1245,10 @@ public class PowerHud {
 	}
 
 
-	/** 1.16 ActionsOverlayGui.renderLeapIcon: an icon beside the hotbar, filled as the leap cooldown runs out, dim while no leap is possible. */
+	/**
+	 * 1.16 ActionsOverlayGui.renderLeapIcon: an icon beside the hotbar, filled as the leap cooldown runs out, dim while no
+	 * leap is possible; when it shows is the client's leapIcon setting.
+	 */
 	public static class Leap extends HudElement {
 		public static final ResourceLocation TEXTURE = JojoMod.resLoc("textures/hud/leap.png");
 		public static final int SIZE = 18;
@@ -1252,8 +1257,18 @@ public class PowerHud {
 
 		private record LeapState(int cooldown, int period, boolean canLeap, LeapSource source) {}
 
+		// the owner: by default only while the leap recharges, fading out once full (LeapIconVisibility)
+		private float alpha;
+		private long lastMillis = -1;
+		private static long leapMadeMillis = -1;
+
 		public Leap(String name, int width, int height) {
 			super(name, 0, 0, width, height);
+		}
+
+		/** The user's client has just leapt (InputHandler): the icon shows until the leap is recharged and possible again. */
+		public static void onClientLeap() {
+			leapMadeMillis = Util.getMillis();
 		}
 
 		// kept beside the vanilla hotbar, on the main arm's side
@@ -1330,7 +1345,23 @@ public class PowerHud {
 		@Override
 		public boolean shouldRender() {
 			if (hud.forContainerMenu.isTrue()) return false;
-			return getLeapState() != null;
+			LeapState state = getLeapState();
+			long now = Util.getMillis();
+			long elapsed = lastMillis < 0 ? 0 : now - lastMillis;
+			lastMillis = now;
+			Player player = Minecraft.getInstance().player;
+			if (state == null || player == null) {
+				alpha = 0;
+				return false;
+			}
+			float fill = StandUtil.leapIconFill(state.cooldown(), state.period());
+			boolean afterLeap = LeapIconVisibility.afterLeap(leapMadeMillis < 0 ? -1 : now - leapMadeMillis,
+					canLeapNow(player, state), fill);
+			if (!afterLeap) {
+				leapMadeMillis = -1;
+			}
+			alpha = LeapIconVisibility.alpha(ClientModSettings.getSettingsReadOnly().leapIcon, fill, afterLeap, alpha, elapsed);
+			return alpha > 0;
 		}
 
 		@Override
@@ -1349,14 +1380,14 @@ public class PowerHud {
 			BlitFloat.blit(guiGraphics.pose(), mc, TEXTURE,
 					x, y, SIZE, SIZE, 0,
 					0, 0, SIZE, SIZE, SIZE * 2, SIZE,
-					BlitFloat.NO_TINT);
+					RGBUtil.scaleAlpha(BlitFloat.NO_TINT, alpha));
 			// filled from the bottom up
 			float px = SIZE * fill;
 			if (px > 0) {
 				BlitFloat.blit(guiGraphics.pose(), mc, TEXTURE,
 						x, y + SIZE - px, SIZE, px, 0,
 						SIZE, SIZE - px, SIZE, px, SIZE * 2, SIZE,
-						translucent ? TRANSLUCENT_TINT : BlitFloat.NO_TINT);
+						RGBUtil.scaleAlpha(translucent ? TRANSLUCENT_TINT : BlitFloat.NO_TINT, alpha));
 			}
 		}
 	}

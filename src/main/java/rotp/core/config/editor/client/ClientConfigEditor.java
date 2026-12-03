@@ -26,6 +26,7 @@ import rotp.core.config.client.ClientModSettings;
 import rotp.core.mechanics.clothes.ClothesArmorPriority;
 import rotp.core.config.client.ClientModSettings.Settings;
 import rotp.core.config.client.PlayerClientBroadcastedSettings;
+import rotp.core.config.client.LeapIconMode;
 import rotp.core.config.client.ResolveHudLayout;
 import rotp.core.config.client.StandAuraSettings;
 import rotp.core.config.editor.AddonConfigCatalog;
@@ -174,6 +175,8 @@ public final class ClientConfigEditor {
 				bool("standExpBar", HUD, CLIENT_LABEL + "standExpBar", s -> s.standExpBar, (s, v) -> s.standExpBar = v),
 				enumeration("resolveHudLayout", HUD, CLIENT_LABEL + "resolveHudLayout", ResolveHudLayout.class,
 						s -> s.resolveHudLayout, (s, v) -> s.resolveHudLayout = v),
+				enumeration("leapIcon", HUD, CLIENT_LABEL + "leapIcon", LeapIconMode.class,
+						s -> s.leapIcon, (s, v) -> s.leapIcon = v),
 				bool("showBreakBlocksToggle", HUD, CLIENT_LABEL + "showBreakBlocksToggle", s -> s.showBreakBlocksToggle, (s, v) -> s.showBreakBlocksToggle = v),
 				bool("showPickUpItemsToggle", HUD, CLIENT_LABEL + "showPickUpItemsToggle", s -> s.showPickUpItemsToggle, (s, v) -> s.showPickUpItemsToggle = v),
 				bool("showBeyondRangeToggle", HUD, CLIENT_LABEL + "showBeyondRangeToggle", s -> s.showBeyondRangeToggle, (s, v) -> s.showBeyondRangeToggle = v),
