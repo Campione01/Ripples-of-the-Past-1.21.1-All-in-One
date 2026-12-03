@@ -69,8 +69,8 @@ public final class EntityTimeRates {
 		MOTION,
 		/**
 		 * Whole entity ticks. The core excludes players, linked Stands, and vehicles carrying a passenger. A
-		 * Stand-authored projectile advances by its user's action clock, unless it already advances its own owner-time
-		 * steps once a tick. Other eligible entities use this channel: above 1 they tick again within the level budget,
+		 * Stand-authored projectile advances by its user's action clock. A part with its own owner-time steps still
+		 * accepts explicit ENTITY_TICK rates for the part itself. Above 1 eligible entities tick again within the level budget,
 		 * below 1 they wait. Stopped time takes priority.
 		 */
 		ENTITY_TICK
@@ -118,7 +118,7 @@ public final class EntityTimeRates {
 		Entity subject = timeSubject(entity);
 		if (inheritsProjectileTicks(channel, entity, subject)) {
 			if (entity instanceof OwnerBoundProjectileEntity part && part.usesOwnerTimeSteps()) {
-				return 1.0F;
+				return orNormal(legacyRate(channel, entity, owner, providers, owners));
 			}
 			channel = projectileTickChannel(subject, owner);
 			return Math.min(orNormal(effectiveRate(channel, subject, owner)), MAX_RATE);
@@ -231,11 +231,15 @@ public final class EntityTimeRates {
 			return null;
 		}
 		Entity subject = timeSubject(entity);
+		boolean directPartTicks = false;
 		if (inheritsProjectileTicks(channel, entity, subject)) {
-			if (entity instanceof OwnerBoundProjectileEntity part && part.usesOwnerTimeSteps()) {
-				return null;
+			directPartTicks = entity instanceof OwnerBoundProjectileEntity part && part.usesOwnerTimeSteps();
+			if (directPartTicks) {
+				subject = entity;
 			}
-			channel = projectileTickChannel(subject, null);
+			else {
+				channel = projectileTickChannel(subject, null);
+			}
 		}
 		Provider[] all = providers;
 		ResourceLocation[] keys = owners;
@@ -248,7 +252,7 @@ public final class EntityTimeRates {
 				governing = keys[i];
 			}
 		}
-		return eligibleFieldRate(channel, subject, null) < slowest ? TimeFlowFields.OWNER : governing;
+		return !directPartTicks && eligibleFieldRate(channel, subject, null) < slowest ? TimeFlowFields.OWNER : governing;
 	}
 
 	/** Whether this owner's answer is the one that counts for the entity on this channel. */

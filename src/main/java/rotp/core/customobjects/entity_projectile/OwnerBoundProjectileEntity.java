@@ -10,6 +10,7 @@ import javax.annotation.Nullable;
 import rotp.core.api.time.EntityTimeRates;
 import rotp.core.client.ClientProxy;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.subsystems.time.LevelTickRateState;
 import rotp.core.util.functions.DamageUtil;
 
 import net.minecraft.nbt.CompoundTag;
@@ -96,7 +97,13 @@ public abstract class OwnerBoundProjectileEntity extends ModdedProjectileEntity 
 	}
 
 	private float ownerTimeRate() {
-		if (!runsInOwnerTime() || !EntityTimeRates.hasProviders()) {
+		if (!runsInOwnerTime()) {
+			return 1.0F;
+		}
+		if (level().isClientSide() && getOwner() instanceof StandEntity stand) {
+			return stand.ownerTimeActionRate();
+		}
+		if (!EntityTimeRates.hasProviders()) {
 			return 1.0F;
 		}
 		Entity subject = EntityTimeRates.timeSubject(this);
@@ -123,9 +130,8 @@ public abstract class OwnerBoundProjectileEntity extends ModdedProjectileEntity 
 	// a smaller share of its owner's time, or its owner's rate would count twice. Clients tick it once a tick.
 	private float nextOwnerTimeStep() {
 		float step = ownerTimeRate();
-		if (runsInOwnerTime() && !level().isClientSide() && EntityTimeRates.hasProviders()
-				&& EntityTimeRates.timeSubject(this) == this) {
-			step /= Math.min(EntityTimeRates.rate(EntityTimeRates.Channel.ENTITY_TICK, this), EntityTimeRates.MAX_RATE);
+		if (runsInOwnerTime() && !level().isClientSide()) {
+			step /= Math.min(LevelTickRateState.scheduledRate(this), EntityTimeRates.MAX_RATE);
 		}
 		return step;
 	}
