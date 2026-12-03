@@ -241,6 +241,8 @@
 	"client.timeflow.LocalPlayerTimeFlowVehicleMixin",
 	"client.timeflow.ItemInHandRendererTimeFlowMixin",
 	"client.timeflow.MultiPlayerGameModeTimeFlowMixin",
+	"client.timeflow.ClientLevelTimeFlowMixin",
+	"client.timeflow.LevelRendererTimeFlowMixin",
 	
     "client.modelanim.LevelRendererMixin",
     "client.modelanim.AnimatedEntityMixin",

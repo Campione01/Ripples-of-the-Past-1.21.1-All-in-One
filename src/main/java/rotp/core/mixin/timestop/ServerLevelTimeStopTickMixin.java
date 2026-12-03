@@ -11,6 +11,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.entityattachment.DataEventListeners;
 import rotp.core.subsystems.time.LevelTickRateState;
+import rotp.core.subsystems.time.TimeFlowEntitySync;
 import rotp.core.subsystems.timestop.TimeStopState;
 
 import net.minecraft.core.BlockPos;
@@ -77,6 +78,7 @@ public abstract class ServerLevelTimeStopTickMixin {
             return;
         }
         // after stopped time, which a non-living entity's own time rate never overrides
+        TimeFlowEntitySync.beforeTick(entity);
         if (!LevelTickRateState.beginEntityTick((ServerLevel) (Object) this, entity)) {
             ci.cancel();
         }

@@ -171,7 +171,8 @@ public class PacketsRegister {
 	// 26: the lifeform gene library includes its hidden count.
 	// 27: NeoForge attachments sync player vessels and forms.
 	// 28: time stop movement and player state carry exact target releases.
-	// 29: clientbound timeflow_vehicle and timeflow_vehicle_pose (boats and minecarts a time-flow field moves).
+	// 29: clientbound timeflow_vehicle and timeflow_vehicle_pose (boats and minecarts a time-flow field moves) and
+	// timeflow_entity (the rate of an entity whose whole ticks the server runs at one).
 	public static final String NETWORK_PROTOCOL_VERSION = "29";
 
 	public static void register(RegisterPayloadHandlersEvent event) {
@@ -286,6 +287,7 @@ public class PacketsRegister {
 		registerPacket(registrar, PayloadRegistrar::playToClient, new TrRefreshMovementInTimeStopPacket.Handler(JojoMod.resLoc("trrefreshmovementintimestop")));
 		registerPacket(registrar, PayloadRegistrar::playToClient, new rotp.core.network.s2c.TrTimeFlowVehiclePacket.Handler(JojoMod.resLoc("timeflow_vehicle")));
 		registerPacket(registrar, PayloadRegistrar::playToClient, new rotp.core.network.s2c.TrTimeFlowVehiclePosePacket.Handler(JojoMod.resLoc("timeflow_vehicle_pose")));
+		registerPacket(registrar, PayloadRegistrar::playToClient, new rotp.core.network.s2c.TrTimeFlowEntityPacket.Handler(JojoMod.resLoc("timeflow_entity")));
 		registerPacket(registrar, PayloadRegistrar::playToClient, new TrGELifeformStatePacket.Handler(JojoMod.resLoc("gelifeformstate")));
 		registerPacket(registrar, PayloadRegistrar::playToClient, new TrGELifeformRosterPacket.Handler(JojoMod.resLoc("gelifeformroster")));
 		registerPacket(registrar, PayloadRegistrar::playToClient, new TrBirthPresetPacket.Handler(JojoMod.resLoc("birth_preset")));

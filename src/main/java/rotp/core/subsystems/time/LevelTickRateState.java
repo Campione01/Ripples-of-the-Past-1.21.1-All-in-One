@@ -230,6 +230,23 @@ public final class LevelTickRateState {
 		return granted;
 	}
 
+	/**
+	 * The rate {@link #beginEntityTick} holds this entity's whole ticks to, 1 for an entity it lets tick once a tick as
+	 * ever. Its clients are told this rate, so the two must agree.
+	 */
+	public static float scheduledRate(Entity entity) {
+		if (!EntityTimeRates.hasProviders() || entity instanceof Player || entity instanceof StandEntity
+				|| entity.isVehicle()) {
+			return 1.0F;
+		}
+		float field = EntityTimeRates.fieldRate(EntityTimeRates.Channel.ENTITY_TICK, entity);
+		if (Float.isNaN(field) && entity instanceof LivingEntity
+				|| !Float.isNaN(field) && (entity instanceof Boat || entity instanceof AbstractMinecart)) {
+			return 1.0F;
+		}
+		return Float.isNaN(field) ? EntityTimeRates.rate(EntityTimeRates.Channel.ENTITY_TICK, entity) : field;
+	}
+
 	/** A scheduled tick moved to {@code triggerTick}. */
 	public static <T> ScheduledTick<T> rescheduled(ScheduledTick<T> tick, long triggerTick) {
 		return new ScheduledTick<>(tick.type(), tick.pos(), triggerTick, tick.priority(), tick.subTickOrder());
