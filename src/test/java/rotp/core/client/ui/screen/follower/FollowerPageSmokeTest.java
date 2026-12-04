@@ -40,6 +40,7 @@ public final class FollowerPageSmokeTest {
 		CHECKS.put("verifyRowTooltip", FollowerPageSmokeTest::verifyRowTooltip);
 		CHECKS.put("verifyPanelWords", FollowerPageSmokeTest::verifyPanelWords);
 		CHECKS.put("verifyPaperOnScreen", FollowerPageSmokeTest::verifyPaperOnScreen);
+		CHECKS.put("verifyRowTitle", FollowerPageSmokeTest::verifyRowTitle);
 	}
 
 	private FollowerPageSmokeTest() {}
@@ -357,6 +358,30 @@ public final class FollowerPageSmokeTest {
 				"on paper: the title in ink, the rest softer, the hint faint");
 		check(FollowerTooltips.ink(Component.literal("x")).getStyle().getColor().getValue() == (PaperKit.INK & 0xFFFFFF),
 				"a button's tooltip in ink, for the paper");
+	}
+
+	// R773 G5-D10: a gene copy carries its kind's name as its own name, and its row read "狼  狼". A row shows its own
+	// name and, when it differs, its kind's after it; the same name once (also made from the kind's own words, also with
+	// spaces around it); a blank name is no name. Literals except where the words are the point: a translatable needs
+	// the game's language files to be read here.
+	private static void verifyRowTitle() {
+		Component wolf = Component.literal("狼");
+		FollowerRosterList.Title copy = FollowerRosterList.title(Component.literal("狼"), () -> wolf);
+		check(copy.kind() == null && copy.name().getString().equals("狼"),
+				"a gene copy named after its kind shows the name once: \"" + copy.line(0).getString() + "\"");
+		FollowerRosterList.Title auto = FollowerRosterList.title(Component.translatable("entity.minecraft.wolf"),
+				() -> Component.translatable("entity.minecraft.wolf"));
+		check(auto.kind() == null, "a name made from the kind's own words is the kind's name, shown once");
+		FollowerRosterList.Title spaced = FollowerRosterList.title(Component.literal(" 狼 "), () -> wolf);
+		check(spaced.kind() == null, "spaces around a name do not make it another name");
+		FollowerRosterList.Title named = FollowerRosterList.title(Component.literal("Rex"), () -> wolf);
+		check(named.name().getString().equals("Rex") && named.kind() != null && named.kind().getString().equals("狼"),
+				"a name that differs from the kind's shows both: \"" + named.line(0).getString() + "\"");
+		check(named.line(PaperKit.INK_SOFT).getString().equals("Rex  狼"), "the tooltip reads both on one line");
+		FollowerRosterList.Title unnamed = FollowerRosterList.title(null, () -> wolf);
+		check(unnamed.kind() == null && unnamed.name().getString().equals("狼"), "a follower without a name shows its kind");
+		FollowerRosterList.Title blank = FollowerRosterList.title(Component.literal(" "), () -> wolf);
+		check(blank.kind() == null && blank.name().getString().equals("狼"), "a blank name is no name");
 	}
 
 	// A paper tooltip keeps its whole frame (4 px around the text) on the screen: moved in from the right and the bottom,
