@@ -58,6 +58,21 @@ public final class ZhTwLangParitySmokeTest {
 			}
 		}
 		check(keys > 5000, "the lang files are read: " + keys + " keys compared");
+		// settings that said nothing of what they do, and the give messages that read badly in zh_cn
+		for (String locale : List.of("en_us", "zh_cn", "zh_tw")) {
+			Map<String, String> lang = merged(List.of(ASSETS.resolve("jojo_ripples/lang")), locale);
+			for (String setting : List.of("soulAscension", "endermenBeyondTimeSpace", "powerAbilityGuards")) {
+				String text = lang.get("jojo.config." + setting + ".tooltip");
+				check(text != null && text.strip().length() > 20, locale + " explains " + setting + ": \"" + text + "\"");
+			}
+		}
+		Map<String, String> simplified = merged(List.of(ASSETS.resolve("jojo_ripples/lang")), "zh_cn");
+		for (String key : List.of("rotp.commands.stand.give.success.single", "rotp.commands.non_stand.give.success.single")) {
+			check("已将 %s 给予 %s".equals(simplified.get(key)), "zh_cn " + key + " reads: " + simplified.get(key));
+		}
+		for (String key : List.of("rotp.commands.stand.give.success.multiple", "rotp.commands.non_stand.give.success.multiple")) {
+			check("已将 %s 给予 %s 名玩家".equals(simplified.get(key)), "zh_cn " + key + " reads: " + simplified.get(key));
+		}
 		check(problems.isEmpty(), problems.size() + " keys are missing from zh_tw: " + problems.subList(0, Math.min(problems.size(), 20)));
 		System.out.println("ZhTwLangParitySmokeTest passed");
 	}
