@@ -147,9 +147,13 @@ public final class HudIndicatorsGameTests {
 
 	@GameTest(template = "empty")
 	public static void powerHudDrawsTheResolveLevelStripAndTooltipLine(GameTestHelper helper) {
-		Set<String> render = codeRefs(helper, HUD + "$Resolve", "renderElement");
-		helper.assertTrue(calls(render, STAND_UTIL + "resolveLevelFill(") && calls(render, FILL),
+		String resolve = HUD + "$Resolve";
+		Set<String> render = codeRefs(helper, resolve, "renderElement");
+		helper.assertTrue(calls(render, STAND_UTIL + "resolveLevelFill(") && calls(render, resolve + ".renderLevelStrip("),
 				"The Resolve icon no longer draws the level strip from StandUtil.resolveLevelFill");
+		helper.assertTrue(calls(codeRefs(helper, resolve, "renderLevelStrip"), resolve + ".blitLevelStrip(")
+						&& calls(codeRefs(helper, resolve, "blitLevelStrip"), "rotp/core/client/ui/utils/BlitFloat.blit("),
+				"The Resolve level strip no longer draws through its textured blit");
 		Set<String> tooltip = codeRefs(helper, HUD + "$Resolve", "checkTooltip");
 		helper.assertTrue(tooltip.contains("\"ripples_hud.resolve_level\"") && calls(tooltip, HUD + "$Resolve.setLevelLine("),
 				"The Resolve tooltip no longer shows the level line");
