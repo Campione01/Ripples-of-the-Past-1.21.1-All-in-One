@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.io.Reader;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -65,9 +66,10 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 public final class GoldExperienceLostMechanicsGameTests {
 	private static final String BATCH = "jojo_ripples_ge_lost_mechanics";
 	private static final float EPSILON = 1.0E-4F;
-	private static final List<String> SAINTS_CORPSE = List.of("saint_corpse_heart", "saint_corpse_ears", "saint_corpse_eyes",
-			"saint_corpse_head", "saint_corpse_left_arm", "saint_corpse_right_arm", "saint_corpse_legs", "saint_corpse_thorax",
-			"saint_corpse_spine", "complete_saint_corpse");
+	private static final List<String> SAINTS_CORPSE = List.of("saint_corpse_heart", "saint_corpse_ears",
+			"saint_corpse_left_eye", "saint_corpse_right_eye", "saint_corpse_head", "saint_corpse_left_arm",
+			"saint_corpse_right_arm", "saint_corpse_legs", "saint_corpse_thorax", "saint_corpse_spine",
+			"saint_corpse_eye_bundle", "complete_saint_corpse");
 	// the D4C add-on's own list of the corpse, which the core's tag names
 	private static final String SAINTS_CORPSE_TAG = "rotp_d4c:saint_corpse_parts";
 
@@ -131,9 +133,9 @@ public final class GoldExperienceLostMechanicsGameTests {
 
 	/**
 	 * The owner: the Saint's Corpse never becomes life, for Gold Experience and Requiem alike (Requiem gives life through
-	 * Gold Experience's own Create). The core's tag names the D4C add-on's tag rotp_d4c:saint_corpse_parts (and its ten
-	 * items), all optional: the add-on is absent here, so a stand-in for its tag, holding a nautilus shell, is resolved
-	 * with the core's file by the game's own tag loader and bound for this call only.
+	 * Gold Experience's own Create). The core's tag names the optional D4C tag and the twelve optional item IDs:
+	 * the ten individual parts, the eye bundle and the complete corpse. A nautilus shell stands in for D4C's tag
+	 * so the game's tag loader can exercise that entry even with the add-on absent.
 	 */
 	@GameTest(template = "empty", batch = BATCH)
 	public static void theSaintsCorpseIsNeverGivenLife(GameTestHelper helper) {
@@ -159,7 +161,8 @@ public final class GoldExperienceLostMechanicsGameTests {
 		Set<String> expected = new TreeSet<>();
 		expected.add("#" + SAINTS_CORPSE_TAG);
 		SAINTS_CORPSE.forEach(part -> expected.add("rotp_d4c:" + part));
-		helper.assertTrue(listed.equals(expected), "CREATURE: never_given_life lists " + listed + ", not the Saint's Corpse " + expected);
+		helper.assertTrue(listed.equals(expected) && file.getAsJsonArray("values").size() == expected.size(),
+				"CREATURE: never_given_life does not list each Saint's Corpse entry once: " + listed);
 
 		ResourceLocation d4cTag = ResourceLocation.parse(SAINTS_CORPSE_TAG);
 		TagLoader<Holder<Item>> loader = new TagLoader<>(BuiltInRegistries.ITEM::getHolder, Registries.tagsDirPath(Registries.ITEM));
@@ -169,8 +172,17 @@ public final class GoldExperienceLostMechanicsGameTests {
 		builders.put(d4cTag, List.of(new TagLoader.EntryWithSource(
 				TagEntry.element(BuiltInRegistries.ITEM.getKey(Items.NAUTILUS_SHELL)), "stand-in for rotp_d4c")));
 		Collection<Holder<Item>> resolved = loader.build(builders).get(tag.location());
-		helper.assertTrue(resolved != null && resolved.size() == 1 && resolved.iterator().next().value() == Items.NAUTILUS_SHELL,
-				"CREATURE: never_given_life does not take the parts of rotp_d4c:saint_corpse_parts: " + resolved);
+		Set<Holder<Item>> expectedItems = new HashSet<>();
+		expectedItems.add(Items.NAUTILUS_SHELL.builtInRegistryHolder());
+		for (String partId : SAINTS_CORPSE) {
+			ResourceLocation id = ResourceLocation.fromNamespaceAndPath("rotp_d4c", partId);
+			BuiltInRegistries.ITEM.getHolder(id).ifPresent(holder -> {
+				helper.assertTrue(new ItemStack(holder.value()).is(tag), "CREATURE: the loaded tag omits " + id);
+				expectedItems.add(holder);
+			});
+		}
+		helper.assertTrue(resolved != null && Set.copyOf(resolved).equals(expectedItems),
+				"CREATURE: never_given_life did not resolve the stand-in tag and the registered fallback items: " + resolved);
 
 		ItemStack part = new ItemStack(Items.NAUTILUS_SHELL);
 		ItemEntity droppedPart = new ItemEntity(helper.getLevel(), 0.0D, 0.0D, 0.0D, part.copy());
