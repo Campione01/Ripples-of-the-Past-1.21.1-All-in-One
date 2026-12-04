@@ -15,6 +15,7 @@ import rotp.core.client.rendertype.StandSurfaceOverlaySmokeTest;
 import rotp.core.client.rendertype.SurfaceVertexConsumer;
 import rotp.core.client.shader.StandSurfaceDraw;
 import rotp.core.client.util.functions.RGBUtil;
+import rotp.core.config.client.ClientModSettings;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.blaze3d.vertex.MeshData;
@@ -615,7 +616,7 @@ public final class StandSurfaceDiagnosticSmokeTest {
 						&& lit.lastIndexOf("material.clearRenderState();") > colourPass,
 				"the lit body must hand back colour and depth writes and its material state");
 		String types = read(root.resolve("src/main/java/rotp/core/client/rendertype/ModRenderTypes.java"));
-		require(types, "surface.shaderLitMaterial = cull ? RenderType.entityTranslucentCull(texture) : RenderType.entityTranslucent(texture);");
+		require(types, "surface.shaderLitMaterial = STAND_SHADER_LIT.apply(texture, cull);");
 		require(types, "return shaderLitMaterial != null && replayShader == null && !requiresQueuedBody && !requiresSurfaceBody\n"
 				+ "					&& StandShaderLitSurface.active();");
 		require(types, "if (drawsShaderLit()) {\n"
@@ -623,8 +624,41 @@ public final class StandSurfaceDiagnosticSmokeTest {
 		require(types, "RenderType material = drawsShaderLit() ? shaderLitMaterial\n");
 		require(types, "body.shaderLitMaterial = surface.shaderLitMaterial;");
 		require(types, "fist.shaderLitMaterial = surface.shaderLitMaterial;");
-		check(types.split("shaderLitMaterial = cull", -1).length == 2 && !types.contains("shaderLitMaterial = RenderType"),
+		check(types.split("shaderLitMaterial = STAND_SHADER_LIT", -1).length == 2 && !types.contains("shaderLitMaterial = RenderType"),
 				"only the nearest-surface body may take the lit material");
+
+		// R773 gate: ITRP t83's entity program ignores vertex alpha, so a lit body shows whole there. A fade keeps the composited
+		// body, and the setting stays off until the pack blends translucent entities.
+		check(StandSurfaceDiagnosticPolicy.shaderLightingAllowed(1.0F)
+						&& !StandSurfaceDiagnosticPolicy.shaderLightingAllowed(0.999F)
+						&& !StandSurfaceDiagnosticPolicy.shaderLightingAllowed(0.5F)
+						&& !StandSurfaceDiagnosticPolicy.shaderLightingAllowed(0.0F),
+				"a Stand fading in or out, or dimmed past its range, must keep the composited body");
+		require(types, "if (shaderLit) {\n"
+				+ "			surface.shaderLitMaterial = STAND_SHADER_LIT.apply(texture, cull);");
+
+		// R773 gate, ITRP t85 mode 1: the lit material marks the Stand by its alpha factors (Iris's blendFunc uniform reads
+		// 770, 771, 773, 1) while keeping vanilla's entity translucent shaders and colour blend.
+		int shardStart = types.indexOf("STAND_SHADER_LIT_TRANSPARENCY =");
+		int typeStart = types.indexOf("STAND_SHADER_LIT = Util.memoize(", shardStart);
+		int typeEnd = types.indexOf("});", typeStart);
+		check(shardStart >= 0 && typeStart > shardStart && typeEnd > typeStart, "the pack-lit Stand material is missing");
+		String shard = types.substring(shardStart, typeStart);
+		String litType = types.substring(typeStart, typeEnd);
+		require(shard, "RenderSystem.blendFuncSeparate(\n"
+				+ "								GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA,\n"
+				+ "								GlStateManager.SourceFactor.ONE_MINUS_DST_ALPHA, GlStateManager.DestFactor.ONE);");
+		check(shard.split("blendFuncSeparate", -1).length == 2 && shard.contains("RenderSystem.defaultBlendFunc();"),
+				"the pack-lit Stand material must set its marking blend once and hand back the default");
+		require(litType, ".setShaderState(cull ? RENDERTYPE_ENTITY_TRANSLUCENT_CULL_SHADER : RENDERTYPE_ENTITY_TRANSLUCENT_SHADER)");
+		require(litType, ".setTransparencyState(STAND_SHADER_LIT_TRANSPARENCY)");
+		require(litType, ".setCullState(cull ? CULL : NO_CULL)");
+		require(litType, "DefaultVertexFormat.NEW_ENTITY,\n"
+				+ "						VertexFormat.Mode.QUADS, 1536, true, true, state);");
+		String renderer = read(root.resolve("src/main/java/rotp/core/client/entityrender/stand/StandEntityRenderer.java"));
+		require(renderer, "StandSurfaceDiagnosticPolicy.shaderLightingAllowed(renderState.visualContext.lifecycleAlpha()));");
+		check(!new ClientModSettings.Settings().standShaderLighting,
+				"pack lighting of translucent Stands must stay opt-in until the pack blends translucent entities");
 	}
 
 	private static String read(Path path) {

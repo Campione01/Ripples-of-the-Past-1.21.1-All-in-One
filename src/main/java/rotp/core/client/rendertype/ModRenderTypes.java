@@ -113,6 +113,33 @@ public final class ModRenderTypes extends RenderType {
 		return create(JojoMod.MOD_ID + ":entity_translucent_no_depth_write", DefaultVertexFormat.NEW_ENTITY,
 				VertexFormat.Mode.QUADS, 1536, true, true, state);
 	});
+	// The pack-lit nearest-surface body (StandShaderLitSurface): vanilla's entityTranslucent[Cull] with the alpha factors
+	// (ONE_MINUS_DST_ALPHA, ONE). The stored alpha a + d - a*d is vanilla's (ONE, ONE_MINUS_SRC_ALPHA) rearranged, so any pack
+	// sees the same picture; the factors let a pack tell the Stand body apart through Iris's blendFunc uniform (ITRP t85).
+	private static final RenderStateShard.TransparencyStateShard STAND_SHADER_LIT_TRANSPARENCY =
+			new RenderStateShard.TransparencyStateShard(JojoMod.MOD_ID + ":stand_shader_lit",
+					() -> {
+						RenderSystem.enableBlend();
+						RenderSystem.blendFuncSeparate(
+								GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA,
+								GlStateManager.SourceFactor.ONE_MINUS_DST_ALPHA, GlStateManager.DestFactor.ONE);
+					}, () -> {
+						RenderSystem.disableBlend();
+						RenderSystem.defaultBlendFunc();
+					});
+	private static final BiFunction<ResourceLocation, Boolean, RenderType> STAND_SHADER_LIT = Util.memoize(
+			(texture, cull) -> {
+				RenderType.CompositeState state = RenderType.CompositeState.builder()
+						.setShaderState(cull ? RENDERTYPE_ENTITY_TRANSLUCENT_CULL_SHADER : RENDERTYPE_ENTITY_TRANSLUCENT_SHADER)
+						.setTextureState(new RenderStateShard.TextureStateShard(texture, false, false))
+						.setTransparencyState(STAND_SHADER_LIT_TRANSPARENCY)
+						.setCullState(cull ? CULL : NO_CULL)
+						.setLightmapState(LIGHTMAP)
+						.setOverlayState(OVERLAY)
+						.createCompositeState(true);
+				return create(JojoMod.MOD_ID + ":stand_shader_lit" + (cull ? "_cull" : ""), DefaultVertexFormat.NEW_ENTITY,
+						VertexFormat.Mode.QUADS, 1536, true, true, state);
+			});
 
 	@Deprecated
 	private ModRenderTypes(String name, VertexFormat format, Mode mode, int bufferSize,
@@ -276,11 +303,17 @@ public final class ModRenderTypes extends RenderType {
 	}
 
 	public static RenderType standSurfaceDiagnostic(ResourceLocation texture, boolean cull) {
-		return standSurfaceDiagnostic(texture, cull, 0.0, 0);
+		return standSurfaceDiagnostic(texture, cull, 0.0, 0, true);
 	}
 
 	public static RenderType standSurfaceDiagnostic(ResourceLocation texture, boolean cull,
 			double viewDepth, int ownerId) {
+		return standSurfaceDiagnostic(texture, cull, viewDepth, ownerId, true);
+	}
+
+	/** @param shaderLit false while the Stand fades or is dimmed: the body then keeps the composited path under a pack too */
+	public static RenderType standSurfaceDiagnostic(ResourceLocation texture, boolean cull,
+			double viewDepth, int ownerId, boolean shaderLit) {
 		// Iris batches by RenderType identity without consulting canConsolidateConsecutiveGeometry.
 		StandSurfaceRenderType surface = new StandSurfaceRenderType(
 				STAND_TRANSLUCENT.apply(texture, new StandTranslucentState(true, cull, true)),
@@ -288,7 +321,9 @@ public final class ModRenderTypes extends RenderType {
 				STAND_TRANSLUCENT.apply(texture, new StandTranslucentState(true, cull)),
 				RenderType.entityTranslucent(texture), viewDepth, ownerId, false,
 				surfaceGroupKey(), nextSurfaceOrder(), true, true);
-		surface.shaderLitMaterial = cull ? RenderType.entityTranslucentCull(texture) : RenderType.entityTranslucent(texture);
+		if (shaderLit) {
+			surface.shaderLitMaterial = STAND_SHADER_LIT.apply(texture, cull);
+		}
 		return surface;
 	}
 

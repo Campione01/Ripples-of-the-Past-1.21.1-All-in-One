@@ -57,8 +57,11 @@ public class ClientModSettings {
 		public float standOthersTransparency = DEFAULT_STAND_TRANSPARENCY;
 		public boolean classicStandObstruction = true;
 		public boolean standOutline = true;
-		/** A translucent Stand under an Iris shader pack is lit by the pack (rotp.core.client.rendertype.StandShaderLitSurface). */
-		public boolean standShaderLighting = true;
+		/**
+		 * A translucent Stand under an Iris shader pack is lit by the pack (rotp.core.client.rendertype.StandShaderLitSurface).
+		 * Off by default: a pack whose entity program ignores vertex alpha (ITRP t83) shows the Stand opaque.
+		 */
+		public boolean standShaderLighting = false;
 		public StandAuraSettings standAura = new StandAuraSettings();
 
 		public boolean menacingParticles = true;
