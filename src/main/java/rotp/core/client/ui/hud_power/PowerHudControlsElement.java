@@ -607,21 +607,23 @@ public class PowerHudControlsElement extends HudElement {
 		for (HotbarUILine hotbar : this.hotbars) {
 			if (hotbar.selected != null) {
 				for (AbilityBindUI ability : hotbar.selected.abilities.values()) {
-					appendWarnings(ability, player, seenWarnings);
+					appendWarnings(ability, player, seenWarnings, true);
 				}
 			}
 		}
 		for (BindUI bind : this.binds) {
 			for (AbilityBindUI ability : bind.abilities.values()) {
-				appendWarnings(ability, player, seenWarnings);
+				appendWarnings(ability, player, seenWarnings, false);
 			}
 		}
 	}
 
-	private void appendWarnings(AbilityBindUI abilityUi, Player player, Set<String> seenWarnings) {
-		if (abilityUi == null || !isPrimaryClick(abilityUi.key)) return;
-
+	// the mouse buttons' abilities warn; a bar's selected slot also when its ability asks to, whatever key the bar uses
+	private void appendWarnings(AbilityBindUI abilityUi, Player player, Set<String> seenWarnings, boolean selectedOnBar) {
+		if (abilityUi == null) return;
 		Ability ability = abilityUi.ability.ability;
+		if (!isPrimaryClick(abilityUi.key) && !(selectedOnBar && ability.warnsWhileSelected())) return;
+
 		Power<?> power = ClientPowerCache.getPower(ability.abilityId.powerClass());
 		List<Component> warnings = new ArrayList<>();
 		ability.appendWarnings(warnings, power, player);

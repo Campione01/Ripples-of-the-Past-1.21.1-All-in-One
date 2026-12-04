@@ -1,9 +1,14 @@
 package rotp.core.impl.stands.goldexperience;
 
+import java.util.List;
 import java.util.UUID;
 
+import javax.annotation.Nullable;
+
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import rotp.core.api.creature.LifeformCopies;
 import rotp.core.api.creature.LifeformGenes;
@@ -68,6 +73,16 @@ public final class GoldExperienceExtractGeneAbility extends NoPoseStandEntityAbi
 	}
 
 	@Override public float getStaminaCost(Power<?> context) { return STAMINA; }
+
+	@Override
+	public void appendWarnings(List<Component> warnings, @Nullable Power<?> context, Player clientPlayerUser) {
+		LifeformWarnings.forGenes(warnings, context instanceof StandPower power ? power : null);
+	}
+
+	@Override
+	public boolean warnsWhileSelected() {
+		return true;
+	}
 
 	private static Entity aimed(LivingEntity user) {
 		ActionTarget target = GoldExperienceCreateLifeformAbility.getClientLookTarget(user.level(), user);

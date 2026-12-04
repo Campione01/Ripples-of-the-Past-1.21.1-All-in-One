@@ -3,6 +3,7 @@ package rotp.core.client.ui.screen_jojomenu;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 
 import javax.annotation.Nullable;
@@ -100,6 +101,7 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
     @Nullable private PaperKit.Action cancelButton;
     @Nullable private PaperKit.Action doneButton;
     @Nullable private ScreenRectangle meterBox;
+    @Nullable private ScreenRectangle geneCountBox;
     @Nullable private Object hoverTarget;
     private long hoverSince;
 
@@ -803,7 +805,7 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
         GoldExperienceLifeformState state = playerState();
         Component text;
         if (genesTab()) {
-            text = Component.translatable(data.genes().isEmpty() ? POINTS + "genes.empty" : TEXT + "no_match");
+            text = data.genes().isEmpty() ? emptyGenesLine(data.hiddenGenes()) : Component.translatable(TEXT + "no_match");
         }
         else {
             text = state != null && state.hasAnyMetLifeforms() ? Component.translatable(TEXT + "no_match")
@@ -819,6 +821,7 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
 
     // the Genes tab's footer: "Genes 8 / 16" beside the delete button (amber when full), or the question it asks
     private void renderFooterText(GuiGraphics graphics) {
+        geneCountBox = null;
         if (deleteGeneButton == null) {
             return;
         }
@@ -826,11 +829,27 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
         int right = layout.twoFooterRows() || cancelButton == null ? layout.right() : cancelButton.getX() - 6;
         boolean armed = selectedGeneId != null && deletePress.armed(selectedGeneId, Util.getMillis());
         int count = data.genes().size();
+        int hidden = data.hiddenGenes();
         Component text = armed ? Component.translatable(POINTS + "genes.delete.question")
-                : Component.translatable(POINTS + "genes.count", count, data.geneCap());
+                : geneCountLine(count, data.geneCap(), hidden);
         int color = armed || count >= data.geneCap() ? PaperKit.PENDING : PaperKit.INK_SOFT;
         String shown = PaperKit.oneLine(font, text.getString(), right - x);
         PaperKit.text(graphics, font, Component.literal(shown), x, deleteGeneButton.getY() + 5, color);
+        if (!armed && hidden > 0) {
+            geneCountBox = new ScreenRectangle(x, deleteGeneButton.getY() + 4, font.width(shown), 10);
+        }
+    }
+
+    /** The Genes tab's count: "Genes 8 / 16", and the undead genes hidden while the server refuses undead lifeforms. */
+    static Component geneCountLine(int count, int cap, int hidden) {
+        return hidden > 0 ? Component.translatable(POINTS + "genes.count.hidden", count, cap, hidden)
+                : Component.translatable(POINTS + "genes.count", count, cap);
+    }
+
+    /** What the Genes tab says with no gene to show: how to get one, or that the library's undead genes are hidden. */
+    static Component emptyGenesLine(int hidden) {
+        return hidden > 0 ? Component.translatable(POINTS + "genes.empty.hidden", hidden)
+                : Component.translatable(POINTS + "genes.empty");
     }
 
     private void renderTooltips(GuiGraphics graphics, int mouseX, int mouseY) {
@@ -855,7 +874,11 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
         else if (meterBox != null && meterBox.containsPoint(mouseX, mouseY)) {
             hovered = meterBox;
         }
-        if (hovered != hoverTarget) {
+        else if (geneCountBox != null && geneCountBox.containsPoint(mouseX, mouseY)) {
+            hovered = geneCountBox;
+        }
+        // by value: the meter's and the gene count's boxes are made anew each frame
+        if (!Objects.equals(hovered, hoverTarget)) {
             hoverTarget = hovered;
             hoverSince = now;
         }
@@ -875,6 +898,10 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
             else if (hovered == view) {
                 text = List.of(LifeformTooltip.ink(view.view.label()));
                 anchor = rectangle(view);
+            }
+            else if (hovered == geneCountBox) {
+                text = List.of(LifeformTooltip.ink(Component.translatable(POINTS + "genes.hidden.tooltip", data.hiddenGenes())));
+                anchor = geneCountBox;
             }
             else {
                 text = meterTooltip();

@@ -337,7 +337,7 @@
   "jojo_ripples.config.stand.special.lifeformPointsAtFull": "Lifeform points at full Resolve",
   "jojo_ripples.config.stand.special.lifeformPointsAtFull.tooltip": "Maximum points for active lifeforms at the highest Resolve level.",
   "jojo_ripples.config.stand.special.geneLibrary": "Gene library slots",
-  "jojo_ripples.config.stand.special.geneLibrary.tooltip": "Maximum number of genes Gold Experience can keep.",
+  "jojo_ripples.config.stand.special.geneLibrary.tooltip": "Maximum number of genes this Stand can keep.",
   "jojo_ripples.config.stand.special.geneCopyHealth": "Gene copy health multiplier",
   "jojo_ripples.config.stand.special.geneCopyHealth.tooltip": "Multiplier applied to the copy's base maximum health.",
   "jojo_ripples.config.stand.special.geneCopyAttack": "Gene copy attack multiplier",

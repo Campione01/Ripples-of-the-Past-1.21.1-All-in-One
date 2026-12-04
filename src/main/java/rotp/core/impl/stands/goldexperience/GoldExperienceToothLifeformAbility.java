@@ -103,6 +103,16 @@ public class GoldExperienceToothLifeformAbility extends GoldExperienceUtilityAbi
     }
 
     @Override
+    public void appendWarnings(List<Component> warnings, @Nullable Power<?> context, Player clientPlayerUser) {
+        LifeformWarnings.forKind(warnings, clientPlayerUser, selectedOrFirstLifeformId(clientPlayerUser));
+    }
+
+    @Override
+    public boolean warnsWhileSelected() {
+        return true;
+    }
+
+    @Override
     public void writeExtraInput(FriendlyByteBuf serverboundBuf, LivingEntity user, boolean isClientPlayer) {
         String selectedLifeformId = selectedOrFirstLifeformId(user);
         serverboundBuf.writeBoolean(selectedLifeformId != null);

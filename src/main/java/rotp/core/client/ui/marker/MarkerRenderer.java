@@ -17,6 +17,7 @@ import rotp.core.client.ui.utils.GuiIcon;
 import rotp.core.client.util.functions.ClientUtil;
 import rotp.core.core.JojoMod;
 import rotp.core.entityattachment.custom_effect.EntityCustomEffectType;
+import rotp.core.mixin.entity_like_player.puppetcontrol.client.GuiAccessor;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.effect.StandEffectInstance;
@@ -27,6 +28,10 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 
+import org.joml.Matrix4f;
+import org.joml.Vector4f;
+import org.lwjgl.opengl.GL11;
+
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.MultiBufferSource;
@@ -35,6 +40,7 @@ import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.client.resources.model.BakedModel;
 import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.FastColor;
 import net.minecraft.world.entity.Entity;
@@ -112,7 +118,19 @@ public abstract class MarkerRenderer {
 							.yRot(camera.getYRot() * MathUtil.DEG_TO_RAD)
 							.xRot(camera.getXRot() * MathUtil.DEG_TO_RAD)
 							.zRot(camera.getRoll() * MathUtil.DEG_TO_RAD);
+					float alpha = Handler.clearance(poseStack, diff);
+					boolean dimmed = alpha < 1.0F;
+					boolean blend = dimmed && GL11.glIsEnabled(GL11.GL_BLEND);
+					if (dimmed) {
+						RenderSystem.enableBlend();
+						RenderSystem.defaultBlendFunc();
+						RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, alpha);
+					}
 					renderAt(poseStack, marker, camera, diff, partialTick, standSkin, color);
+					if (dimmed) {
+						RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
+						if (!blend) RenderSystem.disableBlend();
+					}
 				});
 				RenderSystem.enableDepthTest();
 
@@ -131,7 +149,7 @@ public abstract class MarkerRenderer {
 			return;
 		}
 
-		float scale = Math.min((float) Math.pow(2, (16 - Math.min(distance, 32)) / 16) * (float) distance / 256, 1);
+		float scale = markerScale(distance);
 
 		poseStack.translate(diff.x, diff.y, diff.z);
 		poseStack.scale(-scale, -scale, 1);
@@ -151,6 +169,11 @@ public abstract class MarkerRenderer {
 		poseStack.popPose();
 
 		poseStack.popPose();
+	}
+
+	/** How large a marker is drawn at this distance from the camera: about the same size on the screen up to 32 blocks. */
+	protected static float markerScale(double distance) {
+		return Math.min((float) Math.pow(2, (16 - Math.min(distance, 32)) / 16) * (float) distance / 256, 1);
 	}
 
 	protected void renderIcon(PoseStack poseStack, MarkerInstance marker, float partialTick, StandSkin standSkin) {
@@ -291,12 +314,52 @@ public abstract class MarkerRenderer {
 					float partialTick = event.getPartialTick().getGameTimeDeltaPartialTick(true);
 					StandSkin standSkin = StandSkinsLoader.getCurSkin();
 					_curStandSkinColor = standSkin != null ? standSkin.getColor() : -1;
+					noteActionBar(mc, event.getPartialTick().getGameTimeDeltaPartialTick(false));
 					RENDERERS.forEach(marker -> marker.render(event.getPoseStack(), event.getCamera(), partialTick, standSkin));
 
 					mc.renderBuffers().bufferSource().endBatch();
 					RenderSystem.enableDepthTest();
 				}
 			}
+		}
+
+		// the action bar's message this frame (ActionBarClearance): the HUD draws it after the world, at these places
+		@Nullable private static ActionBarClearance.Box messageBox;
+		private static float messageStrength;
+		private static int guiWidth;
+		private static int guiHeight;
+
+		private static void noteActionBar(Minecraft mc, float partialTick) {
+			GuiAccessor gui = (GuiAccessor) mc.gui;
+			Component message = gui.getOverlayMessageString();
+			guiWidth = mc.getWindow().getGuiScaledWidth();
+			guiHeight = mc.getWindow().getGuiScaledHeight();
+			messageStrength = message != null ? ActionBarClearance.messageStrength(gui.getOverlayMessageTime(), partialTick) : 0.0F;
+			messageBox = messageStrength > 0.0F
+					? ActionBarClearance.messageBox(guiWidth, guiHeight, mc.gui.leftHeight, mc.gui.rightHeight, mc.font.width(message))
+					: null;
+		}
+
+		/** How much of a marker drawn here shows: less while it lies under the action bar's message. */
+		static float clearance(PoseStack poseStack, Vec3 diff) {
+			return messageBox != null ? ActionBarClearance.markerAlpha(screenBox(poseStack, diff), messageBox, messageStrength) : 1.0F;
+		}
+
+		// the screen box of the 32-pixel badge renderAt draws over this point; the shaders take projection x model view x pose
+		@Nullable
+		private static ActionBarClearance.Box screenBox(PoseStack poseStack, Vec3 diff) {
+			double distance = diff.length();
+			if (distance > 256) return null;
+			float scale = markerScale(distance) * 0.8F;
+			Matrix4f toClip = new Matrix4f(RenderSystem.getProjectionMatrix()).mul(RenderSystem.getModelViewMatrix())
+					.mul(poseStack.last().pose()).translate((float) diff.x, (float) diff.y, (float) diff.z).scale(-scale, -scale, 1.0F);
+			return ActionBarClearance.around(gui(toClip, -16, -32), gui(toClip, 16, -32), gui(toClip, -16, 0), gui(toClip, 16, 0));
+		}
+
+		@Nullable
+		private static float[] gui(Matrix4f toClip, float x, float y) {
+			Vector4f clip = toClip.transform(new Vector4f(x, y, 0.0F, 1.0F));
+			return ActionBarClearance.toGui(clip.x, clip.y, clip.w, guiWidth, guiHeight);
 		}
 	}
 

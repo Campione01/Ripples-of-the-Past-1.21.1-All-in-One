@@ -171,6 +171,16 @@ public class GoldExperienceCreateLifeformAbility extends GoldExperienceChosenLif
     }
 
     @Override
+    public void appendWarnings(List<Component> warnings, @Nullable Power<?> context, Player clientPlayerUser) {
+        LifeformWarnings.forCreation(warnings, clientPlayerUser);
+    }
+
+    @Override
+    public boolean warnsWhileSelected() {
+        return true;
+    }
+
+    @Override
     public void writeExtraInput(FriendlyByteBuf serverboundBuf, LivingEntity user, boolean isClientPlayer) {
         String selectedLifeformId = GoldExperienceLifeformState.get(user).selectedOrFirstMetId(user.level());
         serverboundBuf.writeBoolean(selectedLifeformId != null);

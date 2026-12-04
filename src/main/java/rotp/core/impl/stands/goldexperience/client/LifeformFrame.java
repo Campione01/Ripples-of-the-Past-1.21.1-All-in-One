@@ -31,8 +31,14 @@ public final class LifeformFrame {
     /** How much of a faded portrait still shows. */
     public static final float FADED_SHOWS = 0.35F;
     // a portrait is drawn in front of the page (LifeformPortrait); what goes over it must be further in front
-    private static final int OVER_PORTRAIT = 300;
-    private static final int OVER_FADE = 400;
+    public static final int OVER_PORTRAIT = 300;
+    /** The plane a screen's tooltip is drawn on (GuiGraphics.renderTooltipInternal). */
+    public static final int TOOLTIP_Z = 400;
+    /**
+     * The count, the lock, the favourite's star and a humanoid's words: over the faded portrait, and behind a tooltip, which
+     * would not cover a shadowed string's letters on its own plane (they sit a little in front of it).
+     */
+    public static final int OVERLAY_Z = 350;
 
     private LifeformFrame() {}
 
@@ -83,7 +89,7 @@ public final class LifeformFrame {
     public static void favorite(GuiGraphics graphics, int x, int y, int width) {
         RenderSystem.enableBlend();
         graphics.pose().pushPose();
-        graphics.pose().translate(0, 0, OVER_FADE);
+        graphics.pose().translate(0, 0, OVERLAY_Z);
         graphics.blitSprite(FAVORITE, x + width - 5, y - 3, FAVORITE_SIZE, FAVORITE_SIZE);
         graphics.pose().popPose();
     }
@@ -91,7 +97,7 @@ public final class LifeformFrame {
     /** A number as Minecraft writes an item stack's count: shadowed, in the well's bottom right corner. */
     public static void count(GuiGraphics graphics, Font font, String text, int x, int y, int width, int height, int color) {
         graphics.pose().pushPose();
-        graphics.pose().translate(0, 0, OVER_FADE);
+        graphics.pose().translate(0, 0, OVERLAY_Z);
         graphics.drawString(font, text, countX(x, width, font.width(text)), countY(y, height), color, true);
         graphics.pose().popPose();
     }
@@ -109,7 +115,7 @@ public final class LifeformFrame {
     /** The lock of a creature too large for the user, in the well's bottom left corner. */
     public static void lock(GuiGraphics graphics, int x, int y, int height, int color) {
         graphics.pose().pushPose();
-        graphics.pose().translate(0, 0, OVER_FADE);
+        graphics.pose().translate(0, 0, OVERLAY_Z);
         PaperKit.glyph(graphics, PaperKit.Glyph.LOCK, x + RIM, y + height - RIM - 9, color);
         graphics.pose().popPose();
     }

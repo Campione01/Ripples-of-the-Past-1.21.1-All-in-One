@@ -860,6 +860,15 @@ public class Ability {
 	@ApiStatus.OverrideOnly
 	public void appendWarnings(List<Component> warnings, @Nullable Power<?> context, Player clientPlayerUser) {}
 	
+	/**
+	 * Whether the skill bar's warning row shows this ability's warnings while it is the selected slot of a bar used by a
+	 * key, not only while a mouse button uses it. For abilities whose warnings are refusals of their current state: some
+	 * write their description there for the slot's tooltip.
+	 */
+	public boolean warnsWhileSelected() {
+		return false;
+	}
+
 	public String getSpriteName(Power<?> context) {
 		return spriteName;
 	}

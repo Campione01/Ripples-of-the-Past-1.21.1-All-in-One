@@ -4,11 +4,19 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import rotp.core.api.creature.LifeformBudget;
+import rotp.core.api.creature.LifeformBudgets;
+import rotp.core.api.creature.LifeformCopies;
+import rotp.core.api.creature.LifeformGene;
 import rotp.core.client.render.creature.CreatureHidingMarker;
 import rotp.core.client.render.creature.CreatureOutlineRenderer;
 import rotp.core.client.ui.hud_power.BarSlices;
+import rotp.core.client.ui.marker.ActionBarClearance;
 import rotp.core.config.client.screen.PaperKit;
 import rotp.core.impl.stands.goldexperience.GoldExperienceLifeformRoster;
+import rotp.core.impl.stands.goldexperience.LifeformWarnings;
+import rotp.core.network.s2c.TrGELifeformGenesPacket;
+import rotp.core.network.s2c.TrGELifeformStatePacket;
 import rotp.core.impl.stands.goldexperience.client.GoldExperienceLifeformsScreen;
 import rotp.core.impl.stands.goldexperience.client.LifeformBudgetView;
 import rotp.core.impl.stands.goldexperience.client.LifeformBudgetView.Fit;
@@ -37,6 +45,10 @@ public final class LifeformFrontendSmokeTest {
 		CHECKS.put("verifyStretchedBar", LifeformFrontendSmokeTest::verifyStretchedBar);
 		CHECKS.put("verifyPortraitStandIn", LifeformFrontendSmokeTest::verifyPortraitStandIn);
 		CHECKS.put("verifyFrame", LifeformFrontendSmokeTest::verifyFrame);
+		CHECKS.put("verifyOverlaysUnderTooltip", LifeformFrontendSmokeTest::verifyOverlaysUnderTooltip);
+		CHECKS.put("verifyMarkersClearTheActionBar", LifeformFrontendSmokeTest::verifyMarkersClearTheActionBar);
+		CHECKS.put("verifySharedSpecialText", LifeformFrontendSmokeTest::verifySharedSpecialText);
+		CHECKS.put("verifySkillBarWarnings", LifeformFrontendSmokeTest::verifySkillBarWarnings);
 		CHECKS.put("verifyHidingMarker", LifeformFrontendSmokeTest::verifyHidingMarker);
 		CHECKS.put("verifyBudgetFit", LifeformFrontendSmokeTest::verifyBudgetFit);
 		CHECKS.put("verifyMeter", LifeformFrontendSmokeTest::verifyMeter);
@@ -136,6 +148,148 @@ public final class LifeformFrontendSmokeTest {
 		check(x + 12 - 1 == 100 + 44 - LifeformFrame.RIM - 1, "the count's shadow must end inside the rim: " + x);
 		check(y + 7 == 50 + 36 - LifeformFrame.RIM - 1, "the count's shadow row must end inside the rim: " + y);
 		check(x >= 100 + LifeformFrame.RIM && y >= 50 + LifeformFrame.RIM, "the count starts inside the rim");
+	}
+
+	// G5-D6: what a tile draws over its portrait (the count, the lock, the star, a humanoid's two lines) stays behind the
+	// tooltip. A shadowed string's letters lie 0.03 in front of its z, so on the tooltip's own plane they showed through.
+	private static void verifyOverlaysUnderTooltip() {
+		check(LifeformFrame.TOOLTIP_Z == 400, "vanilla draws a screen's tooltip at 400");
+		check(LifeformFrame.OVERLAY_Z > LifeformFrame.OVER_PORTRAIT, "the overlays go over the faded portrait");
+		check(LifeformFrame.OVERLAY_Z + 1 <= LifeformFrame.TOOLTIP_Z,
+				"the overlays and their shadowed letters stay behind the tooltip: " + LifeformFrame.OVERLAY_Z);
+		String frame = source("impl/stands/goldexperience/client/LifeformFrame.java");
+		check(frame.split("translate\\(0,0,OVERLAY_Z\\)", -1).length - 1 == 3 && !frame.contains("translate(0,0,4"),
+				"the count, the lock and the star are drawn at OVERLAY_Z");
+		String list = source("client/ui/screen_jojomenu/GoldExperienceChooseLifeformList.java");
+		check(between(list, "privatevoidhumanoidWords(", "privatevoidrenderRow(").contains("translate(0,0,LifeformFrame.OVERLAY_Z)"),
+				"a humanoid's words are drawn at OVERLAY_Z");
+		check(!list.matches("(?s).*translate\\(0,0,[4-9]\\d\\d\\).*"), "nothing in the list reaches the tooltip's plane");
+	}
+
+	// G5-D7 (design 7.12): while a creating skill is the selected slot of a bar, the warning row beside the bar says what
+	// its press would be told (4.5), worked out from what the client was sent; the rest keep the mouse buttons' rule.
+	private static void verifySkillBarWarnings() {
+		Component bear = Component.literal("Polar Bear");
+		LifeformBudget oneUsed = new LifeformBudget(1, 12);
+		check(LifeformBudgets.choiceRefusal(oneUsed, 11, false, false, false, bear) == null, "11 points with 11 left fit");
+		warns(LifeformBudgets.choiceRefusal(oneUsed, 12, false, false, false, bear), "ge_points_insufficient", bear, 12, 11);
+		warns(LifeformBudgets.choiceRefusal(oneUsed, 13, false, false, false, bear), "ge_points_above_cap", bear, 13, 12);
+		warns(LifeformBudgets.choiceRefusal(new LifeformBudget(14, 12), 1, false, false, false, bear), "ge_points_over", 14, 12);
+		warns(LifeformBudgets.choiceRefusal(oneUsed, 20, true, false, false, bear), "ge_lifeform_humanoid", bear);
+		check(LifeformBudgets.choiceRefusal(oneUsed, 3, true, true, false, bear) == null, "Requiem creates a humanoid that fits");
+		warns(LifeformBudgets.choiceRefusal(oneUsed, 1, false, true, true, bear), "ge_points_boss_empty");
+		check(LifeformBudgets.choiceRefusal(new LifeformBudget(0, 90), 90, false, true, true, bear) == null,
+				"a boss is made with every point free");
+		check(LifeformWarnings.kind(oneUsed, null, false, bear) == null, "a kind whose points were not sent yet warns of nothing");
+		warns(LifeformWarnings.kind(oneUsed, new TrGELifeformStatePacket.KindCost(12, false), false, bear),
+				"ge_points_insufficient", bear, 12, 11);
+		java.util.UUID chosen = new java.util.UUID(7, 7);
+		LifeformCopies.Weakening same = new LifeformCopies.Weakening(1, 1, 1, false);
+		Component wolf = Component.literal("Wolf");
+		LifeformGene gene = new LifeformGene(chosen, "minecraft:wolf", wolf, null, 0, new net.minecraft.nbt.CompoundTag(), 0L);
+		LifeformGene other = new LifeformGene(new java.util.UUID(8, 8), "minecraft:cow", Component.literal("Cow"), null, 0,
+				new net.minecraft.nbt.CompoundTag(), 0L);
+		List<TrGELifeformGenesPacket.GeneRow> rows = List.of(new TrGELifeformGenesPacket.GeneRow(other, 1, 420, false, false, same),
+				new TrGELifeformGenesPacket.GeneRow(gene, 12, 420, false, false, same));
+		warns(LifeformWarnings.gene(oneUsed, rows, chosen, false, false, null), "ge_points_insufficient", wolf, 12, 11);
+		warns(LifeformWarnings.gene(oneUsed, rows, chosen, false, false, "ge_gene_needs_resolve"), "ge_gene_needs_resolve");
+		check(LifeformWarnings.gene(oneUsed, rows, new java.util.UUID(9, 9), false, false, null) == null,
+				"a gene the client was not sent warns of nothing");
+		check(LifeformWarnings.gene(oneUsed, List.of(new TrGELifeformGenesPacket.GeneRow(gene, 0, 0, false, false, same)), chosen,
+				false, false, null) == null, "a gene without a plan is refused by the server alone");
+		List<TrGELifeformGenesPacket.GeneRow> boss = List.of(new TrGELifeformGenesPacket.GeneRow(gene, 90, 420, false, true, same));
+		warns(LifeformWarnings.gene(oneUsed, boss, chosen, true, false, null), "ge_gene_boss");
+		warns(LifeformWarnings.gene(oneUsed, boss, chosen, true, true, null), "ge_points_boss_empty");
+		warns(LifeformWarnings.gene(oneUsed, List.of(new TrGELifeformGenesPacket.GeneRow(gene, 3, 420, true, false, same)), chosen,
+				false, false, null), "ge_lifeform_humanoid", wolf);
+
+		check(source("powersystem/ability/Ability.java").contains("publicbooleanwarnsWhileSelected(){returnfalse;}"),
+				"an ability does not warn from a key's bar unless it asks to");
+		String hud = source("client/ui/hud_power/PowerHudControlsElement.java");
+		String update = between(hud, "privatevoidupdateWarnings(", "privatestaticbooleanisPrimaryClick(");
+		check(update.contains("hotbar.selected.abilities.values()){appendWarnings(ability,player,seenWarnings,true);")
+				&& update.contains("bind.abilities.values()){appendWarnings(ability,player,seenWarnings,false);")
+				&& update.contains("if(!isPrimaryClick(abilityUi.key)&&!(selectedOnBar&&ability.warnsWhileSelected()))return;"),
+				"a bar's selected slot warns when its ability asks to; a key's own binds only on the mouse buttons");
+		for (String[] ability : new String[][] {{"GoldExperienceCreateLifeformAbility", "LifeformWarnings.forCreation("},
+				{"GoldExperienceToothLifeformAbility", "LifeformWarnings.forKind("},
+				{"GoldExperienceExtractGeneAbility", "LifeformWarnings.forGenes("}}) {
+			String text = source("impl/stands/goldexperience/" + ability[0] + ".java");
+			check(text.contains("publicbooleanwarnsWhileSelected(){returntrue;}")
+					&& between(text, "publicvoidappendWarnings(", "publicbooleanwarnsWhileSelected(").contains(ability[1]),
+					ability[0] + " warns from the bar with " + ability[1]);
+		}
+		check(source("impl/stands/goldexperience/GoldExperienceLifeforms.java")
+				.contains("returnConditionCheck.createNegative(LifeformBudgets.humanoidMessage(name));"),
+				"the press and the warning row say a humanoid's refusal in the same words");
+	}
+
+	private static void warns(Component warning, String key, Object... args) {
+		check(warning != null && warning.getContents() instanceof TranslatableContents text
+				&& text.getKey().equals("jojo.message.action_condition." + key)
+				&& java.util.Arrays.equals(text.getArgs(), args), "expected " + key + " " + java.util.Arrays.toString(args)
+						+ ", got " + warning);
+	}
+
+	// G5-D8: a world marker under the action bar's message fades while the message shows. Markers are drawn with the
+	// world, so the message is on top; but it fades out over its last second, unbacked, and a bright badge hid its letters.
+	private static void verifyMarkersClearTheActionBar() {
+		ActionBarClearance.Box line = ActionBarClearance.messageBox(640, 400, 39, 39, 200);
+		check(line.equals(new ActionBarClearance.Box(218, 326, 422, 339)), "the message 68 above the bottom, centred, backed by 2: " + line);
+		check(ActionBarClearance.messageBox(640, 400, 59, 49, 200).top() == 326, "hearts and armour of two rows leave it at 68");
+		check(ActionBarClearance.messageBox(640, 400, 49, 69, 200).top() == 316, "a taller row lifts it, as NeoForge does");
+		check(ActionBarClearance.messageBox(641, 400, 39, 39, 201).left() == 218, "odd widths round as vanilla's ints");
+		check(ActionBarClearance.messageStrength(60, 0) == 1 && ActionBarClearance.messageStrength(20, 0) == 1,
+				"the message is at full strength till its last second");
+		check(near(ActionBarClearance.messageStrength(10, 0), 127 / 255F), "half way through its last second, half");
+		check(ActionBarClearance.messageStrength(1, 0.5F) == 0 && ActionBarClearance.messageStrength(0, 0) == 0,
+				"gone below 9 of 255, as vanilla stops drawing it");
+		ActionBarClearance.Box badge = new ActionBarClearance.Box(300, 310, 330, 340);
+		check(near(ActionBarClearance.markerAlpha(badge, line, 1), ActionBarClearance.UNDER_MESSAGE),
+				"a badge under the full message shows a quarter of itself");
+		check(near(ActionBarClearance.markerAlpha(badge, line, 0.5F), 0.625F), "and comes back as the message fades");
+		check(ActionBarClearance.markerAlpha(badge, null, 1) == 1 && ActionBarClearance.markerAlpha(null, line, 1) == 1,
+				"no message, or a marker off the screen: nothing to clear");
+		check(ActionBarClearance.markerAlpha(new ActionBarClearance.Box(300, 280, 330, 326), line, 1) == 1
+				&& ActionBarClearance.markerAlpha(new ActionBarClearance.Box(422, 330, 450, 360), line, 1) == 1,
+				"a badge that only touches the message's box is left alone");
+		check(ActionBarClearance.UNDER_MESSAGE > 0 && ActionBarClearance.UNDER_MESSAGE < 0.5F,
+				"the marker gives way but does not vanish");
+		float[] middle = ActionBarClearance.toGui(0, 0, 2, 640, 400);
+		float[] corner = ActionBarClearance.toGui(3, 3, 3, 640, 400);
+		check(middle[0] == 320 && middle[1] == 200 && corner[0] == 640 && corner[1] == 0,
+				"clip space to GUI pixels: the centre is the screen's, x right and y up");
+		check(ActionBarClearance.toGui(1, 1, -1, 640, 400) == null && ActionBarClearance.around(middle, null) == null,
+				"a point behind the camera puts the marker under nothing");
+		check(ActionBarClearance.around(new float[] {5, 9}, new float[] {1, 20}).equals(new ActionBarClearance.Box(1, 9, 5, 20)),
+				"the box round the badge's corners");
+		String marker = source("client/ui/marker/MarkerRenderer.java");
+		String draw = between(marker, "protectedvoidrender(PoseStackposeStack,", "protectedvoidrenderAt(");
+		check(draw.contains("floatalpha=Handler.clearance(poseStack,diff);")
+				&& draw.indexOf("RenderSystem.setShaderColor(1.0F,1.0F,1.0F,alpha);") < draw.indexOf("renderAt(poseStack,marker,")
+				&& draw.indexOf("renderAt(poseStack,marker,") < draw.indexOf("RenderSystem.setShaderColor(1.0F,1.0F,1.0F,1.0F);"),
+				"each marker is drawn at its clearance and the colour put back after it");
+		check(between(marker, "protectedvoidrenderAt(", "protectedvoidrenderIcon(").contains("floatscale=markerScale(distance);")
+				&& marker.contains("floatscale=markerScale(distance)*0.8F;"),
+				"the box is measured at the size renderAt draws the marker");
+		check(between(marker, "publicstaticvoidrenderMarkers(", "RENDERERS.forEach(").contains("noteActionBar("),
+				"the message is read before the markers are drawn");
+		String gui = source("mixin/entity_like_player/puppetcontrol/client/GuiAccessor.java");
+		check(gui.contains("@Accessor(\"overlayMessageString\")") && gui.contains("@Accessor(\"overlayMessageTime\")"),
+				"the action bar's message and its time are read from the Gui");
+	}
+
+	// G5-D9: the settings Gold Experience and Requiem both show on the Stands page share one text: it names neither Stand.
+	private static void verifySharedSpecialText() {
+		for (String locale : List.of("en_us", "zh_cn", "zh_tw")) {
+			com.google.gson.JsonObject lang = langFile(locale);
+			for (String special : List.of("orderCooldownScale", "orderStaminaScale", "ordersPerIssue", "geneLibrary")) {
+				String key = "jojo_ripples.config.stand.special." + special + ".tooltip";
+				String text = lang.has(key) ? lang.get(key).getAsString() : "";
+				check(!text.isEmpty() && !text.contains("Gold Experience") && !text.contains("黄金体验") && !text.contains("黃金體驗"),
+						locale + " " + key + " is Requiem's too: " + text);
+			}
+		}
 	}
 
 	// A hiding creature's place is marked by the core's marker for its own owner only, near him, in its colour; the GUI

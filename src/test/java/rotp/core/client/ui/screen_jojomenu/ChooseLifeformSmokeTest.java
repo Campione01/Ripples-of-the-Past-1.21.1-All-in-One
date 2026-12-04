@@ -57,6 +57,7 @@ public final class ChooseLifeformSmokeTest {
 		CHECKS.put("verifySyncedData", ChooseLifeformSmokeTest::verifySyncedData);
 		CHECKS.put("verifyUndeadSetting", ChooseLifeformSmokeTest::verifyUndeadSetting);
 		CHECKS.put("verifyUndeadWording", ChooseLifeformSmokeTest::verifyUndeadWording);
+		CHECKS.put("verifyHiddenGenes", ChooseLifeformSmokeTest::verifyHiddenGenes);
 	}
 
 	private ChooseLifeformSmokeTest() {}
@@ -533,6 +534,52 @@ public final class ChooseLifeformSmokeTest {
 		com.google.gson.JsonObject taiwan = langFile("zh_tw");
 		List<String> old = taiwan.keySet().stream().filter(key -> taiwan.get(key).getAsString().contains("亡靈")).toList();
 		check(old.isEmpty(), "zh_tw still says 亡靈 in " + old);
+	}
+
+	// Undead genes the library keeps but hides while the server refuses undead lifeforms (they take no slot): the Genes
+	// tab's count says how many, its tooltip why, and with nothing else to show the tab says so instead of "no genes yet".
+	private static void verifyHiddenGenes() {
+		Component count = GoldExperienceChooseLifeformScreen.geneCountLine(8, 16, 0);
+		check(key(count).equals("jojo_ripples.lifeform_points.genes.count") && List.of(args(count)).equals(List.of(8, 16)),
+				"no hidden gene: the plain count " + count);
+		Component hidden = GoldExperienceChooseLifeformScreen.geneCountLine(8, 16, 2);
+		check(key(hidden).equals("jojo_ripples.lifeform_points.genes.count.hidden")
+				&& List.of(args(hidden)).equals(List.of(8, 16, 2)), "two hidden: the count says so " + hidden);
+		check(key(GoldExperienceChooseLifeformScreen.emptyGenesLine(0)).equals("jojo_ripples.lifeform_points.genes.empty"),
+				"an empty library says how to get a gene");
+		Component emptyHidden = GoldExperienceChooseLifeformScreen.emptyGenesLine(3);
+		check(key(emptyHidden).equals("jojo_ripples.lifeform_points.genes.empty.hidden")
+				&& List.of(args(emptyHidden)).equals(List.of(3)), "only hidden genes: the tab says they are hidden " + emptyHidden);
+		Map<String, Integer> slots = Map.of("jojo_ripples.lifeform_points.genes.count.hidden", 3,
+				"jojo_ripples.lifeform_points.genes.empty.hidden", 1, "jojo_ripples.lifeform_points.genes.hidden.tooltip", 1);
+		for (String locale : List.of("en_us", "zh_cn", "zh_tw")) {
+			com.google.gson.JsonObject lang = langFile(locale);
+			for (Map.Entry<String, Integer> key : slots.entrySet()) {
+				String text = lang.has(key.getKey()) ? lang.get(key.getKey()).getAsString() : "";
+				check(text.split("%s", -1).length - 1 == key.getValue(), locale + " " + key.getKey() + ": " + text);
+			}
+		}
+		check(langFile("zh_cn").get("jojo_ripples.lifeform_points.genes.hidden.tooltip").getAsString().contains("亡灵生物")
+				&& langFile("zh_tw").get("jojo_ripples.lifeform_points.genes.hidden.tooltip").getAsString().contains("不死生物"),
+				"undead the official way, as the undead option");
+		String screen = compact(source("client/ui/screen_jojomenu/GoldExperienceChooseLifeformScreen.java"));
+		String footer = between(screen, "privatevoidrenderFooterText(", "staticComponentgeneCountLine(");
+		check(footer.startsWith("privatevoidrenderFooterText(GuiGraphicsgraphics){geneCountBox=null;")
+				&& footer.contains(":geneCountLine(count,data.geneCap(),hidden);")
+				&& footer.contains("if(!armed&&hidden>0){geneCountBox=newScreenRectangle("),
+				"the count line shows the hidden genes and its box takes the tooltip");
+		check(between(screen, "privatevoidrenderEmptyMessage(", "privatevoidrenderFooterText(")
+				.contains("text=data.genes().isEmpty()?emptyGenesLine(data.hiddenGenes()):"), "the empty tab tells of hidden genes");
+		String tooltips = between(screen, "privatevoidrenderTooltips(", "privateList<Component>meterTooltip(");
+		check(tooltips.contains("elseif(hovered==geneCountBox){text=List.of(LifeformTooltip.ink(Component.translatable(POINTS+\"genes.hidden.tooltip\",data.hiddenGenes())));")
+				&& tooltips.contains("if(!Objects.equals(hovered,hoverTarget)){"),
+				"the count's tooltip, and a box made anew each frame keeps its hover time (the meter's too)");
+		check(compact(source("impl/stands/goldexperience/client/LifeformBudgetSync.java"))
+				.contains("returnstate!=null?state.hiddenGeneCountFromSync():0;"), "the hidden count is the server's");
+	}
+
+	private static String key(Component text) {
+		return text.getContents() instanceof TranslatableContents translatable ? translatable.getKey() : String.valueOf(text);
 	}
 
 	private static TrGELifeformPointDetailPacket detail(int requestId, String kind, @Nullable UUID gene, int basePoints,

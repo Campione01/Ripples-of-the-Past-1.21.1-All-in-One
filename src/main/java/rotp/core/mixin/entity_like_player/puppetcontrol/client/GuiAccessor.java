@@ -4,8 +4,11 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.gen.Accessor;
 import org.spongepowered.asm.mixin.gen.Invoker;
 
+import javax.annotation.Nullable;
+
 import net.minecraft.client.gui.Gui;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.player.Player;
@@ -14,6 +17,9 @@ import net.minecraft.world.entity.player.Player;
 public interface GuiAccessor {
 	@Accessor("tickCount") int getTickCount();
 	@Accessor("random") RandomSource getRandom();
+	// the action bar's message and the ticks it has left (MarkerRenderer keeps markers clear of it)
+	@Accessor("overlayMessageString") @Nullable Component getOverlayMessageString();
+	@Accessor("overlayMessageTime") int getOverlayMessageTime();
 
 	@Accessor("ARMOR_FULL_SPRITE") public static ResourceLocation getARMOR_FULL_SPRITE() { throw new AssertionError(); }
 	@Accessor("ARMOR_HALF_SPRITE") public static ResourceLocation getARMOR_HALF_SPRITE() { throw new AssertionError(); }
