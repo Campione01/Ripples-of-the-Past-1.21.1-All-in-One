@@ -98,6 +98,15 @@ public final class TemporalSlotHintSmokeTest {
 		int switchHint = hud.indexOf("hotbarUI.switchHint=Component.translatable(HotbarSelectionRules.switchHintKey(");
 		int temporalHint = hud.indexOf("applyTemporalHint(hotbarUI,rowTemporal,hotbarKey);");
 		require(switchHint >= 0 && temporalHint > switchHint, "the temporal line takes the switch hint's place");
+		// the hint names the switch key as the controls screen does: the core's key label, vanilla's display name (an upper-case C)
+		require(hud.contains("settings.abilitySelectionScroll),getKeyName(boundKey,hotbar.switchAbilityKey.getKeyModifier()));"),
+				"the bar's hint does not name the switch key with the HUD's key label");
+		require(hud.contains("publicstaticComponentgetKeyName(@NullableClientKeykey,KeyModifiermodifier){returngetKeyName(key,getKeyName(key),modifier,true);}")
+				&& between(hud, "publicstaticComponentgetKeyName(ClientKeykey){", "publicstaticfinalComponentCONTROL=")
+						.contains("returnShortenText.shortenIfAble(key.keyName());"),
+				"the HUD's key label is not the key's own name");
+		require(compact(source("client/input/controlscheme/ClientKey.java")).contains("caseKEYBOARD_MOUSE->getVanillaKey().getDisplayName();"),
+				"a key's name is not vanilla's display name, the one the controls screen shows");
 		require(hud.contains("TemporalSlotHint.colour(textColor,hotbar.hintDimmed)"), "a locked Temporary Cancel's line is dimmed");
 		require(hud.contains("getKeyName(hotbarKey,stored?KeyModifier.NONE:VariationKey.modifier())"),
 				"Temporary Cancel is named under the variation key, Swift under the plain key");

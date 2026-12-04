@@ -10,9 +10,12 @@ import java.util.Map;
 import java.util.stream.Stream;
 
 import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.Opcodes;
+import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.FieldInsnNode;
 import org.objectweb.asm.tree.MethodInsnNode;
+import org.objectweb.asm.tree.VarInsnNode;
 
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.api.stand.UsableWithStandOutItems;
@@ -55,6 +58,10 @@ public final class StandOutItemUseGameTests {
 	private static final String CLICK = "rotp/core/client/input/StandVanillaClickInput";
 	private static final String RULE = "rotp/core/api/stand/UsableWithStandOutItems";
 	private static final String GUARD = "shouldPreserveStandOutItemUse";
+	/** The one rule the routing and the HUD both ask (InputHandler). */
+	private static final String SHARED = "standOutItemTakesPress";
+	private static final String HUD = "rotp/core/client/ui/hud_power/PowerHudControlsElement";
+	private static final String SLOT_UI = "rotp/core/client/ui/hud_power/PowerHudControlsElement$AbilityBindUI";
 	/** Stands in for DIO's Diary, an add-on item: bound into the tag only while a test reads it. */
 	private static final Item TAGGED = Items.WRITABLE_BOOK;
 	private static final Item UNTAGGED = Items.STICK;
@@ -142,13 +149,14 @@ public final class StandOutItemUseGameTests {
 		helper.assertTrue(calls(INPUT, "shouldPreserveSemanticVanillaUsePress", INPUT, GUARD)
 				&& calls(CLICK, "onVanillaClickInput", INPUT, "shouldPreserveSemanticVanillaUsePress"),
 				"Vanilla's use click (StandVanillaClickInput, the grab chord's conflict context) does not ask the item's tag");
-		helper.assertTrue(calls(INPUT, GUARD, RULE, "keepsRightClick") && calls(INPUT, GUARD, RULE, "inUseHand"),
+		helper.assertTrue(calls(INPUT, GUARD, INPUT, SHARED) && calls(INPUT, SHARED, RULE, "keepsRightClick")
+				&& calls(INPUT, SHARED, RULE, "inUseHand"),
 				"InputHandler decides the item's right click without UsableWithStandOutItems");
 		helper.assertTrue(calls(INPUT, GUARD, INPUT, "isVariationKeyHeld")
-				&& reads(INPUT, GUARD, "net/neoforged/neoforge/client/settings/KeyModifier", "NONE"),
+				&& reads(INPUT, SHARED, "net/neoforged/neoforge/client/settings/KeyModifier", "NONE"),
 				"A press with Shift or the Variation key could leave the Stand's controls with a tagged item in hand");
-		helper.assertTrue(calls(INPUT, GUARD, "net/minecraft/world/entity/player/Player", "getMainHandItem")
-				&& calls(INPUT, GUARD, "net/minecraft/world/entity/player/Player", "getOffhandItem"),
+		helper.assertTrue(calls(INPUT, SHARED, "net/minecraft/world/entity/player/Player", "getMainHandItem")
+				&& calls(INPUT, SHARED, "net/minecraft/world/entity/player/Player", "getOffhandItem"),
 				"The item's tag is not read from the player's hands");
 		helper.succeed();
 	}
@@ -262,12 +270,76 @@ public final class StandOutItemUseGameTests {
 		});
 	}
 
-	/** The guard hands both hands' items to the two-stack inUseHand: the main hand's, then the off hand's. */
+	/**
+	 * With a tagged item in the hand vanilla tries first, the HUD must not promise the Stand's move on the bare use key: it
+	 * draws that row as it draws an unusable slot, and asks the routing's own rule (InputHandler.standOutItemTakesPress) with
+	 * the modifier and Variation key held now, so the dimmed row and the skipped move cannot drift apart. The Shift and
+	 * Variation rows stay as they are. Read from the client classes' bytecode.
+	 */
+	@GameTest(template = "empty", batch = "stand_out_item_use_routing", timeoutTicks = 20)
+	public static void theHudDimsTheStandsRowTheItemTakes(GameTestHelper helper) {
+		helper.assertTrue(calls(HUD, "prepare", INPUT, SHARED) && calls(HUD, "prepare", INPUT, "isVanillaUseKey"),
+				"The HUD does not ask InputHandler.standOutItemTakesPress whether the held item takes the bare right click");
+		helper.assertTrue(!callsAny(HUD, "prepare", RULE),
+				"The HUD reads the tag with a hand rule of its own instead of the routing's");
+		helper.assertTrue(passesHeldModifiers(HUD, "prepare") && passesHeldModifiers(INPUT, GUARD),
+				"The HUD or the routing asks the rule without the modifier and the Variation key held now");
+		helper.assertTrue(writes(HUD, "prepare", SLOT_UI, "givenToItem"), "The HUD does not mark the row the held item takes");
+		helper.assertTrue(reads(HUD, "slotColor", SLOT_UI, "givenToItem") && calls(HUD, "renderAbility", HUD, "slotColor"),
+				"A row the held item takes is not drawn as an unusable slot");
+		helper.succeed();
+	}
+
+	/** The call of the shared rule takes the modifier from a local (the one held now) and the Variation key's state. */
+	private static boolean passesHeldModifiers(String type, String method) {
+		return read(type).methods.stream()
+				.filter(candidate -> candidate.name.equals(method))
+				.anyMatch(candidate -> {
+					AbstractInsnNode[] code = candidate.instructions.toArray();
+					for (int i = 0; i < code.length; i++) {
+						if (code[i] instanceof MethodInsnNode call && call.owner.equals(INPUT) && call.name.equals(SHARED)) {
+							int variation = previous(code, i);
+							int receiver = previous(code, variation);
+							int modifier = previous(code, receiver);
+							return variation >= 0 && modifier >= 0
+									&& code[variation] instanceof MethodInsnNode held && held.name.equals("isVariationKeyHeld")
+									&& code[receiver].getOpcode() == Opcodes.ALOAD
+									&& code[modifier] instanceof VarInsnNode local && local.getOpcode() == Opcodes.ALOAD;
+						}
+					}
+					return false;
+				});
+	}
+
+	private static int previous(AbstractInsnNode[] code, int from) {
+		int at = from - 1;
+		while (at >= 0 && code[at].getOpcode() < 0) {
+			at--;
+		}
+		return at;
+	}
+
+	private static boolean callsAny(String type, String method, String owner) {
+		return read(type).methods.stream()
+				.filter(candidate -> candidate.name.equals(method))
+				.flatMap(candidate -> Arrays.stream(candidate.instructions.toArray()))
+				.anyMatch(insn -> insn instanceof MethodInsnNode call && call.owner.equals(owner));
+	}
+
+	private static boolean writes(String type, String method, String owner, String field) {
+		return read(type).methods.stream()
+				.filter(candidate -> candidate.name.equals(method))
+				.flatMap(candidate -> Arrays.stream(candidate.instructions.toArray()))
+				.anyMatch(insn -> insn instanceof FieldInsnNode put && put.getOpcode() == Opcodes.PUTFIELD
+						&& put.owner.equals(owner) && put.name.equals(field));
+	}
+
+	/** The shared rule hands both hands' items to the two-stack inUseHand: the main hand's, then the off hand's. */
 	private static boolean passesBothHands() {
 		String player = "net/minecraft/world/entity/player/Player";
 		String twoStacks = "(Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/world/item/ItemStack;)Z";
 		return read(INPUT).methods.stream()
-				.filter(candidate -> candidate.name.equals(GUARD))
+				.filter(candidate -> candidate.name.equals(SHARED))
 				.anyMatch(guard -> {
 					List<String> order = new ArrayList<>();
 					for (var insn : guard.instructions.toArray()) {

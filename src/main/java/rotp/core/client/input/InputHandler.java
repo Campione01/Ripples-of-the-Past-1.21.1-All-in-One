@@ -661,12 +661,27 @@ public class InputHandler {
 	// G6-D4: an item tagged jojo_ripples:usable_with_stand_out keeps a bare right click while the Stand's controls are up
 	private boolean shouldPreserveStandOutItemUse(@Nullable ClientControlScheme controlScheme, boolean vanillaUseTrigger,
 			KeyModifier keyModifier) {
+		return standOutItemTakesPress(controlScheme, vanillaUseTrigger, keyModifier, isVariationKeyHeld());
+	}
+
+	/**
+	 * G6-D4, the one rule the press routing and the HUD both ask: a press of the use key with no modifier and no Variation
+	 * key, with the Stand's controls up, goes to an item tagged jojo_ripples:usable_with_stand_out in the hand vanilla tries
+	 * first (the main hand, the off hand while the main hand is empty). The HUD dims the Stand's row that press would skip.
+	 */
+	public boolean standOutItemTakesPress(@Nullable ClientControlScheme controlScheme, boolean useKey, KeyModifier keyModifier,
+			boolean variationHeld) {
 		Player player = mc.player;
 		return player != null && UsableWithStandOutItems.keepsRightClick(
 				controlScheme != null && controlScheme.powerClassCosmetic == PowerClass.STAND,
-				vanillaUseTrigger,
-				keyModifier == KeyModifier.NONE && !isVariationKeyHeld(),
+				useKey,
+				keyModifier == KeyModifier.NONE && !variationHeld,
 				UsableWithStandOutItems.inUseHand(player.getMainHandItem(), player.getOffhandItem()));
+	}
+
+	/** The key vanilla uses items with (the use mapping, however it is bound), as the raw press finds it. */
+	public boolean isVanillaUseKey(ClientKey key) {
+		return key.equals(ClientKey.fromVanillaKeybind(mc.options.keyUse));
 	}
 
 	boolean usesModifiedGrabBinding(ClientKey key, KeyModifier modifier) {
