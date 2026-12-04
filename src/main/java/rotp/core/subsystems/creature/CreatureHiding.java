@@ -16,6 +16,7 @@ import net.minecraft.core.HolderLookup;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtUtils;
+import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.effect.MobEffects;
@@ -24,6 +25,8 @@ import net.minecraft.world.entity.Mob;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.attachment.AttachmentSyncHandler;
+import net.neoforged.neoforge.attachment.IAttachmentHolder;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.common.util.INBTSerializable;
 
@@ -35,6 +38,25 @@ import net.neoforged.neoforge.common.util.INBTSerializable;
  */
 @ApiStatus.Internal
 public final class CreatureHiding implements INBTSerializable<CompoundTag> {
+	/** Tracking clients need the held flag for crosshair picking. The hiding place stays server-side. */
+	public static final AttachmentSyncHandler<CreatureHiding> SYNC = new AttachmentSyncHandler<>() {
+		@Override
+		public void write(RegistryFriendlyByteBuf buffer, CreatureHiding hiding, boolean initialSync) {
+			buffer.writeBoolean(hiding.held);
+		}
+
+		@Override
+		@Nullable
+		public CreatureHiding read(IAttachmentHolder holder, RegistryFriendlyByteBuf buffer, @Nullable CreatureHiding previous) {
+			if (!buffer.readBoolean()) {
+				return null;
+			}
+			CreatureHiding hiding = new CreatureHiding();
+			hiding.held = true;
+			return hiding;
+		}
+	};
+
 	/** How often the place is looked at, and how long an entity place may be missing (unloaded) before it is lost. */
 	static final int CHECK_INTERVAL = 20;
 	static final int ENTITY_GRACE_TICKS = 60;
@@ -54,13 +76,18 @@ public final class CreatureHiding implements INBTSerializable<CompoundTag> {
 	}
 
 	public static boolean isHeld(Mob mob) {
+		return !mob.level().isClientSide() && isHeldForPicking(mob);
+	}
+
+	/** Whether the server or a tracking client holds this creature out of crosshair picks. */
+	public static boolean isHeldForPicking(Mob mob) {
 		CreatureHiding hiding = existing(mob);
 		return hiding != null && hiding.held;
 	}
 
 	@Nullable
 	public CreatureDisguise.HidingPlace place(Mob mob) {
-		if (!held) {
+		if (!held || mob.level().isClientSide()) {
 			return null;
 		}
 		if (entity != null) {
@@ -75,8 +102,12 @@ public final class CreatureHiding implements INBTSerializable<CompoundTag> {
 		if (mob.level().isClientSide() || block == null && entity == null) {
 			return false;
 		}
-		CreatureHiding hiding = mob.getData(ModDataAttachmentTypes.CREATURE_HIDING);
-		if (!hiding.held) {
+		CreatureHiding hiding = existing(mob);
+		if (hiding == null) {
+			hiding = new CreatureHiding();
+		}
+		boolean startingHold = !hiding.held;
+		if (startingHold) {
 			hiding.wasInvisible = mob.isInvisible() && !mob.hasEffect(MobEffects.INVISIBILITY);
 			hiding.wasNoGravity = mob.isNoGravity();
 			hiding.wasSilent = mob.isSilent();
@@ -86,6 +117,9 @@ public final class CreatureHiding implements INBTSerializable<CompoundTag> {
 		hiding.block = entity == null ? block.immutable() : null;
 		hiding.blockId = entity == null ? BuiltInRegistries.BLOCK.getKey(mob.level().getBlockState(block).getBlock()) : null;
 		hiding.missingTicks = 0;
+		if (startingHold) {
+			mob.setData(ModDataAttachmentTypes.CREATURE_HIDING, hiding);
+		}
 		mob.getNavigation().stop();
 		mob.setTarget(null);
 		mob.setAggressive(false);
@@ -97,7 +131,7 @@ public final class CreatureHiding implements INBTSerializable<CompoundTag> {
 	/** Lets the creature out beside its place, as it was; false when it was not held. */
 	public static boolean release(Mob mob, CreatureHideEvent.Reason reason) {
 		CreatureHiding hiding = existing(mob);
-		if (hiding == null || !hiding.held) {
+		if (mob.level().isClientSide() || hiding == null || !hiding.held) {
 			return false;
 		}
 		Entity entity = hiding.entity != null && mob.level() instanceof ServerLevel level ? level.getEntity(hiding.entity) : null;

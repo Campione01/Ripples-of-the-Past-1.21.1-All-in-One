@@ -229,7 +229,7 @@ public final class ModDataAttachmentTypes {
 
 	/** A creature held hidden in a block or an entity (CreatureDisguise.hold), saved with it. */
 	public static final Supplier<AttachmentType<CreatureHiding>> CREATURE_HIDING = ATTACHMENT_TYPES.register("creature_hiding",
-			() -> AttachmentType.serializable(() -> new CreatureHiding()).build());
+			() -> AttachmentType.serializable(CreatureHiding::new).sync(CreatureHiding.SYNC).build());
 
 	public static final Supplier<AttachmentType<CreatureMark>> CREATURE_MARK = ATTACHMENT_TYPES.register("creature_mark",
 			() -> AttachmentType.builder(() -> CreatureMark.NONE).sync(CreatureMark.SYNC).build());

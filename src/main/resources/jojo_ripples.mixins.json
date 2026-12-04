@@ -153,6 +153,7 @@
 	"aipause.WitherBossAiPauseMixin",
 	"aipause.EnderDragonAiPauseMixin",
 	"creature.TargetingConditionsBondMixin",
+	"creature.CreatureHidingPickabilityMixin",
 	"creature.EntityIsAlliedToBondMixin",
 	"modcompat.MthInitBeforeLithium",
 	"SusBlocksLoot",
