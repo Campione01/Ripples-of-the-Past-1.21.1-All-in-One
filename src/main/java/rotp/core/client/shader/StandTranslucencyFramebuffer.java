@@ -48,8 +48,11 @@ public final class StandTranslucencyFramebuffer extends RotpShader {
 	private RenderTarget surfaceBuffer;
 	private RenderTarget translucentDepthBuffer;
 	private RenderTarget opaqueDepthSnapshot;
+	/** The world's depth, copied once per drain: each group's scratch takes its depth from here, within its screen box. */
+	private RenderTarget seedDepth;
 	private ShaderInstance compositeShader;
 	private ShaderInstance surfaceResolveShader;
+	private ShaderInstance depthSeedShader;
 	private final List<StandSurfaceDraw> pendingSurfaces = new ArrayList<>();
 	private boolean preparedThisFrame;
 	private boolean usedThisFrame;
@@ -71,6 +74,8 @@ public final class StandTranslucencyFramebuffer extends RotpShader {
 				DefaultVertexFormat.BLIT_SCREEN, shader -> compositeShader = shader);
 		ModShaders.loadPrivateTargetCoreShader(event, JojoMod.resLoc("stand_surface_resolve"),
 				DefaultVertexFormat.BLIT_SCREEN, shader -> surfaceResolveShader = shader);
+		ModShaders.loadPrivateTargetCoreShader(event, JojoMod.resLoc("stand_depth_seed"),
+				DefaultVertexFormat.BLIT_SCREEN, shader -> depthSeedShader = shader);
 	}
 
 	@Override
@@ -96,6 +101,10 @@ public final class StandTranslucencyFramebuffer extends RotpShader {
 		if (opaqueDepthSnapshot != null) {
 			opaqueDepthSnapshot.destroyBuffers();
 			opaqueDepthSnapshot = null;
+		}
+		if (seedDepth != null) {
+			seedDepth.destroyBuffers();
+			seedDepth = null;
 		}
 		opaqueDepthCaptured = false;
 	}
@@ -193,6 +202,37 @@ public final class StandTranslucencyFramebuffer extends RotpShader {
 				viewDepth, ownerId, groupKey, emissionOrder, bodyPass);
 	}
 
+	/**
+	 * Consumes the mesh: a Stand's barrage fists of one material, each run queued as its own surface in its own group, as
+	 * separate fist meshes were, but uploaded once.
+	 */
+	public void drawBodySurfaceRanges(MeshData meshData, RenderType surfaceMaterial, double viewDepth, int ownerId,
+			int emissionOrder, boolean bodyPass, List<SurfaceRange> ranges) {
+		RenderSystem.assertOnRenderThread();
+		List<StandSurfaceDraw> draws = StandSurfaceDraw.captureRanges(meshData, surfaceMaterial,
+				ModShaders.getInstance().coreStandTranslucent, viewDepth, ownerId, emissionOrder, bodyPass, ranges);
+		int queued = 0;
+		try {
+			for (StandSurfaceDraw draw : draws) {
+				pendingSurfaces.add(draw);
+				queued++;
+			}
+			usedThisFrame = true;
+		}
+		catch (Throwable error) {
+			// Queued ones close with the queue; the rest still hold the shared upload.
+			for (int i = queued; i < draws.size(); i++) {
+				try {
+					draws.get(i).close();
+				}
+				catch (Throwable closeFailure) {
+					error.addSuppressed(closeFailure);
+				}
+			}
+			throw error;
+		}
+	}
+
 	private void queueBodySurface(MeshData meshData, RenderType surfaceMaterial, ShaderInstance replayShader,
 			boolean knownTransform, double viewDepth, int ownerId, Object groupKey, int emissionOrder, boolean bodyPass) {
 		try (meshData) {
@@ -267,6 +307,15 @@ public final class StandTranslucencyFramebuffer extends RotpShader {
 					copySceneDepthFrom(buffer, sourceFramebuffer, world.x(), world.y(), width, height);
 					preparedThisFrame = true;
 				}
+				// A depth blit copies the whole target whatever the scissor, so a barrage of thirty fists paid thirty whole copies.
+				boolean seedFromCopy = scissorGroups && depthSeedShader != null;
+				if (seedFromCopy) {
+					if (seedDepth == null) {
+						seedDepth = createMainTargetBuffer(Minecraft.getInstance());
+					}
+					ensureSize(seedDepth, width, height);
+					copySceneDepthFrom(seedDepth, sourceFramebuffer, world.x(), world.y(), width, height);
+				}
 				StandDrainProfile.mark(StandDrainProfile.Step.PREPARE);
 				for (List<StandSurfaceDraw> group : groups) {
 					int[] box = scissorGroups ? groupBox(group, width, height) : null;
@@ -289,7 +338,12 @@ public final class StandTranslucencyFramebuffer extends RotpShader {
 						RenderSystem.enableCull();
 						surfaceBuffer.clear(Minecraft.ON_OSX);
 						// Use the completed world depth, never another body's accumulated depth.
-						copySceneDepthFrom(surfaceBuffer, sourceFramebuffer, world.x(), world.y(), width, height);
+						if (seedFromCopy) {
+							seedGroupDepth();
+						}
+						else {
+							copySceneDepthFrom(surfaceBuffer, sourceFramebuffer, world.x(), world.y(), width, height);
+						}
 						StandDrainProfile.mark(StandDrainProfile.Step.SEED);
 						surfaceBuffer.bindWrite(true);
 						// Keep the body's depth for its overlays; a different render invocation gets a fresh scratch.
@@ -408,6 +462,28 @@ public final class StandTranslucencyFramebuffer extends RotpShader {
 		builder.addVertex(1.0F, 1.0F, 0.0F);
 		builder.addVertex(0.0F, 1.0F, 0.0F);
 		BufferUploader.draw(builder.buildOrThrow());
+	}
+
+	/**
+	 * The world's depth into the group's scratch from the drain's copy (seedDepth): a pass that writes depth only, texel for
+	 * texel, kept by the scissor to the group's screen box.
+	 */
+	private void seedGroupDepth() {
+		surfaceBuffer.bindWrite(true);
+		depthSeedShader.setSampler("SceneDepthSampler", seedDepth.getDepthTextureId());
+		try {
+			depthSeedShader.apply();
+			RenderSystem.disableBlend();
+			RenderSystem.disableCull();
+			RenderSystem.colorMask(false, false, false, false);
+			RenderSystem.enableDepthTest();
+			RenderSystem.depthFunc(GL11.GL_ALWAYS);
+			RenderSystem.depthMask(true);
+			drawSurfaceQuad();
+		}
+		finally {
+			depthSeedShader.clear();
+		}
 	}
 
 	private boolean ensureSize(RenderTarget target, int width, int height) {

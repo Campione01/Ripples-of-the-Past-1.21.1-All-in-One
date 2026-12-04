@@ -1,0 +1,322 @@
+{
+  "schema": 1,
+  "addon": "jojo_ripples",
+  "addonVersion": "0.2.2.2",
+  "hosts": [
+    {
+      "modId": "neoforge",
+      "verified": [
+        {
+          "version": "21.1.268",
+          "jar": "neoforge-21.1.268-universal.jar",
+          "sha256": "E6FCCCBF378EBE0C8A400292F92F5308429EC18B620A024E5EB3A8801F5E43D5",
+          "date": "2026-12-03"
+        }
+      ],
+      "hooks": [
+        {
+          "branch": "config-reset-confirm",
+          "kind": "mixin",
+          "class": "net/neoforged/neoforge/client/gui/ConfigurationScreen$ConfigurationSectionScreen",
+          "method": "createResetButton",
+          "desc": "()V",
+          "members": [
+            {
+              "kind": "method",
+              "owner": "net/neoforged/neoforge/client/gui/ConfigurationScreen$ConfigurationSectionScreen",
+              "name": "createResetButton",
+              "desc": "()V",
+              "access": [
+                "protected"
+              ]
+            },
+            {
+              "kind": "field",
+              "owner": "net/neoforged/neoforge/client/gui/ConfigurationScreen$ConfigurationSectionScreen",
+              "name": "resetButton",
+              "desc": "Lnet/minecraft/client/gui/components/Button;",
+              "access": [
+                "protected"
+              ]
+            },
+            {
+              "kind": "field",
+              "owner": "net/neoforged/neoforge/client/gui/ConfigurationScreen$ConfigurationSectionScreen",
+              "name": "context",
+              "desc": "Lnet/neoforged/neoforge/client/gui/ConfigurationScreen$ConfigurationSectionScreen$Context;",
+              "access": [
+                "protected"
+              ]
+            }
+          ]
+        },
+        {
+          "branch": "config-reset-confirm",
+          "kind": "mixin",
+          "class": "net/neoforged/neoforge/client/gui/ConfigurationScreen$ConfigurationListScreen",
+          "method": "createResetButton",
+          "desc": "()V",
+          "members": [
+            {
+              "kind": "method",
+              "owner": "net/neoforged/neoforge/client/gui/ConfigurationScreen$ConfigurationListScreen",
+              "name": "createResetButton",
+              "desc": "()V",
+              "access": [
+                "protected"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "modId": "iris",
+      "verified": [
+        {
+          "version": "1.8.13-snapshot+mc1.21.1-local",
+          "jar": "iris-neoforge-1.8.13-snapshot+mc1.21.1-local.jar",
+          "sha256": "F7282FB0D1CB140CF055A71A0D9A9370C765429C110795EE996BA38F05B5E458",
+          "date": "2026-12-03"
+        }
+      ],
+      "hooks": [
+        {
+          "branch": "stand-shader-lit-order",
+          "kind": "mixin",
+          "class": "net/irisshaders/iris/pipeline/IrisRenderingPipeline",
+          "method": "beginLevelRendering",
+          "desc": "()V",
+          "members": [
+            {
+              "kind": "method",
+              "owner": "net/irisshaders/iris/pipeline/IrisRenderingPipeline",
+              "name": "beginLevelRendering",
+              "desc": "()V",
+              "access": [
+                "public"
+              ]
+            }
+          ]
+        },
+        {
+          "branch": "stand-shader-lit-order",
+          "kind": "mixin",
+          "class": "net/irisshaders/iris/pipeline/IrisRenderingPipeline",
+          "method": "beginHand",
+          "desc": "()V",
+          "members": [
+            {
+              "kind": "method",
+              "owner": "net/irisshaders/iris/pipeline/IrisRenderingPipeline",
+              "name": "beginHand",
+              "desc": "()V",
+              "access": [
+                "public"
+              ]
+            }
+          ]
+        },
+        {
+          "branch": "stand-shader-lit-support",
+          "kind": "api",
+          "class": "net/irisshaders/iris/Iris",
+          "members": [
+            {
+              "kind": "method",
+              "owner": "net/irisshaders/iris/Iris",
+              "name": "getCurrentPack",
+              "desc": "()Ljava/util/Optional;",
+              "access": [
+                "public",
+                "static"
+              ]
+            }
+          ]
+        },
+        {
+          "branch": "stand-shader-lit-support",
+          "kind": "api",
+          "class": "net/irisshaders/iris/shaderpack/ShaderPack",
+          "members": [
+            {
+              "kind": "method",
+              "owner": "net/irisshaders/iris/shaderpack/ShaderPack",
+              "name": "getShaderPackOptions",
+              "desc": "()Lnet/irisshaders/iris/shaderpack/option/ShaderPackOptions;",
+              "access": [
+                "public"
+              ]
+            }
+          ]
+        },
+        {
+          "branch": "stand-shader-lit-support",
+          "kind": "api",
+          "class": "net/irisshaders/iris/shaderpack/option/ShaderPackOptions",
+          "members": [
+            {
+              "kind": "method",
+              "owner": "net/irisshaders/iris/shaderpack/option/ShaderPackOptions",
+              "name": "getOptionSet",
+              "desc": "()Lnet/irisshaders/iris/shaderpack/option/OptionSet;",
+              "access": [
+                "public"
+              ]
+            },
+            {
+              "kind": "method",
+              "owner": "net/irisshaders/iris/shaderpack/option/ShaderPackOptions",
+              "name": "getOptionValues",
+              "desc": "()Lnet/irisshaders/iris/shaderpack/option/values/OptionValues;",
+              "access": [
+                "public"
+              ]
+            }
+          ]
+        },
+        {
+          "branch": "stand-shader-lit-support",
+          "kind": "api",
+          "class": "net/irisshaders/iris/shaderpack/option/values/OptionValues",
+          "members": [
+            {
+              "kind": "method",
+              "owner": "net/irisshaders/iris/shaderpack/option/values/OptionValues",
+              "name": "getBooleanValue",
+              "desc": "(Ljava/lang/String;)Lnet/irisshaders/iris/helpers/OptionalBoolean;",
+              "access": [
+                "public"
+              ]
+            },
+            {
+              "kind": "method",
+              "owner": "net/irisshaders/iris/shaderpack/option/values/OptionValues",
+              "name": "getStringValue",
+              "desc": "(Ljava/lang/String;)Ljava/util/Optional;",
+              "access": [
+                "public"
+              ]
+            }
+          ]
+        },
+        {
+          "branch": "stand-shader-lit-support",
+          "kind": "api",
+          "class": "net/irisshaders/iris/shaderpack/option/OptionSet",
+          "members": [
+            {
+              "kind": "method",
+              "owner": "net/irisshaders/iris/shaderpack/option/OptionSet",
+              "name": "getBooleanOptions",
+              "desc": "()Lcom/google/common/collect/ImmutableMap;",
+              "access": [
+                "public"
+              ]
+            },
+            {
+              "kind": "method",
+              "owner": "net/irisshaders/iris/shaderpack/option/OptionSet",
+              "name": "getStringOptions",
+              "desc": "()Lcom/google/common/collect/ImmutableMap;",
+              "access": [
+                "public"
+              ]
+            }
+          ]
+        },
+        {
+          "branch": "stand-shader-lit-support",
+          "kind": "api",
+          "class": "net/irisshaders/iris/shaderpack/option/MergedBooleanOption",
+          "members": [
+            {
+              "kind": "method",
+              "owner": "net/irisshaders/iris/shaderpack/option/MergedBooleanOption",
+              "name": "getOption",
+              "desc": "()Lnet/irisshaders/iris/shaderpack/option/BooleanOption;",
+              "access": [
+                "public"
+              ]
+            }
+          ]
+        },
+        {
+          "branch": "stand-shader-lit-support",
+          "kind": "api",
+          "class": "net/irisshaders/iris/shaderpack/option/BooleanOption",
+          "members": [
+            {
+              "kind": "method",
+              "owner": "net/irisshaders/iris/shaderpack/option/BooleanOption",
+              "name": "getDefaultValue",
+              "desc": "()Z",
+              "access": [
+                "public"
+              ]
+            }
+          ]
+        },
+        {
+          "branch": "stand-shader-lit-support",
+          "kind": "api",
+          "class": "net/irisshaders/iris/shaderpack/option/MergedStringOption",
+          "members": [
+            {
+              "kind": "method",
+              "owner": "net/irisshaders/iris/shaderpack/option/MergedStringOption",
+              "name": "getOption",
+              "desc": "()Lnet/irisshaders/iris/shaderpack/option/StringOption;",
+              "access": [
+                "public"
+              ]
+            }
+          ]
+        },
+        {
+          "branch": "stand-shader-lit-support",
+          "kind": "api",
+          "class": "net/irisshaders/iris/shaderpack/option/StringOption",
+          "members": [
+            {
+              "kind": "method",
+              "owner": "net/irisshaders/iris/shaderpack/option/StringOption",
+              "name": "getDefaultValue",
+              "desc": "()Ljava/lang/String;",
+              "access": [
+                "public"
+              ]
+            }
+          ]
+        },
+        {
+          "branch": "stand-shader-lit-support",
+          "kind": "api",
+          "class": "net/irisshaders/iris/helpers/OptionalBoolean",
+          "members": [
+            {
+              "kind": "field",
+              "owner": "net/irisshaders/iris/helpers/OptionalBoolean",
+              "name": "TRUE",
+              "desc": "Lnet/irisshaders/iris/helpers/OptionalBoolean;",
+              "access": [
+                "public",
+                "static"
+              ]
+            },
+            {
+              "kind": "field",
+              "owner": "net/irisshaders/iris/helpers/OptionalBoolean",
+              "name": "FALSE",
+              "desc": "Lnet/irisshaders/iris/helpers/OptionalBoolean;",
+              "access": [
+                "public",
+                "static"
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

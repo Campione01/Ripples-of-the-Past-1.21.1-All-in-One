@@ -79,7 +79,7 @@ public final class StandDrainProfileSmokeTest {
 		String types = read(root.resolve("src/main/java/rotp/core/client/rendertype/ModRenderTypes.java"));
 		ordered(between(types, "public void draw(MeshData meshData) {", "private record StandTranslucentState("),
 				"long profileStart = StandDrainProfile.ENABLED ? System.nanoTime() : 0L;", "if (drawsShaderLit()) {",
-				"StandShaderLitSurface.draw(meshData, shaderLitMaterial);", "StandDrainProfile.litDraw(profileStart);", "return;");
+				"StandShaderLitSurface.draw(meshData, shaderLitMaterial);\n\t\t\t\tStandDrainProfile.litDraw(profileStart);", "return;");
 		String profile = read(root.resolve("src/main/java/rotp/core/client/shader/StandDrainProfile.java"));
 		check(profile.contains("public static final boolean ENABLED = Boolean.getBoolean(\"rotp.standDrainProfile\");"),
 				"the Stand drain profile must be opted into by its system property");
