@@ -12,6 +12,7 @@ import rotp.core.api.client.render.EntityMaskPostEffect;
 import rotp.core.compat.v1_21_4.renderstate.RenderStateCrutches;
 import rotp.core.client.entityrender.stand.StandEntityRenderState;
 import rotp.core.client.shader.ModShaders;
+import rotp.core.client.shader.StandDrainProfile;
 import rotp.core.client.shader.StandTranslucencyFramebuffer;
 import rotp.core.client.shader.core.RenderTargetState;
 import rotp.core.core.JojoMod;
@@ -485,8 +486,10 @@ public final class ModRenderTypes extends RenderType {
 
 		@Override
 		public void draw(MeshData meshData) {
+			long profileStart = StandDrainProfile.ENABLED ? System.nanoTime() : 0L;
 			if (drawsShaderLit()) {
 				StandShaderLitSurface.draw(meshData, shaderLitMaterial);
+				StandDrainProfile.litDraw(profileStart);
 				return;
 			}
 			ModShaders shaders = ModShaders.getInstance();

@@ -253,7 +253,9 @@ public final class StandTranslucencyFramebuffer extends RotpShader {
 					copySceneDepthFrom(buffer, sourceFramebuffer, world.x(), world.y(), width, height);
 					preparedThisFrame = true;
 				}
+				StandDrainProfile.mark(StandDrainProfile.Step.PREPARE);
 				for (List<StandSurfaceDraw> group : groups) {
+					StandDrainProfile.group(group.size(), group.getFirst().ownerId());
 					// The previous depth-only resolve disabled color writes and culling.
 					RenderSystem.colorMask(true, true, true, true);
 					RenderSystem.depthMask(true);
@@ -263,6 +265,7 @@ public final class StandTranslucencyFramebuffer extends RotpShader {
 					surfaceBuffer.clear(Minecraft.ON_OSX);
 					// Use the completed world depth, never another body's accumulated depth.
 					copySceneDepthFrom(surfaceBuffer, sourceFramebuffer, world.x(), world.y(), width, height);
+					StandDrainProfile.mark(StandDrainProfile.Step.SEED);
 					surfaceBuffer.bindWrite(true);
 					// Keep the body's depth for its overlays; a different render invocation gets a fresh scratch.
 					for (StandSurfaceDraw draw : group) {
@@ -273,7 +276,9 @@ public final class StandTranslucencyFramebuffer extends RotpShader {
 						RenderSystem.enableCull();
 						draw.draw();
 					}
+					StandDrainProfile.mark(StandDrainProfile.Step.DRAW);
 					resolveBodySurface();
+					StandDrainProfile.mark(StandDrainProfile.Step.RESOLVE);
 				}
 				usedThisFrame = true;
 			}
@@ -437,12 +442,16 @@ public final class StandTranslucencyFramebuffer extends RotpShader {
 	/** @param earlyTarget where the Stands join the world before translucent terrain; null for the late composite */
 	private void compositeAndReset(@Nullable RenderTarget earlyTarget) {
 		COMPOSITE_TIMER.begin();
+		StandDrainProfile.beginDrain();
 		try {
 			RenderTarget earlyWorld = earlyTarget != null ? Minecraft.getInstance().getMainRenderTarget() : null;
 			drainBodySurfaces(earlyWorld);
+			StandDrainProfile.mark(StandDrainProfile.Step.RESTORE);
 			compositeToTarget(earlyWorld, earlyTarget);
+			StandDrainProfile.mark(StandDrainProfile.Step.COMPOSITE);
 		}
 		finally {
+			StandDrainProfile.endDrain();
 			COMPOSITE_TIMER.end();
 			preparedThisFrame = false;
 			usedThisFrame = false;
