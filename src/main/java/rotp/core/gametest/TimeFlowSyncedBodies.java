@@ -3,6 +3,8 @@ package rotp.core.gametest;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 import java.util.UUID;
 
 import com.mojang.authlib.GameProfile;
@@ -207,6 +209,35 @@ final class TimeFlowSyncedBodies implements AutoCloseable {
 	void tickServer() {
 		server.gameMode.tick();
 		server.doTick();
+	}
+
+	/** Runs one course with the server's player and repeats it with the client body acting on the recorded wire. */
+	List<Step> runMotion(GameTestHelper helper, String label, float rate, int ticks, Consumer<Player> start,
+			BiConsumer<Player, Integer> steer) {
+		List<Step> expected = new ArrayList<>(ticks);
+		List<List<Packet<?>>> wire = new ArrayList<>(ticks);
+		setRate(rate);
+		start.accept(server);
+		for (int tick = 0; tick < ticks; tick++) {
+			steer.accept(server, tick);
+			tickServer();
+			wire.add(drain());
+			expected.add(Step.of(server));
+		}
+
+		server.setPos(server.position().add(0.0, 160.0, 0.0));
+		start.accept(twin);
+		for (int tick = 0; tick < ticks; tick++) {
+			deliver(wire.get(tick));
+			steer.accept(twin, tick);
+			twin.tick();
+			Step actual = Step.of(twin);
+			if (!actual.equals(expected.get(tick))) {
+				helper.fail(label + " left the server path on tick " + tick + ": server " + expected.get(tick)
+						+ ", client " + actual);
+			}
+		}
+		return expected;
 	}
 
 	/** What the server sent its player since the last call. */

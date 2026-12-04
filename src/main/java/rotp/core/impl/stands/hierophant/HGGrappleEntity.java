@@ -7,6 +7,7 @@ import java.util.UUID;
 import javax.annotation.Nullable;
 
 import rotp.core.api.time.EntityTimeRates;
+import rotp.core.api.time.TimeFlowMotion;
 import rotp.core.customobjects.entity_projectile.OwnerBoundProjectileEntity;
 import rotp.core.init.ModEntityTypes;
 import rotp.core.init.ModSoundEvents;
@@ -16,6 +17,7 @@ import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.target.ActionTarget.TargetType;
+import rotp.core.subsystems.time.TimeFlowPlayerActions;
 import rotp.core.util.functions.JojoModUtil;
 
 import net.minecraft.core.BlockPos;
@@ -377,7 +379,12 @@ public class HGGrappleEntity extends OwnerBoundProjectileEntity {
 				}
 			}
 		}
-		entity.setDeltaMovement(scalePull(entity, impulse, false));
+		if (entity instanceof LivingEntity living && TimeFlowPlayerActions.motionRate(living) != 1.0F) {
+			TimeFlowMotion.setImpulse(living, impulse);
+		}
+		else {
+			entity.setDeltaMovement(scalePull(entity, impulse, false));
+		}
 		dragged.add(entity);
 		entity.fallDistance = 0;
 		entity.hurtMarked = true;

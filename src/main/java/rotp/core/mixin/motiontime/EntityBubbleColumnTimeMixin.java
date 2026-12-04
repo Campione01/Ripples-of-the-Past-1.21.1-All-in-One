@@ -13,6 +13,7 @@ import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.time.MotionTimeScale;
 
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.player.Player;
 
 /**
  * EntityTimeRates' MOTION rate r on a bubble column's push, the way the attributes scale walking: the speed caps and the
@@ -22,6 +23,9 @@ import net.minecraft.world.entity.Entity;
  */
 @Mixin(Entity.class)
 public abstract class EntityBubbleColumnTimeMixin implements MotionTimeScale.BubbleColumnTouch {
+	private static final double INSIDE_UPWARD_CAP = 0.7;
+	private static final double WATER_VERTICAL_DRAG = (double) 0.8F;
+
 	@Unique private int jojo_ripples$bubbleColumnTick = Integer.MIN_VALUE;
 
 	private float jojo_ripples$motionRate() {
@@ -51,13 +55,28 @@ public abstract class EntityBubbleColumnTimeMixin implements MotionTimeScale.Bub
 		return push * jojo_ripples$motionRate();
 	}
 
-	@ModifyConstant(method = "onInsideBubbleColumn", constant = { @Constant(doubleValue = -0.3), @Constant(doubleValue = 0.7) })
+	@ModifyConstant(method = "onInsideBubbleColumn", constant = {
+			@Constant(doubleValue = -0.3), @Constant(doubleValue = INSIDE_UPWARD_CAP) })
 	private double jojo_ripples$insideColumnCap(double cap) {
 		return cap * jojo_ripples$motionRate();
 	}
 
-	@ModifyConstant(method = "onInsideBubbleColumn", constant = { @Constant(doubleValue = 0.03), @Constant(doubleValue = 0.06) })
+	@ModifyConstant(method = "onInsideBubbleColumn", constant = @Constant(doubleValue = 0.03))
 	private double jojo_ripples$insideColumnPush(double push) {
 		return push * jojo_ripples$motionRate();
+	}
+
+	@ModifyConstant(method = "onInsideBubbleColumn", constant = @Constant(doubleValue = 0.06))
+	private double jojo_ripples$insideColumnLift(double push) {
+		float rate = jojo_ripples$motionRate();
+		Entity self = (Entity) (Object) this;
+		if (rate < 1.0F && self instanceof Player player && player.getBbHeight() > 1.0F) {
+			// A standing player at vanilla speed rises far enough to overlap a third bubble block and reach the cap.
+			// Slow movement can keep it in two. Their pushes must replace the water's one tick of drag and sinking.
+			double sink = player.isSprinting() ? 0.0 : player.getGravity() / (16.0 * rate * rate);
+			double requiredPush = ((1.0 - WATER_VERTICAL_DRAG) * INSIDE_UPWARD_CAP + sink) / 2.0;
+			push = Math.max(push, requiredPush);
+		}
+		return push * rate;
 	}
 }

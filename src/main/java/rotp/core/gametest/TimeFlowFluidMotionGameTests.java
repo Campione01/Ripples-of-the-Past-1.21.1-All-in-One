@@ -23,8 +23,7 @@ import rotp.core.gametest.TimeFlowSyncedBodies.Arena;
  * A player in a time-flow field moves in water and lava as vanilla does, sped up or slowed down: at 4 times each tick
  * ends where vanilla's every fourth tick does, slowed to a quarter every fourth tick ends where vanilla's every tick
  * does. A tick is a macro step of r vanilla ticks, so the two meet within a tolerance, not to the bit. And holding jump at
- * a surface bobs there as vanilla does, never down to the bottom of the pool. Rising in lava is held to 2 times: at 4
- * times the field's gravity, 16 times vanilla's, is over the gravity attribute's cap of 1, and lava's sinking with it.
+ * a surface bobs there as vanilla does, never down to the bottom of the pool.
  */
 @GameTestHolder(JojoMod.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -32,6 +31,7 @@ public final class TimeFlowFluidMotionGameTests {
 	private static final String BATCH = "time_flow_fluid_motion";
 	private static final BlockState WATER = Blocks.WATER.defaultBlockState();
 	private static final BlockState LAVA = Blocks.LAVA.defaultBlockState();
+	private static final int COLUMN_FILM_TICKS = 8;
 
 	private TimeFlowFluidMotionGameTests() {}
 
@@ -52,7 +52,6 @@ public final class TimeFlowFluidMotionGameTests {
 				new Course("rising in lava", LAVA, 6, TimeFlowFluidMotionGameTests::onFloor, body -> {
 					body.zza = 1.0F;
 					body.setJumping(true);
-				// At 4 times and more the gravity attribute is held at its cap of 1: see the class comment.
 				}, 48, 0.07, 2),
 				new Course("swimming down in water", WATER, 6, (body, start) -> {
 					body.moveTo(start.x, start.y + 4.0, start.z, 0.0F, 0.0F);
@@ -73,6 +72,19 @@ public final class TimeFlowFluidMotionGameTests {
 			}
 		}
 		helper.assertTrue(faults.isEmpty(), "A field moved a player in a fluid off vanilla's path: " + faults);
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", batch = BATCH, timeoutTicks = 200)
+	public static void timeFlowFastLavaRiseFollowsTheFilm(GameTestHelper helper) {
+		Course course = new Course("rising in lava", LAVA, 6, TimeFlowFluidMotionGameTests::onFloor,
+				body -> {
+					body.zza = 1.0F;
+					body.setJumping(true);
+				}, 48, 0.25, 4);
+		List<String> faults = new ArrayList<>();
+		check(faults, course, "x4", run(helper, course, 1.0F, 48, true), run(helper, course, 4.0F, 12, true), 4, false);
+		helper.assertTrue(faults.isEmpty(), "Fast lava rise left the film path: " + faults);
 		helper.succeed();
 	}
 
@@ -102,35 +114,51 @@ public final class TimeFlowFluidMotionGameTests {
 	@GameTest(template = "empty", batch = BATCH, timeoutTicks = 200)
 	public static void timeFlowFluidBubbleColumnLiftsAtTheRate(GameTestHelper helper) {
 		BlockState column = Blocks.BUBBLE_COLUMN.defaultBlockState().setValue(BubbleColumnBlock.DRAG_DOWN, false);
-		double plain = settledLift(helper, column, 1.0F);
-		helper.assertTrue(plain > 0.05, "Fixture: the column did not lift the player: " + plain);
-		// Sped up only: slowed, a column's per-tick rule falls short already (a fifth at a quarter), reported apart.
-		for (float rate : new float[] { 4.0F, 2.0F }) {
-			double lift = settledLift(helper, column, rate);
-			// The column holds a being at its speed cap, and its water keeps the drag per tick: within a tenth, as that
-			// rule gives (6 hundredths short at twice the rate). A drag of r vanilla ticks here would be half short.
-			helper.assertTrue(Math.abs(lift - plain * rate) < plain * rate * 0.1, "A bubble column lifted a player at "
-					+ rate + " by " + lift + " a tick once settled, not " + plain * rate);
+		ColumnRise vanilla = columnRise(helper, column, 1.0F);
+		helper.assertTrue(vanilla.settledLift() > 0.05, "Fixture: the column did not lift the player: " + vanilla);
+		List<String> faults = new ArrayList<>();
+		for (float rate : new float[] { 4.0F, 2.0F, 0.5F, 0.25F }) {
+			ColumnRise rise = columnRise(helper, column, rate);
+			// Keep D28's accelerated guard and check the repaired slow courses within two percent.
+			double tolerance = rate < 1.0F ? 0.02 : 0.1;
+			double expectedLift = vanilla.settledLift() * rate;
+			if (Math.abs(rise.settledLift() - expectedLift) >= tolerance * expectedLift) {
+				faults.add("x" + rate + " lifted " + rise.settledLift() + " per tick, expected " + expectedLift);
+			}
+			int fieldStride = rate < 1.0F ? Math.round(1.0F / rate) : 1;
+			for (int tick = fieldStride; tick <= rise.path().size(); tick += fieldStride) {
+				int filmTick = Math.round(tick * rate);
+				double expected = vanilla.path().get(filmTick - 1);
+				double observed = rise.path().get(tick - 1);
+				if (Math.abs(observed - expected) >= tolerance * expected) {
+					faults.add("x" + rate + " rose " + observed + " at film tick " + filmTick + ", expected " + expected);
+					break;
+				}
+			}
 		}
+		helper.assertTrue(faults.isEmpty(), "Bubble column lift left the film path: " + faults);
 		helper.succeed();
 	}
 
-	// The rise of a tick in the column once the speed has settled: the place is put back each tick, the velocity kept.
-	private static double settledLift(GameTestHelper helper, BlockState column, float rate) {
+	private record ColumnRise(double settledLift, List<Double> path) {}
+
+	// Keep the place fixed while the speed settles, then let the player travel up the column.
+	private static ColumnRise columnRise(GameTestHelper helper, BlockState column, float rate) {
 		try (Arena arena = new Arena(helper)) {
-			arena.floor().fill(column, 8);
+			arena.floor().fill(column, 12);
 			try (TimeFlowSyncedBodies bodies = new TimeFlowSyncedBodies(helper, arena.start())) {
 				Vec3 origin = arena.start().add(0.0, 2.0, 0.0);
-				double lift = 0.0;
-				for (int tick = 0; tick < 400; tick++) {
-					bodies.setRate(rate);
-					bodies.server.setPos(origin);
-					bodies.server.setOnGround(false);
-					bodies.tickServer();
-					bodies.drain();
-					lift = bodies.server.getY() - origin.y;
-				}
-				return lift;
+				int warmup = 96;
+				int ticks = warmup + Math.round(COLUMN_FILM_TICKS / rate);
+				List<TimeFlowSyncedBodies.Step> steps = bodies.runMotion(helper, "bubble column at " + rate, rate, ticks,
+						body -> {}, (body, tick) -> {
+							if (tick <= warmup) {
+								body.setPos(origin);
+								body.setOnGround(false);
+							}
+						});
+				return new ColumnRise(steps.get(warmup - 1).position().y - origin.y, steps.subList(warmup, ticks).stream()
+						.map(step -> step.position().y - origin.y).toList());
 			}
 		}
 	}
@@ -178,10 +206,21 @@ public final class TimeFlowFluidMotionGameTests {
 	}
 
 	private static double[][] run(GameTestHelper helper, Course course, float rate, int ticks) {
+		return run(helper, course, rate, ticks, false);
+	}
+
+	private static double[][] run(GameTestHelper helper, Course course, float rate, int ticks, boolean compareClient) {
 		try (Arena arena = new Arena(helper)) {
 			arena.floor().fill(course.fluid(), course.depth());
 			try (TimeFlowSyncedBodies bodies = new TimeFlowSyncedBodies(helper, arena.start())) {
 				Vec3 start = arena.start();
+				course.start().accept(bodies.server, start);
+				if (compareClient) {
+					return bodies.runMotion(helper, course.name(), rate, ticks, body -> course.start().accept(body, start),
+							(body, tick) -> course.steer().accept(body)).stream()
+							.map(step -> step.position().subtract(start)).map(at -> new double[] { at.x, at.y, at.z })
+							.toArray(double[][]::new);
+				}
 				course.start().accept(bodies.server, start);
 				double[][] steps = new double[ticks][];
 				for (int tick = 0; tick < ticks; tick++) {

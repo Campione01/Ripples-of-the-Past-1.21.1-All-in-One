@@ -57,7 +57,11 @@ public final class TimeFlowPlayerGameTests {
 	@GameTest(template = "empty", batch = BATCH)
 	public static void timeFlowPlayerGroundTravel(GameTestHelper helper) {
 		try (PlayerFixture fixture = new PlayerFixture(helper)) {
-			assertHorizontalTravel(helper, fixture, Blocks.AIR, "ground");
+			double plain = fixture.settledHorizontalStep(1.0F);
+			helper.assertTrue(plain > 0.005, "Fixture: no native ground movement");
+			for (float rate : new float[] { 0.5F, 2.0F, TimeFlowFields.MIN_RATE }) {
+				assertClose(helper, "settled ground travel at " + rate, fixture.settledHorizontalStep(rate), plain * rate);
+			}
 		}
 		helper.succeed();
 	}
@@ -271,16 +275,6 @@ public final class TimeFlowPlayerGameTests {
 			helper.assertTrue(!player.isUsingItem(), "The native held-stack check did not interrupt bow use");
 		}
 		helper.succeed();
-	}
-
-	private static void assertHorizontalTravel(GameTestHelper helper, PlayerFixture fixture, Block medium, String label) {
-		fixture.fillMedium(medium);
-		double plain = fixture.horizontalStep(medium, 1.0F);
-		helper.assertTrue(plain > 0.005, "Fixture: no native movement in " + label);
-		assertClose(helper, "slowed " + label, fixture.horizontalStep(medium, 0.5F), plain * 0.5);
-		assertClose(helper, "accelerated " + label, fixture.horizontalStep(medium, 2.0F), plain * 2.0);
-		assertClose(helper, "minimum-rate " + label, fixture.horizontalStep(medium, TimeFlowFields.MIN_RATE),
-				plain * TimeFlowFields.MIN_RATE);
 	}
 
 	/**

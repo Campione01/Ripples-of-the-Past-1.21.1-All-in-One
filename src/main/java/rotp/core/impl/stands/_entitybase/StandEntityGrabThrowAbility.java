@@ -1,5 +1,6 @@
 package rotp.core.impl.stands._entitybase;
 
+import rotp.core.api.time.TimeFlowMotion;
 import rotp.core.client.ClientGlobals;
 import rotp.core.client.sound.ClientsideSoundsHelper;
 import rotp.core.client.sound.sounds.EntityLingeringSoundInstance;
@@ -154,7 +155,7 @@ public class StandEntityGrabThrowAbility extends StandEntityAbility {
 		}
 
 		private static void applyThrow(LivingEntity target, StandEntity stand, Vec3 throwVec, float explRadius) {
-			target.setDeltaMovement(throwVec);
+			TimeFlowMotion.setImpulse(target, throwVec);
 			target.hurtMarked = true;
 			KnockbackCollisionImpact kbImpact = KnockbackCollisionImpact.getHandler(target);
 			if (kbImpact != null) {

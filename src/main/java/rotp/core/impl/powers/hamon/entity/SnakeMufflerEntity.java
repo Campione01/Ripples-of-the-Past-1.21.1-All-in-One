@@ -5,8 +5,10 @@ import java.util.UUID;
 import javax.annotation.Nullable;
 
 import rotp.core.api.time.EntityTimeRates;
+import rotp.core.api.time.TimeFlowMotion;
 import rotp.core.init.ModEntityTypes;
 import rotp.core.impl.powers.pillarman.PillarmanExtendingBodyPartEntity;
+import rotp.core.subsystems.time.TimeFlowPlayerActions;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
@@ -97,7 +99,12 @@ public class SnakeMufflerEntity extends PillarmanExtendingBodyPartEntity {
 				}
 			}
 			float motionRate = EntityTimeRates.rate(EntityTimeRates.Channel.MOTION, owner);
-			owner.setDeltaMovement(motionRate < 1.0F ? jumpVec.scale(motionRate) : jumpVec);
+			if (TimeFlowPlayerActions.motionRate(owner) == 1.0F) {
+				owner.setDeltaMovement(motionRate < 1.0F ? jumpVec.scale(motionRate) : jumpVec);
+			}
+			else {
+				TimeFlowMotion.setImpulse(owner, jumpVec);
+			}
 			owner.hurtMarked = true;
 		}
 		owner.fallDistance = 0.0F;

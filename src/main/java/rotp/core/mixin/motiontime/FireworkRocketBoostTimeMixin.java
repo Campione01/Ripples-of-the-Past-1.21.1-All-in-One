@@ -8,6 +8,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 
 import rotp.core.api.time.EntityTimeRates;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.subsystems.time.TimeFlowPlayerActions;
 
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.projectile.FireworkRocketEntity;
@@ -32,8 +33,10 @@ public abstract class FireworkRocketBoostTimeMixin {
 		Vec3 motion = glider.getDeltaMovement();
 		Vec3 look = glider.getLookAngle();
 		double share = 1.0 - Math.pow(0.5, rate);
-		Vec3 aim = look.scale(1.5 * rate);
-		Vec3 push = look.scale(0.2 * rate * share);
+		float horizontalRate = TimeFlowPlayerActions.motionRate(glider) == 1.0F ? rate : 1.0F;
+		Vec3 scaledLook = look.multiply(horizontalRate, rate, horizontalRate);
+		Vec3 aim = scaledLook.scale(1.5);
+		Vec3 push = scaledLook.scale(0.2 * share);
 		original.call(glider, motion.add(push).add(aim.subtract(motion).scale(share)));
 	}
 }
