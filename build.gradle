@@ -916,6 +916,16 @@ tasks.register('listPagingSmokeTest', JavaExec) {
     workingDir projectDir
 }
 
+// R773 unified HUD bars (owner, 12-03)
+tasks.register('hudBarsSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks the unified HUD bar textures (sizes, cut corners, stamina hues, grey fills, scale marks and notches), the tints and the Resolve strip.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.client.ui.hud_power.HudBarsSmokeTest'
+    workingDir projectDir
+}
+
 tasks.register('skillBarExtraRowSmokeTest', JavaExec) {
     group = 'verification'
     description = 'Verifies the skill bar row of an add-on: one selection across both rows, the use key, no key of its own, the HUD.'
@@ -1038,6 +1048,7 @@ tasks.named('check').configure {
     dependsOn tasks.named('guiDepthRuleSmokeTest')
     dependsOn tasks.named('standSurfaceDiagnosticSmokeTest')
     dependsOn tasks.named('listPagingSmokeTest')
+    dependsOn tasks.named('hudBarsSmokeTest')
     dependsOn tasks.named('choiceIconFallbackSmokeTest')
     dependsOn tasks.named('skillBarExtraRowSmokeTest')
     dependsOn tasks.named('timeFlowClientLogicSmokeTest')

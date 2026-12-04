@@ -31,7 +31,7 @@ import net.neoforged.neoforge.client.gui.VanillaGuiLayers;
  */
 @EventBusSubscriber(modid = JojoMod.MOD_ID, value = Dist.CLIENT)
 public final class StandExpBar {
-	public static final int WIDTH = 182;
+	public static final int WIDTH = 152;
 	public static final int HEIGHT = 5;
 	private static final ResourceLocation BACKGROUND = JojoMod.resLoc("textures/hud/bars/stand_exp_bar_background.png");
 	private static final ResourceLocation PROGRESS = JojoMod.resLoc("textures/hud/bars/stand_exp_bar_progress.png");
@@ -98,7 +98,7 @@ public final class StandExpBar {
 	}
 
 	private static void renderBar(GuiGraphics guiGraphics, Minecraft mc, int filled, int color) {
-		int x = guiGraphics.guiWidth() / 2 - 91;
+		int x = guiGraphics.guiWidth() / 2 - WIDTH / 2;
 		int y = guiGraphics.guiHeight() - 29;
 		RenderSystem.enableBlend();
 		RenderSystem.defaultBlendFunc();

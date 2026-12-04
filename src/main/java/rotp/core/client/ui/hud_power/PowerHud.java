@@ -571,10 +571,8 @@ public class PowerHud {
 		}
 
 		public static final int MAX_ACHIEVED_TINT = 0x66FFFFFF;
-		// Resolve level strip under the icon
-		private static final int LEVEL_STRIP_HEIGHT = 2;
-		private static final int LEVEL_EMPTY_COLOR = 0x99000000;
-		private static final int LEVEL_FILL_COLOR = 0xFFC6151F;
+		// Resolve level strip under the icon (R773 unified bars: a texture, see ResolveLevelStrip)
+		public static final ResourceLocation LEVEL_STRIP = JojoMod.resLoc(ResolveLevelStrip.TEXTURE);
 
 		public Resolve(String name, int x0, int y0, int width, int height) {
 			super(name, x0, y0, width, height);
@@ -686,19 +684,8 @@ public class PowerHud {
 				renderPips(guiGraphics, pips, x, y + height);
 			}
 			else if (maxLevel > 0) {
-				int stripY = y + height + 1;
-				guiGraphics.fill(x, stripY, x + width, stripY + LEVEL_STRIP_HEIGHT, LEVEL_EMPTY_COLOR);
-				int levelWidth = Math.round(width * StandUtil.resolveLevelFill(standPower));
-				if (levelWidth > 0) {
-					guiGraphics.fill(x, stripY, x + levelWidth, stripY + LEVEL_STRIP_HEIGHT, LEVEL_FILL_COLOR);
-				}
-				// 1 px gaps between levels
-				if (maxLevel > 1 && maxLevel * 3 <= width) {
-					for (int i = 1; i < maxLevel; i++) {
-						int gapX = x + width * i / maxLevel;
-						guiGraphics.fill(gapX, stripY, gapX + 1, stripY + LEVEL_STRIP_HEIGHT, LEVEL_EMPTY_COLOR);
-					}
-				}
+				renderLevelStrip(guiGraphics.pose(), mc, x, y + height + 1,
+						ResolveLevelStrip.fillWidth(StandUtil.resolveLevelFill(standPower)), maxLevel);
 			}
 
 			if (resolveMode < 0) {
@@ -711,6 +698,27 @@ public class PowerHud {
 					guiGraphics.drawCenteredString(mc.font, multiplierText, x + width / 2, textY, skin != null ? skin.getColor() : 0xFFFFFFFF);
 				}
 			}
+		}
+
+		/** The groove, the red fill up to the levels reached, and a notch before each level (the fill's own notch on it). */
+		private static void renderLevelStrip(PoseStack pose, Minecraft mc, int x, int y, int fillWidth, int maxLevel) {
+			blitLevelStrip(pose, mc, x, y, 0, ResolveLevelStrip.V_EMPTY, ResolveLevelStrip.WIDTH);
+			if (fillWidth > 0) {
+				blitLevelStrip(pose, mc, x, y, 0, ResolveLevelStrip.V_FILL, fillWidth);
+			}
+			if (ResolveLevelStrip.showsLevels(maxLevel)) {
+				for (int level = 1; level < maxLevel; level++) {
+					int notchX = ResolveLevelStrip.notchX(level, maxLevel);
+					blitLevelStrip(pose, mc, x + notchX, y, ResolveLevelStrip.U_NOTCH,
+							notchX < fillWidth ? ResolveLevelStrip.V_FILL : ResolveLevelStrip.V_EMPTY, 1);
+				}
+			}
+		}
+
+		private static void blitLevelStrip(PoseStack pose, Minecraft mc, int x, int y, int u, int v, int width) {
+			BlitFloat.blit(pose, mc, LEVEL_STRIP, x, y, width, ResolveLevelStrip.HEIGHT, 0,
+					u, v, width, ResolveLevelStrip.HEIGHT, ResolveLevelStrip.TEXTURE_WIDTH, ResolveLevelStrip.TEXTURE_HEIGHT,
+					BlitFloat.NO_TINT);
 		}
 
 		private static void renderPips(GuiGraphics guiGraphics, ResolvePips.Shown pips, int x, int y) {

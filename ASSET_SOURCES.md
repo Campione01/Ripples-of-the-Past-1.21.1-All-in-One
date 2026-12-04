@@ -190,3 +190,25 @@ Boy II Man's model and its texture (`geo/boy_ii_man.geo.json`,
 `textures/entity/boy_ii_man.png`) remain the add-on's, by inkegg and
 Gocimenya, unchanged.
 <!-- end lane ICONS -->
+
+<!-- lane TUSK-ICONS (R773 HUD bars) -->
+## HUD bars (R773 unified style)
+
+Drawn for this port on 2026-12-03 by a script (`gen_unified.py` of lane
+TUSK-ICONS), after the owner chose the textured style of the 0.8.x Tusk bars
+for every ROTP bar: a textured frame, a dark bed, light and shade in pixel
+blocks, square corners. The rules were taken from those bars by eye; no
+pixels were copied from them or from Minecraft's boss bars. Each bar keeps
+its own colour and what changes in it: the stamina gradient is read column
+by column from the bars it replaces, the grey fills stay grey for the code's
+tint, and the scale marks stay where they were. On the owner's word "都縮短" every
+long bar takes the mini bar's length: 152 across (stamina, energy, Stand exp, soul)
+and 77 up (the vertical bars), with the mini bars' colours and marks.
+
+| Path under `src/main/resources/assets/jojo_ripples/` | Source |
+| --- | --- |
+| `textures/hud/bars/bar_{horizontal,horizontal_mini,vertical,vertical_mini}_{empty,fill,stamina,scale}.png` (16 files) | drawn for this port; the stamina colours and the scale marks follow the earlier files of the same names |
+| `textures/hud/bars/stand_exp_bar_{background,progress}.png` | drawn for this port, 152 x 5 in ten equal cells |
+| `textures/hud/stand_resolve/stand_resolve_level_strip.png` | drawn for this port: the Resolve level strip, in the red the strip had |
+| `textures/hud/soul_bar_{background,progress}.png` | drawn for this port: the soul's ascent bar, 152 x 5 in ten equal cells, in the olive yellow of the earlier files of the same names |
+<!-- end lane TUSK-ICONS -->
