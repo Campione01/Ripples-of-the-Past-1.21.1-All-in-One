@@ -11,6 +11,7 @@ import java.util.List;
 
 import rotp.core.client.rendertype.ModRenderTypes;
 import rotp.core.client.rendertype.BarrageVertexConsumer;
+import rotp.core.client.rendertype.ShaderLitOrder;
 import rotp.core.client.rendertype.StandSurfaceOverlaySmokeTest;
 import rotp.core.client.rendertype.SurfaceVertexConsumer;
 import rotp.core.client.shader.StandSurfaceDraw;
@@ -46,6 +47,7 @@ public final class StandSurfaceDiagnosticSmokeTest {
 		verifyDrainReadsTheUpscaledWorldDepth();
 		verifyStandsJoinTheWorldBeforeTranslucentTerrain();
 		verifyShaderLitNearestSurface();
+		verifyLitBodiesWaitForAcceleratedEntities();
 		StandSurfaceOverlaySmokeTest.runChecks();
 		System.out.println("Stand surface policy, blend math and source-scope checks passed; live draw validation remains required");
 	}
@@ -659,6 +661,68 @@ public final class StandSurfaceDiagnosticSmokeTest {
 		require(renderer, "StandSurfaceDiagnosticPolicy.shaderLightingAllowed(renderState.visualContext.lifecycleAlpha()));");
 		check(!new ClientModSettings.Settings().standShaderLighting,
 				"pack lighting of translucent Stands must stay opt-in until the pack blends translucent entities");
+	}
+
+	// R773 (owner's Accelerated Rendering): Iris flushes its entity batches and Accelerated Rendering draws its opaque entities
+	// at the same point, in that order, and Iris then calls beginHand before the hand and the deferred passes. A lit body drawn
+	// at the flush wrote its depth first and hid an accelerated entity standing behind the translucent Stand. The bodies wait
+	// for beginHand inside the level pass; without the hook, outside the level pass and after it they are drawn at once.
+	private static void verifyLitBodiesWaitForAcceleratedEntities() {
+		ShaderLitOrder.State noDrainHook = new ShaderLitOrder.State();
+		for (int frame = 0; frame < 3; frame++) {
+			ShaderLitOrder.levelBegins(noDrainHook, 0);
+			check(!ShaderLitOrder.holdsBack(noDrainHook), "without Iris's beginHand hook the lit body must be drawn at the flush");
+		}
+		ShaderLitOrder.State noLevelHook = new ShaderLitOrder.State();
+		for (int frame = 0; frame < 3; frame++) {
+			ShaderLitOrder.drainReached(noLevelHook);
+			check(!ShaderLitOrder.holdsBack(noLevelHook), "without Iris's beginLevelRendering hook the lit body must be drawn at the flush");
+		}
+		ShaderLitOrder.State state = new ShaderLitOrder.State();
+		check(!ShaderLitOrder.levelBegins(state, 0) && !ShaderLitOrder.holdsBack(state),
+				"the first frame, before the drain was ever seen, must draw at the flush");
+		ShaderLitOrder.drainReached(state);
+		check(!ShaderLitOrder.holdsBack(state), "after the drain (hand, screen previews) the lit body must be drawn at once");
+		check(!ShaderLitOrder.levelBegins(state, 0) && ShaderLitOrder.holdsBack(state),
+				"inside the level pass, once the drain is known, the lit body must wait for Accelerated Rendering's entities");
+		ShaderLitOrder.drainReached(state);
+		check(!ShaderLitOrder.holdsBack(state), "a drained frame must not hold back later bodies");
+		ShaderLitOrder.levelBegins(state, 0);
+		check(ShaderLitOrder.levelBegins(state, 3) && !ShaderLitOrder.holdsBack(state),
+				"bodies that never reached the drain must be dropped and the next ones drawn at the flush");
+
+		Path root = Path.of(System.getProperty("user.dir"));
+		String mixin = read(root.resolve("src/main/java/rotp/core/mixin/client/render/IrisLitStandOrderMixin.java"));
+		require(mixin, "@Pseudo\n@Mixin(targets = \"net.irisshaders.iris.pipeline.IrisRenderingPipeline\", remap = false)");
+		require(mixin, "@Inject(method = \"beginLevelRendering()V\", at = @At(\"HEAD\"), remap = false, require = 0)\n"
+				+ "	private void jojo_ripples$openLitStandQueue(CallbackInfo callback) {\n"
+				+ "		ShaderLitOrder.onIrisLevelBegins();");
+		require(mixin, "@Inject(method = \"beginHand()V\", at = @At(\"HEAD\"), remap = false, require = 0)\n"
+				+ "	private void jojo_ripples$drawLitStandsAfterAcceleratedEntities(CallbackInfo callback) {\n"
+				+ "		ShaderLitOrder.onIrisHandBegins();");
+		check(mixin.split("ShaderLitOrder.on", -1).length == 3, "each Iris hook must reach exactly one entry point");
+		require(read(root.resolve("src/main/resources/jojo_ripples.mixins.json")), "\"client.render.IrisLitStandOrderMixin\",");
+
+		String order = read(root.resolve("src/main/java/rotp/core/client/rendertype/ShaderLitOrder.java"));
+		require(order, "public static void onIrisLevelBegins() {\n		StandShaderLitSurface.levelBegins();");
+		require(order, "public static void onIrisHandBegins() {\n		StandShaderLitSurface.drawHeldBack();");
+		String lit = read(root.resolve("src/main/java/rotp/core/client/rendertype/StandShaderLitSurface.java"));
+		int decide = lit.indexOf("boolean holdBack = ShaderLitOrder.holdsBack(ShaderLitOrder.RENDER) && HELD_BACK.size() < MAX_HELD_BACK;");
+		int upload = lit.indexOf("buffer.upload(meshData);", decide);
+		int queue = lit.indexOf("if (holdBack) {\n			HELD_BACK.add(new HeldBack(buffer, material, modelView, projection));\n		}\n"
+				+ "		else {\n			drawUploaded(buffer, material, modelView, projection);", upload);
+		check(decide >= 0 && upload > decide && queue > upload,
+				"a lit body inside the level pass must be uploaded at the flush and drawn after Accelerated Rendering's entities");
+		int drain = lit.indexOf("static void drawHeldBack() {");
+		int reached = lit.indexOf("ShaderLitOrder.drainReached(ShaderLitOrder.RENDER);", drain);
+		int replay = lit.indexOf("drawUploaded(body.buffer(), body.material(), body.modelView(), body.projection());", reached);
+		int cleared = lit.indexOf("HELD_BACK.clear();", replay);
+		check(drain >= 0 && reached > drain && replay > reached && cleared > replay,
+				"the drain must close the level pass, then draw the held-back bodies in order and release them");
+		int begins = lit.indexOf("static void levelBegins() {");
+		check(begins >= 0 && lit.indexOf("if (ShaderLitOrder.levelBegins(ShaderLitOrder.RENDER, HELD_BACK.size())) {", begins) > begins
+						&& lit.indexOf("HELD_BACK.clear();", begins) < drain,
+				"a new level frame must drop bodies that never reached the drain");
 	}
 
 	private static String read(Path path) {
