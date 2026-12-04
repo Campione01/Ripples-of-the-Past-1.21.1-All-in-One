@@ -7,6 +7,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+import rotp.core.client.rendertype.ModRenderTypes;
 import rotp.core.client.shader.CustomLevelRenderStages;
 import rotp.core.client.shader.ModShaders;
 import rotp.core.client.shader.core.EntityOutlinePostChainCompat;
@@ -39,6 +40,7 @@ public abstract class AddRenderStageLevelRendererMixin {
 							Minecraft.getInstance().getMainRenderTarget(),
 							jojo_ripples$outlinePostChainState);
 		}
+		ModRenderTypes.beginSurfaceFrame();
 		ModShaders shaders = ModShaders.getInstance();
 		if (shaders != null && shaders.standTranslucencyFramebuffer != null) {
 			shaders.standTranslucencyFramebuffer.beginFrame();

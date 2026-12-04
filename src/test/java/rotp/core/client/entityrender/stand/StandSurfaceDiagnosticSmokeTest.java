@@ -11,6 +11,8 @@ import java.util.List;
 
 import rotp.core.client.rendertype.ModRenderTypes;
 import rotp.core.client.rendertype.BarrageVertexConsumer;
+import rotp.core.client.rendertype.StandSurfaceBatchingSmokeTest;
+import rotp.core.client.rendertype.ShaderLitOrder;
 import rotp.core.client.rendertype.StandSurfaceOverlaySmokeTest;
 import rotp.core.client.rendertype.SurfaceVertexConsumer;
 import rotp.core.client.shader.StandSurfaceDraw;
@@ -31,6 +33,12 @@ public final class StandSurfaceDiagnosticSmokeTest {
 	private StandSurfaceDiagnosticSmokeTest() {}
 
 	public static void main(String[] args) {
+		rotp.core.client.shader.StandDrainProfileSmokeTest.runChecks();
+		rotp.core.client.shader.SurfaceScreenRectSmokeTest.runChecks();
+		rotp.core.client.shader.StandSurfaceSharedMeshSmokeTest.runChecks();
+		rotp.core.client.rendertype.StandSurfaceFistBatchSmokeTest.runChecks();
+		rotp.core.client.rendertype.ShaderPackLitSupportSmokeTest.runChecks();
+		rotp.core.client.shader.StandDepthSeedSmokeTest.runChecks();
 		verifyDefaultOff();
 		verifyExactTarget();
 		verifyRenderGuards();
@@ -46,7 +54,9 @@ public final class StandSurfaceDiagnosticSmokeTest {
 		verifyDrainReadsTheUpscaledWorldDepth();
 		verifyStandsJoinTheWorldBeforeTranslucentTerrain();
 		verifyShaderLitNearestSurface();
+		verifyLitBodiesWaitForAcceleratedEntities();
 		StandSurfaceOverlaySmokeTest.runChecks();
+		StandSurfaceBatchingSmokeTest.runChecks();
 		System.out.println("Stand surface policy, blend math and source-scope checks passed; live draw validation remains required");
 	}
 
@@ -500,8 +510,10 @@ public final class StandSurfaceDiagnosticSmokeTest {
 		String bind = framebuffer.substring(bindStart, restoreStart);
 		String drain = framebuffer.substring(drainStart, resolveStart);
 		String composite = framebuffer.substring(compositeStart, depthAwareStart);
-		check(drain.split("copySceneDepthFrom\\(", -1).length == 3 && !drain.contains("copyDepthFrom("),
-				"both drain depth seeds must read the world through the upscaler's extent");
+		// The accumulation target, the drain's one world copy for the groups (StandDepthSeedSmokeTest), and the per-group copy
+		// of the earlier drawing a measuring client can compare.
+		check(drain.split("copySceneDepthFrom\\(", -1).length == 4 && !drain.contains("copyDepthFrom("),
+				"every drain depth seed must read the world through the upscaler's extent");
 		require(composite, "copySceneDepthFrom(sceneDepthBuffer, world.framebuffer(),");
 		require(composite, "copySceneDepthFrom(translucentDepthBuffer, targetState.drawFramebuffer(),");
 		check(!composite.contains("copyDepthFrom("), "the composite's scene depth must read the world through the upscaler's extent");
@@ -596,14 +608,16 @@ public final class StandSurfaceDiagnosticSmokeTest {
 	// Under an Iris pack the translucent body was composited after the pack's final image with plain lighting: flat and dark
 	// beside the pack-lit opaque Stand. The nearest-surface body now goes into the pack's entity pass (Iris hands the vanilla
 	// translucent entity shader to the pack): depth alone first, then colour at equal depth, so only the nearest surface
-	// reaches the pack. Shadow pass, mask capture, overlays and the setting keep the earlier path.
+	// reaches the pack. Shadow pass, mask capture, overlays and packs that do not blend translucent entities keep the earlier
+	// path. There is no setting for it (the owner, 12-03: a setting must hold in most setups, not only in his).
 	private static void verifyShaderLitNearestSurface() {
 		Path root = Path.of(System.getProperty("user.dir"));
 		String lit = read(root.resolve("src/main/java/rotp/core/client/rendertype/StandShaderLitSurface.java"));
-		require(lit, "return ClientModSettings.getSettingsReadOnly().standShaderLighting\n"
-				+ "				&& ClientRenderCompatibility.snapshot().irisShaderPackInUse()\n"
+		require(lit, "return ClientRenderCompatibility.snapshot().irisShaderPackInUse()\n"
 				+ "				&& !ClientRenderCompatibility.isIrisShadowPass()\n"
-				+ "				&& !EntityMaskPostEffect.isCapturePass();");
+				+ "				&& !EntityMaskPostEffect.isCapturePass()\n"
+				+ "				&& ShaderLitOrder.ready(ShaderLitOrder.RENDER)\n"
+				+ "				&& ShaderPackLitSupport.currentPackSupports();");
 		int depthOnly = lit.indexOf("RenderSystem.colorMask(false, false, false, false);");
 		int depthPass = lit.indexOf("buffer.drawWithShader(modelView, projection, shader);", depthOnly);
 		int colourOn = lit.indexOf("RenderSystem.colorMask(true, true, true, true);", depthPass);
@@ -628,7 +642,7 @@ public final class StandSurfaceDiagnosticSmokeTest {
 				"only the nearest-surface body may take the lit material");
 
 		// R773 gate: ITRP t83's entity program ignores vertex alpha, so a lit body shows whole there. A fade keeps the composited
-		// body, and the setting stays off until the pack blends translucent entities.
+		// body, and only a pack that says it blends translucent entities lights it (ShaderPackLitSupportSmokeTest).
 		check(StandSurfaceDiagnosticPolicy.shaderLightingAllowed(1.0F)
 						&& !StandSurfaceDiagnosticPolicy.shaderLightingAllowed(0.999F)
 						&& !StandSurfaceDiagnosticPolicy.shaderLightingAllowed(0.5F)
@@ -657,8 +671,88 @@ public final class StandSurfaceDiagnosticSmokeTest {
 				+ "						VertexFormat.Mode.QUADS, 1536, true, true, state);");
 		String renderer = read(root.resolve("src/main/java/rotp/core/client/entityrender/stand/StandEntityRenderer.java"));
 		require(renderer, "StandSurfaceDiagnosticPolicy.shaderLightingAllowed(renderState.visualContext.lifecycleAlpha()));");
-		check(!new ClientModSettings.Settings().standShaderLighting,
-				"pack lighting of translucent Stands must stay opt-in until the pack blends translucent entities");
+		check(java.util.Arrays.stream(ClientModSettings.Settings.class.getFields())
+						.noneMatch(field -> field.getName().equals("standShaderLighting")),
+				"pack lighting of translucent Stands is automatic: there must be no setting for it");
+		check(!read(root.resolve("src/main/java/rotp/core/config/editor/client/ClientConfigEditor.java")).contains("standShaderLighting")
+						&& !read(root.resolve("src/main/java/rotp/core/config/editor/client/ConfigWidgetRules.java"))
+								.contains("standShaderLighting"),
+				"the retired lit setting must not reach the config screen");
+		try (var langs = Files.list(root.resolve("src/main/resources/assets/jojo_ripples/lang"))) {
+			langs.forEach(lang -> check(!read(lang).contains("config.client.standShaderLighting"),
+					"the retired lit setting must have no text in " + lang.getFileName()));
+		}
+		catch (IOException error) {
+			throw new AssertionError("failed to list the lang files", error);
+		}
+	}
+
+	// R773 (owner's Accelerated Rendering): Iris flushes its entity batches and Accelerated Rendering draws its opaque entities
+	// at the same point, in that order, and Iris then calls beginHand before the hand and the deferred passes. A lit body drawn
+	// at the flush wrote its depth first and hid an accelerated entity standing behind the translucent Stand. The bodies wait
+	// for beginHand inside the level pass; outside the level pass and after it they are drawn at once. Until the hook has been
+	// seen (the first frame, or Iris without it) no body is lit: the Stand keeps the composited path, which is never wrong.
+	private static void verifyLitBodiesWaitForAcceleratedEntities() {
+		ShaderLitOrder.State noDrainHook = new ShaderLitOrder.State();
+		for (int frame = 0; frame < 3; frame++) {
+			ShaderLitOrder.levelBegins(noDrainHook, 0);
+			check(!ShaderLitOrder.ready(noDrainHook) && !ShaderLitOrder.holdsBack(noDrainHook),
+					"without Iris's beginHand hook no body may be lit: the Stand keeps the composited path");
+		}
+		ShaderLitOrder.State noLevelHook = new ShaderLitOrder.State();
+		for (int frame = 0; frame < 3; frame++) {
+			ShaderLitOrder.drainReached(noLevelHook);
+			check(ShaderLitOrder.ready(noLevelHook) && !ShaderLitOrder.holdsBack(noLevelHook),
+					"without Iris's beginLevelRendering hook the lit body must be drawn at once");
+		}
+		ShaderLitOrder.State state = new ShaderLitOrder.State();
+		check(!ShaderLitOrder.levelBegins(state, 0) && !ShaderLitOrder.ready(state) && !ShaderLitOrder.holdsBack(state),
+				"the first frame, before the drain was ever seen, must keep the composited path");
+		ShaderLitOrder.drainReached(state);
+		check(ShaderLitOrder.ready(state) && !ShaderLitOrder.holdsBack(state),
+				"after the drain (hand, screen previews) the lit body must be drawn at once");
+		check(!ShaderLitOrder.levelBegins(state, 0) && ShaderLitOrder.holdsBack(state),
+				"inside the level pass, once the drain is known, the lit body must wait for Accelerated Rendering's entities");
+		ShaderLitOrder.drainReached(state);
+		check(!ShaderLitOrder.holdsBack(state), "a drained frame must not hold back later bodies");
+		ShaderLitOrder.levelBegins(state, 0);
+		check(ShaderLitOrder.levelBegins(state, 3) && !ShaderLitOrder.ready(state) && !ShaderLitOrder.holdsBack(state),
+				"bodies that never reached the drain must be dropped and no body lit until the drain is seen again");
+		ShaderLitOrder.drainReached(state);
+		check(ShaderLitOrder.ready(state), "the drain seen again must let bodies be lit again");
+
+		Path root = Path.of(System.getProperty("user.dir"));
+		String mixin = read(root.resolve("src/main/java/rotp/core/mixin/client/render/IrisLitStandOrderMixin.java"));
+		require(mixin, "@Pseudo\n@Mixin(targets = \"net.irisshaders.iris.pipeline.IrisRenderingPipeline\", remap = false)");
+		require(mixin, "@Inject(method = \"beginLevelRendering()V\", at = @At(\"HEAD\"), remap = false, require = 0)\n"
+				+ "	private void jojo_ripples$openLitStandQueue(CallbackInfo callback) {\n"
+				+ "		ShaderLitOrder.onIrisLevelBegins();");
+		require(mixin, "@Inject(method = \"beginHand()V\", at = @At(\"HEAD\"), remap = false, require = 0)\n"
+				+ "	private void jojo_ripples$drawLitStandsAfterAcceleratedEntities(CallbackInfo callback) {\n"
+				+ "		ShaderLitOrder.onIrisHandBegins();");
+		check(mixin.split("ShaderLitOrder.on", -1).length == 3, "each Iris hook must reach exactly one entry point");
+		require(read(root.resolve("src/main/resources/jojo_ripples.mixins.json")), "\"client.render.IrisLitStandOrderMixin\",");
+
+		String order = read(root.resolve("src/main/java/rotp/core/client/rendertype/ShaderLitOrder.java"));
+		require(order, "public static void onIrisLevelBegins() {\n		StandShaderLitSurface.levelBegins();");
+		require(order, "public static void onIrisHandBegins() {\n		StandShaderLitSurface.drawHeldBack();");
+		String lit = read(root.resolve("src/main/java/rotp/core/client/rendertype/StandShaderLitSurface.java"));
+		int decide = lit.indexOf("boolean holdBack = ShaderLitOrder.holdsBack(ShaderLitOrder.RENDER) && HELD_BACK.size() < MAX_HELD_BACK;");
+		int upload = lit.indexOf("buffer.upload(meshData);", decide);
+		int queue = lit.indexOf("if (holdBack) {\n			HELD_BACK.add(body);\n		}\n"
+				+ "		else {\n			drawUploaded(body);", upload);
+		check(decide >= 0 && upload > decide && queue > upload,
+				"a lit body inside the level pass must be uploaded at the flush and drawn after Accelerated Rendering's entities");
+		int drain = lit.indexOf("static void drawHeldBack() {");
+		int reached = lit.indexOf("ShaderLitOrder.drainReached(ShaderLitOrder.RENDER);", drain);
+		int replay = lit.indexOf("for (LitBody body : HELD_BACK) {\n				drawUploaded(body);", reached);
+		int cleared = lit.indexOf("HELD_BACK.clear();", replay);
+		check(drain >= 0 && reached > drain && replay > reached && cleared > replay,
+				"the drain must close the level pass, then draw the held-back bodies in order and release them");
+		int begins = lit.indexOf("static void levelBegins() {");
+		check(begins >= 0 && lit.indexOf("if (ShaderLitOrder.levelBegins(ShaderLitOrder.RENDER, HELD_BACK.size())) {", begins) > begins
+						&& lit.indexOf("HELD_BACK.clear();", begins) < drain,
+				"a new level frame must drop bodies that never reached the drain");
 	}
 
 	private static String read(Path path) {

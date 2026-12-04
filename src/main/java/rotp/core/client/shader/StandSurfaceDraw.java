@@ -3,11 +3,17 @@ package rotp.core.client.shader;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
+import java.util.function.IntFunction;
+
+import javax.annotation.Nullable;
 
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 
+import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.shaders.Uniform;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.MeshData;
@@ -30,11 +36,24 @@ public final class StandSurfaceDraw implements AutoCloseable {
     private final Object groupKey;
     private final int emissionOrder;
     private final boolean bodyPass;
+    /** Where on screen the geometry lies, in normalized device coordinates; null when anywhere. */
+    @Nullable
+    private final float[] ndcBounds;
+    /** For one run of a mesh whose upload several draws share; null when the draw owns its whole upload. */
+    @Nullable
+    private final SharedMesh shared;
+    @Nullable
+    private final SurfaceRange range;
+    /** The mesh's own sorted index type; null when it uses the sequential index buffer. */
+    @Nullable
+    private final VertexFormat.IndexType sortedIndices;
     private boolean closed;
 
     private StandSurfaceDraw(VertexBuffer vertexBuffer, VertexFormat.Mode mode,
             RenderType surfaceMaterial, ShaderInstance shader, Snapshot snapshot,
-            double viewDepth, int ownerId, Object groupKey, int emissionOrder, boolean bodyPass) {
+            double viewDepth, int ownerId, Object groupKey, int emissionOrder, boolean bodyPass,
+            @Nullable float[] ndcBounds, @Nullable SharedMesh shared, @Nullable SurfaceRange range,
+            @Nullable VertexFormat.IndexType sortedIndices) {
         this.vertexBuffer = vertexBuffer;
         this.mode = mode;
         this.surfaceMaterial = surfaceMaterial;
@@ -45,12 +64,21 @@ public final class StandSurfaceDraw implements AutoCloseable {
         this.groupKey = groupKey;
         this.emissionOrder = emissionOrder;
         this.bodyPass = bodyPass;
+        this.ndcBounds = ndcBounds;
+        this.shared = shared;
+        this.range = range;
+        this.sortedIndices = sortedIndices;
     }
 
-    /** Consumes the mesh on both success and failure. */
+    /**
+     * Consumes the mesh on both success and failure.
+     *
+     * @param knownTransform whether the shader places vertices as vanilla's entity shaders do, so the screen extent of the
+     *        geometry can be told from its positions
+     */
     public static StandSurfaceDraw capture(MeshData meshData, RenderType surfaceMaterial,
             ShaderInstance privateSurfaceShader, double viewDepth, int ownerId,
-            Object groupKey, int emissionOrder, boolean bodyPass) {
+            Object groupKey, int emissionOrder, boolean bodyPass, boolean knownTransform) {
         try (meshData) {
             RenderSystem.assertOnRenderThread();
             Objects.requireNonNull(surfaceMaterial, "surfaceMaterial");
@@ -58,7 +86,10 @@ public final class StandSurfaceDraw implements AutoCloseable {
             Objects.requireNonNull(groupKey, "groupKey");
             Snapshot snapshot = Snapshot.capture(privateSurfaceShader);
             VertexFormat.Mode mode = meshData.drawState().mode();
-            double geometryDepth = geometryViewDepth(meshData, snapshot.modelView(), viewDepth);
+            float[] box = positionBounds(meshData, 0, meshData.drawState().vertexCount());
+            double geometryDepth = geometryViewDepth(box, snapshot.modelView(), viewDepth);
+            float[] ndcBounds = knownTransform
+                    ? SurfaceScreenRect.ndcBounds(box, snapshot.projection(), snapshot.modelView()) : null;
             VertexBuffer vertexBuffer = new VertexBuffer(VertexBuffer.Usage.DYNAMIC);
             try {
                 try {
@@ -71,7 +102,7 @@ public final class StandSurfaceDraw implements AutoCloseable {
                 }
                 return new StandSurfaceDraw(vertexBuffer, mode, surfaceMaterial,
                         privateSurfaceShader, snapshot, geometryDepth, ownerId,
-                        groupKey, emissionOrder, bodyPass);
+                        groupKey, emissionOrder, bodyPass, ndcBounds, null, null, null);
             }
             catch (RuntimeException | Error failure) {
                 try {
@@ -85,21 +116,152 @@ public final class StandSurfaceDraw implements AutoCloseable {
         }
     }
 
-    private static double geometryViewDepth(MeshData meshData, Matrix4f modelView, double fallback) {
+    /**
+     * Consumes the mesh on both success and failure: one upload for all of its runs (a Stand's barrage fists), and a draw per
+     * run with the run's own group, depth and screen box, as a separate capture of each run would have made. The upload is
+     * deleted when the last of the draws closes; a failure part-way closes the draws already made.
+     */
+    public static List<StandSurfaceDraw> captureRanges(MeshData meshData, RenderType surfaceMaterial,
+            ShaderInstance privateSurfaceShader, double viewDepth, int ownerId, int emissionOrder, boolean bodyPass,
+            List<SurfaceRange> ranges) {
+        try (meshData) {
+            RenderSystem.assertOnRenderThread();
+            Objects.requireNonNull(surfaceMaterial, "surfaceMaterial");
+            Objects.requireNonNull(privateSurfaceShader, "privateSurfaceShader");
+            Snapshot snapshot = Snapshot.capture(privateSurfaceShader);
+            VertexFormat.Mode mode = meshData.drawState().mode();
+            VertexFormat.IndexType sortedIndices = meshData.indexBuffer() != null ? meshData.drawState().indexType() : null;
+            List<float[]> boxes = new ArrayList<>(ranges.size());
+            for (SurfaceRange range : ranges) {
+                boxes.add(positionBounds(meshData, range.firstVertex(), range.vertexCount()));
+            }
+            VertexBuffer vertexBuffer = new VertexBuffer(VertexBuffer.Usage.DYNAMIC);
+            SharedMesh shared = new SharedMesh(vertexBuffer);
+            try {
+                try {
+                    vertexBuffer.bind();
+                    // Iris invalidates its CPU buffers at the end of the enclosing flush.
+                    vertexBuffer.upload(meshData);
+                }
+                finally {
+                    VertexBuffer.unbind();
+                }
+            }
+            catch (RuntimeException | Error failure) {
+                try {
+                    shared.release();
+                }
+                catch (RuntimeException | Error closeFailure) {
+                    failure.addSuppressed(closeFailure);
+                }
+                throw failure;
+            }
+            return shareAmong(shared, ranges.size(), index -> {
+                SurfaceRange range = ranges.get(index);
+                float[] box = boxes.get(index);
+                return new StandSurfaceDraw(vertexBuffer, mode, surfaceMaterial, privateSurfaceShader, snapshot,
+                        geometryViewDepth(box, snapshot.modelView(), viewDepth), ownerId, range.groupKey(), emissionOrder,
+                        bodyPass, SurfaceScreenRect.ndcBounds(box, snapshot.projection(), snapshot.modelView()), shared, range,
+                        sortedIndices);
+            });
+        }
+    }
+
+    /**
+     * Makes count views of one shared resource, each holding a reference that its close gives back; the caller's own
+     * reference is given back here, so the resource closes with the last view, or here when none was made. A failure
+     * part-way closes the views already made.
+     */
+    static <T extends AutoCloseable> List<T> shareAmong(SharedMesh shared, int count, IntFunction<T> view) {
+        List<T> views = new ArrayList<>(count);
+        try {
+            for (int i = 0; i < count; i++) {
+                shared.retain();
+                T made;
+                try {
+                    made = Objects.requireNonNull(view.apply(i), "view");
+                }
+                catch (RuntimeException | Error failure) {
+                    shared.release();
+                    throw failure;
+                }
+                views.add(made);
+            }
+            return List.copyOf(views);
+        }
+        catch (RuntimeException | Error failure) {
+            for (T made : views) {
+                try {
+                    made.close();
+                }
+                catch (Exception closeFailure) {
+                    failure.addSuppressed(closeFailure);
+                }
+            }
+            throw failure;
+        }
+        finally {
+            shared.release();
+        }
+    }
+
+    /** A resource several draws share, closed when the last reference is given back. */
+    static final class SharedMesh {
+        private final AutoCloseable resource;
+        private int references = 1;
+
+        SharedMesh(AutoCloseable resource) {
+            this.resource = Objects.requireNonNull(resource, "resource");
+        }
+
+        void retain() {
+            if (references <= 0) {
+                throw new IllegalStateException("shared Stand surface mesh is closed");
+            }
+            references++;
+        }
+
+        void release() {
+            if (references <= 0) {
+                throw new IllegalStateException("shared Stand surface mesh released too often");
+            }
+            if (--references == 0) {
+                try {
+                    resource.close();
+                }
+                catch (RuntimeException error) {
+                    throw error;
+                }
+                catch (Exception error) {
+                    throw new IllegalStateException(error);
+                }
+            }
+        }
+
+        boolean isClosed() {
+            return references == 0;
+        }
+    }
+
+    /**
+     * The bounding box {minX, minY, minZ, maxX, maxY, maxZ} of a run of the mesh's vertices; null when the positions cannot be
+     * read.
+     */
+    @Nullable
+    private static float[] positionBounds(MeshData meshData, int firstVertex, int vertexCount) {
         MeshData.DrawState drawState = meshData.drawState();
         VertexFormat format = drawState.format();
-        int vertexCount = drawState.vertexCount();
         int stride = format.getVertexSize();
-        if (vertexCount <= 0 || stride <= 0 || !format.contains(VertexFormatElement.POSITION)) {
-            return fallback;
+        if (vertexCount <= 0 || firstVertex < 0 || stride <= 0 || !format.contains(VertexFormatElement.POSITION)) {
+            return null;
         }
         int positionOffset = format.getOffset(VertexFormatElement.POSITION);
         if (positionOffset < 0 || positionOffset > stride - 3 * Float.BYTES) {
-            return fallback;
+            return null;
         }
         ByteBuffer vertices = meshData.vertexBuffer().duplicate().order(ByteOrder.nativeOrder());
-        if ((long) vertexCount * stride > vertices.remaining()) {
-            return fallback;
+        if ((long) (firstVertex + vertexCount) * stride > vertices.remaining()) {
+            return null;
         }
         float minX = Float.POSITIVE_INFINITY;
         float minY = Float.POSITIVE_INFINITY;
@@ -107,14 +269,14 @@ public final class StandSurfaceDraw implements AutoCloseable {
         float maxX = Float.NEGATIVE_INFINITY;
         float maxY = Float.NEGATIVE_INFINITY;
         float maxZ = Float.NEGATIVE_INFINITY;
-        int start = vertices.position() + positionOffset;
+        int start = vertices.position() + firstVertex * stride + positionOffset;
         for (int vertex = 0; vertex < vertexCount; vertex++) {
             int offset = start + vertex * stride;
             float x = vertices.getFloat(offset);
             float y = vertices.getFloat(offset + Float.BYTES);
             float z = vertices.getFloat(offset + 2 * Float.BYTES);
             if (!Float.isFinite(x) || !Float.isFinite(y) || !Float.isFinite(z)) {
-                return fallback;
+                return null;
             }
             minX = Math.min(minX, x);
             minY = Math.min(minY, y);
@@ -123,10 +285,17 @@ public final class StandSurfaceDraw implements AutoCloseable {
             maxY = Math.max(maxY, y);
             maxZ = Math.max(maxZ, z);
         }
+        return new float[] {minX, minY, minZ, maxX, maxY, maxZ};
+    }
+
+    private static double geometryViewDepth(@Nullable float[] box, Matrix4f modelView, double fallback) {
+        if (box == null) {
+            return fallback;
+        }
         Vector3f center = modelView.transformPosition(new Vector3f(
-                (float) (((double) minX + maxX) * 0.5),
-                (float) (((double) minY + maxY) * 0.5),
-                (float) (((double) minZ + maxZ) * 0.5)));
+                (float) (((double) box[0] + box[3]) * 0.5),
+                (float) (((double) box[1] + box[4]) * 0.5),
+                (float) (((double) box[2] + box[5]) * 0.5)));
         if (!Float.isFinite(center.x()) || !Float.isFinite(center.y()) || !Float.isFinite(center.z())) {
             return fallback;
         }
@@ -153,6 +322,11 @@ public final class StandSurfaceDraw implements AutoCloseable {
         return bodyPass;
     }
 
+    @Nullable
+    float[] ndcBounds() {
+        return ndcBounds;
+    }
+
     public static int compareBackToFront(double leftDepth, int leftOwner, double rightDepth, int rightOwner) {
         int depthOrder = Double.compare(rightDepth, leftDepth);
         return depthOrder != 0 ? depthOrder : Integer.compare(leftOwner, rightOwner);
@@ -172,7 +346,16 @@ public final class StandSurfaceDraw implements AutoCloseable {
                 snapshot.apply(shader);
                 shader.apply();
                 vertexBuffer.bind();
-                vertexBuffer.draw();
+                if (range == null) {
+                    vertexBuffer.draw();
+                }
+                else {
+                    // The sequential index buffer may have been widened to int indices since the upload.
+                    VertexFormat.IndexType indexType = sortedIndices != null ? sortedIndices
+                            : RenderSystem.getSequentialBuffer(mode).type();
+                    GlStateManager._drawElements(mode.asGLMode, range.indexCount(), indexType.asGLType,
+                            (long) range.firstIndex() * indexType.bytes);
+                }
             }
             finally {
                 shader.clear();
@@ -193,7 +376,12 @@ public final class StandSurfaceDraw implements AutoCloseable {
         RenderSystem.assertOnRenderThread();
         if (!closed) {
             closed = true;
-            vertexBuffer.close();
+            if (shared != null) {
+                shared.release();
+            }
+            else {
+                vertexBuffer.close();
+            }
         }
     }
 

@@ -2,6 +2,7 @@ package rotp.core.client.rendertype;
 
 import java.util.Optional;
 import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.Objects;
 import java.util.function.BiFunction;
 import java.util.function.Function;
@@ -12,12 +13,16 @@ import rotp.core.api.client.render.EntityMaskPostEffect;
 import rotp.core.compat.v1_21_4.renderstate.RenderStateCrutches;
 import rotp.core.client.entityrender.stand.StandEntityRenderState;
 import rotp.core.client.shader.ModShaders;
+import rotp.core.client.shader.StandDrainProfile;
+import rotp.core.client.shader.StandSurfaceComparison;
 import rotp.core.client.shader.StandTranslucencyFramebuffer;
+import rotp.core.client.shader.SurfaceRange;
 import rotp.core.client.shader.core.RenderTargetState;
 import rotp.core.core.JojoMod;
 import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferUploader;
+import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.MeshData;
 import com.mojang.blaze3d.vertex.VertexFormat;
@@ -141,6 +146,11 @@ public final class ModRenderTypes extends RenderType {
 						VertexFormat.Mode.QUADS, 1536, true, true, state);
 			});
 
+	private static final FrameScopedPool<SurfaceShape, StandSurfaceRenderType> SURFACE_TYPES =
+			new FrameScopedPool<>(StandSurfaceRenderType::new);
+	/** False only while a measuring client compares the earlier drawing (StandSurfaceComparison); read once per frame. */
+	private static boolean surfaceFastPaths = true;
+
 	@Deprecated
 	private ModRenderTypes(String name, VertexFormat format, Mode mode, int bufferSize,
 			boolean affectsCrumbling, boolean sortOnUpload, Runnable setupState, Runnable clearState) {
@@ -168,24 +178,24 @@ public final class ModRenderTypes extends RenderType {
 	public static RenderType standTranslucentNoDepthWrite(ResourceLocation texture) {
 		int ownerId = RenderStateCrutches.currentStandEntityRenderState instanceof StandEntityRenderState state
 				? state.entityId : 0;
-		return new StandSurfaceRenderType(
+		return surfaceType(
 				STAND_TRANSLUCENT.apply(texture, new StandTranslucentState(false, false, false, true, false, false)),
 				STAND_TRANSLUCENT.apply(texture, new StandTranslucentState(false, false, false, true, false, false)),
 				STAND_TRANSLUCENT.apply(texture, new StandTranslucentState(false, false, false, false, false, false)),
 				ENTITY_TRANSLUCENT_NO_DEPTH_WRITE.apply(texture), 0.0, ownerId, true,
-				surfaceGroupKey(), nextSurfaceOrder(), false, false);
+				surfaceGroupKey(), nextSurfaceOrder(), false, false, false, null, false);
 	}
 
 	private static RenderType queuedStandTranslucent(ResourceLocation texture, boolean outline, boolean cull) {
 		int ownerId = RenderStateCrutches.currentStandEntityRenderState instanceof StandEntityRenderState state
 				? state.entityId : 0;
 		// Ordinary effects/trails keep their blending, but must share the body queue's depth ordering.
-		return new StandSurfaceRenderType(
+		return surfaceType(
 				STAND_TRANSLUCENT.apply(texture, new StandTranslucentState(outline, cull, false, true)),
 				STAND_TRANSLUCENT.apply(texture, new StandTranslucentState(outline, cull, false, true)),
 				STAND_TRANSLUCENT.apply(texture, new StandTranslucentState(outline, cull)),
 				RenderType.entityTranslucent(texture), 0.0, ownerId, true,
-				surfaceGroupKey(), nextSurfaceOrder(), false, false);
+				surfaceGroupKey(), nextSurfaceOrder(), false, false, false, null, false);
 	}
 
 	private static Object surfaceGroupKey() {
@@ -201,15 +211,51 @@ public final class ModRenderTypes extends RenderType {
 				&& state.surfaceDrawGroup != null ? state.surfaceDrawSequence++ : 0;
 	}
 
+	/**
+	 * A surface type for one use. Iris batches by RenderType identity, so every use within a frame needs its own instance;
+	 * the same instances are handed out again in the next frame (see beginSurfaceFrame), or Iris would keep a vertex buffer
+	 * per instance of every frame for ten seconds.
+	 */
+	private static StandSurfaceRenderType surfaceType(RenderType surfaceMaterial, RenderType ordinaryMaterial,
+			RenderType fallbackMaterial, RenderType shadowMaterial, double viewDepth, int ownerId, boolean consolidate,
+			Object groupKey, int emissionOrder, boolean bodyPass, boolean nearestSurface, boolean requiresSurfaceBody,
+			Supplier<ShaderInstance> replayShader, boolean requiresQueuedBody) {
+		return surfaceType(surfaceMaterial, ordinaryMaterial, fallbackMaterial, shadowMaterial, viewDepth, ownerId,
+				consolidate, groupKey, emissionOrder, bodyPass, nearestSurface, requiresSurfaceBody, replayShader,
+				requiresQueuedBody, false);
+	}
+
+	private static StandSurfaceRenderType surfaceType(RenderType surfaceMaterial, RenderType ordinaryMaterial,
+			RenderType fallbackMaterial, RenderType shadowMaterial, double viewDepth, int ownerId, boolean consolidate,
+			Object groupKey, int emissionOrder, boolean bodyPass, boolean nearestSurface, boolean requiresSurfaceBody,
+			Supplier<ShaderInstance> replayShader, boolean requiresQueuedBody, boolean barrageBatch) {
+		SurfaceShape shape = new SurfaceShape(surfaceMaterial, ordinaryMaterial, fallbackMaterial, shadowMaterial,
+				consolidate, bodyPass, nearestSurface, requiresSurfaceBody, replayShader, requiresQueuedBody, barrageBatch);
+		// An overlay's replay shader is often a new lambda per call: such shapes would only fill the pool.
+		StandSurfaceRenderType type = surfaceFastPaths && replayShader == null && RenderSystem.isOnRenderThread()
+				? SURFACE_TYPES.acquire(shape)
+				: new StandSurfaceRenderType(shape);
+		return type.use(viewDepth, ownerId, groupKey, emissionOrder);
+	}
+
+	/**
+	 * Called at the start of every level render, before the shadow pass and the entities: the surface types handed out in
+	 * the previous frame have all been drawn by then and may be handed out again.
+	 */
+	public static void beginSurfaceFrame() {
+		surfaceFastPaths = !StandSurfaceComparison.earlierDrawing();
+		SURFACE_TYPES.beginFrame();
+	}
+
 	public static RenderType asStandBody(RenderType renderType) {
 		if (renderType instanceof StandSurfaceRenderType surface) {
 			if (surface.replayShader != null) {
 				return renderType;
 			}
-			StandSurfaceRenderType body = new StandSurfaceRenderType(surface.surfaceMaterial, surface.ordinaryMaterial,
+			StandSurfaceRenderType body = surfaceType(surface.surfaceMaterial, surface.ordinaryMaterial,
 					surface.fallbackMaterial, surface.shadowMaterial,
 					surface.viewDepth, surface.ownerId, surface.consolidate, surface.groupKey,
-					surface.emissionOrder, true, surface.nearestSurface);
+					surface.emissionOrder, true, surface.nearestSurface, false, null, false);
 			body.shaderLitMaterial = surface.shaderLitMaterial;
 			return body;
 		}
@@ -219,6 +265,7 @@ public final class ModRenderTypes extends RenderType {
 	public static MultiBufferSource separateSurfaceBarrage(MultiBufferSource delegate, Object bodyGroup) {
 		return new MultiBufferSource() {
 			private final IdentityHashMap<Object, Object> barrageGroups = new IdentityHashMap<>();
+			private final IdentityHashMap<StandSurfaceRenderType, FistBatch> fistBatches = new IdentityHashMap<>();
 			private final SurfaceBodyState bodyState = new SurfaceBodyState();
 
 			@Override
@@ -237,11 +284,16 @@ public final class ModRenderTypes extends RenderType {
 					bodyState.observe(surface.bodyPass, surface.nearestSurface);
 					if (bodyState.hasNearestBody(true)) {
 						// Each translucent fist keeps its nearest surface, while distinct fists still blend together.
+						FistBatch batch = surfaceFastPaths && surface.replayShader == null
+								? fistBatches.computeIfAbsent(surface, key -> new FistBatch(delegate, key)) : null;
 						return new BarrageVertexConsumer(body, swing -> {
-							StandSurfaceRenderType fist = new StandSurfaceRenderType(surface.surfaceMaterial,
+							Object fistGroup = barrageGroups.computeIfAbsent(swing, key -> new Object());
+							if (batch != null) {
+								return batch.writer(fistGroup);
+							}
+							StandSurfaceRenderType fist = surfaceType(surface.surfaceMaterial,
 									surface.ordinaryMaterial, surface.fallbackMaterial, surface.shadowMaterial,
-									surface.viewDepth, surface.ownerId, false,
-									barrageGroups.computeIfAbsent(swing, key -> new Object()),
+									surface.viewDepth, surface.ownerId, false, fistGroup,
 									surface.emissionOrder, surface.bodyPass, surface.nearestSurface,
 									false, surface.replayShader, false);
 							fist.shaderLitMaterial = surface.shaderLitMaterial;
@@ -252,6 +304,28 @@ public final class ModRenderTypes extends RenderType {
 				return new SurfaceVertexConsumer(body);
 			}
 		};
+	}
+
+	/**
+	 * The barrage fists of one Stand body in one render type: one Iris batch, one upload and, under a shader pack, one shader
+	 * setup instead of one of each per fist. Each fist still gets its own group and its own run of the batch's mesh.
+	 */
+	private static final class FistBatch {
+		private final StandSurfaceRenderType type;
+		private final Supplier<com.mojang.blaze3d.vertex.VertexConsumer> buffer;
+
+		private FistBatch(MultiBufferSource delegate, StandSurfaceRenderType body) {
+			StandSurfaceRenderType batchType = surfaceType(body.surfaceMaterial, body.ordinaryMaterial,
+					body.fallbackMaterial, body.shadowMaterial, body.viewDepth, body.ownerId, true, body.groupKey,
+					body.emissionOrder, body.bodyPass, body.nearestSurface, false, null, false, true);
+			batchType.shaderLitMaterial = body.shaderLitMaterial;
+			this.type = batchType;
+			this.buffer = () -> new SurfaceVertexConsumer(delegate.getBuffer(batchType));
+		}
+
+		private com.mojang.blaze3d.vertex.VertexConsumer writer(Object fistGroup) {
+			return new BarrageRangeWriter(type.ranges, buffer, fistGroup);
+		}
 	}
 
 	static final class SurfaceBodyState {
@@ -285,7 +359,7 @@ public final class ModRenderTypes extends RenderType {
 		Objects.requireNonNull(shadowFallback, "shadowFallback");
 		int ownerId = RenderStateCrutches.currentStandEntityRenderState instanceof StandEntityRenderState state
 				? state.entityId : 0;
-		return new StandSurfaceRenderType(privateMaterial, privateMaterial, nativeFallback, shadowFallback,
+		return surfaceType(privateMaterial, privateMaterial, nativeFallback, shadowFallback,
 				0.0, ownerId, false, surfaceGroupKey(), nextSurfaceOrder(), false, false,
 				false, replayShader, true);
 	}
@@ -294,12 +368,12 @@ public final class ModRenderTypes extends RenderType {
 	public static RenderType standSurfaceGlow(ResourceLocation texture, boolean cull) {
 		int ownerId = RenderStateCrutches.currentStandEntityRenderState instanceof StandEntityRenderState state
 				? state.entityId : 0;
-		return new StandSurfaceRenderType(
+		return surfaceType(
 				STAND_TRANSLUCENT.apply(texture, new StandTranslucentState(true, cull, false, true, true)),
 				STAND_TRANSLUCENT.apply(texture, new StandTranslucentState(true, cull, false, true)),
 				STAND_TRANSLUCENT.apply(texture, new StandTranslucentState(true, cull)),
 				RenderType.entityTranslucent(texture), 0.0, ownerId, false,
-				surfaceGroupKey(), nextSurfaceOrder(), false, false, true);
+				surfaceGroupKey(), nextSurfaceOrder(), false, false, true, null, false);
 	}
 
 	public static RenderType standSurfaceDiagnostic(ResourceLocation texture, boolean cull) {
@@ -315,12 +389,12 @@ public final class ModRenderTypes extends RenderType {
 	public static RenderType standSurfaceDiagnostic(ResourceLocation texture, boolean cull,
 			double viewDepth, int ownerId, boolean shaderLit) {
 		// Iris batches by RenderType identity without consulting canConsolidateConsecutiveGeometry.
-		StandSurfaceRenderType surface = new StandSurfaceRenderType(
+		StandSurfaceRenderType surface = surfaceType(
 				STAND_TRANSLUCENT.apply(texture, new StandTranslucentState(true, cull, true)),
 				STAND_TRANSLUCENT.apply(texture, new StandTranslucentState(true, cull, false, true)),
 				STAND_TRANSLUCENT.apply(texture, new StandTranslucentState(true, cull)),
 				RenderType.entityTranslucent(texture), viewDepth, ownerId, false,
-				surfaceGroupKey(), nextSurfaceOrder(), true, true);
+				surfaceGroupKey(), nextSurfaceOrder(), true, true, false, null, false);
 		if (shaderLit) {
 			surface.shaderLitMaterial = STAND_SHADER_LIT.apply(texture, cull);
 		}
@@ -376,71 +450,68 @@ public final class ModRenderTypes extends RenderType {
 		private final RenderType ordinaryMaterial;
 		private final RenderType fallbackMaterial;
 		private final RenderType shadowMaterial;
-		private final double viewDepth;
-		private final int ownerId;
 		private final boolean consolidate;
-		private final Object groupKey;
-		private final int emissionOrder;
 		private final boolean bodyPass;
 		private final boolean nearestSurface;
 		private final boolean requiresSurfaceBody;
 		private final Supplier<ShaderInstance> replayShader;
 		private final boolean requiresQueuedBody;
+		/** A Stand's barrage fist batch (FistBatch): which run of its mesh is which fist; null for every other surface. */
+		private final BarrageRanges ranges;
+		// Per use: a pooled instance is handed out again in later frames (surfaceType).
+		private double viewDepth;
+		private int ownerId;
+		private Object groupKey;
+		private int emissionOrder;
 		/** The pack-lit material of a nearest-surface body (StandShaderLitSurface); null for every other surface. */
 		private RenderType shaderLitMaterial;
 		private RenderType stateSetUp;
 
-		private StandSurfaceRenderType(RenderType surfaceMaterial, RenderType ordinaryMaterial,
-				RenderType fallbackMaterial, RenderType shadowMaterial, double viewDepth, int ownerId,
-				boolean consolidate, Object groupKey, int emissionOrder, boolean bodyPass, boolean nearestSurface) {
-			this(surfaceMaterial, ordinaryMaterial, fallbackMaterial, shadowMaterial, viewDepth, ownerId,
-					consolidate, groupKey, emissionOrder, bodyPass, nearestSurface, false);
+		private StandSurfaceRenderType(SurfaceShape shape) {
+			// A fist batch sorts each fist's quads apart when it is drawn: sorted together, the fists' quads would interleave.
+			super(shape.surfaceMaterial().name + (shape.barrageBatch() ? "_barrage" : "_isolated"),
+					shape.surfaceMaterial().format(), shape.surfaceMaterial().mode(),
+					shape.surfaceMaterial().bufferSize(), shape.surfaceMaterial().affectsCrumbling(),
+					!shape.barrageBatch() && shape.surfaceMaterial().sortOnUpload(), () -> {}, () -> {});
+			this.ranges = shape.barrageBatch() ? new BarrageRanges() : null;
+			this.surfaceMaterial = shape.surfaceMaterial();
+			this.ordinaryMaterial = shape.ordinaryMaterial();
+			this.fallbackMaterial = shape.fallbackMaterial();
+			this.shadowMaterial = shape.shadowMaterial();
+			this.consolidate = shape.consolidate();
+			this.bodyPass = shape.bodyPass();
+			this.nearestSurface = shape.nearestSurface();
+			this.requiresSurfaceBody = shape.requiresSurfaceBody();
+			this.replayShader = shape.replayShader();
+			this.requiresQueuedBody = shape.requiresQueuedBody();
 		}
 
-		private StandSurfaceRenderType(RenderType surfaceMaterial, RenderType ordinaryMaterial,
-				RenderType fallbackMaterial, RenderType shadowMaterial, double viewDepth, int ownerId,
-				boolean consolidate, Object groupKey, int emissionOrder, boolean bodyPass, boolean nearestSurface,
-				boolean requiresSurfaceBody) {
-			this(surfaceMaterial, ordinaryMaterial, fallbackMaterial, shadowMaterial, viewDepth, ownerId,
-					consolidate, groupKey, emissionOrder, bodyPass, nearestSurface, requiresSurfaceBody, null, false);
-		}
-
-		private StandSurfaceRenderType(RenderType surfaceMaterial, RenderType ordinaryMaterial,
-				RenderType fallbackMaterial, RenderType shadowMaterial, double viewDepth, int ownerId,
-				boolean consolidate, Object groupKey, int emissionOrder, boolean bodyPass, boolean nearestSurface,
-				boolean requiresSurfaceBody, Supplier<ShaderInstance> replayShader, boolean requiresQueuedBody) {
-			super(surfaceMaterial.name + "_isolated", surfaceMaterial.format(), surfaceMaterial.mode(),
-					surfaceMaterial.bufferSize(), surfaceMaterial.affectsCrumbling(), surfaceMaterial.sortOnUpload(),
-					() -> {}, () -> {});
-			this.surfaceMaterial = surfaceMaterial;
-			this.ordinaryMaterial = ordinaryMaterial;
-			this.fallbackMaterial = fallbackMaterial;
-			this.shadowMaterial = shadowMaterial;
+		private StandSurfaceRenderType use(double viewDepth, int ownerId, Object groupKey, int emissionOrder) {
 			this.viewDepth = viewDepth;
 			this.ownerId = ownerId;
-			this.consolidate = consolidate;
 			this.groupKey = groupKey;
 			this.emissionOrder = emissionOrder;
-			this.bodyPass = bodyPass;
-			this.nearestSurface = nearestSurface;
-			this.requiresSurfaceBody = requiresSurfaceBody;
-			this.replayShader = replayShader;
-			this.requiresQueuedBody = requiresQueuedBody;
+			this.shaderLitMaterial = null;
+			this.stateSetUp = null;
+			if (ranges != null) {
+				ranges.reset();
+			}
+			return this;
 		}
 
 		private RenderType resolveQueuedBody(boolean present) {
 			if (!present) {
 				return ClientRenderCompatibility.isIrisShadowPass() ? shadowMaterial : fallbackMaterial;
 			}
-			return new StandSurfaceRenderType(surfaceMaterial, ordinaryMaterial, fallbackMaterial, shadowMaterial,
+			return surfaceType(surfaceMaterial, ordinaryMaterial, fallbackMaterial, shadowMaterial,
 					viewDepth, ownerId, consolidate, groupKey, emissionOrder, false, false,
 					false, replayShader, false);
 		}
 
 		private StandSurfaceRenderType resolveSurfaceBody(boolean present) {
-			return new StandSurfaceRenderType(present ? surfaceMaterial : ordinaryMaterial, ordinaryMaterial,
+			return surfaceType(present ? surfaceMaterial : ordinaryMaterial, ordinaryMaterial,
 					fallbackMaterial, shadowMaterial, viewDepth, ownerId, consolidate, groupKey,
-					emissionOrder, bodyPass, nearestSurface);
+					emissionOrder, bodyPass, nearestSurface, false, null, false);
 		}
 
 		@Override
@@ -485,8 +556,14 @@ public final class ModRenderTypes extends RenderType {
 
 		@Override
 		public void draw(MeshData meshData) {
+			long profileStart = StandDrainProfile.ENABLED ? System.nanoTime() : 0L;
+			if (ranges != null) {
+				drawFistBatch(meshData, profileStart);
+				return;
+			}
 			if (drawsShaderLit()) {
 				StandShaderLitSurface.draw(meshData, shaderLitMaterial);
+				StandDrainProfile.litDraw(profileStart);
 				return;
 			}
 			ModShaders shaders = ModShaders.getInstance();
@@ -518,7 +595,72 @@ public final class ModRenderTypes extends RenderType {
 				}
 			}
 		}
+
+		/**
+		 * A Stand's barrage fists in one mesh, drawn as the fists' own surface types drew them: each fist's quads sorted apart,
+		 * and each fist its own group in the Stand queue or its own depth-then-colour pass under a shader pack.
+		 */
+		private void drawFistBatch(MeshData meshData, long profileStart) {
+			MeshData.DrawState state = meshData.drawState();
+			List<SurfaceRange> fists = ranges.take(state.vertexCount(), state.mode() == Mode.QUADS);
+			if (fists == null) {
+				if (!fistBatchMismatchReported) {
+					fistBatchMismatchReported = true;
+					JojoMod.getLogger().warn("A barrage fist batch of {} vertices did not match its recorded fists; "
+							+ "its fists share one nearest surface", state.vertexCount());
+				}
+				if (state.mode() != Mode.QUADS || state.vertexCount() <= 0 || state.vertexCount() % 4 != 0) {
+					meshData.close();
+					return;
+				}
+				fists = List.of(new SurfaceRange(new Object(), 0, state.vertexCount()));
+			}
+			if (surfaceMaterial.sortOnUpload()) {
+				meshData.sortQuads(fistIndexStorage(), BarrageRanges.withinRanges(fists, RenderSystem.getVertexSorting()));
+			}
+			if (drawsShaderLit()) {
+				StandShaderLitSurface.drawRanges(meshData, shaderLitMaterial, fists);
+				StandDrainProfile.litDraw(profileStart);
+				return;
+			}
+			ModShaders shaders = ModShaders.getInstance();
+			StandTranslucencyFramebuffer framebuffer = shaders != null ? shaders.standTranslucencyFramebuffer : null;
+			if (framebuffer != null && framebuffer.canResolveBodySurface()
+					&& !EntityMaskPostEffect.isCapturePass() && !ClientRenderCompatibility.isIrisShadowPass()) {
+				framebuffer.drawBodySurfaceRanges(meshData, surfaceMaterial, viewDepth, ownerId, emissionOrder, bodyPass, fists);
+			}
+			else {
+				RenderType material = ClientRenderCompatibility.isIrisShadowPass() ? shadowMaterial : fallbackMaterial;
+				try (meshData) {
+					try {
+						material.setupRenderState();
+						BufferUploader.drawWithShader(meshData);
+					}
+					finally {
+						material.clearRenderState();
+					}
+				}
+			}
+		}
 	}
+
+	private static boolean fistBatchMismatchReported;
+	private static ByteBufferBuilder fistIndices;
+
+	/** Where a fist batch's per-fist sorted indices go; they are freed with the mesh. */
+	private static ByteBufferBuilder fistIndexStorage() {
+		RenderSystem.assertOnRenderThread();
+		if (fistIndices == null) {
+			fistIndices = new ByteBufferBuilder(1536);
+		}
+		return fistIndices;
+	}
+
+	/** What a surface type is drawn with and how it routes, as opposed to the per-use fields set by StandSurfaceRenderType.use. */
+	private record SurfaceShape(RenderType surfaceMaterial, RenderType ordinaryMaterial, RenderType fallbackMaterial,
+			RenderType shadowMaterial, boolean consolidate, boolean bodyPass, boolean nearestSurface,
+			boolean requiresSurfaceBody, Supplier<ShaderInstance> replayShader, boolean requiresQueuedBody,
+			boolean barrageBatch) {}
 
 	private record StandTranslucentState(boolean outline, boolean cull, boolean nearestSurface, boolean isolatedOutput,
 			boolean coverageGlow, boolean depthWrite) {

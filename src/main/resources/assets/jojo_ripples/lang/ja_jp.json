@@ -608,8 +608,6 @@
   "jojo_ripples.config.client.option.stand_left": "Left",
   "jojo_ripples.config.client.option.stand_right": "Right",
   "jojo_ripples.config.client.standMotionTilt": "Stand motion tilt",
-  "jojo_ripples.config.client.standShaderLighting": "Shader-pack lighting on translucent Stands",
-  "jojo_ripples.config.client.standShaderLighting.tooltip": "With a shader pack on, a translucent Stand is lit by the pack like an opaque one. The pack must blend translucent entities, or the Stand looks opaque; while it fades in or out, or dims past its range, it keeps plain lighting. Off: it is drawn over the finished picture with plain lighting.",
   "jojo_ripples.config.client.standMotionTilt.tooltip": "Enables humanoid Stand model's body tilt when the Stand is moving.",
   "jojo_ripples.config.client.standViewObstructionPrevention": "Stand view obstruction prevention",
   "jojo_ripples.config.client.standViewObstructionPrevention.tooltip": "In first person, show your own Stand with the original arms and outline treatment when it moves in front of the camera.",
