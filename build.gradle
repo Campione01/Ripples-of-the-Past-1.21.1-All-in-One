@@ -656,6 +656,8 @@ tasks.register('followerPageSmokeTest', JavaExec) {
     dependsOn tasks.named('testClasses')
     classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
     mainClass = 'rotp.core.client.ui.screen.follower.FollowerPageSmokeTest'
+    // a mutant copy of the sources can be checked with -PfollowerRoot=<dir>
+    systemProperty 'rotp.follower.root', project.findProperty('followerRoot') ?: projectDir.path
 }
 
 tasks.register('chooseLifeformSmokeTest', JavaExec) {

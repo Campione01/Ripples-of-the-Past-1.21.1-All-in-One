@@ -36,7 +36,7 @@ public final class ClientFollowerRoster {
 			@Nullable Aimed panelAim) {
 		aimed = panelAim;
 		if (full) {
-			rows = List.copyOf(answered);
+			rows = keepOrder(rows, answered);
 		}
 		else if (!answered.isEmpty()) {
 			List<FollowerRow> next = new ArrayList<>(rows);
@@ -58,6 +58,30 @@ public final class ClientFollowerRoster {
 			noticeRefused = refused;
 			noticeVersion++;
 		}
+	}
+
+	/**
+	 * A full answer's rows in the order the panel already shows them: the server sorts by distance, so each answer would
+	 * move the rows under the player's cursor. A row still there keeps its place with its new state, one that left is
+	 * dropped, one that came is added at the end. A panel that opens again starts from nothing, so it is sorted afresh.
+	 */
+	public static List<FollowerRow> keepOrder(List<FollowerRow> shown, List<FollowerRow> answered) {
+		if (shown.isEmpty()) {
+			return List.copyOf(answered);
+		}
+		java.util.Map<UUID, FollowerRow> byId = new java.util.LinkedHashMap<>();
+		for (FollowerRow row : answered) {
+			byId.put(row.id(), row);
+		}
+		List<FollowerRow> kept = new ArrayList<>(answered.size());
+		for (FollowerRow row : shown) {
+			FollowerRow now = byId.remove(row.id());
+			if (now != null) {
+				kept.add(now);
+			}
+		}
+		kept.addAll(byId.values());
+		return List.copyOf(kept);
 	}
 
 	private static int indexOf(List<FollowerRow> list, UUID id) {
