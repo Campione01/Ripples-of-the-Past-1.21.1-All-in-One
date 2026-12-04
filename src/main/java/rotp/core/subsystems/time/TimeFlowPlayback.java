@@ -62,6 +62,19 @@ public final class TimeFlowPlayback {
 		return 2 * poseInterval(rate) + 1;
 	}
 
+	/** The most ticks after a field below rate 1 takes a driven boat over that its driver's poses still count. */
+	public static final int DRIVER_POSE_TICKS = 5;
+
+	/**
+	 * Whether the server takes a driver's pose of a boat that a field below rate 1 took over {@code ticks} ticks ago
+	 * (the takeover's own tick counts as 1): until the field has stepped it. The driver's client rowed on at its own
+	 * speed until it heard of the field; its poses of those ticks are still on their way, and dropped they would leave
+	 * the client ahead of the slow pose stream, to stop and slip back until the server caught up.
+	 */
+	public static boolean takesDriverPose(int ticks, boolean stepped) {
+		return !stepped && ticks >= 1 && ticks <= DRIVER_POSE_TICKS;
+	}
+
 	/**
 	 * The ticks the driver's boat takes to cover what its playback had left when the field hands it back: it reaches
 	 * the pose the server stopped at in even parts and moves itself from there, instead of leaping to it in one tick.

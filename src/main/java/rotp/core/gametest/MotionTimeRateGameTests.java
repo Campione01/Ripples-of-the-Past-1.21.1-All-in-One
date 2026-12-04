@@ -328,7 +328,7 @@ public final class MotionTimeRateGameTests {
 		}
 	}
 
-	@GameTest(template = "empty", timeoutTicks = 120, batch = GameTestBatches.MOTION_TIME_RATES)
+	@GameTest(template = "empty", timeoutTicks = 140, batch = GameTestBatches.MOTION_TIME_RATES)
 	public static void aSlowedBeingSinksInWaterAtItsRate(GameTestHelper helper) {
 		register();
 		Fixture fixture = new Fixture(helper);
@@ -351,29 +351,30 @@ public final class MotionTimeRateGameTests {
 					fixture.pig(new Vec3(0.5, 6.0, 0.5), null, 1),
 					fixture.pig(new Vec3(2.5, 6.0, 0.5), RATE_3, 3),
 					fixture.pig(new Vec3(4.5, 6.0, 0.5), RATE_6, 6) };
+			// A pig at 1/m is vanilla's film slowed m times: from its tick 5m to 15m it sinks as far as vanilla's from 5 to 15.
+			int[] slowdown = { 1, 3, 6 };
 			double[] from = new double[pigs.length];
 			double[] to = new double[pigs.length];
 			helper.onEachTick(() -> {
 				for (int i = 0; i < pigs.length; i++) {
-					if (pigs[i].tickCount == 20) {
+					if (pigs[i].tickCount == 5 * slowdown[i]) {
 						from[i] = pigs[i].getY();
 					}
-					else if (pigs[i].tickCount == 60) {
+					else if (pigs[i].tickCount == 15 * slowdown[i]) {
 						to[i] = pigs[i].getY();
 					}
 				}
 			});
-			helper.runAfterDelay(70, () -> {
+			helper.runAfterDelay(100, () -> {
 				double plain = from[0] - to[0];
 				double third = from[1] - to[1];
 				double sixth = from[2] - to[2];
 				helper.assertTrue(pigs[0].isInWater() && pigs[1].isInWater() && pigs[2].isInWater(),
 						"Setup: a pig is out of the water");
-				helper.assertTrue(plain > 0.9 && plain < 1.1 && third > 0.0 && sixth > 0.0 && plain / third > 2.8
-								&& plain / third < 3.2 && plain / sixth > 5.6 && plain / sixth < 6.4,
-						"Pigs sank in water from tick 20 to 60 by " + plain + " (rate 1), " + third + " (rate 1/3) and " + sixth
-								+ " (rate 1/6); about 1.0, 0.33 and 0.17 expected (1/m of vanilla's sinking, not 1/m^2 or"
-								+ " vanilla's 0.003 floor)");
+				helper.assertTrue(plain > 0.1 && Math.abs(third / plain - 1.0) < 0.07 && Math.abs(sixth / plain - 1.0) < 0.07,
+						"Pigs sank in water by " + plain + " from tick 5 to 15 (rate 1), " + third + " from 15 to 45 (rate 1/3)"
+								+ " and " + sixth + " from 30 to 90 (rate 1/6); the same expected (vanilla's sinking over m times"
+								+ " the ticks, not a speed that settles in vanilla's ticks, 1/m^2 or vanilla's 0.003 floor)");
 				fixture.close();
 				helper.succeed();
 			});
@@ -413,8 +414,11 @@ public final class MotionTimeRateGameTests {
 						double lookY = swimmer.getLookAngle().y;
 						double initialY = Math.copySign(0.12, lookY) * rate;
 						double gain = pitch > 0.0F ? 0.085 : 0.06;
-						double expectedMove = initialY + (lookY * rate - initialY) * gain;
-						double expectedSpeed = expectedMove * 0.8F;
+						// A tick at the rate holds that many vanilla ticks of the pull and of the water's drag; a sprinter
+						// does not sink.
+						double target = MotionTimeScale.pitchTarget(lookY, gain, (double) 0.8F, 0.0, rate);
+						double expectedMove = initialY + (target - initialY) * MotionTimeScale.pitchGain(gain, rate);
+						double expectedSpeed = expectedMove * MotionTimeScale.drag((double) 0.8F, rate);
 						swimmer.setDeltaMovement(0.0, initialY, 0.0);
 						swimmer.travel(Vec3.ZERO);
 						double moved = swimmer.getY() - start.y;

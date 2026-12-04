@@ -31,6 +31,7 @@
 	"motiontime.FireworkRocketBoostTimeMixin",
 	"motiontime.LivingEntityMotionTimeMixin",
 	"motiontime.PlayerSwimMotionTimeMixin",
+	"motiontime.LivingEntityFluidTimeMixin",
 	"timerate.BlockEntityTickRateMixin",
 	"timerate.LevelTicksRateMixin",
 	"timerate.ServerLevelTickRateMixin",

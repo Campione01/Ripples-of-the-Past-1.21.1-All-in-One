@@ -373,6 +373,55 @@ public final class TimeFlowPlaybackSimulation {
 		return null;
 	}
 
+	/**
+	 * Null when the boat of a driver whose client rowed on for a tick at full speed before it heard of a field below
+	 * rate 1 glides on into the field, never back and never still, else what went wrong. One unit a tick before the
+	 * field. The server took the boat over at 0, the client had got to 1 and its pose of that tick reaches the server in
+	 * the next one, where TimeFlowPlayback.takesDriverPose decides whether it counts. The client hears of the field with
+	 * the takeover's pose, which its glide covers, and approaches each later pose as ClientVehicleTimeFlow does.
+	 */
+	public static String entryLeadFault() {
+		for (float rate : new float[] { 1.0F / 16.0F, 0.125F, 0.2F, 0.25F, 0.3F, 0.5F, 0.7F }) {
+			int interval = TimeFlowPlayback.poseInterval(rate);
+			for (int at = 100; at < 100 + interval; at++) {
+				double server = 0.0;
+				boolean stepped = false;
+				double client = 1.0;
+				double target = client + 1.0;
+				int left = TimeFlowPlayback.entrySteps(rate);
+				for (int tick = 1; tick <= 4 * interval; tick++) {
+					if (tick == 2 && TimeFlowPlayback.takesDriverPose(tick, stepped)) {
+						server = 1.0;
+					}
+					boolean posed = stepsAt(at + tick - 1, rate) > 0;
+					if (posed) {
+						server += 1.0;
+						stepped = true;
+					}
+					// The takeover's own pose, of tick 1, is covered by the glide.
+					if (posed && tick > 1) {
+						target = server;
+						left = TimeFlowPlayback.lerpSteps(rate, true);
+					}
+					double before = client;
+					if (left > 0) {
+						client += (target - client) / left;
+						left--;
+					}
+					double move = client - before;
+					if (move <= 1.0E-9) {
+						return "A boat rowed a tick ahead into a field at " + rate + " stood still or went back, tick " + tick
+								+ " after the takeover at phase " + (at - 100);
+					}
+					if (move > 1.0 + 1.0E-9) {
+						return "A boat rowed a tick ahead into a field at " + rate + " sped up to " + move;
+					}
+				}
+			}
+		}
+		return null;
+	}
+
 	/** The rates the playback is checked at: both ends, whole and broken rates on either side of 1. */
 	public static float[] rates() {
 		return new float[] { 1.0F / 40.0F, 1.0F / 16.0F, 0.125F, 0.2F, 0.25F, 0.3F, 0.4F, 0.5F, 0.7F, 0.9F, 1.0F, 1.5F, 2.0F,
@@ -407,7 +456,10 @@ public final class TimeFlowPlaybackSimulation {
 			}
 		}
 		String fault = handBackFault();
-		return fault != null ? fault : entryFault();
+		if (fault == null) {
+			fault = entryFault();
+		}
+		return fault != null ? fault : entryLeadFault();
 	}
 
 	/**

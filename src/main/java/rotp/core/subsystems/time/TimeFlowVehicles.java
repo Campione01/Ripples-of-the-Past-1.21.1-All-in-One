@@ -13,6 +13,23 @@ import rotp.core.subsystems.timestop.TimeStopState;
 public final class TimeFlowVehicles {
 	private TimeFlowVehicles() {}
 
+	/**
+	 * Implemented by Boat. A field below rate 1 that takes a driven boat over starts from the last pose its driver's
+	 * client sent, but that client went on rowing at its own speed until it heard of the field: its poses of those
+	 * ticks are on their way. Dropped, they would leave the client a step or more ahead of the slow pose stream, to stop
+	 * there and slip back until the server caught up. So they count, with vanilla's checks, until the boat has taken a
+	 * step of the field's own.
+	 */
+	public interface DriverPoses {
+		boolean jojo_ripples$takesDriverPose();
+	}
+
+	/** Whether the driver's pose of this field vehicle is dropped: the server moves it. */
+	public static boolean dropsDriverPose(Entity vehicle) {
+		return !Float.isNaN(motionRate(vehicle))
+				&& !(vehicle instanceof DriverPoses poses && poses.jojo_ripples$takesDriverPose());
+	}
+
 	public static float motionRate(Entity vehicle) {
 		if (!(vehicle.level() instanceof ServerLevel level) || vehicle.isPassenger()
 				|| !TimeFlowFields.hasFields(level.getServer())) {

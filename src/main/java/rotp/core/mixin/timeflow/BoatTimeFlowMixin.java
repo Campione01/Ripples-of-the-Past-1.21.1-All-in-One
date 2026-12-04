@@ -18,12 +18,13 @@ import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.vehicle.Boat;
 import net.minecraft.world.phys.Vec3;
+import rotp.core.subsystems.time.TimeFlowPlayback;
 import rotp.core.subsystems.time.TimeFlowVehicleSync;
 import rotp.core.subsystems.time.TimeFlowVehicles;
 import rotp.core.subsystems.timestop.TimeStopState;
 
 @Mixin(Boat.class)
-public abstract class BoatTimeFlowMixin {
+public abstract class BoatTimeFlowMixin implements TimeFlowVehicles.DriverPoses {
 	@Shadow private Boat.Status status;
 	@Shadow private Boat.Status oldStatus;
 	@Shadow private float deltaRotation;
@@ -36,6 +37,9 @@ public abstract class BoatTimeFlowMixin {
 	@Unique private float jojo_ripples$simulationTurnVelocity = Float.NaN;
 	// The yaw a tick ago while the driver's client steers: its turn a tick is the turn velocity the server never kept.
 	@Unique private float jojo_ripples$steeredYaw = Float.NaN;
+	// Since a field below rate 1 took the driven boat over: its ticks, and whether it has taken a step of its own.
+	@Unique private int jojo_ripples$fieldTicks;
+	@Unique private boolean jojo_ripples$fieldStepped = true;
 
 	@WrapOperation(method = "tick", at = @At(value = "INVOKE",
 			target = "Lnet/minecraft/world/entity/vehicle/Boat;isControlledByLocalInstance()Z"))
@@ -48,6 +52,8 @@ public abstract class BoatTimeFlowMixin {
 					&& boat.getControllingPassenger() instanceof ServerPlayer driver) {
 				// The driver's client moved the boat until now, and the server kept neither its speed nor its turn.
 				boat.setDeltaMovement(driver.getKnownMovement());
+				jojo_ripples$fieldTicks = 0;
+				jojo_ripples$fieldStepped = !(rate < 1.0F);
 				deltaRotation = Float.isNaN(jojo_ripples$steeredYaw)
 						? 0.0F : Mth.wrapDegrees(boat.getYRot() - jojo_ripples$steeredYaw);
 			}
@@ -97,6 +103,7 @@ public abstract class BoatTimeFlowMixin {
 		if (!Float.isNaN(jojo_ripples$simulationTurnVelocity)) {
 			deltaRotation = jojo_ripples$simulationTurnVelocity;
 		}
+		jojo_ripples$fieldTicks++;
 		int steps = TimeFlowVehicles.steps(level, rate);
 		for (int step = 0; step < steps; step++) {
 			if (step > 0) {
@@ -106,6 +113,7 @@ public abstract class BoatTimeFlowMixin {
 				oldStatus = status;
 				status = getStatus();
 			}
+			jojo_ripples$fieldStepped = true;
 			floatBoat();
 			if (boat.getControllingPassenger() instanceof ServerPlayer driver
 					&& !TimeStopState.shouldFreezeOnServer(driver)) {
@@ -126,5 +134,10 @@ public abstract class BoatTimeFlowMixin {
 				driver.connection.send(new ClientboundMoveVehiclePacket(boat));
 			}
 		}
+	}
+
+	@Override
+	public boolean jojo_ripples$takesDriverPose() {
+		return TimeFlowPlayback.takesDriverPose(jojo_ripples$fieldTicks, jojo_ripples$fieldStepped);
 	}
 }

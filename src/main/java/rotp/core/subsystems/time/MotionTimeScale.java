@@ -2,6 +2,7 @@ package rotp.core.subsystems.time;
 
 import org.jetbrains.annotations.ApiStatus;
 
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -11,9 +12,10 @@ import net.minecraft.world.entity.ai.attributes.Attributes;
  * provider scales its walking and swimming speeds by r and its gravity by r squared (Made in Heaven). In the air the core
  * keeps the vertical motion on that film: velocities times r, accelerations times r squared, and the per-tick vertical
  * drag weakened ({@link #airDrag}) so that a fall's terminal speed is r times vanilla's; a jump reaches its full height
- * about 1/r times later. In water and lava, whose per-tick drag brings a being to its steady speed within a few ticks,
- * vanilla's per-tick rules run on the velocity divided by r and the gravity divided by r squared, so that sinking, a
- * bubble column and swimming up keep r times vanilla's speeds. At r = 1 every value is vanilla.
+ * about 1/r times later. In water and lava a tick's drag is that of r vanilla ticks ({@link #drag}) and the pushes are
+ * raised to match ({@link #pushFactor}): the steady speeds stay r times vanilla's, and a bob, a dive or a start from rest
+ * plays out over 1/r times as many ticks, not over as many ticks r times as far. Vanilla's sinking rule runs on the
+ * velocity divided by r and the gravity divided by r squared. At r = 1 every value is vanilla.
  */
 @ApiStatus.Internal
 public final class MotionTimeScale {
@@ -43,6 +45,70 @@ public final class MotionTimeScale {
 			return AIR_DRAG;
 		}
 		return AIR_DRAG / (AIR_DRAG + rate * (1.0 - AIR_DRAG));
+	}
+
+	/** Implemented by Entity: whether a bubble column pushed it in this tick or the one before. */
+	public interface BubbleColumnTouch {
+		boolean jojo_ripples$inBubbleColumn();
+	}
+
+	/**
+	 * The rate a fluid's drag and pushes are taken at for this entity: 1 in a bubble column, whose pushes hold a being
+	 * at the column's speed cap each tick, which a drag of r vanilla ticks after it would not keep.
+	 */
+	public static float fluidDragRate(Entity entity, float rate) {
+		return entity instanceof BubbleColumnTouch touch && touch.jojo_ripples$inBubbleColumn() ? 1.0F : rate;
+	}
+
+	/**
+	 * A drag that keeps a share d of a velocity each vanilla tick, over a tick at rate r: that of r vanilla ticks, d^r.
+	 * Water's and lava's drags take a velocity to its steady speed within a few ticks: kept per tick, a pull back into
+	 * the water at 4 times would carry four times as far before the drag stops it, and slowed, every bob would die out.
+	 */
+	public static double drag(double drag, float rate) {
+		if (rate == 1.0F || !(rate > 0.0F) || !(drag > 0.0) || !(drag < 1.0)) {
+			return drag;
+		}
+		return Math.pow(drag, rate);
+	}
+
+	/**
+	 * The factor on a per-tick push the provider already scales by r (a swimming speed, the kick up a fluid, a sink by
+	 * gravity), so that under {@link #drag} it still drives the being to r times vanilla's steady speed:
+	 * (1 - d^r) / (1 - d).
+	 */
+	public static double pushFactor(double drag, float rate) {
+		if (rate == 1.0F || !(rate > 0.0F) || !(drag > 0.0) || !(drag < 1.0)) {
+			return 1.0;
+		}
+		return (1.0 - Math.pow(drag, rate)) / (1.0 - drag);
+	}
+
+	/**
+	 * Swimming toward the pitch moves a share {@code gain} of the way to the look's height each tick, and the water's
+	 * drag {@code drag} follows. The share of a tick at rate r: what r vanilla ticks leave, 1 - (1 - gain)^r.
+	 */
+	public static double pitchGain(double gain, float rate) {
+		if (rate == 1.0F || !(rate > 0.0F) || !(gain > 0.0) || !(gain < 1.0)) {
+			return gain;
+		}
+		return 1.0 - Math.pow(1.0 - gain, rate);
+	}
+
+	/**
+	 * The height swimming moves toward at rate r with {@link #pitchGain} and the water's drag of r, so that the steady
+	 * speed is r times vanilla's. Vanilla's tick moves a share g toward the look's height t, moves, keeps d of the speed
+	 * and sinks by s ({@code sink}, 0 for none), which settles at w = (g t - (1 - g) s) / (1 - (1 - g) d). At rate r the
+	 * sink is r s pushed by {@link #pushFactor}, and the target is set so that the same rule settles at r w.
+	 */
+	public static double pitchTarget(double lookY, double gain, double drag, double sink, float rate) {
+		if (rate == 1.0F || !(rate > 0.0F) || !(gain > 0.0) || !(gain < 1.0) || !(drag > 0.0) || !(drag < 1.0)) {
+			return rate * lookY;
+		}
+		double settled = (gain * lookY - (1.0 - gain) * sink) / (1.0 - (1.0 - gain) * drag);
+		double pull = pitchGain(gain, rate);
+		double keptPerTick = (1.0 - pull) * drag(drag, rate);
+		return (rate * settled * (1.0 - keptPerTick) + (1.0 - pull) * rate * sink * pushFactor(drag, rate)) / pull;
 	}
 
 	/** The factor on Levitation's speed that gives r times vanilla's steady rise, (0.2 speed d) / (1 - 0.8 d), at the air drag of r. */

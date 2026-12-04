@@ -41,6 +41,7 @@ import rotp.core.api.time.TimeFlowFields;
 import rotp.core.api.time.TimeFlowFields.Field;
 import rotp.core.api.time.TimeFlowFields.Scope;
 import rotp.core.core.JojoMod;
+import rotp.core.subsystems.time.MotionTimeScale;
 
 @GameTestHolder(JojoMod.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -48,6 +49,8 @@ public final class TimeFlowPlayerGameTests {
 	private static final String BATCH = "time_flow_player";
 	private static final BlockPos FLOOR = new BlockPos(1, 1, 1);
 	private static final BlockPos FEET = FLOOR.above();
+	// Enough for the slowest rate's fluid drag, 0.546^(1/40) a tick, to settle a speed to a millionth.
+	private static final int SETTLE_TICKS = 2000;
 
 	private TimeFlowPlayerGameTests() {}
 
@@ -81,11 +84,12 @@ public final class TimeFlowPlayerGameTests {
 		try (PlayerFixture fixture = new PlayerFixture(helper)) {
 			// The depth-strider blend reads movement speed before applying the swim-speed attribute.
 			fixture.player.getAttribute(Attributes.WATER_MOVEMENT_EFFICIENCY).setBaseValue(1.0);
-			assertHorizontalTravel(helper, fixture, Blocks.WATER, "water with movement efficiency");
-			double plain = fixture.swimTowardPitch(1.0F);
+			// On the ground with full efficiency the water's drag is vanilla's blend, 0.546 a tick.
+			assertFluidTravel(helper, fixture, Blocks.WATER, "water with movement efficiency", (double) 0.54600006F);
+			double plain = fixture.settledPitchSwim(1.0F);
 			helper.assertTrue(plain > 0.01, "Fixture: pitch did not drive downward swimming");
-			assertClose(helper, "slowed pitch swimming", fixture.swimTowardPitch(0.5F), plain * 0.5);
-			assertClose(helper, "accelerated pitch swimming", fixture.swimTowardPitch(2.0F), plain * 2.0);
+			assertClose(helper, "slowed pitch swimming", fixture.settledPitchSwim(0.5F), plain * 0.5);
+			assertClose(helper, "accelerated pitch swimming", fixture.settledPitchSwim(2.0F), plain * 2.0);
 		}
 		helper.succeed();
 	}
@@ -93,7 +97,7 @@ public final class TimeFlowPlayerGameTests {
 	@GameTest(template = "empty", batch = BATCH)
 	public static void timeFlowPlayerLavaTravel(GameTestHelper helper) {
 		try (PlayerFixture fixture = new PlayerFixture(helper)) {
-			assertHorizontalTravel(helper, fixture, Blocks.LAVA, "lava");
+			assertFluidTravel(helper, fixture, Blocks.LAVA, "lava", 0.5);
 		}
 		helper.succeed();
 	}
@@ -279,6 +283,24 @@ public final class TimeFlowPlayerGameTests {
 				plain * TimeFlowFields.MIN_RATE);
 	}
 
+	/**
+	 * In a fluid a tick at rate r holds r vanilla ticks of its drag, and the push is raised to match: the first step from
+	 * rest is r times vanilla's raised by MotionTimeScale.pushFactor, and the settled speed is r times vanilla's.
+	 */
+	private static void assertFluidTravel(GameTestHelper helper, PlayerFixture fixture, Block medium, String label,
+			double drag) {
+		fixture.fillMedium(medium);
+		double plain = fixture.horizontalStep(medium, 1.0F);
+		double settled = fixture.settledHorizontalStep(1.0F);
+		helper.assertTrue(plain > 0.005 && settled > plain, "Fixture: no native movement in " + label);
+		for (float rate : new float[] { 0.5F, 2.0F, TimeFlowFields.MIN_RATE }) {
+			assertClose(helper, "first step at " + rate + " in " + label, fixture.horizontalStep(medium, rate),
+					plain * rate * MotionTimeScale.pushFactor(drag, rate));
+			assertClose(helper, "settled step at " + rate + " in " + label, fixture.settledHorizontalStep(rate),
+					settled * rate);
+		}
+	}
+
 	private static void assertClimbSpeed(GameTestHelper helper, PlayerFixture fixture, String medium) {
 		double plain = fixture.climbSpeed(1.0F);
 		helper.assertTrue(plain > 0.1, "Fixture: no native climb step for " + medium);
@@ -377,15 +399,34 @@ public final class TimeFlowPlayerGameTests {
 			return player.getZ() - start.z;
 		}
 
-		private double swimTowardPitch(float rate) {
-			prepareTravel(rate, 0.25, false);
-			player.setSwimming(true);
-			player.setXRot(30.0F);
-			double before = player.getY();
-			player.travel(Vec3.ZERO);
+		// The step of a tick once the speed has settled: the position is put back each tick, the velocity kept.
+		private double settledHorizontalStep(float rate) {
+			prepareTravel(rate, 0.0, true);
+			double step = 0.0;
+			for (int tick = 0; tick < SETTLE_TICKS; tick++) {
+				player.setPos(start);
+				player.setOnGround(true);
+				player.travel(new Vec3(0.0, 0.0, 1.0));
+				step = player.getZ() - start.z;
+			}
+			return step;
+		}
+
+		private double settledPitchSwim(float rate) {
+			// A block over the floor: a settled dive at twice the speed covers more than a quarter block a tick.
+			prepareTravel(rate, 1.0, false);
+			Vec3 origin = start.add(0.0, 1.0, 0.0);
+			double step = 0.0;
+			for (int tick = 0; tick < SETTLE_TICKS; tick++) {
+				player.setPos(origin);
+				player.setSwimming(true);
+				player.setXRot(30.0F);
+				player.travel(Vec3.ZERO);
+				step = origin.y - player.getY();
+			}
 			player.setSwimming(false);
 			player.setXRot(0.0F);
-			return before - player.getY();
+			return step;
 		}
 
 		private double climbSpeed(float rate) {
