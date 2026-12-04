@@ -5,6 +5,8 @@ import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
 import java.util.Objects;
 
+import javax.annotation.Nullable;
+
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 
@@ -30,11 +32,15 @@ public final class StandSurfaceDraw implements AutoCloseable {
     private final Object groupKey;
     private final int emissionOrder;
     private final boolean bodyPass;
+    /** Where on screen the geometry lies, in normalized device coordinates; null when anywhere. */
+    @Nullable
+    private final float[] ndcBounds;
     private boolean closed;
 
     private StandSurfaceDraw(VertexBuffer vertexBuffer, VertexFormat.Mode mode,
             RenderType surfaceMaterial, ShaderInstance shader, Snapshot snapshot,
-            double viewDepth, int ownerId, Object groupKey, int emissionOrder, boolean bodyPass) {
+            double viewDepth, int ownerId, Object groupKey, int emissionOrder, boolean bodyPass,
+            @Nullable float[] ndcBounds) {
         this.vertexBuffer = vertexBuffer;
         this.mode = mode;
         this.surfaceMaterial = surfaceMaterial;
@@ -45,12 +51,18 @@ public final class StandSurfaceDraw implements AutoCloseable {
         this.groupKey = groupKey;
         this.emissionOrder = emissionOrder;
         this.bodyPass = bodyPass;
+        this.ndcBounds = ndcBounds;
     }
 
-    /** Consumes the mesh on both success and failure. */
+    /**
+     * Consumes the mesh on both success and failure.
+     *
+     * @param knownTransform whether the shader places vertices as vanilla's entity shaders do, so the screen extent of the
+     *        geometry can be told from its positions
+     */
     public static StandSurfaceDraw capture(MeshData meshData, RenderType surfaceMaterial,
             ShaderInstance privateSurfaceShader, double viewDepth, int ownerId,
-            Object groupKey, int emissionOrder, boolean bodyPass) {
+            Object groupKey, int emissionOrder, boolean bodyPass, boolean knownTransform) {
         try (meshData) {
             RenderSystem.assertOnRenderThread();
             Objects.requireNonNull(surfaceMaterial, "surfaceMaterial");
@@ -58,7 +70,10 @@ public final class StandSurfaceDraw implements AutoCloseable {
             Objects.requireNonNull(groupKey, "groupKey");
             Snapshot snapshot = Snapshot.capture(privateSurfaceShader);
             VertexFormat.Mode mode = meshData.drawState().mode();
-            double geometryDepth = geometryViewDepth(meshData, snapshot.modelView(), viewDepth);
+            float[] box = positionBounds(meshData);
+            double geometryDepth = geometryViewDepth(box, snapshot.modelView(), viewDepth);
+            float[] ndcBounds = knownTransform
+                    ? SurfaceScreenRect.ndcBounds(box, snapshot.projection(), snapshot.modelView()) : null;
             VertexBuffer vertexBuffer = new VertexBuffer(VertexBuffer.Usage.DYNAMIC);
             try {
                 try {
@@ -71,7 +86,7 @@ public final class StandSurfaceDraw implements AutoCloseable {
                 }
                 return new StandSurfaceDraw(vertexBuffer, mode, surfaceMaterial,
                         privateSurfaceShader, snapshot, geometryDepth, ownerId,
-                        groupKey, emissionOrder, bodyPass);
+                        groupKey, emissionOrder, bodyPass, ndcBounds);
             }
             catch (RuntimeException | Error failure) {
                 try {
@@ -85,21 +100,23 @@ public final class StandSurfaceDraw implements AutoCloseable {
         }
     }
 
-    private static double geometryViewDepth(MeshData meshData, Matrix4f modelView, double fallback) {
+    /** The vertices' bounding box {minX, minY, minZ, maxX, maxY, maxZ}; null when the positions cannot be read. */
+    @Nullable
+    private static float[] positionBounds(MeshData meshData) {
         MeshData.DrawState drawState = meshData.drawState();
         VertexFormat format = drawState.format();
         int vertexCount = drawState.vertexCount();
         int stride = format.getVertexSize();
         if (vertexCount <= 0 || stride <= 0 || !format.contains(VertexFormatElement.POSITION)) {
-            return fallback;
+            return null;
         }
         int positionOffset = format.getOffset(VertexFormatElement.POSITION);
         if (positionOffset < 0 || positionOffset > stride - 3 * Float.BYTES) {
-            return fallback;
+            return null;
         }
         ByteBuffer vertices = meshData.vertexBuffer().duplicate().order(ByteOrder.nativeOrder());
         if ((long) vertexCount * stride > vertices.remaining()) {
-            return fallback;
+            return null;
         }
         float minX = Float.POSITIVE_INFINITY;
         float minY = Float.POSITIVE_INFINITY;
@@ -114,7 +131,7 @@ public final class StandSurfaceDraw implements AutoCloseable {
             float y = vertices.getFloat(offset + Float.BYTES);
             float z = vertices.getFloat(offset + 2 * Float.BYTES);
             if (!Float.isFinite(x) || !Float.isFinite(y) || !Float.isFinite(z)) {
-                return fallback;
+                return null;
             }
             minX = Math.min(minX, x);
             minY = Math.min(minY, y);
@@ -123,10 +140,17 @@ public final class StandSurfaceDraw implements AutoCloseable {
             maxY = Math.max(maxY, y);
             maxZ = Math.max(maxZ, z);
         }
+        return new float[] {minX, minY, minZ, maxX, maxY, maxZ};
+    }
+
+    private static double geometryViewDepth(@Nullable float[] box, Matrix4f modelView, double fallback) {
+        if (box == null) {
+            return fallback;
+        }
         Vector3f center = modelView.transformPosition(new Vector3f(
-                (float) (((double) minX + maxX) * 0.5),
-                (float) (((double) minY + maxY) * 0.5),
-                (float) (((double) minZ + maxZ) * 0.5)));
+                (float) (((double) box[0] + box[3]) * 0.5),
+                (float) (((double) box[1] + box[4]) * 0.5),
+                (float) (((double) box[2] + box[5]) * 0.5)));
         if (!Float.isFinite(center.x()) || !Float.isFinite(center.y()) || !Float.isFinite(center.z())) {
             return fallback;
         }
@@ -151,6 +175,11 @@ public final class StandSurfaceDraw implements AutoCloseable {
 
     public boolean bodyPass() {
         return bodyPass;
+    }
+
+    @Nullable
+    float[] ndcBounds() {
+        return ndcBounds;
     }
 
     public static int compareBackToFront(double leftDepth, int leftOwner, double rightDepth, int rightOwner) {

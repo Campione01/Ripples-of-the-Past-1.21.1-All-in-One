@@ -25,11 +25,12 @@ public final class StandDrainProfileSmokeTest {
 
 	private static void verifySums() {
 		StandDrainProfile.Stats stats = new StandDrainProfile.Stats();
-		// Frame 1 drains twice (before translucent terrain, then after the level): 5 groups in that frame.
-		stats.drain(1, 3, 5, 2, 1_000_000);
-		stats.drain(1, 2, 2, 1, 1_000_000);
+		// Frame 1 drains twice (before translucent terrain, then after the level): 5 groups in that frame. Group shares of the
+		// target: 0.5, 0.4 and one skipped; 0.1 and 0.2; 1, 0.5, 0.5 and one skipped.
+		stats.drain(1, 3, 5, 2, 0.9, 1, 1_000_000);
+		stats.drain(1, 2, 2, 1, 0.3, 0, 1_000_000);
 		stats.litDraw(1, 250_000);
-		stats.drain(2, 4, 4, 1, 2_000_000);
+		stats.drain(2, 4, 4, 1, 2.0, 1, 2_000_000);
 		stats.litDraw(2, 250_000);
 		List<Step> steps = Arrays.asList(null, Step.PREPARE, Step.SEED, Step.DRAW, Step.RESOLVE, Step.SEED, Step.DRAW,
 				Step.RESOLVE, Step.RESTORE, Step.COMPOSITE);
@@ -43,14 +44,16 @@ public final class StandDrainProfileSmokeTest {
 		stats.gpu(steps, timestamps);
 		check(!stats.due(), "two frames must not be due for a report");
 		String report = stats.report(60);
-		check(report.equals("Stand drain profile over 2 frames: per frame 1.50 drains, 4.50 groups (max 5), 5.50 surface draws, "
+		check(report.equals("Stand drain profile over 2 frames: per frame 1.50 drains, 4.50 groups (max 5, 1.00 skipped off screen, "
+						+ "35.6% of the target each), 5.50 surface draws, "
 						+ "1.00 lit draws; 1.33 Stands per drain; CPU ms per frame: drain 2.0000, lit 0.2500; "
 						+ "GPU ms per drain (1 read): prepare 0.1000, seed 0.0200, draw 0.0400, resolve 0.6000, restore 0.0050, "
 						+ "composite 0.4000; client fps 60"),
 				"the profile's per-frame sums are wrong: " + report);
 
-		stats.drain(3, 1, 1, 1, 0);
-		check(stats.report(60).startsWith("Stand drain profile over 1 frames: per frame 1.00 drains, 1.00 groups (max 1),"),
+		stats.drain(3, 1, 1, 1, 1.0, 0, 0);
+		check(stats.report(60).startsWith("Stand drain profile over 1 frames: per frame 1.00 drains, 1.00 groups (max 1, "
+						+ "0.00 skipped off screen, 100.0% of the target each),"),
 				"a report must start the next one from zero");
 		for (int frame = 0; frame < StandDrainProfile.REPORT_FRAMES - 1; frame++) {
 			stats.litDraw(frame, 0);
@@ -69,7 +72,7 @@ public final class StandDrainProfileSmokeTest {
 				"StandDrainProfile.mark(StandDrainProfile.Step.COMPOSITE);", "finally {", "StandDrainProfile.endDrain();");
 		String drain = between(framebuffer, "private void drainBodySurfaces(", "private void clearPendingSurfaces()");
 		ordered(drain, "copySceneDepthFrom(buffer, sourceFramebuffer", "StandDrainProfile.mark(StandDrainProfile.Step.PREPARE);",
-				"for (List<StandSurfaceDraw> group : groups) {", "StandDrainProfile.group(group.size(), group.getFirst().ownerId());",
+				"for (List<StandSurfaceDraw> group : groups) {", "StandDrainProfile.group(group.size(), group.getFirst().ownerId(),",
 				"copySceneDepthFrom(surfaceBuffer, sourceFramebuffer", "StandDrainProfile.mark(StandDrainProfile.Step.SEED);",
 				"draw.draw();", "StandDrainProfile.mark(StandDrainProfile.Step.DRAW);", "resolveBodySurface();",
 				"StandDrainProfile.mark(StandDrainProfile.Step.RESOLVE);");

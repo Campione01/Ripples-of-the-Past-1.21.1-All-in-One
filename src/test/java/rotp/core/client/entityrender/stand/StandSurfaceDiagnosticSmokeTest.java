@@ -33,6 +33,7 @@ public final class StandSurfaceDiagnosticSmokeTest {
 
 	public static void main(String[] args) {
 		rotp.core.client.shader.StandDrainProfileSmokeTest.runChecks();
+		rotp.core.client.shader.SurfaceScreenRectSmokeTest.runChecks();
 		verifyDefaultOff();
 		verifyExactTarget();
 		verifyRenderGuards();

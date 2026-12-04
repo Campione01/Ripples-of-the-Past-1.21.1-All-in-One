@@ -16,6 +16,7 @@ import rotp.core.api.client.render.EntityMaskPostEffect;
 import rotp.core.client.cosmos.CosmosRenderExtent;
 import rotp.core.client.shader.core.RenderTargetState;
 import rotp.core.client.shader.core.RotpShader;
+import rotp.core.config.client.ClientModSettings;
 import rotp.core.core.JojoMod;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.platform.GlStateManager;
@@ -182,16 +183,23 @@ public final class StandTranslucencyFramebuffer extends RotpShader {
 
 	public void drawBodySurface(MeshData meshData, RenderType surfaceMaterial,
 			double viewDepth, int ownerId, Object groupKey, int emissionOrder, boolean bodyPass) {
-		drawBodySurface(meshData, surfaceMaterial, ModShaders.getInstance().coreStandTranslucent,
+		queueBodySurface(meshData, surfaceMaterial, ModShaders.getInstance().coreStandTranslucent, true,
 				viewDepth, ownerId, groupKey, emissionOrder, bodyPass);
 	}
 
+	/** An overlay replayed with its own shader, whose vertex stage may place it anywhere: its group keeps the whole target. */
 	public void drawBodySurface(MeshData meshData, RenderType surfaceMaterial, ShaderInstance replayShader,
 			double viewDepth, int ownerId, Object groupKey, int emissionOrder, boolean bodyPass) {
+		queueBodySurface(meshData, surfaceMaterial, replayShader, false,
+				viewDepth, ownerId, groupKey, emissionOrder, bodyPass);
+	}
+
+	private void queueBodySurface(MeshData meshData, RenderType surfaceMaterial, ShaderInstance replayShader,
+			boolean knownTransform, double viewDepth, int ownerId, Object groupKey, int emissionOrder, boolean bodyPass) {
 		try (meshData) {
 			RenderSystem.assertOnRenderThread();
 			StandSurfaceDraw draw = StandSurfaceDraw.capture(meshData, surfaceMaterial,
-					replayShader, viewDepth, ownerId, groupKey, emissionOrder, bodyPass);
+					replayShader, viewDepth, ownerId, groupKey, emissionOrder, bodyPass, knownTransform);
 			try {
 				pendingSurfaces.add(draw);
 				usedThisFrame = true;
@@ -224,6 +232,8 @@ public final class StandTranslucencyFramebuffer extends RotpShader {
 		try {
 			boolean restoreIrisTarget = ClientRenderCompatibility.snapshot().irisShaderPackInUse()
 					&& !EntityMaskPostEffect.isCapturePass();
+			boolean scissorGroups = ClientModSettings.getSettingsReadOnly().standSurfaceFastPaths;
+			int[] scissorBefore = null;
 			ShaderInstance previousShader = RenderSystem.getShader();
 			GlStateBackup glState = new GlStateBackup();
 			RenderSystem.backupGlState(glState);
@@ -238,6 +248,11 @@ public final class StandTranslucencyFramebuffer extends RotpShader {
 				int sourceFramebuffer = world.framebuffer();
 				int width = world.width();
 				int height = world.height();
+				if (scissorGroups) {
+					// The state backup restores whether scissoring was on, not its box.
+					scissorBefore = new int[4];
+					GL11.glGetIntegerv(GL11.GL_SCISSOR_BOX, scissorBefore);
+				}
 				RenderSystem.disableScissor();
 				RenderSystem.colorMask(true, true, true, true);
 				RenderSystem.depthMask(true);
@@ -255,34 +270,54 @@ public final class StandTranslucencyFramebuffer extends RotpShader {
 				}
 				StandDrainProfile.mark(StandDrainProfile.Step.PREPARE);
 				for (List<StandSurfaceDraw> group : groups) {
-					StandDrainProfile.group(group.size(), group.getFirst().ownerId());
-					// The previous depth-only resolve disabled color writes and culling.
-					RenderSystem.colorMask(true, true, true, true);
-					RenderSystem.depthMask(true);
-					RenderSystem.enableDepthTest();
-					RenderSystem.depthFunc(GL11.GL_LEQUAL);
-					RenderSystem.enableCull();
-					surfaceBuffer.clear(Minecraft.ON_OSX);
-					// Use the completed world depth, never another body's accumulated depth.
-					copySceneDepthFrom(surfaceBuffer, sourceFramebuffer, world.x(), world.y(), width, height);
-					StandDrainProfile.mark(StandDrainProfile.Step.SEED);
-					surfaceBuffer.bindWrite(true);
-					// Keep the body's depth for its overlays; a different render invocation gets a fresh scratch.
-					for (StandSurfaceDraw draw : group) {
+					int[] box = scissorGroups ? groupBox(group, width, height) : null;
+					StandDrainProfile.group(group.size(), group.getFirst().ownerId(),
+							box == null ? 1.0 : (double) box[2] * box[3] / ((double) width * height));
+					// None of it is on screen: its resolve would discard every texel.
+					if (box != null && SurfaceScreenRect.isEmpty(box)) {
+						continue;
+					}
+					try {
+						if (box != null) {
+							// The clear, the depth blit and both resolve passes keep to the box; the group draws nothing outside it.
+							RenderSystem.enableScissor(box[0], box[1], box[2], box[3]);
+						}
+						// The previous depth-only resolve disabled color writes and culling.
 						RenderSystem.colorMask(true, true, true, true);
 						RenderSystem.depthMask(true);
 						RenderSystem.enableDepthTest();
 						RenderSystem.depthFunc(GL11.GL_LEQUAL);
 						RenderSystem.enableCull();
-						draw.draw();
+						surfaceBuffer.clear(Minecraft.ON_OSX);
+						// Use the completed world depth, never another body's accumulated depth.
+						copySceneDepthFrom(surfaceBuffer, sourceFramebuffer, world.x(), world.y(), width, height);
+						StandDrainProfile.mark(StandDrainProfile.Step.SEED);
+						surfaceBuffer.bindWrite(true);
+						// Keep the body's depth for its overlays; a different render invocation gets a fresh scratch.
+						for (StandSurfaceDraw draw : group) {
+							RenderSystem.colorMask(true, true, true, true);
+							RenderSystem.depthMask(true);
+							RenderSystem.enableDepthTest();
+							RenderSystem.depthFunc(GL11.GL_LEQUAL);
+							RenderSystem.enableCull();
+							draw.draw();
+						}
+						StandDrainProfile.mark(StandDrainProfile.Step.DRAW);
+						resolveBodySurface();
+						StandDrainProfile.mark(StandDrainProfile.Step.RESOLVE);
 					}
-					StandDrainProfile.mark(StandDrainProfile.Step.DRAW);
-					resolveBodySurface();
-					StandDrainProfile.mark(StandDrainProfile.Step.RESOLVE);
+					finally {
+						if (box != null) {
+							RenderSystem.disableScissor();
+						}
+					}
 				}
 				usedThisFrame = true;
 			}
 			finally {
+				if (scissorBefore != null) {
+					GlStateManager._scissorBox(scissorBefore[0], scissorBefore[1], scissorBefore[2], scissorBefore[3]);
+				}
 				try {
 					if (restoreIrisTarget) {
 						surfaceTargetState.restoreAfterLogicalMainTarget(Minecraft.getInstance().getMainRenderTarget());
@@ -300,6 +335,16 @@ public final class StandTranslucencyFramebuffer extends RotpShader {
 		finally {
 			clearPendingSurfaces();
 		}
+	}
+
+	/** The pixels of the drain's targets the group's surfaces can touch: the union of their boxes. */
+	private static int[] groupBox(List<StandSurfaceDraw> group, int width, int height) {
+		int[] box = {0, 0, 0, 0};
+		for (StandSurfaceDraw draw : group) {
+			box = SurfaceScreenRect.union(box,
+					SurfaceScreenRect.pixels(draw.ndcBounds(), width, height, SurfaceScreenRect.MARGIN));
+		}
+		return box;
 	}
 
 	private void clearPendingSurfaces() {
