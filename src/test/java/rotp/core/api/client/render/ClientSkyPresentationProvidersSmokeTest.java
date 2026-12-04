@@ -250,7 +250,7 @@ public final class ClientSkyPresentationProvidersSmokeTest {
 		}
 		check(source.contains("\"net.irisshaders.iris.uniforms.CelestialUniforms\"")
 				&& source.contains("\"net.irisshaders.iris.shadows.ShadowRenderer\"")
-				&& source.contains("@Pseudo") && source.contains("method = \"getSkyAngle\"")
+				&& source.contains("@Pseudo") && source.contains("method = \"getSkyAngle()F\"")
 				&& source.contains("ClientSkyPresentationProviders.shaderTimeOfDay("),
 				"Iris celestial uniforms and shadow matrices must share the same optional sky-angle hook");
 

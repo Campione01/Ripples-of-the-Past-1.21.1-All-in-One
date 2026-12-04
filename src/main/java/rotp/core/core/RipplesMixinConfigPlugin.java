@@ -11,13 +11,15 @@ public class RipplesMixinConfigPlugin implements IMixinConfigPlugin {
 	public static final boolean ENABLE_DEBUG_MIXINS = true;
 
 	private static final int PACKAGE_NAME_LENGTH = "rotp.core.mixin.".length();
+	private final IrisRenderMixinGuard irisRender = new IrisRenderMixinGuard();
+
 	@Override
 	public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
 		String mixinName = mixinClassName.substring(PACKAGE_NAME_LENGTH);
 		if (!ENABLE_DEBUG_MIXINS && mixinName.startsWith("debughelper.")) {
 			return false;
 		}
-		return true;
+		return irisRender.shouldApply(mixinName);
 	}
 
 

@@ -14,7 +14,7 @@ import net.minecraft.client.multiplayer.ClientLevel;
 @Pseudo
 @Mixin(targets = "net.irisshaders.iris.uniforms.WorldTimeUniforms", remap = false)
 public abstract class IrisWorldTimeSkyPresentationMixin {
-	@Inject(method = "getWorldDayTime", at = @At("RETURN"),
+	@Inject(method = "getWorldDayTime()I", at = @At("RETURN"),
 			cancellable = true, remap = false, require = 1)
 	private static void jojo_ripples$presentShaderWorldTime(CallbackInfoReturnable<Integer> cir) {
 		ClientLevel level = Minecraft.getInstance().level;

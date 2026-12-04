@@ -16,7 +16,7 @@ import net.minecraft.client.multiplayer.ClientLevel;
 		"net.irisshaders.iris.shadows.ShadowRenderer"
 }, remap = false)
 public abstract class IrisCelestialSkyPresentationMixin {
-	@WrapOperation(method = "getSkyAngle", at = @At(value = "INVOKE",
+	@WrapOperation(method = "getSkyAngle()F", at = @At(value = "INVOKE",
 			target = "Lnet/minecraft/client/multiplayer/ClientLevel;getTimeOfDay(F)F"),
 			remap = false, require = 1)
 	private static float jojo_ripples$presentShaderSkyAngle(

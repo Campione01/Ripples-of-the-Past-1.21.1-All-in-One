@@ -1,19 +1,18 @@
 package rotp.core.client.cosmos;
 
+import static rotp.core.modcompat.RenderHook.Kind.INSTANCE_METHOD;
+import static rotp.core.modcompat.RenderHook.Kind.STATIC_FIELD;
+
 import java.lang.invoke.MethodHandle;
-import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
 import java.util.function.Function;
-
-import org.slf4j.Logger;
-
-import com.mojang.logging.LogUtils;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.entity.Entity;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
-import net.neoforged.fml.ModList;
+import rotp.core.modcompat.RenderHook;
+import rotp.core.modcompat.RenderHook.Member;
 
 /**
  * Occlusion culling switched off while an effect's own geometry replaces the terrain under a shader pack: the terrain that would
@@ -21,7 +20,15 @@ import net.neoforged.fml.ModList;
  */
 @OnlyIn(Dist.CLIENT)
 public final class CosmosCulling {
-    private static final Logger LOGGER = LogUtils.getLogger();
+    private static final String BASE = "dev/tr7zw/entityculling/EntityCullingModBase";
+    private static final String CULLABLE = "dev/tr7zw/entityculling/access/Cullable";
+    private static final Member INSTANCE = new Member(STATIC_FIELD, BASE, "instance", "L" + BASE + ";");
+    private static final Member REGISTER = new Member(INSTANCE_METHOD, BASE, "addDynamicEntityWhitelist",
+            "(Ljava/util/function/Function;)V");
+    private static final Member GET_CULLED = new Member(INSTANCE_METHOD, CULLABLE, "isCulled", "()Z");
+    private static final Member SET_CULLED = new Member(INSTANCE_METHOD, CULLABLE, "setCulled", "(Z)V");
+    private static final RenderHook WHITELIST = new RenderHook("cosmos-entity-culling-whitelist", REGISTER);
+
     // EntityCulling may evaluate its predicate on its own thread.
     private static volatile boolean cullOverridden;
     private static boolean previousSmartCull;
@@ -54,31 +61,29 @@ public final class CosmosCulling {
     }
 
     /** At client setup, once: EntityCulling then leaves every entity drawn while the override is on. */
-    public static void registerEntityCullingWhitelist() {
-        if (whitelistRegistered) {
+    public static synchronized void registerEntityCullingWhitelist() {
+        if (whitelistRegistered || WHITELIST.isUnavailable() || !RenderHook.isLoaded("entityculling")) {
             return;
         }
-        whitelistRegistered = true;
-        if (ModList.get().isLoaded("entityculling")) {
-            EntityCulling.register();
-        }
+        whitelistRegistered = EntityCulling.register();
     }
 
     private static final class EntityCulling {
-        private static void register() {
+        private static boolean register() {
             try {
-                ClassLoader loader = CosmosCulling.class.getClassLoader();
-                Class<?> type = loader.loadClass("dev.tr7zw.entityculling.EntityCullingModBase");
-                Class<?> cullable = loader.loadClass("dev.tr7zw.entityculling.access.Cullable");
-                var lookup = MethodHandles.publicLookup();
-                Object instance = lookup.findStaticGetter(type, "instance", type).invoke();
-                MethodHandle isCulled = lookup.findVirtual(cullable, "isCulled", MethodType.methodType(boolean.class))
-                        .asType(MethodType.methodType(boolean.class, Entity.class));
-                MethodHandle setCulled = lookup.findVirtual(cullable, "setCulled",
-                        MethodType.methodType(void.class, boolean.class))
-                        .asType(MethodType.methodType(void.class, Entity.class, boolean.class));
+                MethodHandle instanceGetter = INSTANCE.resolve();
+                MethodHandle register = REGISTER.resolve();
+                MethodHandle get = GET_CULLED.resolve();
+                Class<?> cullable = get.type().parameterType(0);
+                MethodHandle isCulled = get.asType(MethodType.methodType(boolean.class, Entity.class));
+                MethodHandle setCulled = SET_CULLED.resolve().asType(MethodType.methodType(void.class, Entity.class, boolean.class));
+                Object instance = instanceGetter.invoke();
+                if (instance == null) {
+                    WHITELIST.fail("null " + INSTANCE.label());
+                    return false;
+                }
                 Function<Entity, Boolean> whitelist = entity -> {
-                    if (!cullOverridden || !cullable.isInstance(entity)) {
+                    if (!cullOverridden || WHITELIST.isUnavailable() || !cullable.isInstance(entity)) {
                         return false;
                     }
                     try {
@@ -88,16 +93,18 @@ public final class CosmosCulling {
                         }
                         return true;
                     } catch (Throwable error) {
-                        if (error instanceof Error fatal && !(fatal instanceof LinkageError)) throw fatal;
+                        WHITELIST.failCall(REGISTER, error);
                         return false;
                     }
                 };
-                lookup.findVirtual(type, "addDynamicEntityWhitelist", MethodType.methodType(void.class, Function.class))
-                        .bindTo(instance).invokeExact(whitelist);
+                register.bindTo(instance).invokeExact(whitelist);
+                return true;
+            } catch (ReflectiveOperationException error) {
+                WHITELIST.fail(error.getMessage());
             } catch (Throwable error) {
-                if (error instanceof Error fatal && !(fatal instanceof LinkageError)) throw fatal;
-                LOGGER.warn("Cosmos effects could not register the EntityCulling whitelist.", error);
+                WHITELIST.failCall(REGISTER, error);
             }
+            return false;
         }
     }
 }

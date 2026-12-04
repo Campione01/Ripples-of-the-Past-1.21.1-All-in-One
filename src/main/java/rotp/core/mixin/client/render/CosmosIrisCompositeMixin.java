@@ -11,7 +11,7 @@ import rotp.core.client.cosmos.CosmosCompositeHooks;
 @Pseudo
 @Mixin(targets = "net.irisshaders.iris.pipeline.IrisRenderingPipeline", remap = false)
 public abstract class CosmosIrisCompositeMixin {
-    @Inject(method = "finalizeLevelRendering()V", at = @At("HEAD"), remap = false)
+    @Inject(method = "finalizeLevelRendering()V", at = @At("HEAD"), remap = false, require = 1)
     private void jojo_ripples$beforeCosmosComposites(CallbackInfo callback) {
         CosmosCompositeHooks.beforeComposites();
     }
