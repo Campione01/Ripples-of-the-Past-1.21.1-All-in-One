@@ -443,12 +443,6 @@ public final class ConfigScreenLogicSmokeTest {
 		List<Section> sections = ConfigWidgetRules.sections(Side.CLIENT, List.of(dead, live));
 		check(sections.size() == 1 && sections.getFirst().entries().size() == 1 && sections.getFirst().entries().getFirst() == live,
 				"a switch nothing reads must not be offered");
-		// A comparison switch for measuring: shown only to a client started with the Stand drain profile on.
-		ConfigEntry fastPaths = new ConfigEntry("standSurfaceFastPaths", "standDisplay", Side.CLIENT, Kind.BOOLEAN, null,
-				new JsonPrimitive(true), new JsonPrimitive(true), null, null, List.of(), Restart.NONE, false, null);
-		check(System.getProperty("rotp.standDrainProfile") != null
-						|| !ConfigWidgetRules.isShown(fastPaths) && ConfigWidgetRules.hiddenKeys().contains("standSurfaceFastPaths"),
-				"the Stand drawing comparison switch must stay hidden from players");
 	}
 
 	private static void aPresetIsNamedCurrentOnlyByItsValues() {

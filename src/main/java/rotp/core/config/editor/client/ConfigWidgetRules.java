@@ -20,7 +20,6 @@ import com.google.gson.JsonPrimitive;
 
 import net.minecraft.resources.ResourceLocation;
 import rotp.core.JojoModConfig;
-import rotp.core.client.shader.StandDrainProfile;
 import rotp.core.client.ui.utils.SearchQuery;
 import rotp.core.config.editor.AddonConfigKeys;
 import rotp.core.config.editor.ConfigEntry;
@@ -76,10 +75,7 @@ public final class ConfigWidgetRules {
 
 	// A switch that does nothing would lie to the player. This one belongs to the unfinished test key: LmbRmbKeyMapping.setKey
 	// writes it from the key binds screen, and all it gates is a test sound (InputHandler.doTheThing).
-	// standSurfaceFastPaths only puts the cheaper translucent Stand drawing beside the earlier one for a comparison: a client
-	// started with the Stand drain profile on, to measure them, shows it.
-	private static final Set<String> HIDDEN = StandDrainProfile.ENABLED ? Set.of("poseOnLmbRmb")
-			: Set.of("poseOnLmbRmb", "standSurfaceFastPaths");
+	private static final Set<String> HIDDEN = Set.of("poseOnLmbRmb");
 
 	private static final List<SectionRule> CLIENT_SECTIONS = List.of(
 			section("effects", "characterVoiceLines", "menacingParticles", "ownAfkMenacingFirstPerson", "screenSplash", "phantomMomentLeadTicks",
@@ -92,7 +88,7 @@ public final class ConfigWidgetRules {
 					"broadcasted.standAttackTargetLock", "broadcasted.standAimAssist", "broadcasted.standBreaksBlocks",
 					"broadcasted.standPicksUpItems", "broadcasted.standMovesBeyondEffectiveRange"),
 			section("stand_display", "standMotionTilt", "standAimMarker", "standTransparency", "standOthersTransparency",
-					"classicStandObstruction", "standOutline", "standShaderLighting", "standSurfaceFastPaths"),
+					"classicStandObstruction", "standOutline", "standShaderLighting"),
 			section("hamon_vampire", "thirdPersonHamonAura", "firstPersonHamonAura", "hamonAuraBlur",
 					"broadcasted.vampireGlowingEyes"),
 			section("clothes", "clothesArmorPriority"),

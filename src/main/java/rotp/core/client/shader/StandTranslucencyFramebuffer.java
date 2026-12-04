@@ -16,7 +16,6 @@ import rotp.core.api.client.render.EntityMaskPostEffect;
 import rotp.core.client.cosmos.CosmosRenderExtent;
 import rotp.core.client.shader.core.RenderTargetState;
 import rotp.core.client.shader.core.RotpShader;
-import rotp.core.config.client.ClientModSettings;
 import rotp.core.core.JojoMod;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.platform.GlStateManager;
@@ -232,7 +231,7 @@ public final class StandTranslucencyFramebuffer extends RotpShader {
 		try {
 			boolean restoreIrisTarget = ClientRenderCompatibility.snapshot().irisShaderPackInUse()
 					&& !EntityMaskPostEffect.isCapturePass();
-			boolean scissorGroups = ClientModSettings.getSettingsReadOnly().standSurfaceFastPaths;
+			boolean scissorGroups = !StandSurfaceComparison.earlierDrawing();
 			int[] scissorBefore = null;
 			ShaderInstance previousShader = RenderSystem.getShader();
 			GlStateBackup glState = new GlStateBackup();

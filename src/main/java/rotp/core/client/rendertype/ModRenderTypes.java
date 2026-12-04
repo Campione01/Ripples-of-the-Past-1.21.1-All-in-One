@@ -13,9 +13,9 @@ import rotp.core.compat.v1_21_4.renderstate.RenderStateCrutches;
 import rotp.core.client.entityrender.stand.StandEntityRenderState;
 import rotp.core.client.shader.ModShaders;
 import rotp.core.client.shader.StandDrainProfile;
+import rotp.core.client.shader.StandSurfaceComparison;
 import rotp.core.client.shader.StandTranslucencyFramebuffer;
 import rotp.core.client.shader.core.RenderTargetState;
-import rotp.core.config.client.ClientModSettings;
 import rotp.core.core.JojoMod;
 import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -145,7 +145,7 @@ public final class ModRenderTypes extends RenderType {
 
 	private static final FrameScopedPool<SurfaceShape, StandSurfaceRenderType> SURFACE_TYPES =
 			new FrameScopedPool<>(StandSurfaceRenderType::new);
-	/** The client setting standSurfaceFastPaths, read once per frame. */
+	/** False only while a measuring client compares the earlier drawing (StandSurfaceComparison); read once per frame. */
 	private static boolean surfaceFastPaths = true;
 
 	@Deprecated
@@ -231,7 +231,7 @@ public final class ModRenderTypes extends RenderType {
 	 * the previous frame have all been drawn by then and may be handed out again.
 	 */
 	public static void beginSurfaceFrame() {
-		surfaceFastPaths = ClientModSettings.getSettingsReadOnly().standSurfaceFastPaths;
+		surfaceFastPaths = !StandSurfaceComparison.earlierDrawing();
 		SURFACE_TYPES.beginFrame();
 	}
 

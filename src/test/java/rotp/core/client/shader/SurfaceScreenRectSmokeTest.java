@@ -72,7 +72,7 @@ public final class SurfaceScreenRectSmokeTest {
 		Path root = Path.of(System.getProperty("user.dir"));
 		String framebuffer = read(root.resolve("src/main/java/rotp/core/client/shader/StandTranslucencyFramebuffer.java"));
 		String drain = between(framebuffer, "private void drainBodySurfaces(", "private static int[] groupBox(");
-		ordered(drain, "boolean scissorGroups = ClientModSettings.getSettingsReadOnly().standSurfaceFastPaths;",
+		ordered(drain, "boolean scissorGroups = !StandSurfaceComparison.earlierDrawing();",
 				"GL11.glGetIntegerv(GL11.GL_SCISSOR_BOX, scissorBefore);", "RenderSystem.disableScissor();",
 				"for (List<StandSurfaceDraw> group : groups) {", "int[] box = scissorGroups ? groupBox(group, width, height) : null;",
 				"if (box != null && SurfaceScreenRect.isEmpty(box)) {", "continue;",

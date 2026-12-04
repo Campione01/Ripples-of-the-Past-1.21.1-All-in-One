@@ -11,6 +11,8 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Set;
 
+import rotp.core.client.shader.StandDrainProfile;
+import rotp.core.client.shader.StandSurfaceComparison;
 import rotp.core.config.client.ClientModSettings;
 
 /**
@@ -23,6 +25,83 @@ public final class StandSurfaceBatchingSmokeTest {
 	public static void runChecks() {
 		verifyFramePool();
 		verifyPooledSurfaceTypes();
+		verifyNothingTurnsTheOptimizationOff();
+	}
+
+	// The owner's rule: no player option for this; the cheaper drawing is the drawing. Only a client started with the Stand
+	// drain profile may switch back, for a side-by-side measurement, and only through a client command.
+	private static void verifyNothingTurnsTheOptimizationOff() {
+		check(System.getProperty("rotp.standDrainProfile") != null || !StandDrainProfile.ENABLED,
+				"this check runs without the Stand drain profile");
+		if (!StandDrainProfile.ENABLED) {
+			check(!StandSurfaceComparison.setEarlierDrawing(true) && !StandSurfaceComparison.earlierDrawing(),
+					"without the Stand drain profile nothing may switch the earlier drawing on");
+			try {
+				Field earlier = StandSurfaceComparison.class.getDeclaredField("earlierDrawing");
+				earlier.setAccessible(true);
+				earlier.setBoolean(null, true);
+				try {
+					check(!StandSurfaceComparison.earlierDrawing(),
+							"without the Stand drain profile the switch must not even be read");
+				}
+				finally {
+					earlier.setBoolean(null, false);
+				}
+			}
+			catch (ReflectiveOperationException error) {
+				throw new AssertionError("the comparison switch cannot be read", error);
+			}
+		}
+		try {
+			ClientModSettings.Settings.class.getDeclaredField("standSurfaceFastPaths");
+			throw new AssertionError("the Stand drawing must not be a client setting");
+		}
+		catch (NoSuchFieldException expected) {
+			// no setting, no settings file key, no config screen row
+		}
+
+		Path root = Path.of(System.getProperty("user.dir"));
+		String comparison = read(root.resolve("src/main/java/rotp/core/client/shader/StandSurfaceComparison.java"));
+		require(comparison, "\tprivate static boolean earlierDrawing;\n");
+		require(comparison, "return StandDrainProfile.ENABLED && earlierDrawing;");
+		require(comparison, "if (!StandDrainProfile.ENABLED) {\n\t\t\treturn false;\n\t\t}\n\t\tearlierDrawing = earlier;");
+		String command = read(root.resolve("src/main/java/rotp/core/client/StandSurfaceComparisonCommand.java"));
+		int guard = command.indexOf("if (!StandDrainProfile.ENABLED) {\n\t\t\treturn;\n\t\t}");
+		check(guard >= 0 && guard < command.indexOf("event.getDispatcher().register("),
+				"the comparison command must exist only on a client started with the Stand drain profile");
+
+		List<String> switches = new ArrayList<>();
+		List<String> reads = new ArrayList<>();
+		List<String> settingKeys = new ArrayList<>();
+		try (var files = Files.walk(root.resolve("src/main"))) {
+			for (Path file : files.filter(Files::isRegularFile).toList()) {
+				String name = file.getFileName().toString();
+				if (!name.endsWith(".java") && !name.endsWith(".json")) {
+					continue;
+				}
+				String text = Files.readString(file);
+				if (text.contains("standSurfaceFastPaths")) {
+					settingKeys.add(root.relativize(file).toString());
+				}
+				if (text.contains("StandSurfaceComparison.setEarlierDrawing(")) {
+					switches.add(file.getFileName().toString());
+				}
+				if (text.contains("StandSurfaceComparison.earlierDrawing()")) {
+					reads.add(file.getFileName().toString());
+				}
+			}
+		}
+		catch (IOException error) {
+			throw new AssertionError("failed to read the main sources", error);
+		}
+		check(settingKeys.isEmpty(), "the Stand drawing must not be a setting or have setting text: " + settingKeys);
+		check(switches.equals(List.of("StandSurfaceComparisonCommand.java")),
+				"only the measuring command may switch the drawing: " + switches);
+		Collections.sort(reads);
+		check(reads.equals(List.of("ModRenderTypes.java", "StandTranslucencyFramebuffer.java")),
+				"the switch may be read only where the cheaper drawing is chosen: " + reads);
+		String framebuffer = read(root.resolve("src/main/java/rotp/core/client/shader/StandTranslucencyFramebuffer.java"));
+		require(framebuffer, "boolean scissorGroups = !StandSurfaceComparison.earlierDrawing();");
 	}
 
 	private static void verifyFramePool() {
@@ -122,7 +201,7 @@ public final class StandSurfaceBatchingSmokeTest {
 				+ "				: new StandSurfaceRenderType(shape);");
 		require(factory, "return type.use(viewDepth, ownerId, groupKey, emissionOrder);");
 		String frame = types.substring(frameStart, types.indexOf("}", frameStart));
-		require(frame, "surfaceFastPaths = ClientModSettings.getSettingsReadOnly().standSurfaceFastPaths;");
+		require(frame, "surfaceFastPaths = !StandSurfaceComparison.earlierDrawing();");
 		require(frame, "SURFACE_TYPES.beginFrame();");
 		for (String use : List.of("StandSurfaceRenderType fist = surfaceType(", "StandSurfaceRenderType body = surfaceType(",
 				"StandSurfaceRenderType surface = surfaceType(")) {
@@ -143,7 +222,6 @@ public final class StandSurfaceBatchingSmokeTest {
 						&& hook.substring(headStart, headEnd).contains("ModRenderTypes.beginSurfaceFrame();"),
 				"the surface pool must start a new frame at the head of every level render");
 
-		check(new ClientModSettings.Settings().standSurfaceFastPaths, "the fast Stand surface paths must be on by default");
 		try {
 			Class<?> surfaceType = Class.forName("rotp.core.client.rendertype.ModRenderTypes$StandSurfaceRenderType",
 					false, StandSurfaceBatchingSmokeTest.class.getClassLoader());

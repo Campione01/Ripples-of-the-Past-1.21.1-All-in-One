@@ -735,8 +735,6 @@
   "jojo_ripples.config.client.standMotionTilt": "(未完成) 替身運動傾斜",
   "jojo_ripples.config.client.standShaderLighting": "光影包為半透明替身打光",
   "jojo_ripples.config.client.standShaderLighting.tooltip": "開啟光影包時，半透明的替身和不透明時一樣由光影包打光。光影包須支援半透明實體，否則替身會顯得不透明；淡入淡出或在射程外變淡時仍用一般光照。關閉時替身以一般光照疊在完成的畫面上。",
-  "jojo_ripples.config.client.standSurfaceFastPaths": "加快半透明替身繪製",
-  "jojo_ripples.config.client.standSurfaceFastPaths.tooltip": "半透明替身與連打殘影用更少的繪製資源畫出，節省記憶體與 CPU 時間。畫面不變；只在需要和舊的繪製方式比較時關閉。",
   "jojo_ripples.config.client.standMotionTilt.tooltip": "是否在人形替身模型在替身移動時傾斜。早期版本 - 這將在以後的更新中得到改進。",
   "jojo_ripples.config.client.standViewObstructionPrevention": "替身防遮擋",
   "jojo_ripples.config.client.standViewObstructionPrevention.tooltip": "第一人稱下，當自己的替身移動到鏡頭前方時，按原版方式顯示手臂並保留遮擋部分輪廓。",
