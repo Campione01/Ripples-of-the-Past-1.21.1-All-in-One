@@ -64,8 +64,8 @@ public final class OfficialParitySmokeTest {
 		check(!StandExpBar.replacesVanillaBar(true, true, true, 0), "a Stand with nothing bought with exp leaves the vanilla bar");
 
 		check(StandExpBar.filledPixels(0, 0, 100) == 0, "nothing earned, nothing filled");
-		check(StandExpBar.filledPixels(50, 0, 100) == 91, "what was spent counts: half of 182 is 91, was " + StandExpBar.filledPixels(50, 0, 100));
-		check(StandExpBar.filledPixels(25, 25, 100) == 91, "as does what is there to spend");
+		check(StandExpBar.filledPixels(50, 0, 100) == 76, "what was spent counts: half of 152 is 76, was " + StandExpBar.filledPixels(50, 0, 100));
+		check(StandExpBar.filledPixels(25, 25, 100) == 76, "as does what is there to spend");
 		check(StandExpBar.filledPixels(60, 90, 100) == StandExpBar.WIDTH, "exp past the last skill stops at a full bar");
 		check(StandExpBar.filledPixels(0, 5, 0) == 0, "no total, no fill and no division by it");
 		check(StandExpBar.filledPixels(0, -5, 100) == 0, "a negative exp does not draw backwards");

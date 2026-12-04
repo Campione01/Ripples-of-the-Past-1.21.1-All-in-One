@@ -41,7 +41,7 @@ import net.neoforged.neoforge.network.PacketDistributor;
 public final class ControllerSoul {
 	private static final ResourceLocation SOUL_BAR_BACKGROUND = JojoMod.resLoc("textures/hud/soul_bar_background.png");
 	private static final ResourceLocation SOUL_BAR_PROGRESS = JojoMod.resLoc("textures/hud/soul_bar_progress.png");
-	private static final int SOUL_BAR_WIDTH = 182;
+	private static final int SOUL_BAR_WIDTH = 152;
 	private static final int SOUL_BAR_HEIGHT = 5;
 	private static final Component SKIP_PROMPT = Component.translatable(
 			"jojo_ripples.message.skip_soul_ascension", Component.keybind("key.jump"));
@@ -165,7 +165,7 @@ public final class ControllerSoul {
 		if (layerName.equals(VanillaGuiLayers.EXPERIENCE_BAR)) {
 			event.setCanceled(true);
 			GuiGraphics guiGraphics = event.getGuiGraphics();
-			int xPos = guiGraphics.guiWidth() / 2 - 91;
+			int xPos = guiGraphics.guiWidth() / 2 - SOUL_BAR_WIDTH / 2;
 			int yPos = guiGraphics.guiHeight() - 32 + 3;
 			int fill = Mth.clamp((int) ((float) soulOnCamera.getLifeSpan() / (float) soulOnCamera.getInitialLifeSpan() * (SOUL_BAR_WIDTH + 1)), 0, SOUL_BAR_WIDTH);
 			guiGraphics.blit(SOUL_BAR_BACKGROUND, xPos, yPos, 0, 0, SOUL_BAR_WIDTH, SOUL_BAR_HEIGHT, SOUL_BAR_WIDTH, SOUL_BAR_HEIGHT);

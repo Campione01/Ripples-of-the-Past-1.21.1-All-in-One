@@ -9,11 +9,11 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.resources.ResourceLocation;
 
 public class Bars {
-	public static final int HORIZONTAL_LENGTH = 202;
+	public static final int HORIZONTAL_LENGTH = 152;
 	public static final int HORIZONTAL_WIDTH = 8;
 	public static final int HORIZONTAL_LENGTH_MINI = 152;
 	public static final int HORIZONTAL_WIDTH_MINI = 5;
-	public static final int VERTICAL_HEIGHT = 102;
+	public static final int VERTICAL_HEIGHT = 77;
 	public static final int VERTICAL_WIDTH = 8;
 	public static final int VERTICAL_HEIGHT_MINI = 77;
 	public static final int VERTICAL_WIDTH_MINI = 5;
