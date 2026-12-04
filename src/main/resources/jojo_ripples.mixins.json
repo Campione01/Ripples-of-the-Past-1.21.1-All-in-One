@@ -30,6 +30,7 @@
 	"timeflow.MinecraftServerTimeFlowCatchUpMixin",
 	"motiontime.FireworkRocketBoostTimeMixin",
 	"motiontime.LivingEntityMotionTimeMixin",
+	"motiontime.TimeFlowGravityAttributeMixin",
 	"motiontime.PlayerSwimMotionTimeMixin",
 	"motiontime.LivingEntityFluidTimeMixin",
 	"timerate.BlockEntityTickRateMixin",

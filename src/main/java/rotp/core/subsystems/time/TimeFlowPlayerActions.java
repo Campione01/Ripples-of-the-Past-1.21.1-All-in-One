@@ -157,6 +157,12 @@ public final class TimeFlowPlayerActions {
 		return modifier == null ? 1.0F : carriedRate(modifier);
 	}
 
+	/** Whether this gravity instance has the field's speeding-up modifier, on either side. */
+	public static boolean hasAcceleratedGravity(AttributeInstance gravity) {
+		AttributeModifier modifier = gravity.getModifier(FIELD_MODIFIER);
+		return modifier != null && modifier.amount() > 0.0;
+	}
+
 	private static double jumpMultiplier(ServerPlayer player, double gravityMultiplier) {
 		if (gravityMultiplier == 1.0) {
 			return 1.0;
@@ -166,7 +172,7 @@ public final class TimeFlowPlayerActions {
 		if (gravity <= 0.0 || power <= 0.0) {
 			return 1.0;
 		}
-		double scaledGravity = Attributes.GRAVITY.value().sanitizeValue(gravity * gravityMultiplier);
+		double scaledGravity = gravity * gravityMultiplier;
 		double height = MotionTimeScale.jumpHeight(power, gravity);
 		return MotionTimeScale.powerForHeight(height, scaledGravity) / power;
 	}

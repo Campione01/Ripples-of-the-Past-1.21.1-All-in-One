@@ -1,10 +1,15 @@
 package rotp.core.mixin.motiontime;
 
+import org.objectweb.asm.Opcodes;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Constant;
+import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.ModifyConstant;
 import org.spongepowered.asm.mixin.injection.Slice;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
@@ -34,10 +39,32 @@ public abstract class LivingEntityMotionTimeMixin {
 	private static final double CLIMB_CAP = (double) 0.15F;
 	private static final double FLUID_EXIT_BOOST = (double) 0.3F;
 
+	@Shadow private int noJumpDelay;
+	@Unique private double jojo_ripples$jumpCooldown;
+
 	private float jojo_ripples$motionRate() {
 		LivingEntity self = (LivingEntity) (Object) this;
 		return self instanceof StandEntity stand && stand.hasOwnerTime() ? 1.0F
 				: EntityTimeRates.rate(EntityTimeRates.Channel.MOTION, self);
+	}
+
+	@Inject(method = "aiStep", at = @At("HEAD"))
+	private void jojo_ripples$advanceJumpCooldown(CallbackInfo ci) {
+		if (noJumpDelay <= 0) {
+			jojo_ripples$jumpCooldown = 0.0;
+			return;
+		}
+		jojo_ripples$jumpCooldown -= jojo_ripples$motionRate();
+		// Vanilla decrements once immediately after this hook, then checks the integer for zero.
+		noJumpDelay = 1 + (int) Math.ceil(Math.max(0.0, jojo_ripples$jumpCooldown));
+	}
+
+	@WrapOperation(method = "aiStep", at = @At(value = "FIELD", opcode = Opcodes.PUTFIELD, ordinal = 1,
+			target = "Lnet/minecraft/world/entity/LivingEntity;noJumpDelay:I"))
+	private void jojo_ripples$restartJumpCooldown(LivingEntity self, int delay, Operation<Void> original) {
+		// A repeat on the expiry tick carries its overshoot. Landing later starts a fresh interval.
+		jojo_ripples$jumpCooldown = Math.max(0.0, delay + Math.min(0.0, jojo_ripples$jumpCooldown));
+		original.call(self, (int) Math.ceil(jojo_ripples$jumpCooldown));
 	}
 
 	@WrapOperation(method = {"travel", "handleRelativeFrictionAndCalculateMovement"}, at = @At(value = "INVOKE",
