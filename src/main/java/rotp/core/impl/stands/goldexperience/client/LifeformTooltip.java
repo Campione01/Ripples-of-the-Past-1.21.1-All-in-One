@@ -1,5 +1,6 @@
 package rotp.core.impl.stands.goldexperience.client;
 
+import rotp.core.client.ui.utils.CjkText;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -63,7 +64,7 @@ public final class LifeformTooltip {
             ClientTooltipPositioner positioner, int mouseX, int mouseY) {
         List<FormattedCharSequence> split = new ArrayList<>();
         for (Component line : lines) {
-            split.addAll(font.split(line, wrap));
+            split.addAll(CjkText.split(font, line, wrap));
         }
         TooltipParams.set(TooltipParams.paperStyle(1));
         boolean recolor = IconSymbols.canRecolor;

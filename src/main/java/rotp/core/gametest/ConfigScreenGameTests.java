@@ -147,6 +147,22 @@ public final class ConfigScreenGameTests {
 		helper.succeed();
 	}
 
+	// jojo_ripples-history.toml is a spec of its own: its settings reach the screen through the common catalog, in one section
+	@GameTest(template = "empty", timeoutTicks = 20)
+	public static void theWorldHistorySettingsAreOnTheScreen(GameTestHelper helper) {
+		List<String> leaves = List.of("wholeWorldEnabled", "maxMemoryMiB", "maxEntitiesAtMark", "maxSessions", "chainMaxMemoryMiB",
+				"pendingMaxMiB", "rewindSavedData", "savedDataDenyList", "fateMaxMemoryMiB", "fateModDataDenyList");
+		List<ConfigEntry> server = shownEntries().stream().filter(entry -> entry.side() == ConfigEntry.Side.SERVER).toList();
+		ConfigWidgetRules.Section section = ConfigWidgetRules.sections(ConfigEntry.Side.SERVER, server).stream()
+				.filter(candidate -> candidate.id().equals("history")).findFirst().orElse(null);
+		helper.assertTrue(section != null, "The history settings have no section");
+		List<String> shown = section.entries().stream().map(entry -> ConfigWidgetRules.leaf(entry.key())).toList();
+		helper.assertTrue(shown.size() == leaves.size() && shown.containsAll(leaves), "The history section holds " + shown);
+		helper.assertTrue(section.entries().stream().allMatch(entry -> entry.translationKey() != null
+				&& entry.translationKey().startsWith("jojo.config.history.")), "A history row has no key of its own");
+		helper.succeed();
+	}
+
 	@GameTest(template = "empty", timeoutTicks = 20)
 	public static void theScreensTextIsInAllTwelveLanguages(GameTestHelper helper) {
 		JsonObject english = readLang("en_us");

@@ -1,5 +1,6 @@
 package rotp.core.config.client.screen;
 
+import rotp.core.client.ui.utils.CjkText;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -791,7 +792,7 @@ public final class ModConfigScreen extends Screen implements IJojoMenuScreen, Co
 		List<FormattedCharSequence> wrapped = new ArrayList<>();
 		for (int i = 0; i < lines.size(); i++) {
 			int color = i == 0 ? PaperUi.INK : PaperUi.INK_SOFT;
-			wrapped.addAll(font.split(lines.get(i).copy().withColor(color & 0xFFFFFF), wrap));
+			wrapped.addAll(CjkText.split(font, lines.get(i).copy().withColor(color & 0xFFFFFF), wrap));
 		}
 		setTooltipForNextRenderPass(wrapped, beside != null ? new BelowOrAboveWidgetTooltipPositioner(beside)
 				: DefaultTooltipPositioner.INSTANCE, true);

@@ -69,6 +69,13 @@ public class TooltipParams {
 	public static boolean disableShadow() {
 		return instance != null && instance.disableShadow;
 	}
+
+	/** The ink of a line whose style names no colour on the paper style; vanilla's white is kept for every other tooltip. */
+	public static final int PAPER_INK = 0xFF000000;
+
+	public static int defaultTextColor(int vanillaColor) {
+		return instance != null && vanillaColor == -1 ? PAPER_INK : vanillaColor;
+	}
 	
 	public static void renderTooltipPost() {
 		instance = null;

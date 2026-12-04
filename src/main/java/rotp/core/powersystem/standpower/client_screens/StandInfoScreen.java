@@ -1,5 +1,6 @@
 package rotp.core.powersystem.standpower.client_screens;
 
+import rotp.core.client.ui.utils.CjkText;
 import java.util.List;
 
 import rotp.core.client.standskin.StandSkin;
@@ -227,7 +228,7 @@ public class StandInfoScreen extends Screen implements IJojoMenuScreen {
 			placeDescription(x, y);
 			if (!descriptionKey.equals(descriptionShown)) {
 				descriptionShown = descriptionKey;
-				var lines = minecraft.font.split(Component.translatable(descriptionKey), DESCRIPTION_WIDTH);
+				var lines = CjkText.split(minecraft.font, Component.translatable(descriptionKey), DESCRIPTION_WIDTH);
 				// a short one sits on the box's floor, as it always did; a long one starts at the top and scrolls.
 				// The offset is set after the text, as setText counts it above and below the lines.
 				description.yOffset = 1;

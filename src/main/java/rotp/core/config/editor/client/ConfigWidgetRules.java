@@ -116,7 +116,9 @@ public final class ConfigWidgetRules {
 			new SectionRule("lifeform_return", List.of(), LifeformReturnConfig.SECTION + "."),
 			section("world", "hamonTempleSpawn", "meteoriteSpawn", "pillarManTempleSpawn", "spawnCocoJumboTurtle",
 					"goldExperienceLifeformExceptions", "lifeClassifierExceptions",
-					"saveDestroyedBlocks"));
+					"saveDestroyedBlocks"),
+			section("history", "wholeWorldEnabled", "maxMemoryMiB", "maxEntitiesAtMark", "maxSessions", "chainMaxMemoryMiB",
+					"pendingMaxMiB", "rewindSavedData", "savedDataDenyList", "fateMaxMemoryMiB", "fateModDataDenyList"));
 
 	// One value per difficulty, in the order the game reads them: VampirismUtil.difficultyValue.
 	private static final Set<String> BY_DIFFICULTY = Set.of("maxBloodMultiplier", "bloodDrainMultiplier", "bloodTickDown", "bloodHealCost");

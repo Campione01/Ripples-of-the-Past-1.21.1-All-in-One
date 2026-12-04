@@ -19,6 +19,7 @@ import rotp.core.config.editor.ConfigEntry.Bounds;
 import rotp.core.config.editor.ConfigEntry.Kind;
 import rotp.core.config.editor.ConfigEntry.Side;
 import rotp.core.subsystems.creature.LifeClassification;
+import rotp.core.subsystems.history.HistorySettings;
 
 /** Edits the core's existing COMMON config, and what add-ons give the server to own, on the logical server thread. */
 public final class CommonConfigEditor {
@@ -34,7 +35,7 @@ public final class CommonConfigEditor {
 			"bloodDrainMultiplier", "bloodTickDown", "vampirismCuringDuration", "standStamina", "soulAscension",
 			"saveDestroyedBlocks", "endermenBeyondTimeSpace", "bannedStands", "standArrowMode", "arrowDurability",
 			"arrowDurabilityBeetle");
-	private static final Map<String, ModConfigSpec.ConfigValue<?>> VALUES = catalog();
+	private static final Map<String, SpecValues.Target> VALUES = catalog();
 
 	private CommonConfigEditor() {}
 
@@ -43,9 +44,8 @@ public final class CommonConfigEditor {
 	 * then every Stand's rows of the Stands page.
 	 */
 	public static List<ConfigEntry> entries() {
-		boolean loaded = JojoModConfig.COMMON_SPEC.isLoaded();
 		var entries = new ArrayList<ConfigEntry>(VALUES.size());
-		VALUES.forEach((key, value) -> entries.add(describe(key, value, loaded)));
+		VALUES.forEach((key, target) -> entries.add(describe(key, target.value(), target.spec().isLoaded())));
 		entries.addAll(AddonConfigCatalog.describe(AddonConfigCatalog.server(), Side.SERVER, false));
 		entries.addAll(StandConfigCatalog.entries());
 		return List.copyOf(entries);
@@ -71,8 +71,8 @@ public final class CommonConfigEditor {
 	/** {@code save} false only says what the reset would change. */
 	public static ConfigEditResult resetGroup(String group, boolean save) {
 		var defaults = new LinkedHashMap<String, JsonElement>();
-		VALUES.forEach((key, value) -> {
-			if (AddonConfigKeys.group(key).equals(group)) defaults.put(key, SpecValues.json(value.getDefault()));
+		VALUES.forEach((key, target) -> {
+			if (AddonConfigKeys.group(key).equals(group)) defaults.put(key, SpecValues.json(target.value().getDefault()));
 		});
 		defaults.putAll(AddonConfigCatalog.groupDefaults(AddonConfigCatalog.server(), group));
 		defaults.putAll(StandConfigCatalog.groupDefaults(group));
@@ -117,7 +117,7 @@ public final class CommonConfigEditor {
 		var touched = new LinkedHashSet<>(staged.stands());
 		JsonElement banned = spec.get(StandConfigCatalog.BANNED_STANDS);
 		if (banned != null) {
-			touched.addAll(StandConfigCatalog.standsNamed(SpecValues.json(VALUES.get(StandConfigCatalog.BANNED_STANDS).get()), banned));
+			touched.addAll(StandConfigCatalog.standsNamed(SpecValues.json(VALUES.get(StandConfigCatalog.BANNED_STANDS).value().get()), banned));
 		}
 		Map<String, JsonElement> before = StandConfigCatalog.values(touched);
 		var previous = new LinkedHashMap<java.nio.file.Path, byte[]>();
@@ -139,22 +139,24 @@ public final class CommonConfigEditor {
 	}
 
 	private static @Nullable SpecValues.Target target(String key) {
-		var value = VALUES.get(key);
-		return value != null ? new SpecValues.Target(JojoModConfig.COMMON_SPEC, value) : AddonConfigCatalog.server().get(key);
+		var own = VALUES.get(key);
+		return own != null ? own : AddonConfigCatalog.server().get(key);
 	}
 
-	private static Map<String, ModConfigSpec.ConfigValue<?>> catalog() {
-		var values = new TreeMap<String, ModConfigSpec.ConfigValue<?>>();
-		collect(JojoModConfig.COMMON_SPEC.getValues(), values);
+	// the world history's settings are a COMMON spec of their own (a file of its own), and sit on the same screen
+	private static Map<String, SpecValues.Target> catalog() {
+		var values = new TreeMap<String, SpecValues.Target>();
+		collect(JojoModConfig.COMMON_SPEC, JojoModConfig.COMMON_SPEC.getValues(), values);
+		collect(HistorySettings.SPEC, HistorySettings.SPEC.getValues(), values);
 		return Collections.unmodifiableMap(values);
 	}
 
-	private static void collect(UnmodifiableConfig config, Map<String, ModConfigSpec.ConfigValue<?>> values) {
+	private static void collect(ModConfigSpec spec, UnmodifiableConfig config, Map<String, SpecValues.Target> values) {
 		for (Object child : config.valueMap().values()) {
-			if (child instanceof UnmodifiableConfig section) collect(section, values);
+			if (child instanceof UnmodifiableConfig section) collect(spec, section, values);
 			else if (child instanceof ModConfigSpec.ConfigValue<?> value) {
 				String path = String.join(".", value.getPath());
-				if (values.put(path, value) != null) throw new IllegalStateException("Duplicate common key: " + path);
+				if (values.put(path, new SpecValues.Target(spec, value)) != null) throw new IllegalStateException("Duplicate common key: " + path);
 			}
 			else throw new IllegalStateException("Unexpected entry in the core common config spec");
 		}

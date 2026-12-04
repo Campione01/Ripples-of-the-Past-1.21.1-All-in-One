@@ -410,7 +410,7 @@ public class EntityStandType extends StandType {
 			standEntity.refreshDimensions();
 			standEntity.copyPosition(user);
 			standEntity.copyStandUserRotation(user);
-			standEntity.setCustomName(standPower.getName());
+			standEntity.setCustomName(StandEntityName.of(standPower.getName()));
 			standPower.setSummonedStand(standEntity);
 			standEntity.prepareFreshSummonState(user);
 			standEntity.placeForFreshSummon(user);

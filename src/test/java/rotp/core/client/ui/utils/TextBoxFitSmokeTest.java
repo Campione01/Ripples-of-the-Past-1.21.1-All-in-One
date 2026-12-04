@@ -3,9 +3,8 @@ package rotp.core.client.ui.utils;
 import java.util.function.IntUnaryOperator;
 
 /**
- * OQ-C08: the skills screen's controls box (31 high) and description box (105 high) show their text whole where a smaller
- * size lets them; only what does not fit at the smallest size scrolls. StandSkillsScreen splits at the width the scale gives.
- * The look of the shrunk text, the ellipsis of a long title and its tooltip are in-game checks.
+ * The skills screen's controls box (31 high) and description box (105 high) draw their text at its own size and scroll what
+ * does not fit: a text drawn smaller loses the strokes of its glyphs (G6-D1), so no text is ever drawn below 1.
  */
 public final class TextBoxFitSmokeTest {
 	private static final int CONTROLS_HEIGHT = 31;
@@ -20,22 +19,20 @@ public final class TextBoxFitSmokeTest {
 	}
 
 	public static void run() {
-		// Star Platinum's English controls line: three lines at 101 pixels fit whole as they are
-		require(TextBoxFit.scaleToFit(text(250), 101, CONTROLS_HEIGHT, LINE, PADDING) == 1.0F,
-				"a three-line controls text is drawn at full size");
-		// four lines at 101 pixels are three at 118: drawn at 0.85, all of it shows
-		float four = TextBoxFit.scaleToFit(text(340), 101, CONTROLS_HEIGHT, LINE, PADDING);
-		require(four == 0.85F && TextBoxFit.fitsWhole(text(340).applyAsInt(TextBoxFit.splitWidth(101, four)), four,
-				CONTROLS_HEIGHT, LINE, PADDING), "a four-line controls text is drawn smaller and whole: " + four);
+		require(TextBoxFit.SMALLEST_SCALE == 1.0F && TextBoxFit.SCALES.length == 1, "the only size is the text's own");
+		for (int pixels : new int[] { 250, 340, 5000 }) {
+			require(TextBoxFit.scaleToFit(text(pixels), 101, CONTROLS_HEIGHT, LINE, PADDING) == 1.0F,
+					"a controls text of " + pixels + " pixels is drawn at full size, and scrolls if it does not fit");
+		}
 		require(!TextBoxFit.fitsWhole(4, 1.0F, CONTROLS_HEIGHT, LINE, PADDING),
-				"four full-size lines do not fit the controls box, which cut the last of them");
-		require(TextBoxFit.scaleToFit(text(5000), 101, CONTROLS_HEIGHT, LINE, PADDING) == TextBoxFit.SMALLEST_SCALE,
-				"a text too long for any size takes the smallest and scrolls");
-
+				"four full-size lines do not fit the controls box, which scrolls");
 		require(TextBoxFit.fitsWhole(11, 1.0F, DESC_HEIGHT, LINE, PADDING) && !TextBoxFit.fitsWhole(12, 1.0F, DESC_HEIGHT, LINE, PADDING),
 				"the description box holds eleven full-size lines");
-		require(TextBoxFit.scaleToFit(text(111 * 13), 111, DESC_HEIGHT, LINE, PADDING) < 1.0F,
-				"a thirteen-line description is drawn smaller");
+		require(TextBoxFit.scaleToFit(text(111 * 13), 111, DESC_HEIGHT, LINE, PADDING) == 1.0F,
+				"a thirteen-line description is drawn at full size");
+		for (int room = 20; room < 200; room += 7) {
+			require(TextBoxFit.labelScale(room * 3, room) == 1.0F, "a label too wide for its room is cut or scrolled, not drawn smaller");
+		}
 		require(TextBoxFit.fitsWhole(0, 1.0F, CONTROLS_HEIGHT, LINE, PADDING), "an empty text fits");
 	}
 

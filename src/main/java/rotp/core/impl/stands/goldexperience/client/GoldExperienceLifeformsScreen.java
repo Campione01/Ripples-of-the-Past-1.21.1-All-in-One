@@ -1,5 +1,6 @@
 package rotp.core.impl.stands.goldexperience.client;
 
+import rotp.core.client.ui.utils.CjkText;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -666,7 +667,7 @@ public class GoldExperienceLifeformsScreen extends Screen implements IJojoMenuSc
         List<Component> text = shown.tooltip();
         for (int i = 0; i < text.size(); i++) {
             int color = i == 0 ? PaperKit.INK : PaperKit.INK_SOFT;
-            lines.addAll(font.split(text.get(i).copy().withColor(color & 0xFFFFFF), wrap));
+            lines.addAll(CjkText.split(font, text.get(i).copy().withColor(color & 0xFFFFFF), wrap));
         }
         int clampedTop = Mth.clamp(top - 2, list.getY(), list.getBottom());
         setTooltipForNextRenderPass(lines, new BelowOrAboveWidgetTooltipPositioner(

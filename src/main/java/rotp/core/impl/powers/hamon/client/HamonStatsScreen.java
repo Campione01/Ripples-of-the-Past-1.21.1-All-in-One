@@ -1,5 +1,6 @@
 package rotp.core.impl.powers.hamon.client;
 
+import rotp.core.client.ui.utils.CjkText;
 import java.text.DecimalFormat;
 import java.util.ArrayList;
 import java.util.List;
@@ -169,13 +170,13 @@ public class HamonStatsScreen extends PlaceholderScreen {
     private void renderAbandonConfirmation(GuiGraphics gui, int windowX, int windowY) {
         int centerX = windowX + getWindowWidth() / 2;
         int y = windowY + CONTENT_Y + 11;
-        for (FormattedCharSequence line : font.split(
+        for (FormattedCharSequence line : CjkText.split(font, 
                 Component.translatable("hamon.abandon.tab.desc"), CONTENT_WIDTH - 12)) {
             gui.drawCenteredString(font, line, centerX, y, TEXT_COLOR);
             y += 9;
         }
         y += 18;
-        for (FormattedCharSequence line : font.split(
+        for (FormattedCharSequence line : CjkText.split(font, 
                 Component.translatable("hamon.abandon.tab.desc2"), CONTENT_WIDTH - 12)) {
             gui.drawCenteredString(font, line, centerX, y, TEXT_COLOR);
             y += 9;
@@ -236,7 +237,7 @@ public class HamonStatsScreen extends PlaceholderScreen {
         exercisesDescriptionContentY = y - top;
         Component exercisesDescription = Component.translatable("hamon.breathing_stat.desc2",
                 breathControlMaskHoverable(player));
-        exercisesDescriptionLines = font.split(exercisesDescription, TEXT_WIDTH);
+        exercisesDescriptionLines = CjkText.split(font, exercisesDescription, TEXT_WIDTH);
         y = drawLines(gui, exercisesDescriptionLines, x + 3, y, TEXT_COLOR) + 4;
         if (data.breathingCanGoDown(player)) {
             y = drawWrapped(gui, Component.translatable("hamon.breathing_stat.desc3"),
@@ -306,7 +307,7 @@ public class HamonStatsScreen extends PlaceholderScreen {
     }
 
     private int drawWrapped(GuiGraphics gui, Component text, int x, int y, int width, int color) {
-        return drawLines(gui, font.split(text, width), x, y, color);
+        return drawLines(gui, CjkText.split(font, text, width), x, y, color);
     }
 
     private int drawLines(GuiGraphics gui, List<FormattedCharSequence> lines, int x, int y, int color) {
@@ -494,7 +495,7 @@ public class HamonStatsScreen extends PlaceholderScreen {
     private void renderWrappedTooltip(GuiGraphics gui, List<Component> components, int mouseX, int mouseY) {
         List<FormattedCharSequence> lines = new ArrayList<>();
         for (Component component : components) {
-            lines.addAll(font.split(component, 150));
+            lines.addAll(CjkText.split(font, component, 150));
         }
         gui.renderTooltip(font, lines, mouseX, mouseY);
     }

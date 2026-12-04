@@ -752,6 +752,83 @@ tasks.register('configScreenLogicSmokeTest', JavaExec) {
     mainClass = 'rotp.core.config.editor.client.ConfigScreenLogicSmokeTest'
 }
 
+tasks.register('resetConfirmationSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks that the Reset Controls, Aura FX Reset and settings screen resets wait for a yes and change nothing on a no.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.client.ui.utils.ResetConfirmationSmokeTest'
+    workingDir projectDir
+    // a mutant copy of the sources can be checked with -PresetConfirmationRoot=<dir>
+    systemProperty 'rotp.reset.root', project.findProperty('resetConfirmationRoot') ?: projectDir.path
+}
+
+tasks.register('standEntityNameSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks that a summoned Stand entity is named without the brackets its Stand name is listed with.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.powersystem.standpower.entity.StandEntityNameSmokeTest'
+    workingDir projectDir
+    // a mutant copy of the sources can be checked with -PstandEntityNameRoot=<dir>
+    systemProperty 'rotp.stand.name.root', project.findProperty('standEntityNameRoot') ?: projectDir.path
+}
+
+tasks.register('configResetGuardSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks that the Reset button of a ROTP mod settings page asks first, and that the hooks it hangs on are checked.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.config.client.screen.ConfigResetGuardSmokeTest'
+    workingDir projectDir
+    // a mutant copy of the sources can be checked with -PconfigResetGuardRoot=<dir>
+    systemProperty 'rotp.config.reset.root', project.findProperty('configResetGuardRoot') ?: projectDir.path
+}
+
+tasks.register('cjkWrapSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks the kinsoku line breaks of Chinese skill text and that no skill text is drawn below its own size.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.client.ui.utils.CjkWrapSmokeTest'
+    workingDir projectDir
+    // a mutant copy of the sources can be checked with -PcjkWrapRoot=<dir>
+    systemProperty 'rotp.cjk.root', project.findProperty('cjkWrapRoot') ?: projectDir.path
+}
+
+tasks.register('thoughtTriggerSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks that a held movement input ends the stillness of a time-flow field thought trigger.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.api.time.ThoughtTriggerSmokeTest'
+    workingDir projectDir
+    // a mutant copy of the sources can be checked with -PthoughtTriggerRoot=<dir>
+    systemProperty 'rotp.thought.root', project.findProperty('thoughtTriggerRoot') ?: projectDir.path
+}
+
+tasks.register('paperTooltipInkSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks that a line of no colour is black on a paper style tooltip.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.client.ui.utils.tooltip.PaperTooltipInkSmokeTest'
+    workingDir projectDir
+    // a mutant copy of the sources can be checked with -PpaperTooltipRoot=<dir>
+    systemProperty 'rotp.paper.root', project.findProperty('paperTooltipRoot') ?: projectDir.path
+}
+
+tasks.register('zhTwLangParitySmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks that the core zh_tw lang files have every key of zh_cn and en_us.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.resource.ZhTwLangParitySmokeTest'
+    workingDir projectDir
+    // a mutant copy of the sources can be checked with -PlangParityRoot=<dir>
+    systemProperty 'rotp.lang.root', project.findProperty('langParityRoot') ?: projectDir.path
+}
+
 tasks.register('creativeTabSectionsSmokeTest', JavaExec) {
     group = 'verification'
     description = 'Verifies the creative tab section layout and that the keys of the toggles and control tweaks have no default.'
@@ -937,6 +1014,13 @@ tasks.named('check').configure {
     dependsOn tasks.named('officialParitySmokeTest')
     dependsOn tasks.named('creativeTabSectionsSmokeTest')
     dependsOn tasks.named('configScreenLogicSmokeTest')
+    dependsOn tasks.named('resetConfirmationSmokeTest')
+    dependsOn tasks.named('standEntityNameSmokeTest')
+    dependsOn tasks.named('configResetGuardSmokeTest')
+    dependsOn tasks.named('cjkWrapSmokeTest')
+    dependsOn tasks.named('thoughtTriggerSmokeTest')
+    dependsOn tasks.named('zhTwLangParitySmokeTest')
+    dependsOn tasks.named('paperTooltipInkSmokeTest')
     dependsOn tasks.named('runBackendConfigGameTestServer')
     dependsOn tasks.named('screenSplashSmokeTest')
     dependsOn tasks.named('standOxygenTankHudSmokeTest')

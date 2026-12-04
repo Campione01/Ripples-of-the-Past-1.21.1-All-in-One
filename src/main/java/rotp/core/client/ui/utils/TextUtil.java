@@ -22,7 +22,7 @@ public class TextUtil {
 	
 	public static final int TOOLTIP_MAX_WIDTH = 170;
 	public static List<FormattedCharSequence> splitMultiLine(Font font, List<Component> message, int width) {
-		return message.stream().flatMap(line -> font.split(line, width).stream()).toList();
+		return message.stream().flatMap(line -> CjkText.split(font, line, width).stream()).toList();
 	}
 	
 	public static final float MIN_TEXT_ALPHA = 1f / 63f;

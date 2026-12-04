@@ -1,5 +1,6 @@
 package rotp.core.powersystem.playerpower.client_screens;
 
+import rotp.core.client.ui.utils.CjkText;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -261,14 +262,14 @@ public class PlayerPowerSkillsScreen extends PlaceholderScreen {
 		String shown = text.getString();
 		if (!shown.equals(detailsShown)) {
 			detailsShown = shown;
-			details.setText(font.split(text, DETAIL_WIDTH - 8));
+			details.setText(CjkText.split(font, text, DETAIL_WIDTH - 8));
 		}
 		details.draw(details.xOffset, details.yOffset, gui, font, PaperKit.INK, false);
 		details.drawSmallScrollBar(gui);
 	}
 
 	private int drawWrapped(GuiGraphics gui, Component text, int x, int y, int width, int color) {
-		for (FormattedCharSequence line : font.split(text, width)) {
+		for (FormattedCharSequence line : CjkText.split(font, text, width)) {
 			gui.drawString(font, line, x, y, color, false);
 			y += 10;
 		}

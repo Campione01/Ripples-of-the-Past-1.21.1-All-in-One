@@ -20,4 +20,11 @@ public class ClientTextTooltipMixin {
 	public boolean jojo_ripples$renderTextDisableShadow(boolean dropShadow) {
 		return dropShadow && TooltipParams.disableShadow() ? false : dropShadow;
 	}
+
+	// a line with no colour of its own is white, which a paper tooltip cannot be read in
+	@ModifyArg(method = "renderText", at = @At(value = "INVOKE",
+			target = "drawInBatch"), index = 3)
+	public int jojo_ripples$renderTextInkOnPaper(int color) {
+		return TooltipParams.defaultTextColor(color);
+	}
 }

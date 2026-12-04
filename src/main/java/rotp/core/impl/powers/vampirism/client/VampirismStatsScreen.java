@@ -1,5 +1,6 @@
 package rotp.core.impl.powers.vampirism.client;
 
+import rotp.core.client.ui.utils.CjkText;
 import java.util.List;
 import java.util.Locale;
 
@@ -87,7 +88,7 @@ public class VampirismStatsScreen extends PlaceholderScreen {
     }
 
     private int drawWrapped(GuiGraphics gui, Component text, int x, int y, int width, int color) {
-        List<FormattedCharSequence> lines = font.split(text, width);
+        List<FormattedCharSequence> lines = CjkText.split(font, text, width);
         for (FormattedCharSequence line : lines) {
             gui.drawString(font, line, x, y, color, false);
             y += 10;

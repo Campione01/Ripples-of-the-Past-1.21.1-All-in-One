@@ -1,5 +1,6 @@
 package rotp.core.client.ui.screen_jojomenu;
 
+import rotp.core.client.ui.utils.CjkText;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -21,6 +22,8 @@ import rotp.core.client.ui.hud_power.PowerHud;
 import rotp.core.client.ui.hud_power.PowerHudControlsElement;
 import rotp.core.client.ui.utils.BlitFloat;
 import rotp.core.client.ui.utils.GuiIcon;
+import rotp.core.client.ui.utils.ResetConfirmScreen;
+import rotp.core.client.ui.utils.ResetConfirmation;
 import rotp.core.client.ui.utils.ScrollGrip;
 import rotp.core.client.ui.utils.tooltip.TooltipParams;
 import rotp.core.config.client.screen.PaperKit;
@@ -295,11 +298,15 @@ public class ControlSchemeScreen extends Screen implements IJojoMenuScreen {
 				}).bounds(x + 204, rowY, 16, 18).tooltip(Tooltip.create(Component.translatable("jojo.screen.edit_hud_layout.remove"))).build());
 			}
 
-			addRenderableWidget(Button.builder(Component.translatable("jojo.screen.edit_hud_layout.reset"), button -> {
-				scheme = AllControlSchemes.reset(editedPower.getPowerType());
-				capturingBind = null;
-				rebuildWidgets();
-			}).bounds(x + 6, y + BOTTOM_BUTTONS_Y, 56, 18).build());
+			addRenderableWidget(Button.builder(Component.translatable("jojo.screen.edit_hud_layout.reset"), button -> ResetConfirmation.ask(
+					answer -> minecraft.setScreen(new ResetConfirmScreen(this,
+							Component.translatable("jojo.screen.edit_hud_layout.reset.title"),
+							Component.translatable("jojo.screen.edit_hud_layout.reset.confirm"), answer)),
+					() -> {
+						scheme = AllControlSchemes.reset(editedPower.getPowerType());
+						capturingBind = null;
+						rebuildWidgets();
+					})).bounds(x + 6, y + BOTTOM_BUTTONS_Y, 56, 18).build());
 
 			addRenderableWidget(Button.builder(CommonComponents.optionStatus(
 					Component.translatable("jojo.screen.edit_hud_layout.hotbars"), scheme.hotbarsEnabled), button -> {
@@ -556,10 +563,10 @@ public class ControlSchemeScreen extends Screen implements IJojoMenuScreen {
 			}
 		}
 		else if (scheme != null && isInKeybindsHeader(mouseX, mouseY)) {
-			setTooltipForNextRenderPass(font.split(Component.translatable("jojo.screen.edit_hud_layout.hint.keybinds"), 200));
+			setTooltipForNextRenderPass(CjkText.split(font, Component.translatable("jojo.screen.edit_hud_layout.hint.keybinds"), 200));
 		}
 		else if (scheme != null && mouseY - y >= 4 && mouseY - y < HOTBARS_Y - 2 && mouseX - x >= EDITOR_X && mouseX - x < 226) {
-			setTooltipForNextRenderPass(font.split(Component.translatable("jojo.screen.edit_hud_layout.hint.hotbars"), 200));
+			setTooltipForNextRenderPass(CjkText.split(font, Component.translatable("jojo.screen.edit_hud_layout.hint.hotbars"), 200));
 		}
 		else {
 			renderTabTooltip(guiGraphics, this, mouseX, mouseY);

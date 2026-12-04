@@ -3,12 +3,12 @@ package rotp.core.client.ui.utils;
 import java.util.function.IntUnaryOperator;
 
 /**
- * A text box of the skills screen shows its text whole where it can: a text with more lines than the box holds is drawn
- * smaller, split again at the wider width that gives, down to {@link #SMALLEST_SCALE}; what still does not fit scrolls.
+ * The size a text of the skills screen is drawn at. Text is never drawn below its own size, where the pixels of its glyphs
+ * stay whole: a text with more lines than its box holds scrolls. The scales are kept so that a screen asks for one.
  * No client classes here, so the smoke test can load it.
  */
 public final class TextBoxFit {
-	public static final float[] SCALES = { 1.0F, 0.85F, 0.75F };
+	public static final float[] SCALES = { 1.0F };
 	public static final float SMALLEST_SCALE = SCALES[SCALES.length - 1];
 	// a line's glyphs take 8 of its 9 pixels: the last line needs no blank row under it
 	private static final int GLYPH_HEIGHT = 8;
