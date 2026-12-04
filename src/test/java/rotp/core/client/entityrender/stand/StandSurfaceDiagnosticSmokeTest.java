@@ -12,6 +12,7 @@ import java.util.List;
 import rotp.core.client.rendertype.ModRenderTypes;
 import rotp.core.client.rendertype.BarrageVertexConsumer;
 import rotp.core.client.rendertype.ShaderLitOrder;
+import rotp.core.client.rendertype.StandSurfaceBatchingSmokeTest;
 import rotp.core.client.rendertype.StandSurfaceOverlaySmokeTest;
 import rotp.core.client.rendertype.SurfaceVertexConsumer;
 import rotp.core.client.shader.StandSurfaceDraw;
@@ -32,6 +33,8 @@ public final class StandSurfaceDiagnosticSmokeTest {
 	private StandSurfaceDiagnosticSmokeTest() {}
 
 	public static void main(String[] args) {
+		rotp.core.client.shader.StandDrainProfileSmokeTest.runChecks();
+		rotp.core.client.shader.SurfaceScreenRectSmokeTest.runChecks();
 		verifyDefaultOff();
 		verifyExactTarget();
 		verifyRenderGuards();
@@ -49,6 +52,7 @@ public final class StandSurfaceDiagnosticSmokeTest {
 		verifyShaderLitNearestSurface();
 		verifyLitBodiesWaitForAcceleratedEntities();
 		StandSurfaceOverlaySmokeTest.runChecks();
+		StandSurfaceBatchingSmokeTest.runChecks();
 		System.out.println("Stand surface policy, blend math and source-scope checks passed; live draw validation remains required");
 	}
 

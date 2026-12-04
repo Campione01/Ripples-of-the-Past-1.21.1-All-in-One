@@ -12,6 +12,8 @@ import rotp.core.api.client.render.EntityMaskPostEffect;
 import rotp.core.compat.v1_21_4.renderstate.RenderStateCrutches;
 import rotp.core.client.entityrender.stand.StandEntityRenderState;
 import rotp.core.client.shader.ModShaders;
+import rotp.core.client.shader.StandDrainProfile;
+import rotp.core.client.shader.StandSurfaceComparison;
 import rotp.core.client.shader.StandTranslucencyFramebuffer;
 import rotp.core.client.shader.core.RenderTargetState;
 import rotp.core.core.JojoMod;
@@ -141,6 +143,11 @@ public final class ModRenderTypes extends RenderType {
 						VertexFormat.Mode.QUADS, 1536, true, true, state);
 			});
 
+	private static final FrameScopedPool<SurfaceShape, StandSurfaceRenderType> SURFACE_TYPES =
+			new FrameScopedPool<>(StandSurfaceRenderType::new);
+	/** False only while a measuring client compares the earlier drawing (StandSurfaceComparison); read once per frame. */
+	private static boolean surfaceFastPaths = true;
+
 	@Deprecated
 	private ModRenderTypes(String name, VertexFormat format, Mode mode, int bufferSize,
 			boolean affectsCrumbling, boolean sortOnUpload, Runnable setupState, Runnable clearState) {
@@ -168,24 +175,24 @@ public final class ModRenderTypes extends RenderType {
 	public static RenderType standTranslucentNoDepthWrite(ResourceLocation texture) {
 		int ownerId = RenderStateCrutches.currentStandEntityRenderState instanceof StandEntityRenderState state
 				? state.entityId : 0;
-		return new StandSurfaceRenderType(
+		return surfaceType(
 				STAND_TRANSLUCENT.apply(texture, new StandTranslucentState(false, false, false, true, false, false)),
 				STAND_TRANSLUCENT.apply(texture, new StandTranslucentState(false, false, false, true, false, false)),
 				STAND_TRANSLUCENT.apply(texture, new StandTranslucentState(false, false, false, false, false, false)),
 				ENTITY_TRANSLUCENT_NO_DEPTH_WRITE.apply(texture), 0.0, ownerId, true,
-				surfaceGroupKey(), nextSurfaceOrder(), false, false);
+				surfaceGroupKey(), nextSurfaceOrder(), false, false, false, null, false);
 	}
 
 	private static RenderType queuedStandTranslucent(ResourceLocation texture, boolean outline, boolean cull) {
 		int ownerId = RenderStateCrutches.currentStandEntityRenderState instanceof StandEntityRenderState state
 				? state.entityId : 0;
 		// Ordinary effects/trails keep their blending, but must share the body queue's depth ordering.
-		return new StandSurfaceRenderType(
+		return surfaceType(
 				STAND_TRANSLUCENT.apply(texture, new StandTranslucentState(outline, cull, false, true)),
 				STAND_TRANSLUCENT.apply(texture, new StandTranslucentState(outline, cull, false, true)),
 				STAND_TRANSLUCENT.apply(texture, new StandTranslucentState(outline, cull)),
 				RenderType.entityTranslucent(texture), 0.0, ownerId, true,
-				surfaceGroupKey(), nextSurfaceOrder(), false, false);
+				surfaceGroupKey(), nextSurfaceOrder(), false, false, false, null, false);
 	}
 
 	private static Object surfaceGroupKey() {
@@ -201,15 +208,42 @@ public final class ModRenderTypes extends RenderType {
 				&& state.surfaceDrawGroup != null ? state.surfaceDrawSequence++ : 0;
 	}
 
+	/**
+	 * A surface type for one use. Iris batches by RenderType identity, so every use within a frame needs its own instance;
+	 * the same instances are handed out again in the next frame (see beginSurfaceFrame), or Iris would keep a vertex buffer
+	 * per instance of every frame for ten seconds.
+	 */
+	private static StandSurfaceRenderType surfaceType(RenderType surfaceMaterial, RenderType ordinaryMaterial,
+			RenderType fallbackMaterial, RenderType shadowMaterial, double viewDepth, int ownerId, boolean consolidate,
+			Object groupKey, int emissionOrder, boolean bodyPass, boolean nearestSurface, boolean requiresSurfaceBody,
+			Supplier<ShaderInstance> replayShader, boolean requiresQueuedBody) {
+		SurfaceShape shape = new SurfaceShape(surfaceMaterial, ordinaryMaterial, fallbackMaterial, shadowMaterial,
+				consolidate, bodyPass, nearestSurface, requiresSurfaceBody, replayShader, requiresQueuedBody);
+		// An overlay's replay shader is often a new lambda per call: such shapes would only fill the pool.
+		StandSurfaceRenderType type = surfaceFastPaths && replayShader == null && RenderSystem.isOnRenderThread()
+				? SURFACE_TYPES.acquire(shape)
+				: new StandSurfaceRenderType(shape);
+		return type.use(viewDepth, ownerId, groupKey, emissionOrder);
+	}
+
+	/**
+	 * Called at the start of every level render, before the shadow pass and the entities: the surface types handed out in
+	 * the previous frame have all been drawn by then and may be handed out again.
+	 */
+	public static void beginSurfaceFrame() {
+		surfaceFastPaths = !StandSurfaceComparison.earlierDrawing();
+		SURFACE_TYPES.beginFrame();
+	}
+
 	public static RenderType asStandBody(RenderType renderType) {
 		if (renderType instanceof StandSurfaceRenderType surface) {
 			if (surface.replayShader != null) {
 				return renderType;
 			}
-			StandSurfaceRenderType body = new StandSurfaceRenderType(surface.surfaceMaterial, surface.ordinaryMaterial,
+			StandSurfaceRenderType body = surfaceType(surface.surfaceMaterial, surface.ordinaryMaterial,
 					surface.fallbackMaterial, surface.shadowMaterial,
 					surface.viewDepth, surface.ownerId, surface.consolidate, surface.groupKey,
-					surface.emissionOrder, true, surface.nearestSurface);
+					surface.emissionOrder, true, surface.nearestSurface, false, null, false);
 			body.shaderLitMaterial = surface.shaderLitMaterial;
 			return body;
 		}
@@ -238,7 +272,7 @@ public final class ModRenderTypes extends RenderType {
 					if (bodyState.hasNearestBody(true)) {
 						// Each translucent fist keeps its nearest surface, while distinct fists still blend together.
 						return new BarrageVertexConsumer(body, swing -> {
-							StandSurfaceRenderType fist = new StandSurfaceRenderType(surface.surfaceMaterial,
+							StandSurfaceRenderType fist = surfaceType(surface.surfaceMaterial,
 									surface.ordinaryMaterial, surface.fallbackMaterial, surface.shadowMaterial,
 									surface.viewDepth, surface.ownerId, false,
 									barrageGroups.computeIfAbsent(swing, key -> new Object()),
@@ -285,7 +319,7 @@ public final class ModRenderTypes extends RenderType {
 		Objects.requireNonNull(shadowFallback, "shadowFallback");
 		int ownerId = RenderStateCrutches.currentStandEntityRenderState instanceof StandEntityRenderState state
 				? state.entityId : 0;
-		return new StandSurfaceRenderType(privateMaterial, privateMaterial, nativeFallback, shadowFallback,
+		return surfaceType(privateMaterial, privateMaterial, nativeFallback, shadowFallback,
 				0.0, ownerId, false, surfaceGroupKey(), nextSurfaceOrder(), false, false,
 				false, replayShader, true);
 	}
@@ -294,12 +328,12 @@ public final class ModRenderTypes extends RenderType {
 	public static RenderType standSurfaceGlow(ResourceLocation texture, boolean cull) {
 		int ownerId = RenderStateCrutches.currentStandEntityRenderState instanceof StandEntityRenderState state
 				? state.entityId : 0;
-		return new StandSurfaceRenderType(
+		return surfaceType(
 				STAND_TRANSLUCENT.apply(texture, new StandTranslucentState(true, cull, false, true, true)),
 				STAND_TRANSLUCENT.apply(texture, new StandTranslucentState(true, cull, false, true)),
 				STAND_TRANSLUCENT.apply(texture, new StandTranslucentState(true, cull)),
 				RenderType.entityTranslucent(texture), 0.0, ownerId, false,
-				surfaceGroupKey(), nextSurfaceOrder(), false, false, true);
+				surfaceGroupKey(), nextSurfaceOrder(), false, false, true, null, false);
 	}
 
 	public static RenderType standSurfaceDiagnostic(ResourceLocation texture, boolean cull) {
@@ -315,12 +349,12 @@ public final class ModRenderTypes extends RenderType {
 	public static RenderType standSurfaceDiagnostic(ResourceLocation texture, boolean cull,
 			double viewDepth, int ownerId, boolean shaderLit) {
 		// Iris batches by RenderType identity without consulting canConsolidateConsecutiveGeometry.
-		StandSurfaceRenderType surface = new StandSurfaceRenderType(
+		StandSurfaceRenderType surface = surfaceType(
 				STAND_TRANSLUCENT.apply(texture, new StandTranslucentState(true, cull, true)),
 				STAND_TRANSLUCENT.apply(texture, new StandTranslucentState(true, cull, false, true)),
 				STAND_TRANSLUCENT.apply(texture, new StandTranslucentState(true, cull)),
 				RenderType.entityTranslucent(texture), viewDepth, ownerId, false,
-				surfaceGroupKey(), nextSurfaceOrder(), true, true);
+				surfaceGroupKey(), nextSurfaceOrder(), true, true, false, null, false);
 		if (shaderLit) {
 			surface.shaderLitMaterial = STAND_SHADER_LIT.apply(texture, cull);
 		}
@@ -376,71 +410,60 @@ public final class ModRenderTypes extends RenderType {
 		private final RenderType ordinaryMaterial;
 		private final RenderType fallbackMaterial;
 		private final RenderType shadowMaterial;
-		private final double viewDepth;
-		private final int ownerId;
 		private final boolean consolidate;
-		private final Object groupKey;
-		private final int emissionOrder;
 		private final boolean bodyPass;
 		private final boolean nearestSurface;
 		private final boolean requiresSurfaceBody;
 		private final Supplier<ShaderInstance> replayShader;
 		private final boolean requiresQueuedBody;
+		// Per use: a pooled instance is handed out again in later frames (surfaceType).
+		private double viewDepth;
+		private int ownerId;
+		private Object groupKey;
+		private int emissionOrder;
 		/** The pack-lit material of a nearest-surface body (StandShaderLitSurface); null for every other surface. */
 		private RenderType shaderLitMaterial;
 		private RenderType stateSetUp;
 
-		private StandSurfaceRenderType(RenderType surfaceMaterial, RenderType ordinaryMaterial,
-				RenderType fallbackMaterial, RenderType shadowMaterial, double viewDepth, int ownerId,
-				boolean consolidate, Object groupKey, int emissionOrder, boolean bodyPass, boolean nearestSurface) {
-			this(surfaceMaterial, ordinaryMaterial, fallbackMaterial, shadowMaterial, viewDepth, ownerId,
-					consolidate, groupKey, emissionOrder, bodyPass, nearestSurface, false);
+		private StandSurfaceRenderType(SurfaceShape shape) {
+			super(shape.surfaceMaterial().name + "_isolated", shape.surfaceMaterial().format(), shape.surfaceMaterial().mode(),
+					shape.surfaceMaterial().bufferSize(), shape.surfaceMaterial().affectsCrumbling(),
+					shape.surfaceMaterial().sortOnUpload(), () -> {}, () -> {});
+			this.surfaceMaterial = shape.surfaceMaterial();
+			this.ordinaryMaterial = shape.ordinaryMaterial();
+			this.fallbackMaterial = shape.fallbackMaterial();
+			this.shadowMaterial = shape.shadowMaterial();
+			this.consolidate = shape.consolidate();
+			this.bodyPass = shape.bodyPass();
+			this.nearestSurface = shape.nearestSurface();
+			this.requiresSurfaceBody = shape.requiresSurfaceBody();
+			this.replayShader = shape.replayShader();
+			this.requiresQueuedBody = shape.requiresQueuedBody();
 		}
 
-		private StandSurfaceRenderType(RenderType surfaceMaterial, RenderType ordinaryMaterial,
-				RenderType fallbackMaterial, RenderType shadowMaterial, double viewDepth, int ownerId,
-				boolean consolidate, Object groupKey, int emissionOrder, boolean bodyPass, boolean nearestSurface,
-				boolean requiresSurfaceBody) {
-			this(surfaceMaterial, ordinaryMaterial, fallbackMaterial, shadowMaterial, viewDepth, ownerId,
-					consolidate, groupKey, emissionOrder, bodyPass, nearestSurface, requiresSurfaceBody, null, false);
-		}
-
-		private StandSurfaceRenderType(RenderType surfaceMaterial, RenderType ordinaryMaterial,
-				RenderType fallbackMaterial, RenderType shadowMaterial, double viewDepth, int ownerId,
-				boolean consolidate, Object groupKey, int emissionOrder, boolean bodyPass, boolean nearestSurface,
-				boolean requiresSurfaceBody, Supplier<ShaderInstance> replayShader, boolean requiresQueuedBody) {
-			super(surfaceMaterial.name + "_isolated", surfaceMaterial.format(), surfaceMaterial.mode(),
-					surfaceMaterial.bufferSize(), surfaceMaterial.affectsCrumbling(), surfaceMaterial.sortOnUpload(),
-					() -> {}, () -> {});
-			this.surfaceMaterial = surfaceMaterial;
-			this.ordinaryMaterial = ordinaryMaterial;
-			this.fallbackMaterial = fallbackMaterial;
-			this.shadowMaterial = shadowMaterial;
+		private StandSurfaceRenderType use(double viewDepth, int ownerId, Object groupKey, int emissionOrder) {
 			this.viewDepth = viewDepth;
 			this.ownerId = ownerId;
-			this.consolidate = consolidate;
 			this.groupKey = groupKey;
 			this.emissionOrder = emissionOrder;
-			this.bodyPass = bodyPass;
-			this.nearestSurface = nearestSurface;
-			this.requiresSurfaceBody = requiresSurfaceBody;
-			this.replayShader = replayShader;
-			this.requiresQueuedBody = requiresQueuedBody;
+			this.shaderLitMaterial = null;
+			this.stateSetUp = null;
+			return this;
 		}
 
 		private RenderType resolveQueuedBody(boolean present) {
 			if (!present) {
 				return ClientRenderCompatibility.isIrisShadowPass() ? shadowMaterial : fallbackMaterial;
 			}
-			return new StandSurfaceRenderType(surfaceMaterial, ordinaryMaterial, fallbackMaterial, shadowMaterial,
+			return surfaceType(surfaceMaterial, ordinaryMaterial, fallbackMaterial, shadowMaterial,
 					viewDepth, ownerId, consolidate, groupKey, emissionOrder, false, false,
 					false, replayShader, false);
 		}
 
 		private StandSurfaceRenderType resolveSurfaceBody(boolean present) {
-			return new StandSurfaceRenderType(present ? surfaceMaterial : ordinaryMaterial, ordinaryMaterial,
+			return surfaceType(present ? surfaceMaterial : ordinaryMaterial, ordinaryMaterial,
 					fallbackMaterial, shadowMaterial, viewDepth, ownerId, consolidate, groupKey,
-					emissionOrder, bodyPass, nearestSurface);
+					emissionOrder, bodyPass, nearestSurface, false, null, false);
 		}
 
 		@Override
@@ -485,8 +508,10 @@ public final class ModRenderTypes extends RenderType {
 
 		@Override
 		public void draw(MeshData meshData) {
+			long profileStart = StandDrainProfile.ENABLED ? System.nanoTime() : 0L;
 			if (drawsShaderLit()) {
 				StandShaderLitSurface.draw(meshData, shaderLitMaterial);
+				StandDrainProfile.litDraw(profileStart);
 				return;
 			}
 			ModShaders shaders = ModShaders.getInstance();
@@ -519,6 +544,11 @@ public final class ModRenderTypes extends RenderType {
 			}
 		}
 	}
+
+	/** What a surface type is drawn with and how it routes, as opposed to the per-use fields set by StandSurfaceRenderType.use. */
+	private record SurfaceShape(RenderType surfaceMaterial, RenderType ordinaryMaterial, RenderType fallbackMaterial,
+			RenderType shadowMaterial, boolean consolidate, boolean bodyPass, boolean nearestSurface,
+			boolean requiresSurfaceBody, Supplier<ShaderInstance> replayShader, boolean requiresQueuedBody) {}
 
 	private record StandTranslucentState(boolean outline, boolean cull, boolean nearestSurface, boolean isolatedOutput,
 			boolean coverageGlow, boolean depthWrite) {
