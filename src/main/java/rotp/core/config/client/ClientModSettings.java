@@ -62,6 +62,11 @@ public class ClientModSettings {
 		 * Off by default: a pack whose entity program ignores vertex alpha (ITRP t83) shows the Stand opaque.
 		 */
 		public boolean standShaderLighting = false;
+		/**
+		 * The cheaper drawing of translucent Stand surfaces and barrage afterimages (rotp.core.client.rendertype.ModRenderTypes).
+		 * The picture is the same; off restores the earlier drawing, read at the next frame.
+		 */
+		public boolean standSurfaceFastPaths = true;
 		public StandAuraSettings standAura = new StandAuraSettings();
 
 		public boolean menacingParticles = true;
@@ -206,6 +211,7 @@ public class ClientModSettings {
 		normalizeBooleanField(settings, "classicStandObstruction");
 		normalizeBooleanField(settings, "standOutline");
 		normalizeBooleanField(settings, "standShaderLighting");
+		normalizeBooleanField(settings, "standSurfaceFastPaths");
 		normalizeBooleanField(settings, "compactStandHotbar");
 		if (settings.has("broadcasted") && settings.get("broadcasted").isJsonObject()) {
 			normalizeBooleanField(settings.getAsJsonObject("broadcasted"), "standAttackTargetLock");

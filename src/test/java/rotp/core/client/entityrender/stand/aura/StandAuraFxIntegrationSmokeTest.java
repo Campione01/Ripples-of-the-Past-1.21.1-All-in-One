@@ -650,7 +650,7 @@ public final class StandAuraFxIntegrationSmokeTest {
         check(queueStart >= 0 && queueEnd > queueStart,
                 "Stand translucent queue implementation is missing");
         String queuedMaterial = compactRenderTypes.substring(queueStart, queueEnd);
-        require(queuedMaterial, "returnnewStandSurfaceRenderType(");
+        require(queuedMaterial, "returnsurfaceType(");
         require(queuedMaterial,
                 "STAND_TRANSLUCENT.apply(texture,"
                         + "newStandTranslucentState(outline,cull,false,true))");

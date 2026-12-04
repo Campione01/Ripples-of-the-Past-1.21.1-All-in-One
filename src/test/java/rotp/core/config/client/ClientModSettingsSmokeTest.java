@@ -34,6 +34,7 @@ public final class ClientModSettingsSmokeTest {
 			aFileWithTheRemovedHotbarTogglesLoadsAndDropsThem();
 			loginSendsTheBroadcastSettings();
 			ownAfkMenacingFirstPersonDefaultsOnAndPersistsApartFromMaster();
+			standSurfaceFastPathsDefaultsOnAndPersists();
 			rotp.core.client.ui.hud_power.CompactStandHotbarWindowSmokeTest.run();
 			savedJsonAssertionsRejectNestedSameNameKeys();
 			savedJsonAssertionsRejectBroadcastedOwner();
@@ -413,6 +414,32 @@ public final class ClientModSettingsSmokeTest {
 					"own AFK glyphs in first person default to on");
 			GSON.parseTopLevelObject(Files.readString(settingsFile), "own AFK glyph option default")
 					.assertPrimitiveBooleanEquals("ownAfkMenacingFirstPerson", true, "own AFK glyph option default");
+		});
+	}
+
+	// The cheaper translucent Stand drawing is on for everyone; the hidden key only turns it off for a comparison.
+	private static void standSurfaceFastPathsDefaultsOnAndPersists() throws Exception {
+		assertBooleanEquals(true, new ClientModSettings.Settings().standSurfaceFastPaths, "fast Stand surface paths default");
+		withSettingsFile("", settingsFile -> {
+			ClientModSettings.init(settingsFile.toFile());
+			assertBooleanEquals(true, ClientModSettings.getSettingsReadOnly().standSurfaceFastPaths,
+					"a new settings file draws translucent Stands the cheaper way");
+			GSON.parseTopLevelObject(Files.readString(settingsFile), "fast Stand surface paths default")
+					.assertPrimitiveBooleanEquals("standSurfaceFastPaths", true, "fast Stand surface paths default");
+		});
+		withSettingsFile("{\"standSurfaceFastPaths\":false,\"standTransparency\":30}", settingsFile -> {
+			ClientModSettings.init(settingsFile.toFile());
+			assertBooleanEquals(false, ClientModSettings.getSettingsReadOnly().standSurfaceFastPaths,
+					"a comparison run's switch survives a restart");
+			assertFloatEquals(30, ClientModSettings.getSettingsReadOnly().standTransparency,
+					"the switch leaves the settings beside it alone");
+		});
+		withSettingsFile("{\"standSurfaceFastPaths\":\"bad\",\"standTransparency\":30}", settingsFile -> {
+			ClientModSettings.init(settingsFile.toFile());
+			assertBooleanEquals(true, ClientModSettings.getSettingsReadOnly().standSurfaceFastPaths,
+					"an unreadable switch falls back to the cheaper drawing");
+			assertFloatEquals(30, ClientModSettings.getSettingsReadOnly().standTransparency,
+					"an unreadable switch leaves the settings beside it alone");
 		});
 	}
 
