@@ -72,6 +72,26 @@ public class ClientPowerCache {
 	
 	public static AvailableAbilities getAvailableAbilities(PowerClass<?> powerClass) { return getAvailableAbilities(powerClass, null); }
 
+	/**
+	 * The client player's abilities computed again now. A screen that holds the abilities marks them inactive, and the
+	 * marks stay in the per-tick cache until the powers' next tick: a press right after the screen closed met them.
+	 */
+	@ApiStatus.Internal
+	public static void recomputeAvailableAbilities() {
+		Minecraft mc = Minecraft.getInstance();
+		if (mc.player == null) {
+			return;
+		}
+		for (int i = 0; i < PowerClass.VALUES.length; i++) {
+			Power<?> power = PowerClass.VALUES[i].get(mc.player);
+			if (power != null) {
+				powersCache[i] = power;
+				availableAbilitiesCache[i] = power.recomputeAvailableMoves();
+				StandVanillaClickInput.movesGiveWayToTheItem(power, availableAbilitiesCache[i]);
+			}
+		}
+	}
+
 	@ApiStatus.Internal
 	public static void refreshPower(Power<?> power) {
 		int i = power.getPowerClass().ordinal();

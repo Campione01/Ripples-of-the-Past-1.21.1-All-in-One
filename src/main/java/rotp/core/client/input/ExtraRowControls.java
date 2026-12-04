@@ -1,5 +1,7 @@
 package rotp.core.client.input;
 
+import java.util.OptionalInt;
+
 import javax.annotation.Nullable;
 
 import rotp.core.api.skillbar.SkillBarExtraRows;
@@ -122,7 +124,7 @@ public final class ExtraRowControls {
 				int extraSlot = ExtraRowRules.slotOfNumberKey(numberKey, powerSelectable(primary), active.row().slots().size());
 				if (extraSlot >= 0) {
 					pick(extraSlot);
-					// the wheel shows the player's own bar only: it closes without taking the slot under the mouse
+					// the number key's pick stands: the wheel closes without taking the slot under the mouse
 					if (Minecraft.getInstance().screen instanceof AbilitySelectionWheel wheel) {
 						wheel.closeKeepingSelection();
 					}
@@ -163,14 +165,18 @@ public final class ExtraRowControls {
 		}
 	}
 
-	/** A scroll step while the bar selects: through the player's own bar and on into the row, round. */
-	static boolean onScroll(InputHandler input, double scrollDelta) {
+	/**
+	 * A scroll step while the bar selects: through the player's own bar and on into the row, round. With the selection wheel
+	 * open on that bar the wheel shows the row too (H1-D19), and its pointer follows the step.
+	 */
+	static boolean onScroll(InputHandler input, double scrollDelta, @Nullable AbilitySelectionWheel wheel) {
 		SkillBarExtraRows.Active active = row();
 		if (active == null) {
 			return false;
 		}
 		Hotbar primary = primaryHotbar(input);
-		if (!isSelecting(input, primary)) {
+		if (!ExtraRowRules.scrollReachesRow(wheel != null, wheel != null && primary != null && wheel.abilities == primary)
+				|| !isSelecting(input, primary)) {
 			return false;
 		}
 		boolean[] power = primary != null ? primary.selectableSlots() : new boolean[0];
@@ -178,11 +184,31 @@ public final class ExtraRowControls {
 		int next = ExtraRowRules.cycle(position, power, active.row().slots().size(), scrollDelta > 0);
 		if (next >= power.length) {
 			pick(next - power.length);
+			if (wheel != null) {
+				wheel.pointAtExtraSlot(next - power.length);
+			}
 		}
 		else if (next >= 0) {
 			primary.pickSlot(next);
+			if (wheel != null) {
+				wheel.setIgnoreMouseUntilMove(OptionalInt.of(next));
+			}
 		}
 		return true;
+	}
+
+	/** The row the wheel open on this bar shows, null for none: the row sits beside the bar on the use key only. */
+	@Nullable
+	public static SkillBarExtraRows.Active rowBeside(InputHandler input, Hotbar wheelBar) {
+		SkillBarExtraRows.Active active = row();
+		return active != null && wheelBar != null && wheelBar == primaryHotbar(input) ? active : null;
+	}
+
+	/** The wheel's pick of a slot of the row (the pointer on it, a click, the switch key let go over it). */
+	public static void pickFromWheel(int extraSlot) {
+		if (row != null && extraSlot >= 0 && extraSlot < row.row().slots().size()) {
+			pick(extraSlot);
+		}
 	}
 
 	/** The player picked a slot of a bar of the HUD (number key, scroll, wheel, a select key): the use key goes back to it. */

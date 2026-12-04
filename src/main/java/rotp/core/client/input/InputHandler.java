@@ -22,6 +22,7 @@ import org.jetbrains.annotations.ApiStatus;
 import org.lwjgl.glfw.GLFW;
 
 import rotp.core.api.entity.PlayerVessels;
+import rotp.core.api.stand.UsableWithStandOutItems;
 import rotp.core.api.stand.ZeroingSpectatorAccess;
 import rotp.core.client.ClientGlobals;
 import rotp.core.impl.stands.crazydiamond.client.MisshapenControls;
@@ -36,6 +37,7 @@ import rotp.core.client.input.controlscheme.ClientControlScheme.HotbarSlot;
 import rotp.core.client.input.controlscheme.ClientControlScheme.PressBindings;
 import rotp.core.client.input.controlscheme.ClientInputBind;
 import rotp.core.client.input.controlscheme.HotbarSelectionRules;
+import rotp.core.client.input.controlscheme.ScreenHeldAbilities;
 import rotp.core.client.input.controlscheme.VariationKey;
 import rotp.core.client.input.controlscheme.ClientKey;
 import rotp.core.client.ui.AbilitySelectionWheel;
@@ -156,6 +158,17 @@ public class InputHandler {
 	public static boolean screenHoldsAbilities() {
 		Screen screen = Minecraft.getInstance().screen;
 		return screen != null && !(screen instanceof AbilitySelectionWheel);
+	}
+
+	private boolean screenHeldAbilities;
+
+	/** As soon as a screen that held the abilities is gone, their states are computed again (ScreenHeldAbilities). */
+	private void refreshAbilityStatesIfScreenLetGo() {
+		boolean held = screenHoldsAbilities();
+		if (ScreenHeldAbilities.mustRecompute(screenHeldAbilities, held)) {
+			ClientPowerCache.recomputeAvailableAbilities();
+		}
+		screenHeldAbilities = held;
 	}
 
 	private boolean keyReachesAbilities(ClientKey key, KeyModifier keyModifier) {
@@ -296,6 +309,7 @@ public class InputHandler {
 	
 	@SubscribeEvent(priority = EventPriority.HIGH)
 	public void onFrameUpdate(RenderFrameEvent.Pre event) {
+		refreshAbilityStatesIfScreenLetGo();
 		if (!ClientModSettings.getSettingsReadOnly().toggleDisableHotbars) {
 			// a variation key set on this key must not turn off what it is held for
 			inputsDisabled = !vanillaKeybinds.disableHUDControls.getKey().equals(vanillaKeybinds.variationKey.getKey())
@@ -611,6 +625,9 @@ public class InputHandler {
 				keyModifier)) {
 			return null;
 		}
+		if (shouldPreserveStandOutItemUse(activeControlScheme, vanillaUseTrigger, keyModifier)) {
+			return null;
+		}
 		ClientControlScheme directPlayerPowerControlScheme = getDirectPlayerPowerControlScheme(key, keyModifier);
 		if (directPlayerPowerControlScheme != null) {
 			return directPlayerPowerControlScheme;
@@ -637,7 +654,34 @@ public class InputHandler {
 		return shouldPreserveStandDiscUse(true)
 				|| shouldPreserveStoneMaskKnifeUse(true)
 				|| shouldPreserveUnsummonedStandVanillaUsePress(
-				getActiveControlScheme(), true, getCurModifier());
+				getActiveControlScheme(), true, getCurModifier())
+				|| shouldPreserveStandOutItemUse(getActiveControlScheme(), true, getCurModifier());
+	}
+
+	// G6-D4: an item tagged jojo_ripples:usable_with_stand_out keeps a bare right click while the Stand's controls are up
+	private boolean shouldPreserveStandOutItemUse(@Nullable ClientControlScheme controlScheme, boolean vanillaUseTrigger,
+			KeyModifier keyModifier) {
+		return standOutItemTakesPress(controlScheme, vanillaUseTrigger, keyModifier, isVariationKeyHeld());
+	}
+
+	/**
+	 * G6-D4, the one rule the press routing and the HUD both ask: a press of the use key with no modifier and no Variation
+	 * key, with the Stand's controls up, goes to an item tagged jojo_ripples:usable_with_stand_out in the hand vanilla tries
+	 * first (the main hand, the off hand while the main hand is empty). The HUD dims the Stand's row that press would skip.
+	 */
+	public boolean standOutItemTakesPress(@Nullable ClientControlScheme controlScheme, boolean useKey, KeyModifier keyModifier,
+			boolean variationHeld) {
+		Player player = mc.player;
+		return player != null && UsableWithStandOutItems.keepsRightClick(
+				controlScheme != null && controlScheme.powerClassCosmetic == PowerClass.STAND,
+				useKey,
+				keyModifier == KeyModifier.NONE && !variationHeld,
+				UsableWithStandOutItems.inUseHand(player.getMainHandItem(), player.getOffhandItem()));
+	}
+
+	/** The key vanilla uses items with (the use mapping, however it is bound), as the raw press finds it. */
+	public boolean isVanillaUseKey(ClientKey key) {
+		return key.equals(ClientKey.fromVanillaKeybind(mc.options.keyUse));
 	}
 
 	boolean usesModifiedGrabBinding(ClientKey key, KeyModifier modifier) {
@@ -864,7 +908,9 @@ public class InputHandler {
 			}
 			return false;
 		}
-		
+		// a press can come before the next frame after the screen closed; the closing key's own press stays out (above)
+		refreshAbilityStatesIfScreenLetGo();
+
 		switch (inputType) {
 			case InputConstants.PRESS -> {
 				KeyModifier keyModifier = getCurModifier();
@@ -1452,8 +1498,8 @@ public class InputHandler {
 		// turned off on its own. Inside the wheel the scroll still moves the highlight, since there the wheel itself
 		// is the mechanism the player asked for.
 		if (curWheel == null && !ClientModSettings.getSettingsReadOnly().abilitySelectionScroll) return false;
-		// the wheel shows the HUD's own bar only, so its scroll stays there
-		if (curWheel == null && !inputsDisabled && ExtraRowControls.onScroll(this, scrollDelta)) return true;
+		// an add-on's row beside the bar takes its turn in the scroll, with the wheel open too (H1-D19: the wheel shows it)
+		if (!inputsDisabled && ExtraRowControls.onScroll(this, scrollDelta, curWheel)) return true;
 		
 		boolean scrolledAHotbar = false;
 		ClientControlScheme controlScheme = getActiveControlSchemeForHotbarOperation();

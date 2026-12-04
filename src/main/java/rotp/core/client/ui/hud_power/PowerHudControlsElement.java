@@ -272,6 +272,8 @@ public class PowerHudControlsElement extends HudElement {
 		public Component keybindAbilityName;
 		/** The suspendable session this slot stands for now, when there is one (TemporalSuspensionClientState). */
 		@Nullable public TemporalSuspensionClientState.Slot temporal;
+		/** The press this slot stands for goes to a held item (InputHandler.standOutItemTakesPress): drawn as unusable. */
+		public boolean givenToItem;
 	}
 	
 	public static class BindUI {
@@ -392,6 +394,12 @@ public class PowerHudControlsElement extends HudElement {
 			
 			applyTemporal(bindsForInputMethod, modifier, key, bindUI.abilities, abilityIconSprites, standSkin, font,
 					hud.forContainerMenu);
+			// G6-D4: with a tagged item in the hand vanilla tries first, the bare press of the use key is the item's
+			if (modInput.standOutItemTakesPress(controlScheme, modInput.isVanillaUseKey(key), modifier, modInput.isVariationKeyHeld())) {
+				for (AbilityBindUI givenAway : bindUI.abilities.values()) {
+					givenAway.givenToItem = true;
+				}
+			}
 			if (bindUI.abilities.isEmpty()) {
 				bindUI.standItem = StandVanillaClickInput.itemOnRightClick(controlScheme, key);
 			}
@@ -491,7 +499,9 @@ public class PowerHudControlsElement extends HudElement {
 				if (hotbar.switchAbilityKey != null) {
 					ClientKey boundKey = hotbar.switchAbilityKey.getKey();
 					if (boundKey != null) {
-						hotbarUI.switchHint = Component.translatable("ripples_hud.hotbar_switch",
+						ClientModSettings.Settings settings = ClientModSettings.getSettingsReadOnly();
+						hotbarUI.switchHint = Component.translatable(HotbarSelectionRules.switchHintKey(
+								settings.abilitySelectionWheel, settings.abilitySelectionScroll),
 								getKeyName(boundKey, hotbar.switchAbilityKey.getKeyModifier()));
 					}
 				}
@@ -1057,7 +1067,7 @@ public class PowerHudControlsElement extends HudElement {
 	}
 
 	/** The text cut to the width with an ellipsis, whole when it fits. */
-	static FormattedCharSequence fitted(Font font, Component text, int width) {
+	public static FormattedCharSequence fitted(Font font, Component text, int width) {
 		if (font.width(text) <= width) {
 			return text.getVisualOrderText();
 		}
@@ -1121,8 +1131,8 @@ public class PowerHudControlsElement extends HudElement {
 		AbilityConditionCheck abilityCheck = abilityUi.ability;
 		Ability ability = abilityCheck.ability;
 		Power<?> power = ClientPowerCache.getPower(ability.abilityId.powerClass());
-		ability.renderAbilityIcon(power, guiGraphics, abilityUi.sprite, 
-				x + 3, y + 3, abilityColor(alpha, abilityUi.ability));
+		ability.renderAbilityIcon(power, guiGraphics, abilityUi.sprite,
+				x + 3, y + 3, slotColor(alpha, abilityUi));
 		renderAbilityCooldownOverlay(guiGraphics, x, y, ability, power, partialTick);
 		renderTemporalProgress(guiGraphics, x, y, abilityUi, partialTick, alpha);
 		// item icons and the cooldown fill end with blending off; the next tinted icon and the selection frame need it
@@ -1233,6 +1243,11 @@ public class PowerHudControlsElement extends HudElement {
 	public static final int UNUSABLE_ICON_TINT = 0x80333333;
 	/** 1.16 ActionsOverlayGui: brightness 0.75 and alpha 0.75 for a queued action (NEGATIVE_QUEUEABLE). */
 	public static final int QUEUED_ICON_TINT = 0xBFBFBFBF;
+
+	/** A slot's icon tint: as an unusable slot's when its press goes to a held item, else by its ability's condition. */
+	static int slotColor(int alpha, AbilityBindUI abilityUi) {
+		return abilityUi.givenToItem ? ARGB32.multiply(alpha, UNUSABLE_ICON_TINT) : abilityColor(alpha, abilityUi.ability);
+	}
 
 	public static int abilityColor(int color, AbilityConditionCheck ability) {
 		ConditionCheck drawn = drawnCondition(ability);

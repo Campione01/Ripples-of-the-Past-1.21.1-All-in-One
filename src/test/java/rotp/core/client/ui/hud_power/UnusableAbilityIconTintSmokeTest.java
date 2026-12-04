@@ -51,6 +51,21 @@ public final class UnusableAbilityIconTintSmokeTest {
 		assertEquals(0x2FBFBFBF, PowerHudControlsElement.abilityColor(dimmedControls, queued),
 				"the alpha of the queued look must be scaled by the hotbar alpha");
 
+		// G6-D4: the Stand's row whose bare right click a held tagged item takes is drawn as an unusable slot, whatever its move
+		PowerHudControlsElement.AbilityBindUI givenAway = new PowerHudControlsElement.AbilityBindUI();
+		givenAway.ability = usable;
+		givenAway.givenToItem = true;
+		assertEquals(0x80333333, PowerHudControlsElement.slotColor(opaque, givenAway),
+				"a row the held item takes must be drawn as an unusable slot");
+		assertEquals(0x20333333, PowerHudControlsElement.slotColor(dimmedControls, givenAway),
+				"a row the held item takes must fade with the disabled controls");
+		givenAway.ability = refused;
+		assertEquals(0x80333333, PowerHudControlsElement.slotColor(opaque, givenAway),
+				"a refused move the held item takes must not be dimmed twice");
+		givenAway.ability = usable;
+		givenAway.givenToItem = false;
+		assertEquals(opaque, PowerHudControlsElement.slotColor(opaque, givenAway), "a row the Stand keeps must keep its own tint");
+
 		Path root = Path.of(System.getProperty("user.dir"));
 		String wheel = read(root.resolve("src/main/java/rotp/core/client/ui/AbilitySelectionWheel.java"));
 		int icon = wheel.indexOf("int iconColor = ");

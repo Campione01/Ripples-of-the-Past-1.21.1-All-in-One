@@ -247,6 +247,12 @@ public abstract class Power<P extends Power<P>> implements SynchronizablePlayerD
 		}
 		return _curAvailableMoves;
 	}
+
+	/** {@link #updateAvailableMoves} computed now, not taken from earlier in this tick (the client's states can change between). */
+	public AvailableAbilities recomputeAvailableMoves() {
+		cachedMovesThisTick = false;
+		return updateAvailableMoves();
+	}
 	
 	public boolean hasPower() {
 		return getPowerType() != null;
