@@ -1,6 +1,5 @@
 package rotp.core.client.entityrender.stand.aura;
 
-import rotp.core.api.client.render.ClientRenderCompatibility;
 import rotp.core.api.client.render.EntityMaskCompositeContext;
 import rotp.core.api.client.render.EntityMaskPostEffect;
 import rotp.core.api.client.render.StandAuraFx;
@@ -31,10 +30,7 @@ final class StandAuraMaskCompositor {
     }
 
     static boolean queue(Entity entity, int color, float alpha, StandAuraFx.Style style) {
-        if (ClientRenderCompatibility.snapshot()
-                .irisShaderPackInUse()) {
-            return false;
-        }
+        // Under an Iris pack too: the effects are composited over the pack's final image (EntityMaskPostEffect.PackFinalTarget).
         StandAuraSettings settings = settings();
         boolean mist = style == StandAuraFx.Style.MIST;
         ShaderInstance shader = mist

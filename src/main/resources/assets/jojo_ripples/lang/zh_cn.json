@@ -560,6 +560,8 @@
   "jojo_ripples.config.client.option.stand_left": "左侧",
   "jojo_ripples.config.client.option.stand_right": "右侧",
   "jojo_ripples.config.client.standMotionTilt": "(WIP)替身身体倾斜",
+  "jojo_ripples.config.client.standShaderLighting": "光影包为半透明替身打光",
+  "jojo_ripples.config.client.standShaderLighting.tooltip": "开启光影包时，半透明的替身和不透明时一样由光影包打光。光影包须支持半透明实体，否则替身会显得不透明；淡入淡出或在射程外变淡时仍用普通光照。关闭时替身以普通光照叠在完成的画面上。",
   "jojo_ripples.config.client.standMotionTilt.tooltip": "移动时替身身体会协调倾斜",
   "jojo_ripples.config.client.standViewObstructionPrevention": "替身防遮挡",
   "jojo_ripples.config.client.standViewObstructionPrevention.tooltip": "第一人称下，当自己的替身移动到镜头前方时，按原版方式显示手臂并保留遮挡部分轮廓。",

@@ -591,7 +591,8 @@ public class StandEntityRenderer<
 						+ (renderState.y + renderState.boundingBoxHeight * 0.5 - cameraPosition.y) * forward.y()
 						+ (renderState.z - cameraPosition.z) * forward.z();
 				return ModRenderTypes.standSurfaceDiagnostic(texture,
-						Minecraft.getInstance().options.getCameraType().isFirstPerson(), viewDepth, entity.getId());
+						Minecraft.getInstance().options.getCameraType().isFirstPerson(), viewDepth, entity.getId(),
+						StandSurfaceDiagnosticPolicy.shaderLightingAllowed(renderState.visualContext.lifecycleAlpha()));
 			}
 		}
 		if (translucent) {

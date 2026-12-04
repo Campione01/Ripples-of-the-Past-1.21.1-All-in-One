@@ -5,7 +5,6 @@
 uniform sampler2D uMaskTex;
 uniform sampler2D uEntityDepthTex;
 uniform sampler2D uSceneDepthTex;
-uniform vec2 uTexelSize;
 uniform vec2 uMaskUvMin;
 uniform vec2 uMaskUvMax;
 

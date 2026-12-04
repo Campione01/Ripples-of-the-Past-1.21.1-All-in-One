@@ -25,4 +25,12 @@ final class StandSurfaceDiagnosticPolicy {
 				&& bodyVisible && !maskCapture && !classicObstruction
 				&& !afterimage && (!barrageSwings || separateBarrageStream);
 	}
+
+	/**
+	 * Whether the nearest-surface body may go to the shader pack's entity pass. Only a Stand fully present may: while it fades
+	 * in or out, or dims past its range, it keeps the composited body, as a pack that ignores vertex alpha would show it whole.
+	 */
+	static boolean shaderLightingAllowed(float lifecycleAlpha) {
+		return lifecycleAlpha >= 1.0F;
+	}
 }
