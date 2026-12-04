@@ -73,7 +73,10 @@ public abstract class LivingEntityMotionTimeMixin {
 	// travel's first 0.2: climbing out of water against a climbable block
 	@ModifyConstant(method = "travel", constant = @Constant(doubleValue = 0.2, ordinal = 0))
 	private double jojo_ripples$waterClimbSpeed(double speed) {
-		return speed * jojo_ripples$motionRate();
+		float rate = jojo_ripples$motionRate();
+		// set just before the water's drag, which takes r vanilla ticks' share off it (LivingEntityFluidTimeMixin)
+		return speed * rate * (double) 0.8F / MotionTimeScale.drag((double) 0.8F,
+				MotionTimeScale.fluidDragRate((LivingEntity) (Object) this, rate));
 	}
 
 	// the lift out of water or lava onto a ledge
@@ -128,8 +131,18 @@ public abstract class LivingEntityMotionTimeMixin {
 			return original.call(self, gravity, isFalling, motion);
 		}
 		Vec3 vanillaUnits = new Vec3(motion.x, motion.y / rate, motion.z);
-		Vec3 adjusted = original.call(self, gravity / ((double) rate * rate), isFalling, vanillaUnits);
-		return adjusted == vanillaUnits ? motion : new Vec3(adjusted.x, adjusted.y * rate, adjusted.z);
+		double vanillaGravity = gravity / ((double) rate * rate);
+		Vec3 adjusted = original.call(self, vanillaGravity, isFalling, vanillaUnits);
+		if (adjusted == vanillaUnits) {
+			return motion;
+		}
+		double y = adjusted.y * rate;
+		if (adjusted.y == vanillaUnits.y - vanillaGravity / 16.0) {
+			// The sink is a push, after a drag of r vanilla ticks (LivingEntityFluidTimeMixin); a set speed is not.
+			float dragRate = MotionTimeScale.fluidDragRate(self, rate);
+			y = motion.y + (y - motion.y) * MotionTimeScale.pushFactor((double) 0.8F, dragRate);
+		}
+		return new Vec3(adjusted.x, y, adjusted.z);
 	}
 
 	// lava's own sinking, -gravity / 4 a tick, in vanilla's units: -gravity / (4 r)
@@ -145,7 +158,13 @@ public abstract class LivingEntityMotionTimeMixin {
 			return magnitude;
 		}
 		float rate = jojo_ripples$motionRate();
-		if (rate < 1.0F && EntityTimeRates.fieldRate(EntityTimeRates.Channel.MOTION, (LivingEntity) (Object) this) < 1.0F) {
+		LivingEntity self = (LivingEntity) (Object) this;
+		if (rate < 1.0F && (self.isInWater() || self.isInLava())) {
+			// A fluid's push from rest is r times vanilla's raised by LivingEntityFluidTimeMixin's factor, under r there.
+			float dragRate = MotionTimeScale.fluidDragRate(self, rate);
+			return magnitude / (rate * MotionTimeScale.pushFactor((double) 0.8F, dragRate));
+		}
+		if (rate < 1.0F && EntityTimeRates.fieldRate(EntityTimeRates.Channel.MOTION, self) < 1.0F) {
 			// A field scales acceleration by r squared. At 1/40, a linear dead zone would erase the first fall step.
 			return magnitude / ((double) rate * rate);
 		}

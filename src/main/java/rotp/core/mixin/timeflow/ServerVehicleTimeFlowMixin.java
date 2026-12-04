@@ -25,7 +25,7 @@ public abstract class ServerVehicleTimeFlowMixin {
 			cancellable = true, require = 1)
 	private void jojo_ripples$keepServerBoatPosition(ServerboundMoveVehiclePacket packet, CallbackInfo ci,
 			@Local Entity vehicle) {
-		if (vehicle instanceof Boat && !Float.isNaN(TimeFlowVehicles.motionRate(vehicle))) {
+		if (vehicle instanceof Boat && TimeFlowVehicles.dropsDriverPose(vehicle)) {
 			// Boat.tick sends the authoritative pose once. Its client echo needs no reply.
 			clientVehicleIsFloating = false;
 			ci.cancel();

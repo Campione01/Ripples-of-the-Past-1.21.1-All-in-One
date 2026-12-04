@@ -8,6 +8,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
 
 import rotp.core.api.time.EntityTimeRates;
+import rotp.core.subsystems.time.MotionTimeScale;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
 
@@ -21,6 +22,18 @@ public abstract class PlayerSwimMotionTimeMixin {
 		float rate = EntityTimeRates.rate(EntityTimeRates.Channel.MOTION, player);
 		boolean scalePitch = rate < 1.0F
 				|| rate > 1.0F && EntityTimeRates.fieldRate(EntityTimeRates.Channel.MOTION, player) == rate;
-		return original.call(motion, x, scalePitch ? (rate * lookY - motion.y) * gain : y, z);
+		if (!scalePitch) {
+			return original.call(motion, x, y, z);
+		}
+		if (MotionTimeScale.fluidDragRate(player, rate) != rate) {
+			// In a bubble column the water's drag stays per tick: the pull too.
+			return original.call(motion, x, (rate * lookY - motion.y) * gain, z);
+		}
+		// The water's drag of r vanilla ticks follows (LivingEntityFluidTimeMixin): r ticks of the pull, toward the height
+		// that keeps r times vanilla's steady speed.
+		// Vanilla's sink in water, gravity / 16 a tick, in its own units: none while sprinting.
+		double sink = player.isSprinting() ? 0.0 : player.getGravity() / ((double) rate * rate) / 16.0;
+		double target = MotionTimeScale.pitchTarget(lookY, gain, (double) 0.8F, sink, rate);
+		return original.call(motion, x, (target - motion.y) * MotionTimeScale.pitchGain(gain, rate), z);
 	}
 }
