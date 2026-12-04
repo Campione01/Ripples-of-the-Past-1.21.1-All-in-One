@@ -18,6 +18,7 @@ import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.NeoForgeMod;
 
 import rotp.core.api.time.EntityTimeRates;
@@ -43,6 +44,11 @@ public final class TimeFlowPlayerActions {
 	 * in a server level beside the server's player.
 	 */
 	public interface SyncedBody {}
+
+	/** The field rate at the last ordinary position report, before another rate change or a vehicle handoff. */
+	public interface ReportedMotion {
+		float jojo_ripples$reportedMotionRate();
+	}
 
 	public static float motionRate(LivingEntity entity) {
 		if (entity instanceof ServerPlayer) {
@@ -155,6 +161,28 @@ public final class TimeFlowPlayerActions {
 	public static float appliedMovementMultiplier(LivingEntity entity) {
 		AttributeModifier modifier = entity instanceof Player ? fieldModifier(entity, Attributes.MOVEMENT_SPEED) : null;
 		return modifier == null ? 1.0F : carriedRate(modifier);
+	}
+
+	public static double attributeValueWithoutField(LivingEntity entity, Holder<Attribute> attribute) {
+		AttributeInstance applied = entity.getAttribute(attribute);
+		if (applied == null || !applied.hasModifier(FIELD_MODIFIER)) {
+			return entity.getAttributeValue(attribute);
+		}
+		// A capped value cannot be recovered by division. Reuse vanilla's modifier order and attribute bounds.
+		AttributeInstance unscaled = new AttributeInstance(attribute, ignored -> {});
+		unscaled.replaceFrom(applied);
+		unscaled.removeModifier(FIELD_MODIFIER);
+		return unscaled.getValue();
+	}
+
+	public static Vec3 knownMovementWithoutField(LivingEntity entity) {
+		if (entity instanceof ServerPlayer player) {
+			Vec3 movement = player.getKnownMovement();
+			return !player.isPassenger() && player instanceof ReportedMotion sample
+					? movement.scale(1.0 / sample.jojo_ripples$reportedMotionRate()) : movement;
+		}
+		Vec3 movement = entity.getKnownMovement();
+		return movement.multiply(1.0, 1.0 / motionRate(entity), 1.0);
 	}
 
 	/** Whether this gravity instance has the field's speeding-up modifier, on either side. */

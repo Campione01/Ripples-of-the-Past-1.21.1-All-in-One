@@ -20,6 +20,7 @@
 	"timeflow.ServerPlayerTimeFlowMotionMixin",
 	"timeflow.PlayerTimeFlowMovementThresholdMixin",
 	"timeflow.LivingEntityTimeFlowMovementMixin",
+	"timeflow.ProjectileInheritedMotionMixin",
 	"timeflow.PlayerTimeFlowAttackMixin",
 	"timeflow.ServerPlayerGameModeTimeFlowMiningMixin",
 	"timeflow.LivingEntityTimeFlowItemUseMixin",
