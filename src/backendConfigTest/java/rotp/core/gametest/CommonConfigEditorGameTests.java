@@ -23,6 +23,7 @@ import rotp.core.config.editor.ConfigEditResult.Status;
 import rotp.core.config.editor.ConfigEntry;
 import rotp.core.config.editor.client.ConfigWidgetRules;
 import rotp.core.core.JojoMod;
+import rotp.core.subsystems.history.HistorySettings;
 
 @GameTestHolder(CommonConfigEditorGameTests.NAMESPACE)
 @PrefixGameTestTemplate(false)
@@ -44,14 +45,21 @@ public final class CommonConfigEditorGameTests {
 			JojoModConfig.COMMON_SPEC.save();
 			Path path = configPath();
 			byte[] before = Files.readAllBytes(path);
-			// the core's own rows: the Stands page's are counted by StandConfigEditorGameTests
+			// the core's own rows: the Stands page's are counted by StandConfigEditorGameTests; the world history's settings
+			// are a COMMON spec and file of their own (HistorySettings) whose rows sit on the same page
 			var entries = CommonConfigEditor.entries().stream().filter(ConfigWidgetRules::isCore).toList();
 			var returnCategories = List.of("fluids", "explosives", "igniters", "potions",
 					"fireworks", "spawn_eggs", "projectiles", "spells");
+			long historyValues = Arrays.stream(HistorySettings.class.getDeclaredFields())
+					.filter(field -> ModConfigSpec.ConfigValue.class.isAssignableFrom(field.getType())).count();
 			long expected = Arrays.stream(JojoModConfig.Common.class.getFields())
-					.filter(field -> field.getType() == JojoModConfig.ConfigValue.class).count() + returnCategories.size();
+					.filter(field -> field.getType() == JojoModConfig.ConfigValue.class).count() + returnCategories.size()
+					+ historyValues;
 			helper.assertTrue(entries.size() == expected && entries.stream().map(ConfigEntry::key).distinct().count() == expected,
 					"catalog must include each real COMMON entry once: " + entries.size() + " / " + expected);
+			helper.assertTrue(entries.stream().anyMatch(entry -> entry.key().equals("Whole-world rewind.wholeWorldEnabled"))
+							&& entries.stream().anyMatch(entry -> entry.key().equals("Fate ledger.fateModDataDenyList")),
+					"the world history's settings must be in the catalog");
 			for (String category : returnCategories) {
 				var toggle = entry(entries, "lifeformReturn." + category);
 				helper.assertTrue(toggle.kind() == ConfigEntry.Kind.BOOLEAN && toggle.defaultValue().getAsBoolean()
