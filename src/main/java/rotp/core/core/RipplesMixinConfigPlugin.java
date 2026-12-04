@@ -11,6 +11,8 @@ public class RipplesMixinConfigPlugin implements IMixinConfigPlugin {
 	public static final boolean ENABLE_DEBUG_MIXINS = true;
 
 	private static final int PACKAGE_NAME_LENGTH = "rotp.core.mixin.".length();
+	private final IrisRenderMixinGuard irisRender = new IrisRenderMixinGuard();
+
 	@Override
 	public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
 		String mixinName = mixinClassName.substring(PACKAGE_NAME_LENGTH);
@@ -20,7 +22,7 @@ public class RipplesMixinConfigPlugin implements IMixinConfigPlugin {
 		if (mixinName.startsWith("client.gui.Config") && (mixinName.endsWith("ResetConfirmMixin") || mixinName.equals("client.gui.ConfigSectionScreenAccessor"))) {
 			return ConfigResetHooks.present();
 		}
-		return true;
+		return irisRender.shouldApply(mixinName);
 	}
 
 

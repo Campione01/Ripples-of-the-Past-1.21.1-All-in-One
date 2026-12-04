@@ -1,16 +1,13 @@
 package rotp.core.client.cosmos;
 
+import static rotp.core.modcompat.RenderHook.Kind.STATIC_METHOD;
+
 import java.lang.invoke.MethodHandle;
-import java.lang.invoke.MethodHandles;
-import java.lang.invoke.MethodType;
-
-import org.slf4j.Logger;
-
-import com.mojang.logging.LogUtils;
 
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
-import net.neoforged.fml.ModList;
+import rotp.core.modcompat.RenderHook;
+import rotp.core.modcompat.RenderHook.Member;
 
 /**
  * The part of the world's depth texture a pack has filled: an upscaler (Super Resolution) renders into a corner of it while the
@@ -18,11 +15,16 @@ import net.neoforged.fml.ModList;
  */
 @OnlyIn(Dist.CLIENT)
 public final class CosmosRenderExtent {
-    private static final Logger LOGGER = LogUtils.getLogger();
+    private static final String SR = "io/homo/superresolution/";
+    private static final Member APPLIES = new Member(STATIC_METHOD, SR + "shadercompat/IrisShaderCompatUtils",
+            "shouldApplySuperResolutionChanges", "()Z");
+    private static final Member WIDTH = new Member(STATIC_METHOD, SR + "api/SuperResolutionAPI", "getRenderWidth", "()I");
+    private static final Member HEIGHT = new Member(STATIC_METHOD, SR + "api/SuperResolutionAPI", "getRenderHeight", "()I");
+    private static final RenderHook EXTENT = new RenderHook("cosmos-super-resolution-extent", APPLIES);
 
     private CosmosRenderExtent() {}
 
-    /** The filled width and height of a {@code width} x {@code height} target; throws when the upscaler cannot be asked. */
+    /** The filled width and height of a {@code width} x {@code height} target, or the original dimensions. */
     public static int[] of(int width, int height) {
         int[] scaled = scaledOrNull(width, height);
         return scaled != null ? scaled : new int[] {width, height};
@@ -30,48 +32,39 @@ public final class CosmosRenderExtent {
 
     /** The filled extent while an upscaler renders into a corner of the targets, null while none does. */
     public static int[] scaledOrNull(int width, int height) {
-        if (Scale.ACCESS != null && Scale.ACCESS.applies()) {
-            return new int[] {Math.min(width, Scale.ACCESS.width()), Math.min(height, Scale.ACCESS.height())};
+        if (!hostsPresent() || EXTENT.isUnavailable()) return null;
+        Scale scale = Scale.ACCESS;
+        if (scale == null) return null;
+        try {
+            if (!(boolean) scale.enabled.invokeExact()) return null;
+            int filledWidth = (int) scale.renderWidth.invokeExact();
+            int filledHeight = (int) scale.renderHeight.invokeExact();
+            return new int[] {Math.min(width, filledWidth), Math.min(height, filledHeight)};
+        } catch (Throwable failure) {
+            EXTENT.failCall(APPLIES, failure);
+            return null;
         }
-        return null;
     }
 
     /** The upscaler is installed but its extent cannot be read: a depth that must match its pixels cannot be trusted. */
     public static boolean unavailable() {
-        return Scale.UNAVAILABLE;
+        return hostsPresent() && (Scale.ACCESS == null || EXTENT.isUnavailable());
+    }
+
+    private static boolean hostsPresent() {
+        // The extent query is for the Iris path and calls IrisApi directly inside Super Resolution.
+        return RenderHook.isLoaded("super_resolution") && RenderHook.isLoaded("iris");
     }
 
     private record Scale(MethodHandle enabled, MethodHandle renderWidth, MethodHandle renderHeight) {
-        private static final boolean PRESENT = ModList.get().isLoaded("super_resolution");
         private static final Scale ACCESS = resolve();
-        private static final boolean UNAVAILABLE = PRESENT && ACCESS == null;
 
         private static Scale resolve() {
-            if (!PRESENT) return null;
             try {
-                ClassLoader loader = CosmosRenderExtent.class.getClassLoader();
-                Class<?> api = loader.loadClass("io.homo.superresolution.api.SuperResolutionAPI");
-                Class<?> iris = loader.loadClass("io.homo.superresolution.shadercompat.IrisShaderCompatUtils");
-                var lookup = MethodHandles.publicLookup();
-                return new Scale(lookup.findStatic(iris, "shouldApplySuperResolutionChanges", MethodType.methodType(boolean.class)),
-                        lookup.findStatic(api, "getRenderWidth", MethodType.methodType(int.class)),
-                        lookup.findStatic(api, "getRenderHeight", MethodType.methodType(int.class)));
-            } catch (ReflectiveOperationException | LinkageError failure) {
-                LOGGER.warn("Cosmos effects cannot resolve the upscaler's render extent.", failure);
+                return new Scale(APPLIES.resolve(), WIDTH.resolve(), HEIGHT.resolve());
+            } catch (ReflectiveOperationException failure) {
+                EXTENT.fail(failure.getMessage());
                 return null;
-            }
-        }
-
-        boolean applies() { return (boolean) call(enabled); }
-        int width() { return (int) call(renderWidth); }
-        int height() { return (int) call(renderHeight); }
-
-        private static Object call(MethodHandle handle) {
-            try {
-                return handle.invoke();
-            } catch (Throwable failure) {
-                if (failure instanceof Error error && !(error instanceof LinkageError)) throw error;
-                throw new IllegalStateException("Could not query the active render extent", failure);
             }
         }
     }

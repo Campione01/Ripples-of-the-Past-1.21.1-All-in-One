@@ -120,23 +120,6 @@
         {
           "branch": "stand-shader-lit-support",
           "kind": "api",
-          "class": "net/irisshaders/iris/Iris",
-          "members": [
-            {
-              "kind": "method",
-              "owner": "net/irisshaders/iris/Iris",
-              "name": "getCurrentPack",
-              "desc": "()Ljava/util/Optional;",
-              "access": [
-                "public",
-                "static"
-              ]
-            }
-          ]
-        },
-        {
-          "branch": "stand-shader-lit-support",
-          "kind": "api",
           "class": "net/irisshaders/iris/shaderpack/ShaderPack",
           "members": [
             {
@@ -314,6 +297,165 @@
                 "static"
               ]
             }
+          ]
+        },
+        {
+          "branch": "iris-sky-presentation",
+          "kind": "mixin",
+          "class": "net/irisshaders/iris/uniforms/CelestialUniforms",
+          "method": "getSkyAngle",
+          "desc": "()F",
+          "anchors": [
+            {"type": "INVOKE", "owner": "net/minecraft/client/multiplayer/ClientLevel", "name": "getTimeOfDay", "desc": "(F)F"}
+          ],
+          "members": [
+            {"kind": "method", "owner": "net/irisshaders/iris/uniforms/CelestialUniforms", "name": "getSkyAngle", "desc": "()F", "access": ["static"]}
+          ]
+        },
+        {
+          "branch": "iris-sky-presentation",
+          "kind": "mixin",
+          "class": "net/irisshaders/iris/shadows/ShadowRenderer",
+          "method": "getSkyAngle",
+          "desc": "()F",
+          "anchors": [
+            {"type": "INVOKE", "owner": "net/minecraft/client/multiplayer/ClientLevel", "name": "getTimeOfDay", "desc": "(F)F"}
+          ],
+          "members": [
+            {"kind": "method", "owner": "net/irisshaders/iris/shadows/ShadowRenderer", "name": "getSkyAngle", "desc": "()F", "access": ["static"]}
+          ]
+        },
+        {
+          "branch": "iris-sky-presentation",
+          "kind": "mixin",
+          "class": "net/irisshaders/iris/uniforms/WorldTimeUniforms",
+          "method": "getWorldDayTime",
+          "desc": "()I",
+          "members": [
+            {"kind": "method", "owner": "net/irisshaders/iris/uniforms/WorldTimeUniforms", "name": "getWorldDayTime", "desc": "()I", "access": ["static"]}
+          ]
+        },
+        {
+          "branch": "cosmos-iris-composite",
+          "kind": "mixin",
+          "class": "net/irisshaders/iris/pipeline/IrisRenderingPipeline",
+          "method": "finalizeLevelRendering",
+          "desc": "()V",
+          "anchors": [
+            {"type": "INVOKE", "owner": "net/irisshaders/iris/pipeline/CompositeRenderer", "name": "renderAll", "desc": "()V"}
+          ],
+          "members": [
+            {"kind": "method", "owner": "net/irisshaders/iris/pipeline/IrisRenderingPipeline", "name": "finalizeLevelRendering", "desc": "()V", "access": ["!static"]}
+          ]
+        },
+        {
+          "branch": "cosmos-iris-entity-id",
+          "kind": "api",
+          "class": "net/irisshaders/iris/uniforms/CapturedRenderingState",
+          "method": "setCurrentEntity",
+          "desc": "(I)V",
+          "members": [
+            {"kind": "field", "owner": "net/irisshaders/iris/uniforms/CapturedRenderingState", "name": "INSTANCE", "desc": "Lnet/irisshaders/iris/uniforms/CapturedRenderingState;", "access": ["public", "static"]},
+            {"kind": "method", "owner": "net/irisshaders/iris/uniforms/CapturedRenderingState", "name": "getCurrentRenderedEntity", "desc": "()I", "access": ["public", "!static"]},
+            {"kind": "method", "owner": "net/irisshaders/iris/uniforms/CapturedRenderingState", "name": "setCurrentEntity", "desc": "(I)V", "access": ["public", "!static"]}
+          ]
+        },
+        {
+          "branch": "cosmos-iris-pack-routing",
+          "kind": "api",
+          "class": "net/irisshaders/iris/Iris",
+          "method": "getCurrentPack",
+          "desc": "()Ljava/util/Optional;",
+          "members": [
+            {"kind": "method", "owner": "net/irisshaders/iris/Iris", "name": "getCurrentPack", "desc": "()Ljava/util/Optional;", "access": ["public", "static"]},
+            {"kind": "method", "owner": "net/irisshaders/iris/shaderpack/ShaderPack", "name": "getIdMap", "desc": "()Lnet/irisshaders/iris/shaderpack/IdMap;", "access": ["public", "!static"]},
+            {"kind": "method", "owner": "net/irisshaders/iris/shaderpack/IdMap", "name": "getEntityIdMap", "desc": "()Lit/unimi/dsi/fastutil/objects/Object2IntFunction;", "access": ["public", "!static"]},
+            {"kind": "method", "owner": "net/irisshaders/iris/shaderpack/materialmap/NamespacedId", "name": "<init>", "desc": "(Ljava/lang/String;Ljava/lang/String;)V", "access": ["public", "!static"]}
+          ]
+        },
+        {
+          "branch": "iris-shader-pack-status",
+          "kind": "api",
+          "class": "net/irisshaders/iris/api/v0/IrisApi",
+          "method": "isShaderPackInUse",
+          "desc": "()Z",
+          "members": [
+            {"kind": "method", "owner": "net/irisshaders/iris/api/v0/IrisApi", "name": "getInstance", "desc": "()Lnet/irisshaders/iris/api/v0/IrisApi;", "access": ["public", "static"]},
+            {"kind": "method", "owner": "net/irisshaders/iris/api/v0/IrisApi", "name": "isShaderPackInUse", "desc": "()Z", "access": ["public", "!static"]}
+          ]
+        },
+        {
+          "branch": "iris-shadow-pass-status",
+          "kind": "api",
+          "class": "net/irisshaders/iris/api/v0/IrisApi",
+          "method": "isRenderingShadowPass",
+          "desc": "()Z",
+          "members": [
+            {"kind": "method", "owner": "net/irisshaders/iris/api/v0/IrisApi", "name": "getInstance", "desc": "()Lnet/irisshaders/iris/api/v0/IrisApi;", "access": ["public", "static"]},
+            {"kind": "method", "owner": "net/irisshaders/iris/api/v0/IrisApi", "name": "isRenderingShadowPass", "desc": "()Z", "access": ["public", "!static"]}
+          ]
+        },
+        {
+          "branch": "iris-sun-path",
+          "kind": "api",
+          "class": "net/irisshaders/iris/Iris",
+          "method": "getPipelineManager",
+          "desc": "()Lnet/irisshaders/iris/pipeline/PipelineManager;",
+          "members": [
+            {"kind": "method", "owner": "net/irisshaders/iris/Iris", "name": "getPipelineManager", "desc": "()Lnet/irisshaders/iris/pipeline/PipelineManager;", "access": ["public", "static"]},
+            {"kind": "method", "owner": "net/irisshaders/iris/pipeline/PipelineManager", "name": "getPipelineNullable", "desc": "()Lnet/irisshaders/iris/pipeline/WorldRenderingPipeline;", "access": ["public", "!static"]},
+            {"kind": "method", "owner": "net/irisshaders/iris/pipeline/WorldRenderingPipeline", "name": "getSunPathRotation", "desc": "()F", "access": ["public", "!static"]}
+          ]
+        }
+      ]
+    },
+    {
+      "modId": "super_resolution",
+      "verified": [
+        {
+          "version": "0.9.2-alpha.2+opengl",
+          "jar": "[超分辨率] super_resolution-neoforge-1.21..1.21.1-0.9.2-alpha.2+opengl.jar",
+          "sha256": "33b32dc0dbac985f15cf71cc359403343b5d245aee94ef254cad56a8652d8a8a",
+          "date": "2026-12-03"
+        }
+      ],
+      "hooks": [
+        {
+          "branch": "cosmos-super-resolution-extent",
+          "kind": "api",
+          "class": "io/homo/superresolution/shadercompat/IrisShaderCompatUtils",
+          "method": "shouldApplySuperResolutionChanges",
+          "desc": "()Z",
+          "members": [
+            {"kind": "method", "owner": "io/homo/superresolution/shadercompat/IrisShaderCompatUtils", "name": "shouldApplySuperResolutionChanges", "desc": "()Z", "access": ["public", "static"]},
+            {"kind": "method", "owner": "io/homo/superresolution/api/SuperResolutionAPI", "name": "getRenderWidth", "desc": "()I", "access": ["public", "static"]},
+            {"kind": "method", "owner": "io/homo/superresolution/api/SuperResolutionAPI", "name": "getRenderHeight", "desc": "()I", "access": ["public", "static"]}
+          ]
+        }
+      ]
+    },
+    {
+      "modId": "entityculling",
+      "verified": [
+        {
+          "version": "1.12.2",
+          "jar": "[实体渲染机制优化] entityculling-neoforge-1.12.2-mc1.21.1.jar",
+          "sha256": "9b4cf7678e8d3e5ee6a2110ca56d5be247c89bce28269804723f2c16c4c2f914",
+          "date": "2026-12-03"
+        }
+      ],
+      "hooks": [
+        {
+          "branch": "cosmos-entity-culling-whitelist",
+          "kind": "api",
+          "class": "dev/tr7zw/entityculling/EntityCullingModBase",
+          "method": "addDynamicEntityWhitelist",
+          "desc": "(Ljava/util/function/Function;)V",
+          "members": [
+            {"kind": "field", "owner": "dev/tr7zw/entityculling/EntityCullingModBase", "name": "instance", "desc": "Ldev/tr7zw/entityculling/EntityCullingModBase;", "access": ["public", "static"]},
+            {"kind": "method", "owner": "dev/tr7zw/entityculling/EntityCullingModBase", "name": "addDynamicEntityWhitelist", "desc": "(Ljava/util/function/Function;)V", "access": ["public", "!static"]},
+            {"kind": "method", "owner": "dev/tr7zw/entityculling/access/Cullable", "name": "isCulled", "desc": "()Z", "access": ["public", "!static"]},
+            {"kind": "method", "owner": "dev/tr7zw/entityculling/access/Cullable", "name": "setCulled", "desc": "(Z)V", "access": ["public", "!static"]}
           ]
         }
       ]

@@ -1,7 +1,10 @@
 package rotp.core.client.cosmos;
 
+import static rotp.core.modcompat.RenderHook.Kind.CONSTRUCTOR;
+import static rotp.core.modcompat.RenderHook.Kind.INSTANCE_METHOD;
+import static rotp.core.modcompat.RenderHook.Kind.STATIC_METHOD;
+
 import java.lang.invoke.MethodHandle;
-import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
 import java.util.Optional;
 
@@ -13,6 +16,8 @@ import it.unimi.dsi.fastutil.objects.Object2IntFunction;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
 import rotp.core.api.client.render.ClientRenderCompatibility;
+import rotp.core.modcompat.RenderHook;
+import rotp.core.modcompat.RenderHook.Member;
 
 /**
  * Which route the running shader pack gets for one effect, from what the pack declares in its id map and never from its name. A
@@ -23,6 +28,16 @@ import rotp.core.api.client.render.ClientRenderCompatibility;
 @OnlyIn(Dist.CLIENT)
 public final class CosmosPackRouter {
     private static final Logger LOGGER = LogUtils.getLogger();
+    private static final String IRIS = "net/irisshaders/iris/";
+    private static final String PACK = IRIS + "shaderpack/ShaderPack";
+    private static final String ID_MAP = IRIS + "shaderpack/IdMap";
+    private static final Member CURRENT_PACK = new Member(STATIC_METHOD, IRIS + "Iris", "getCurrentPack", "()Ljava/util/Optional;");
+    private static final Member GET_ID_MAP = new Member(INSTANCE_METHOD, PACK, "getIdMap", "()L" + ID_MAP + ";");
+    private static final Member GET_ENTITIES = new Member(INSTANCE_METHOD, ID_MAP, "getEntityIdMap",
+            "()Lit/unimi/dsi/fastutil/objects/Object2IntFunction;");
+    private static final Member NAME = new Member(CONSTRUCTOR, IRIS + "shaderpack/materialmap/NamespacedId", "<init>",
+            "(Ljava/lang/String;Ljava/lang/String;)V");
+    private static final RenderHook DECLARATIONS = new RenderHook("cosmos-iris-pack-routing", CURRENT_PACK);
 
     /** A name in the pack's entity id map. */
     public record Marker(String namespace, String path) {}
@@ -38,16 +53,16 @@ public final class CosmosPackRouter {
     private final int markerId;
     private final Marker[] extraNames;
     private final Listener listener;
+    private final int[] missingExtras;
     // The pack's own names for the markers, made the first time a pack is in use: nothing of Iris is touched before.
-    private boolean named;
     private Object marker;
     private Object[] extras;
-    private Object readPack;
-    private CosmosPackRoute readRoute = CosmosPackRoute.UNDECLARED;
-    private int[] readExtras;
+    private Reading read;
+
+    private record Reading(Object pack, int declaredId, CosmosPackRoute route, int[] extraIds) {}
 
     /**
-     * @param readFailure what the log says when the id map cannot be read for a pack; the route is then the general one
+     * @param readFailure diagnostic context for a failed listener
      * @param extras more names read with the marker, only for a pack that declares the marker; see {@link #extraId}
      */
     public CosmosPackRouter(String readFailure, Marker marker, int markerId, Listener listener, Marker... extras) {
@@ -56,7 +71,7 @@ public final class CosmosPackRouter {
         this.markerId = markerId;
         this.listener = listener;
         this.extraNames = extras.clone();
-        this.readExtras = blankExtras(extras.length);
+        this.missingExtras = blankExtras(extras.length);
     }
 
     /** The route of an effect that has no marker: only no shaders and the general route. */
@@ -66,43 +81,62 @@ public final class CosmosPackRouter {
 
     public CosmosPackRoute route() {
         if (!ClientRenderCompatibility.snapshot().irisShaderPackInUse()) {
-            readPack = null;
+            read = null;
             return CosmosPackRoute.NO_SHADERS;
         }
+        if (DECLARATIONS.isUnavailable()) return generalFallback();
         Declarations access = Declarations.ACCESS;
-        if (access == null) return CosmosPackRoute.UNDECLARED;
-        if (!named) {
-            named = true;
-            marker = access.name(markerName);
-            extras = new Object[extraNames.length];
-            for (int i = 0; i < extraNames.length; i++) {
-                extras[i] = access.name(extraNames[i]);
-            }
-        }
-        if (marker == null) return CosmosPackRoute.UNDECLARED;
+        if (access == null) return generalFallback();
+        Reading next;
         try {
             Object pack = access.currentPack();
-            if (pack != readPack) {
-                readPack = pack;
-                int declared = pack == null ? -1 : access.markerId(pack, marker);
-                readRoute = CosmosPackRoute.choose(true, declared, markerId);
-                int[] ids = blankExtras(extras.length);
-                if (readRoute == CosmosPackRoute.DECLARED) {
-                    for (int i = 0; i < extras.length; i++) {
-                        ids[i] = access.markerId(pack, extras[i]);
-                    }
-                }
-                readExtras = ids;
-                if (listener != null) listener.read(declared, readRoute, ids.clone());
+            if (pack == null) return generalFallback();
+            if (read != null && pack == read.pack()
+                    && (read.route() != CosmosPackRoute.DECLARED || CosmosEntityIds.available())) {
+                return read.route();
             }
-            return readRoute;
+            if (marker == null) {
+                Object[] names = new Object[extraNames.length];
+                for (int i = 0; i < extraNames.length; i++) {
+                    names[i] = access.name(extraNames[i]);
+                }
+                marker = access.name(markerName);
+                extras = names;
+            }
+            Object2IntFunction<Object> entities = access.entities(pack);
+            int declared = entities.getInt(marker);
+            CosmosPackRoute route = CosmosPackRoute.choose(true, declared, markerId);
+            int[] ids = missingExtras;
+            if (route == CosmosPackRoute.DECLARED) {
+                if (CosmosEntityIds.available()) {
+                    ids = blankExtras(extras.length);
+                    for (int i = 0; i < extras.length; i++) {
+                        ids[i] = entities.getInt(extras[i]);
+                    }
+                } else {
+                    route = CosmosPackRoute.UNDECLARED;
+                }
+            }
+            next = new Reading(pack, declared, route, ids);
         } catch (Throwable failure) {
-            if (failure instanceof Error error && !(error instanceof LinkageError)) throw error;
-            LOGGER.warn(readFailure, failure);
-            readPack = null;
-            readExtras = blankExtras(extras.length);
-            return CosmosPackRoute.UNDECLARED;
+            DECLARATIONS.failCall(CURRENT_PACK, failure);
+            return generalFallback();
         }
+        read = next;
+        if (listener != null) {
+            try {
+                listener.read(next.declaredId(), next.route(), next.extraIds().clone());
+            } catch (RuntimeException | LinkageError failure) {
+                LOGGER.debug(readFailure, failure);
+                return generalFallback();
+            }
+        }
+        return next.route();
+    }
+
+    private CosmosPackRoute generalFallback() {
+        read = null;
+        return CosmosPackRoute.UNDECLARED;
     }
 
     /**
@@ -110,7 +144,7 @@ public final class CosmosPackRouter {
      * with {@link #route}, so ask that first.
      */
     public int extraId(int index) {
-        return readExtras[index];
+        return (read == null ? missingExtras : read.extraIds())[index];
     }
 
     private static int[] blankExtras(int count) {
@@ -124,33 +158,20 @@ public final class CosmosPackRouter {
 
         private static Declarations resolve() {
             try {
-                ClassLoader loader = CosmosPackRouter.class.getClassLoader();
-                Class<?> iris = loader.loadClass("net.irisshaders.iris.Iris");
-                Class<?> pack = loader.loadClass("net.irisshaders.iris.shaderpack.ShaderPack");
-                Class<?> idMap = loader.loadClass("net.irisshaders.iris.shaderpack.IdMap");
-                Class<?> name = loader.loadClass("net.irisshaders.iris.shaderpack.materialmap.NamespacedId");
-                var lookup = MethodHandles.publicLookup();
                 return new Declarations(
-                        lookup.findStatic(iris, "getCurrentPack", MethodType.methodType(Optional.class)),
-                        lookup.findVirtual(pack, "getIdMap", MethodType.methodType(idMap)).asType(MethodType.methodType(Object.class, Object.class)),
-                        lookup.findVirtual(idMap, "getEntityIdMap", MethodType.methodType(Object2IntFunction.class))
+                        CURRENT_PACK.resolve(),
+                        GET_ID_MAP.resolve().asType(MethodType.methodType(Object.class, Object.class)),
+                        GET_ENTITIES.resolve()
                                 .asType(MethodType.methodType(Object2IntFunction.class, Object.class)),
-                        lookup.findConstructor(name, MethodType.methodType(void.class, String.class, String.class)));
-            } catch (Throwable failure) {
-                if (failure instanceof Error error && !(error instanceof LinkageError)) throw error;
-                LOGGER.warn("Cosmos effects cannot read shader pack id maps; every pack takes the general route.", failure);
+                        NAME.resolve().asType(MethodType.methodType(Object.class, String.class, String.class)));
+            } catch (ReflectiveOperationException failure) {
+                DECLARATIONS.fail(failure.getMessage());
                 return null;
             }
         }
 
-        private Object name(Marker marker) {
-            try {
-                return named.invoke(marker.namespace(), marker.path());
-            } catch (Throwable failure) {
-                if (failure instanceof Error error && !(error instanceof LinkageError)) throw error;
-                LOGGER.warn("Cosmos effects cannot name the shader pack marker {}:{}.", marker.namespace(), marker.path(), failure);
-                return null;
-            }
+        private Object name(Marker marker) throws Throwable {
+            return (Object) named.invokeExact(marker.namespace(), marker.path());
         }
 
         private Object currentPack() throws Throwable {
@@ -158,10 +179,9 @@ public final class CosmosPackRouter {
         }
 
         @SuppressWarnings("unchecked")
-        private int markerId(Object pack, Object name) throws Throwable {
+        private Object2IntFunction<Object> entities(Object pack) throws Throwable {
             Object map = (Object) getIdMap.invokeExact(pack);
-            Object2IntFunction<Object> entities = (Object2IntFunction<Object>) getEntities.invokeExact(map);
-            return entities.getInt(name);
+            return (Object2IntFunction<Object>) getEntities.invokeExact(map);
         }
     }
 }
