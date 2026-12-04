@@ -16,10 +16,14 @@ import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 
+import rotp.core.api.gravity.DirectionalGravityApi;
 import rotp.core.api.time.EntityTimeRates;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.subsystems.directional_gravity.DirectionalGravityRuntime;
 import rotp.core.subsystems.time.MotionTimeScale;
+import rotp.core.subsystems.time.TimeFlowPlayerActions;
 
+import net.minecraft.core.Direction.Axis;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.phys.Vec3;
@@ -40,6 +44,7 @@ public abstract class LivingEntityMotionTimeMixin {
 	private static final double FLUID_EXIT_BOOST = (double) 0.3F;
 
 	@Shadow private int noJumpDelay;
+	@Shadow protected abstract boolean isAffectedByFluids();
 	@Unique private double jojo_ripples$jumpCooldown;
 
 	private float jojo_ripples$motionRate() {
@@ -178,14 +183,40 @@ public abstract class LivingEntityMotionTimeMixin {
 		return divisor * jojo_ripples$motionRate();
 	}
 
-	// aiStep's three |v| < 0.003 checks; the rate is asked only for a component that vanilla would stop
-	@ModifyExpressionValue(method = "aiStep", at = @At(value = "INVOKE", target = "Ljava/lang/Math;abs(D)D"), require = 3)
-	private double jojo_ripples$restThreshold(double magnitude) {
-		if (magnitude == 0.0 || !(magnitude < LivingEntity.MIN_MOVEMENT_DISTANCE)) {
+	@ModifyExpressionValue(method = "aiStep", at = @At(value = "INVOKE", target = "Ljava/lang/Math;abs(D)D", ordinal = 0))
+	private double jojo_ripples$restThresholdX(double magnitude) {
+		return jojo_ripples$restThreshold(magnitude, Axis.X);
+	}
+
+	@ModifyExpressionValue(method = "aiStep", at = @At(value = "INVOKE", target = "Ljava/lang/Math;abs(D)D", ordinal = 1))
+	private double jojo_ripples$restThresholdY(double magnitude) {
+		return jojo_ripples$restThreshold(magnitude, Axis.Y);
+	}
+
+	@ModifyExpressionValue(method = "aiStep", at = @At(value = "INVOKE", target = "Ljava/lang/Math;abs(D)D", ordinal = 2))
+	private double jojo_ripples$restThresholdZ(double magnitude) {
+		return jojo_ripples$restThreshold(magnitude, Axis.Z);
+	}
+
+	private double jojo_ripples$restThreshold(double magnitude, Axis axis) {
+		if (magnitude == 0.0) {
+			return magnitude;
+		}
+		LivingEntity self = (LivingEntity) (Object) this;
+		float multiplier = TimeFlowPlayerActions.motionRate(self);
+		if (multiplier != 1.0F && self.isControlledByLocalInstance()
+				&& MotionTimeScale.usesFluidTravel(self, isAffectedByFluids())) {
+			Axis vertical = DirectionalGravityRuntime.isLocalFrame(self) ? Axis.Y
+					: DirectionalGravityApi.getEffectiveDirection(self).getAxis();
+			if (axis != vertical) {
+				// The fluid cutoff was tuned for world-tick velocity, including its carry between steps.
+				magnitude *= multiplier;
+			}
+		}
+		if (!(magnitude < LivingEntity.MIN_MOVEMENT_DISTANCE)) {
 			return magnitude;
 		}
 		float rate = jojo_ripples$motionRate();
-		LivingEntity self = (LivingEntity) (Object) this;
 		if (rate < 1.0F && (self.isInWater() || self.isInLava())) {
 			// A fluid's push from rest is r times vanilla's raised by LivingEntityFluidTimeMixin's factor, under r there.
 			float dragRate = MotionTimeScale.fluidDragRate(self, rate);

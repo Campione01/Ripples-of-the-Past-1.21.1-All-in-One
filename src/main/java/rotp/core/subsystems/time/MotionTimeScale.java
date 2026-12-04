@@ -6,6 +6,8 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.level.material.FluidState;
+import net.neoforged.neoforge.common.NeoForgeMod;
 
 /**
  * The arithmetic of EntityTimeRates' MOTION rate r for a living entity that moves as in a film slowed 1/r times. The
@@ -50,6 +52,17 @@ public final class MotionTimeScale {
 	/** Implemented by Entity: whether a bubble column pushed it in this tick or the one before. */
 	public interface BubbleColumnTouch {
 		boolean jojo_ripples$inBubbleColumn();
+	}
+
+	/** Whether travel uses fluid motion, even when a wading entity also stands on the bottom. */
+	public static boolean usesFluidTravel(LivingEntity entity, boolean affectedByFluids) {
+		if (!affectedByFluids) {
+			return false;
+		}
+		FluidState fluid = entity.level().getFluidState(entity.blockPosition());
+		return !entity.canStandOnFluid(fluid)
+				&& (entity.isInWater() || entity.isInLava()
+						|| fluid.getFluidType() != NeoForgeMod.LAVA_TYPE.value() && entity.isInFluidType(fluid));
 	}
 
 	/**

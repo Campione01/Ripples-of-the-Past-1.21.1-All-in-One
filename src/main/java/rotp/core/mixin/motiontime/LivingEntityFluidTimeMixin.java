@@ -66,10 +66,7 @@ public abstract class LivingEntityFluidTimeMixin {
 			return;
 		}
 		try (var frame = DirectionalGravityRuntime.enterLocalFrame(self)) {
-			FluidState fluid = self.level().getFluidState(self.blockPosition());
-			boolean wet = isAffectedByFluids() && !self.canStandOnFluid(fluid)
-					&& (self.isInWater() || self.isInLava() || self.isInFluidType(fluid));
-			if (!wet && !self.isFallFlying()) {
+			if (!MotionTimeScale.usesFluidTravel(self, isAffectedByFluids()) && !self.isFallFlying()) {
 				original.call(input);
 				return;
 			}
