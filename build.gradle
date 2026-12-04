@@ -656,6 +656,8 @@ tasks.register('followerPageSmokeTest', JavaExec) {
     dependsOn tasks.named('testClasses')
     classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
     mainClass = 'rotp.core.client.ui.screen.follower.FollowerPageSmokeTest'
+    // a mutant copy of the sources can be checked with -PfollowerRoot=<dir>
+    systemProperty 'rotp.follower.root', project.findProperty('followerRoot') ?: projectDir.path
 }
 
 tasks.register('chooseLifeformSmokeTest', JavaExec) {
@@ -827,6 +829,17 @@ tasks.register('zhTwLangParitySmokeTest', JavaExec) {
     workingDir projectDir
     // a mutant copy of the sources can be checked with -PlangParityRoot=<dir>
     systemProperty 'rotp.lang.root', project.findProperty('langParityRoot') ?: projectDir.path
+}
+
+tasks.register('genericAbilityNamesSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks that no zh_cn or zh_tw name of a key every Stand shares names one Stand.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.resource.GenericAbilityNamesSmokeTest'
+    workingDir projectDir
+    // a mutant copy of the sources can be checked with -PgenericNamesRoot=<dir>
+    systemProperty 'rotp.generic.names.root', project.findProperty('genericNamesRoot') ?: projectDir.path
 }
 
 tasks.register('creativeTabSectionsSmokeTest', JavaExec) {
@@ -1024,6 +1037,7 @@ tasks.named('check').configure {
     dependsOn tasks.named('officialParitySmokeTest')
     dependsOn tasks.named('creativeTabSectionsSmokeTest')
     dependsOn tasks.named('configScreenLogicSmokeTest')
+    dependsOn tasks.named('genericAbilityNamesSmokeTest')
     dependsOn tasks.named('resetConfirmationSmokeTest')
     dependsOn tasks.named('standEntityNameSmokeTest')
     dependsOn tasks.named('configResetGuardSmokeTest')

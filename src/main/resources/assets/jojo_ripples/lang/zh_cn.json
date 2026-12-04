@@ -1145,7 +1145,7 @@
   "jojo_ripples.skill.time_resume": "恢复时间流动",
   "jojo_ripples.skill.time_resume.desc": "在自己的时停中恢复时间流动。",
   "jojo_ripples.skill.time_resume.controls": "时停中通过特殊技能轮盘选择",
-  "jojo_ripples.ability.time_stop": "『白金之星.世界』(上限%s秒)",
+  "jojo_ripples.ability.time_stop": "时间停止(%s秒)",
   "jojo_ripples.ability.star_platinum_time_stop": "『白金之星.世界』(上限%s秒)",
   "jojo_ripples.ability.the_world_time_stop": "『时间停止』(%s秒)",
   "jojo_ripples.ability.time_stop_blink": "『时停瞬移』",

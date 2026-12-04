@@ -41,6 +41,7 @@ public final class FollowerPageSmokeTest {
 		CHECKS.put("verifyPanelWords", FollowerPageSmokeTest::verifyPanelWords);
 		CHECKS.put("verifyPaperOnScreen", FollowerPageSmokeTest::verifyPaperOnScreen);
 		CHECKS.put("verifyRowTitle", FollowerPageSmokeTest::verifyRowTitle);
+		CHECKS.put("verifyRosterOrderStable", FollowerPageSmokeTest::verifyRosterOrderStable);
 	}
 
 	private FollowerPageSmokeTest() {}
@@ -455,6 +456,39 @@ public final class FollowerPageSmokeTest {
 		return new FollowerRow(new UUID(7, 7), 42, ResourceLocation.fromNamespaceAndPath("jojo_ripples", "coco_jumbo_turtle"),
 				null, GOLD_EXPERIENCE, 30F, 60F, ResourceLocation.withDefaultNamespace("overworld"), Vec3.ZERO, true, true,
 				FollowerMode.IDLE, null, List.of(), List.of(), 0, true, 100L, -1L, false, stand, resolve, copyTicks, points);
+	}
+
+	// G5-D11: the server sorts the rows by distance on every answer; the open panel keeps the order it shows, so a click
+	// lands on the row that was under the cursor
+	private static void verifyRosterOrderStable() {
+		UUID a = new UUID(9, 1);
+		UUID b = new UUID(9, 2);
+		UUID c = new UUID(9, 3);
+		UUID d = new UUID(9, 4);
+		List<FollowerRow> shown = rotp.core.client.creature.ClientFollowerRoster.keepOrder(List.of(), List.of(row(a, FollowerMode.IDLE), row(b, FollowerMode.IDLE), row(c, FollowerMode.IDLE)));
+		check(ids(shown).equals(List.of(a, b, c)), "the first answer is the server's order: " + ids(shown));
+		// b walked nearer: the server now puts it first
+		List<FollowerRow> next = rotp.core.client.creature.ClientFollowerRoster.keepOrder(shown, List.of(row(b, FollowerMode.FIGHT), row(a, FollowerMode.IDLE), row(c, FollowerMode.IDLE)));
+		check(ids(next).equals(List.of(a, b, c)), "an answer in another order does not move the rows: " + ids(next));
+		check(next.get(1).mode() == FollowerMode.FIGHT, "a row keeps its place with its new state");
+		// one came, one left
+		List<FollowerRow> changed = rotp.core.client.creature.ClientFollowerRoster.keepOrder(next, List.of(row(d, FollowerMode.IDLE), row(c, FollowerMode.IDLE), row(b, FollowerMode.FIGHT)));
+		check(ids(changed).equals(List.of(b, c, d)), "a new follower is added at the end and one that left is dropped: " + ids(changed));
+		check(rotp.core.client.creature.ClientFollowerRoster.keepOrder(changed, List.of()).isEmpty(), "no followers left: no rows");
+		String source;
+		try {
+			source = java.nio.file.Files.readString(java.nio.file.Path.of(System.getProperty("rotp.follower.root", "."),
+					"src/main/java/rotp/core/client/creature/ClientFollowerRoster.java"));
+		}
+		catch (java.io.IOException e) {
+			throw new AssertionError(e);
+		}
+		check(source.contains("rows = keepOrder(rows, answered);") && !source.contains("rows = List.copyOf(answered);"),
+				"a full answer is merged into the order on screen, not put in place of it");
+	}
+
+	private static List<UUID> ids(List<FollowerRow> rows) {
+		return rows.stream().map(FollowerRow::id).toList();
 	}
 
 	// a made-up follower of Gold Experience: no real player, no world
