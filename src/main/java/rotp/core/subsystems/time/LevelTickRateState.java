@@ -58,7 +58,6 @@ public final class LevelTickRateState {
 	@Nullable private Entity pendingEntity;
 	private int pendingExtraTicks;
 	@Nullable private Entity pendingTimeSubject;
-	private float pendingRate;
 
 	public static LevelTickRateState of(ServerLevel level) {
 		return ((Holder) level).jojo_ripples$tickRateState();
@@ -112,7 +111,6 @@ public final class LevelTickRateState {
 			state.pendingEntity = entity;
 			state.pendingExtraTicks = steps - 1;
 			state.pendingTimeSubject = subject;
-			state.pendingRate = rate;
 		}
 		return true;
 	}
@@ -129,7 +127,11 @@ public final class LevelTickRateState {
 		return Float.isNaN(field) ? EntityTimeRates.rate(EntityTimeRates.Channel.ENTITY_TICK, entity) : field;
 	}
 
-	/** At the tail of its server tick: the extra ticks {@link #beginEntityTick} gave it, within the level's budget. */
+	/**
+	 * At the tail of its server tick: the extra ticks {@link #beginEntityTick} gave it, within the level's budget. The
+	 * steps of a tick are those of the rate it began at, as its clients count them: an entity that leaves a field in the
+	 * middle of its steps takes the rest of them, just as one that enters a field mid-tick waits for its next tick.
+	 */
 	public static void endEntityTick(ServerLevel level, Entity entity) {
 		if (!EntityTimeRates.hasProviders()) {
 			return;
@@ -141,7 +143,6 @@ public final class LevelTickRateState {
 		}
 		int extra = state.pendingExtraTicks;
 		Entity subject = state.pendingTimeSubject;
-		float rate = state.pendingRate;
 		state.pendingEntity = null;
 		state.pendingTimeSubject = null;
 		state.pendingExtraTicks = 0;
@@ -150,8 +151,7 @@ public final class LevelTickRateState {
 					|| TimeStopState.shouldFreezeOnServer(entity)) {
 				return;
 			}
-			Entity currentSubject = EntityTimeRates.timeSubject(entity);
-			if (currentSubject != subject || entityTickRate(entity, currentSubject) != rate) {
+			if (EntityTimeRates.timeSubject(entity) != subject) {
 				return;
 			}
 			if (!takeExtraEntityTick(level)) {

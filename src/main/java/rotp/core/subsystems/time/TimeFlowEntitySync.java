@@ -7,6 +7,13 @@ import org.jetbrains.annotations.ApiStatus;
 
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.ExperienceOrb;
+import net.minecraft.world.entity.item.FallingBlockEntity;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.item.PrimedTnt;
+import net.minecraft.world.entity.projectile.EyeOfEnder;
+import net.minecraft.world.entity.projectile.Projectile;
+import net.minecraft.world.level.Level;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
@@ -36,6 +43,30 @@ public final class TimeFlowEntitySync {
 	public static float toldRate(Entity entity) {
 		Float rate = TOLD.get(entity);
 		return rate == null ? Float.NaN : rate;
+	}
+
+	/** Whether the clients were told a rate for any entity of this server. */
+	public static boolean anyTold() {
+		return !TOLD.isEmpty();
+	}
+
+	/** Whether the clients were told a rate for any entity of this level. */
+	public static boolean anyToldIn(Level level) {
+		for (Entity entity : TOLD.keySet()) {
+			if (entity.level() == level) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Whether a client moves this entity by its own ticks, as the server does, rather than follow the positions the
+	 * server sends: an item, a projectile, an orb, a falling block, primed TNT and an eye of ender.
+	 */
+	public static boolean simulatedByClients(Entity entity) {
+		return entity instanceof ItemEntity || entity instanceof Projectile || entity instanceof ExperienceOrb
+				|| entity instanceof FallingBlockEntity || entity instanceof PrimedTnt || entity instanceof EyeOfEnder;
 	}
 
 	/** Each server tick of a non-passenger entity, before the level decides whether it ticks. */

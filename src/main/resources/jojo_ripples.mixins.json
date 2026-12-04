@@ -27,6 +27,7 @@
 	"timeflow.MinecartTimeFlowMixin",
 	"timeflow.ServerVehicleTimeFlowMixin",
 	"timeflow.ServerEntityTimeFlowMixin",
+	"timeflow.MinecraftServerTimeFlowCatchUpMixin",
 	"motiontime.FireworkRocketBoostTimeMixin",
 	"motiontime.LivingEntityMotionTimeMixin",
 	"motiontime.PlayerSwimMotionTimeMixin",
