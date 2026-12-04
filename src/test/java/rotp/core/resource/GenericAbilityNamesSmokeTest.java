@@ -21,7 +21,7 @@ import com.google.gson.JsonParser;
  */
 public final class GenericAbilityNamesSmokeTest {
 	private static final Path LANG = Path.of(System.getProperty("rotp.generic.names.root", ".")).resolve("src/main/resources/assets/jojo_ripples/lang");
-	private static final Pattern STAND_KEY = Pattern.compile("stand\.jojo_ripples\.([a-z0-9_]+)");
+	private static final Pattern STAND_KEY = Pattern.compile("stand\\.jojo_ripples\\.([a-z0-9_]+)");
 
 	private GenericAbilityNamesSmokeTest() {}
 
