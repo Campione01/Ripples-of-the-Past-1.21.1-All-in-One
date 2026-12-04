@@ -63,8 +63,10 @@ public final class TimeFlowCatchUpGameTests {
 		due += TICK;
 		now = due + 24L * TICK;
 		helper.assertTrue(clock.begin(now, due, TICK), "The tick after a stall of 24 ticks was not held");
-		helper.assertTrue(!clock.takeHeldTime(), "The held time was let go while the server caught up");
-		clock.heldTime();
+		helper.assertTrue(clock.takeHeldTimes().isEmpty(), "The held time was let go while the server caught up");
+		clock.heldTime("overworld");
+		clock.heldTime("nether");
+		clock.heldTime("overworld");
 		int held = 1;
 		while (true) {
 			now += 2L * MS;
@@ -73,11 +75,11 @@ public final class TimeFlowCatchUpGameTests {
 				break;
 			}
 			held++;
-			helper.assertTrue(!clock.takeHeldTime(), "The held time was let go while the server caught up");
+			helper.assertTrue(clock.takeHeldTimes().isEmpty(), "The held time was let go while the server caught up");
 		}
 		helper.assertTrue(held == 25 && now - due < TICK / 2,
 				"After a stall of 24 ticks the server held " + held + " ticks, not the 25 it ran half a tick late or more");
-		helper.assertTrue(clock.takeHeldTime() && !clock.takeHeldTime(),
+		helper.assertTrue(clock.takeHeldTimes().equals(List.of("overworld", "nether")) && clock.takeHeldTimes().isEmpty(),
 				"The periodic time held back was not sent once, at once, when the server was on time again");
 		now = due + TICK;
 		due += TICK;
@@ -138,8 +140,8 @@ public final class TimeFlowCatchUpGameTests {
 
 			Clock onTime = new Clock();
 			onTime.begin(100L * TICK, 100L * TICK, TICK);
-			helper.assertTrue(!TimeFlowCatchUp.holdsPlace(paced, onTime) && TimeFlowCatchUp.sendsPeriodicTime(onTime)
-					&& !TimeFlowCatchUp.holdsPlace(paced, null) && TimeFlowCatchUp.sendsPeriodicTime((Clock) null),
+			helper.assertTrue(!TimeFlowCatchUp.holdsPlace(paced, onTime) && TimeFlowCatchUp.sendsPeriodicTime(onTime, level)
+					&& !TimeFlowCatchUp.holdsPlace(paced, null) && TimeFlowCatchUp.sendsPeriodicTime((Clock) null, level),
 					"A server on time held something back");
 
 			Clock catchingUp = new Clock();
@@ -151,10 +153,24 @@ public final class TimeFlowCatchUpGameTests {
 					"A server catching up held the place of an item at no rate, which its clients do not count steps for");
 			helper.assertTrue(!TimeFlowCatchUp.holdsPlace(followed, catchingUp),
 					"A server catching up held the place of an entity its clients follow, which is never ahead of it");
-			helper.assertTrue(!TimeFlowCatchUp.sendsPeriodicTime(catchingUp),
-					"A server catching up sent its periodic time, which sets its clients' step index back");
-			helper.assertTrue(!catchingUp.begin(130L * TICK + 2L * MS, 130L * TICK, TICK) && catchingUp.takeHeldTime(),
-					"The periodic time held back was not sent when the server was on time again");
+			helper.assertTrue(TimeFlowEntitySync.anyToldIn(level), "Fixture: no entity of the test's level is told a rate");
+			// A level where no client was told a rate for any entity: no client of it counts a step index.
+			ServerLevel untold = null;
+			for (ServerLevel other : level.getServer().getAllLevels()) {
+				if (!TimeFlowEntitySync.anyToldIn(other)) {
+					untold = other;
+				}
+			}
+			helper.assertTrue(untold != null, "Fixture: every level has an entity told a rate");
+			helper.assertTrue(TimeFlowCatchUp.sendsPeriodicTime(catchingUp, untold),
+					"A server catching up held the periodic time of a level where no entity is told a rate");
+			helper.assertTrue(TimeFlowCatchUp.sendsPeriodicTime(catchingUp, "another", false),
+					"A server catching up held the periodic time of a level told no rate");
+			helper.assertTrue(!TimeFlowCatchUp.sendsPeriodicTime(catchingUp, level),
+					"A server catching up sent the periodic time of a level with a told entity, which sets its clients' step index back");
+			helper.assertTrue(!catchingUp.begin(130L * TICK + 2L * MS, 130L * TICK, TICK)
+					&& catchingUp.takeHeldTimes().equals(List.of(level.dimension())),
+					"Not just the periodic time held back was sent when the server was on time again");
 		}
 		finally {
 			TimeFlowFields.remove(level.getServer(), field);

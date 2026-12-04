@@ -1,6 +1,9 @@
 package rotp.core.subsystems.time;
 
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.WeakHashMap;
 
 import javax.annotation.Nullable;
@@ -8,8 +11,11 @@ import javax.annotation.Nullable;
 import org.jetbrains.annotations.ApiStatus;
 
 import net.minecraft.Util;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.ServerTickRateManager;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -45,7 +51,7 @@ public final class TimeFlowCatchUp {
 		private long lastStart;
 		private boolean holding;
 		private int held;
-		private boolean timeHeld;
+		private final Set<Object> timeHeld = new LinkedHashSet<>();
 
 		/**
 		 * A tick begins at {@code now} that was due at {@code due}; a tick lasts {@code perTick}, 0 while the server
@@ -76,18 +82,22 @@ public final class TimeFlowCatchUp {
 			return holding;
 		}
 
-		/** The periodic time of a level was held back in this tick. */
-		public void heldTime() {
-			timeHeld = true;
+		/** The periodic time of this level was held back in this tick. */
+		public void heldTime(Object level) {
+			timeHeld.add(level);
 		}
 
-		/** True once, in the first tick after a catch-up that held the periodic time back: it is to be sent now. */
-		public boolean takeHeldTime() {
-			if (holding || !timeHeld) {
-				return false;
+		/**
+		 * The levels whose periodic time a catch-up held back, once, in the first tick after it: their time is to be
+		 * sent now. None while it goes on.
+		 */
+		public List<Object> takeHeldTimes() {
+			if (holding || timeHeld.isEmpty()) {
+				return List.of();
 			}
-			timeHeld = false;
-			return true;
+			List<Object> levels = List.copyOf(timeHeld);
+			timeHeld.clear();
+			return levels;
 		}
 	}
 
@@ -99,8 +109,12 @@ public final class TimeFlowCatchUp {
 		Clock clock = CLOCKS.computeIfAbsent(server, key -> new Clock());
 		// MinecraftServer#runServer moves the next tick's time on before it runs this one.
 		clock.begin(Util.getNanos(), server.getNextTickTime() - perTick, rates.isSprinting() ? 0L : perTick);
-		if (clock.takeHeldTime()) {
-			server.forceTimeSynchronization();
+		for (Object key : clock.takeHeldTimes()) {
+			ServerLevel level = key instanceof ResourceKey<?> dimension ? server.getLevel(dimension.cast(Registries.DIMENSION)
+					.orElse(null)) : null;
+			if (level != null) {
+				((TimeSync) server).jojo_ripples$synchronizeTime(level);
+			}
 		}
 	}
 
@@ -109,18 +123,30 @@ public final class TimeFlowCatchUp {
 		CLOCKS.remove(event.getServer());
 	}
 
-	/** MinecraftServer#tickChildren, before the time it sends a level's players every second: false holds it back. */
-	public static boolean sendsPeriodicTime(MinecraftServer server) {
-		return sendsPeriodicTime(CLOCKS.get(server));
+	/** Implemented by MinecraftServer: the time it sends a level's players every second. */
+	public interface TimeSync {
+		void jojo_ripples$synchronizeTime(ServerLevel level);
 	}
 
-	/** {@link #sendsPeriodicTime(MinecraftServer)} by the server's clock, null for none yet. */
-	public static boolean sendsPeriodicTime(@Nullable Clock clock) {
-		// Without an entity at a rate no client counts a step index, and the time goes as ever.
-		if (clock == null || !clock.holding() || !TimeFlowEntitySync.anyTold()) {
+	/** MinecraftServer#tickChildren, before the time it sends a level's players every second: false holds it back. */
+	public static boolean sendsPeriodicTime(MinecraftServer server, ServerLevel level) {
+		return sendsPeriodicTime(CLOCKS.get(server), level);
+	}
+
+	/** {@link #sendsPeriodicTime(MinecraftServer, ServerLevel)} by the server's clock, null for none yet. */
+	public static boolean sendsPeriodicTime(@Nullable Clock clock, ServerLevel level) {
+		return sendsPeriodicTime(clock, level.dimension(), TimeFlowEntitySync.anyToldIn(level));
+	}
+
+	/**
+	 * Whether the periodic time of a level goes out, {@code told} if the clients in it were told a rate for an entity
+	 * of it. In a level with none no client counts a step index, and its time goes as ever.
+	 */
+	public static boolean sendsPeriodicTime(@Nullable Clock clock, Object level, boolean told) {
+		if (clock == null || !clock.holding() || !told) {
 			return true;
 		}
-		clock.heldTime();
+		clock.heldTime(level);
 		return false;
 	}
 

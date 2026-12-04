@@ -13,6 +13,7 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.item.PrimedTnt;
 import net.minecraft.world.entity.projectile.EyeOfEnder;
 import net.minecraft.world.entity.projectile.Projectile;
+import net.minecraft.world.level.Level;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
@@ -47,6 +48,16 @@ public final class TimeFlowEntitySync {
 	/** Whether the clients were told a rate for any entity of this server. */
 	public static boolean anyTold() {
 		return !TOLD.isEmpty();
+	}
+
+	/** Whether the clients were told a rate for any entity of this level. */
+	public static boolean anyToldIn(Level level) {
+		for (Entity entity : TOLD.keySet()) {
+			if (entity.level() == level) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/**
