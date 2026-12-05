@@ -5,6 +5,7 @@ import javax.annotation.Nullable;
 import rotp.core.PacketsRegister;
 import rotp.core.api.network.AbilityNetworkDiagnostics.Stage;
 import rotp.core.api.network.ServerAbilityNetworkDiagnostics;
+import rotp.core.api.entity.PlayerVessels;
 import rotp.core.api.temporal.TemporalSuspension.Action;
 import rotp.core.api.temporal.TemporalSuspension.Phase;
 import rotp.core.api.temporal.TemporalSuspension.Snapshot;
@@ -341,7 +342,9 @@ public class ClAbilityInputPacket implements CustomPacketPayload {
 		private static void handlePress(
 				ClAbilityInputPacket payload, ServerPlayer player,
 				@Nullable FriendlyByteBuf extraInput) {
-			boolean normalInput = canPlayerUseAbilityInput(player);
+			boolean normalInput = PlayerVessels.isBound(player)
+					? player.isAlive() && PlayerVessels.keepsPowers(player)
+					: canPlayerUseAbilityInput(player);
 			if (!normalInput && !ZeroingSpectatorAccess.canShow(StandPower.get(player))) {
 				return;
 			}

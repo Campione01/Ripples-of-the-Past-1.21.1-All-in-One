@@ -1,9 +1,11 @@
 package rotp.core.gametest;
 
+import java.lang.reflect.Proxy;
 import java.util.List;
 import java.util.UUID;
 
 import com.mojang.authlib.GameProfile;
+import io.netty.buffer.Unpooled;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.gametest.framework.GameTest;
@@ -11,6 +13,7 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.Connection;
 import net.minecraft.network.PacketSendListener;
+import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.PacketFlow;
@@ -26,12 +29,14 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import net.neoforged.neoforge.network.handling.IPayloadContext;
 import rotp.core.api.entity.PlayerVessels;
 import rotp.core.api.entity.PlayerVessels.Anchor;
 import rotp.core.api.entity.PlayerVessels.Location;
@@ -41,10 +46,19 @@ import rotp.core.api.stand.ZeroingAbilities;
 import rotp.core.api.stand.ZeroingSpectatorAccess;
 import rotp.core.core.JojoMod;
 import rotp.core.init.ModDataAttachmentTypes;
+import rotp.core.impl.stands.goldexperience.GoldExperienceLifeformState;
+import rotp.core.network.c2s.ClAbilityInputPacket;
+import rotp.core.network.s2c.TrGELifeformGenesPacket;
+import rotp.core.powersystem.ability.Ability;
+import rotp.core.powersystem.ability.AbilityId.AbilityInputNetwork;
 import rotp.core.powersystem.ability.controls.InputMethod;
 import rotp.core.powersystem.ability.input.AbilityInput;
+import rotp.core.powersystem.ability.input.AbilityInput.InputEventType;
 import rotp.core.powersystem.ability.input.ActionInputBuffer.BufferingState;
+import rotp.core.powersystem.ability.input.InputKeyId;
 import rotp.core.subsystems.entity_puppetcontrol.EntityComponentController;
+import rotp.core.subsystems.entity_puppetcontrol.client.stand.ClStandManualMovementPacket;
+import rotp.core.subsystems.target.ActionTarget;
 
 @GameTestHolder(JojoMod.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -227,6 +241,132 @@ public final class PlayerVesselsGameTests {
         helper.assertTrue(player.isAlive() && player.isSpectator() && player.getInventory().getItem(0).is(Items.EMERALD),
                 "The binding did not intercept the vanilla death and drops");
         helper.succeed();
+    }
+
+    @GameTest(template = "empty", batch = BATCH)
+    public static void selfBlockVesselAcceptsAbilityAndStandMovementPackets(GameTestHelper helper) throws ReflectiveOperationException {
+        CreatureScene scene = CreatureScene.open(helper, 355);
+        var player = scene.player("OwnBlockVessel", scene.at(0, 0));
+        player.recordPackets();
+        var power = scene.goldExperience(player, true);
+        var stand = power.getSummonedStandEntity();
+        stand.setPos(scene.at(1, 0).add(0, 2, 0));
+        UUID ownBinding = bindBlockVessel(scene, player, player.getUUID(), scene.blockAt(0, 0), true);
+        helper.assertTrue(player.isSpectator() && PlayerVessels.keepsPowers(player), "Fixture must keep powers in its own block vessel");
+        Vec3 pin = player.position();
+
+        // The core server has no TWOH. Its native lifeform page exercises the same ordinary ability packet.
+        player.sent.clear();
+        press(player, power.getAbility("choose_lifeform"), '8');
+        helper.assertTrue(GoldExperienceLifeformState.get(player).rosterOpen() && !player.sent(TrGELifeformGenesPacket.class).isEmpty(),
+                "The self-bound player did not receive the page from an ordinary ability packet");
+        press(player, power.getAbility("manual_control"), 'O');
+        helper.assertTrue(stand.isManuallyControlled() && EntityComponentController.getControlTarget(player) == stand,
+                "The manual-control press did not give the self-bound player a Stand controller");
+        Vec3 before = stand.position();
+        sendStandMovement(player, before.add(0, 0, 0.6));
+        helper.assertTrue(stand.getZ() > before.z + 0.4 && player.position().equals(pin),
+                "The movement packet must move only the Stand and leave its user at the block");
+
+        var target = scene.player("OtherBlockVessel", scene.at(3, 0));
+        target.recordPackets();
+        var targetPower = scene.goldExperience(target, true);
+        bindBlockVessel(scene, target, player.getUUID(), scene.blockAt(3, 0), false);
+        helper.assertTrue(target.isSpectator() && !PlayerVessels.keepsPowers(target) && targetPower.hasPower(),
+                "Fixture must restrict the other player's block binding");
+        assertOrdinaryControlsDenied(helper, target, targetPower.getAbility("choose_lifeform"), targetPower.getAbility("manual_control"));
+
+        var spectator = scene.player("OrdinarySpectator", scene.at(6, 0));
+        spectator.recordPackets();
+        var spectatorPower = scene.goldExperience(spectator, false);
+        spectator.setGameMode(GameType.SPECTATOR);
+        assertOrdinaryControlsDenied(helper, spectator, spectatorPower.getAbility("choose_lifeform"),
+                spectatorPower.getAbility("manual_control"));
+        helper.assertTrue(PlayerVessels.release(player, ownBinding, null), "The self-bound fixture could not restore its body");
+        helper.succeed();
+    }
+
+    private static UUID bindBlockVessel(CreatureScene scene, ServerPlayer player, UUID author, BlockPos block, boolean keepsPowers) {
+        UUID token = UUID.randomUUID();
+        var previous = scene.level.getBlockState(block);
+        scene.level.setBlockAndUpdate(block, Blocks.OAK_PLANKS.defaultBlockState());
+        scene.onClose(() -> {
+            PlayerVessels.release(player, token, null);
+            scene.level.setBlockAndUpdate(block, previous);
+        });
+        if (!PlayerVessels.bind(player, token, SOURCE, author, Anchor.block(scene.level, block), new Options(keepsPowers, false))) {
+            throw new IllegalStateException("Could not bind the fixture to its block");
+        }
+        return token;
+    }
+
+    private static void assertOrdinaryControlsDenied(GameTestHelper helper, CreatureScene.TestPlayer player, Ability page,
+            Ability manual) throws ReflectiveOperationException {
+        Vec3 pin = player.position();
+        player.sent.clear();
+        press(player, page, '8');
+        press(player, manual, 'O');
+        sendStandMovement(player, pin.add(0, 0, 0.6));
+        helper.assertTrue(!GoldExperienceLifeformState.get(player).rosterOpen() && player.sent(TrGELifeformGenesPacket.class).isEmpty()
+                && EntityComponentController.getControlTarget(player) == null && player.position().equals(pin),
+                "A restricted spectator opened an ordinary page or controlled movement");
+    }
+
+    private static void press(ServerPlayer player, Ability ability, int key) throws ReflectiveOperationException {
+        var packet = ClAbilityInputPacket.keyPress(InputKeyId.keyboardMouse(0, key), 1, player, ability, InputEventType.PRESS_CLICK, 0);
+        var type = ClAbilityInputPacket.class.getDeclaredField("type");
+        type.setAccessible(true);
+        Object registered = type.get(null);
+        var buffer = new RegistryFriendlyByteBuf(Unpooled.buffer(), player.registryAccess());
+        try {
+            var handler = new ClAbilityInputPacket.Handler(packet.type().id());
+            if ("manual_control".equals(ability.name())) {
+                // The manual-control encoder samples the physical modifier on the client. Supply that byte here.
+                buffer.writeShort(InputKeyId.keyboardMouse(0, key));
+                buffer.writeVarLong(1);
+                buffer.writeEnum(InputEventType.PRESS_CLICK);
+                buffer.writeBoolean(false);
+                AbilityInputNetwork.encodeInput(buffer, player, ability);
+                AbilityInputNetwork.encodeInput(buffer, player, ability);
+                buffer.writeFloat(0);
+                ActionTarget.STREAM_CODEC_UNRESOLVED_ENTITY_ID.encode(buffer, ActionTarget.EMPTY);
+                ActionTarget.STREAM_CODEC_UNRESOLVED_ENTITY_ID.encode(buffer, ActionTarget.EMPTY);
+                buffer.writeBoolean(false);
+            }
+            else {
+                handler.encode(packet, buffer);
+            }
+            handler.handle(handler.decode(buffer), payloadFrom(player));
+        }
+        finally {
+            type.set(null, registered);
+            buffer.release();
+        }
+    }
+
+    private static void sendStandMovement(ServerPlayer player, Vec3 destination) throws ReflectiveOperationException {
+        var packet = new ClStandManualMovementPacket(destination.x, destination.y, destination.z, 0, 0, false);
+        var type = ClStandManualMovementPacket.class.getDeclaredField("type");
+        type.setAccessible(true);
+        Object registered = type.get(null);
+        var buffer = new RegistryFriendlyByteBuf(Unpooled.buffer(), player.registryAccess());
+        try {
+            var handler = new ClStandManualMovementPacket.Handler(packet.type().id());
+            ClStandManualMovementPacket.Handler.STREAM_CODEC.encode(buffer, packet);
+            handler.handle(ClStandManualMovementPacket.Handler.STREAM_CODEC.decode(buffer), payloadFrom(player));
+        }
+        finally {
+            type.set(null, registered);
+            buffer.release();
+        }
+    }
+
+    private static IPayloadContext payloadFrom(ServerPlayer player) {
+        return (IPayloadContext) Proxy.newProxyInstance(IPayloadContext.class.getClassLoader(), new Class<?>[] { IPayloadContext.class },
+                (proxy, method, args) -> {
+                    if (method.getName().equals("player")) return player;
+                    throw new UnsupportedOperationException(method.getName());
+                });
     }
 
     private static ServerPlayer mockConnection(CreatureScene scene, String name, Vec3 position) {
