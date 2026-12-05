@@ -1,8 +1,14 @@
 package rotp.core.gametest;
 
 import java.lang.reflect.Field;
+import java.lang.reflect.Proxy;
 import java.util.List;
+import java.util.UUID;
 import java.util.function.Consumer;
+
+import com.mojang.authlib.GameProfile;
+
+import io.netty.buffer.Unpooled;
 
 import rotp.core.JojoModConfig;
 import rotp.core.api.stand.StandPowerTransitions;
@@ -13,12 +19,14 @@ import rotp.core.customobjects.DamageSourceModified;
 import rotp.core.impl.stands.theworld.TimeStopAbility;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.ModStatusEffects;
+import rotp.core.network.c2s.ClAbilityInputPacket;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.ability.condition.AvailableAbilities.AbilityConditionCheck;
 import rotp.core.powersystem.ability.controls.InputMethod;
 import rotp.core.powersystem.ability.input.AbilityInput;
+import rotp.core.powersystem.ability.input.AbilityInput.InputEventType;
 import rotp.core.powersystem.ability.input.ActionInputBuffer.BufferingState;
 import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
@@ -28,9 +36,12 @@ import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.type.StandType;
+import rotp.core.subsystems.timestop.TimeStopLearning;
 
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.EntityType;
@@ -42,9 +53,11 @@ import net.minecraft.world.level.Explosion;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.ModConfigSpec;
 import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.event.level.ExplosionKnockbackEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import net.neoforged.neoforge.network.handling.IPayloadContext;
 
 /**
  * The owner, 2026-11-26: what breaks a time stop's charge. The World's breaks on one hit of a tenth of its user's max
@@ -63,6 +76,59 @@ public final class TimeStopWindupBreakGameTests {
 	private static final double EXACT_PUSH = 0.5D;
 
 	private TimeStopWindupBreakGameTests() {}
+
+	@GameTest(template = "empty", timeoutTicks = 40, batch = GameTestBatches.TIME_STOP)
+	public static void aReplacementTimeStopBreaksNativeHoldAndEmergencyPress(GameTestHelper helper) {
+		try (Charger c = new Charger(helper, "the_world", "TwReplacement", true)) {
+			var abilities = c.power.getMoveset().abilities;
+			Ability original = abilities.get("time_stop");
+			var replacement = new TimeStopAbility(original.abilityType, original.getAbilityId());
+			replacement.setIgnoresPerformerStun();
+			abilities.put("time_stop", replacement);
+			try {
+				c.nativePress(1);
+				c.assertCharging("the first C2S hold");
+				int fullCharge = Math.round(c.charge().getCurPhaseLength());
+				c.tick();
+				c.stunUser();
+				c.assertBroken("stunning the user while C2S still holds the key");
+				c.cureStun();
+				for (int tick = 0; tick <= fullCharge; tick++) {
+					c.tick();
+				}
+				c.nativeRelease(1);
+				helper.assertTrue(c.starts == 0 && c.charge() == null, "The old key fired after the stun wore off");
+
+				c.nativePress(2);
+				c.assertCharging("the first press before knockback");
+				c.nativeRelease(2);
+				helper.assertTrue(c.starts == 0, "The broken hold primed an emergency stop");
+				c.push(threshold());
+				c.nativePress(3);
+				c.assertCharging("the next press after knockback");
+				helper.assertTrue(c.starts == 0, "Knockback left the earlier press eligible for an emergency stop");
+
+				int afterWindup = c.windup() + 1;
+				for (int tick = 0; tick < afterWindup; tick++) {
+					c.tick();
+				}
+				int releasedTicks = TimeStopLearning.getReleasedTimeStopTicks(
+						TimeStopLearning.getSavedTimeStopTicks(c.power, replacement.getLearningAbilityName()),
+						(int) c.charge().getPhaseTick(), c.charge().getCurPhaseLength());
+				c.stunStand();
+				helper.assertTrue(c.starts == 1 && c.lastStartTicks == releasedTicks && c.charge() == null,
+						"Interrupting after the wind-up did not release the measured fraction");
+				c.nativeRelease(3);
+				c.nativePress(4);
+				helper.assertTrue(c.starts == 1 && c.charge() == null, "A stunned Stand accepted a second press");
+				c.nativeRelease(4);
+			}
+			finally {
+				abilities.put("time_stop", original);
+			}
+		}
+		helper.succeed();
+	}
 
 	// ---------------------------------------------------------------- The World
 
@@ -412,10 +478,16 @@ public final class TimeStopWindupBreakGameTests {
 		// each test runs in one call, so no other test sees the setting it is given
 		private final double pushBefore = pushSetting().get();
 		private int starts;
+		private int lastStartTicks;
 
 		private Charger(GameTestHelper helper, String standId, String name) {
+			this(helper, standId, name, false);
+		}
+
+		private Charger(GameTestHelper helper, String standId, String name, boolean networked) {
 			this.helper = helper;
-			user = GameTestPlayers.makeServerMockPlayer(helper, GameType.SURVIVAL);
+			user = networked ? new FakePlayer(helper.getLevel(), new GameProfile(UUID.randomUUID(), name))
+					: GameTestPlayers.makeServerMockPlayer(helper, GameType.SURVIVAL);
 			Vec3 pos = helper.absoluteVec(new Vec3(1.5, 2, 1.5));
 			user.setNoGravity(true);
 			user.moveTo(pos.x, pos.y, pos.z, 0, 0);
@@ -423,6 +495,7 @@ public final class TimeStopWindupBreakGameTests {
 			counter = event -> {
 				if (event.getInstance().userId() == user.getId()) {
 					starts++;
+					lastStartTicks = event.getInstance().ticksLeft();
 					event.setCanceled(true);
 				}
 			};
@@ -469,6 +542,46 @@ public final class TimeStopWindupBreakGameTests {
 
 		void release() {
 			AbilityInput.keyRelease(KEY, user);
+		}
+
+		void nativePress(long generation) {
+			Ability ability = power.getAbility("time_stop");
+			resolve(power, ability);
+			receive(ClAbilityInputPacket.keyPress(KEY, generation, user, ability, InputEventType.PRESS_HOLD, 0));
+		}
+
+		void nativeRelease(long generation) {
+			receive(ClAbilityInputPacket.releaseHold(KEY, generation));
+		}
+
+		private void receive(ClAbilityInputPacket packet) {
+			IPayloadContext context = (IPayloadContext) Proxy.newProxyInstance(IPayloadContext.class.getClassLoader(),
+					new Class<?>[] {IPayloadContext.class}, (proxy, method, args) -> {
+						if (method.getName().equals("player")) {
+							return (ServerPlayer) user;
+						}
+						throw new UnsupportedOperationException(method.getName());
+					});
+			RegistryFriendlyByteBuf buffer = new RegistryFriendlyByteBuf(Unpooled.buffer(), helper.getLevel().registryAccess());
+			try {
+				Field type = ClAbilityInputPacket.class.getDeclaredField("type");
+				type.setAccessible(true);
+				Object previous = type.get(null);
+				try {
+					ClAbilityInputPacket.Handler handler = new ClAbilityInputPacket.Handler(packet.type().id());
+					handler.encode(packet, buffer);
+					handler.handle(handler.decode(buffer), context);
+				}
+				finally {
+					type.set(null, previous);
+				}
+			}
+			catch (ReflectiveOperationException failure) {
+				throw new AssertionError("Could not restore the registered ability input handler", failure);
+			}
+			finally {
+				buffer.release();
+			}
 		}
 
 		@javax.annotation.Nullable

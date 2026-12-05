@@ -99,6 +99,9 @@ public class TimeStopAbility extends StandEntityAbility implements TrainableAbil
 		setDefaultPhaseLength(ActionPhase.PERFORM, 1);
 		setDefaultPhaseLength(ActionPhase.RECOVERY, 0);
 		partsRequired(StandPart.MAIN_BODY);
+		// Replacement abilities can be constructed without the original Stand's moveset customizer.
+		setWindupBreak(JojoMod.resLoc("the_world").equals(abilityId.powerTypeId())
+				? THE_WORLD_WINDUP_BREAK : STRONG_PUSH_WINDUP_BREAK);
 	}
 
 	/** 1.16 TimeStop.Builder#heldWalkSpeed: the user's walk speed while the time stop charges (Shadow The World 0.7). */
@@ -186,6 +189,9 @@ public class TimeStopAbility extends StandEntityAbility implements TrainableAbil
 		if (hasOwnTimeStop(user)) {
 			return ConditionCheck.POSITIVE;
 		}
+		if (isChargeStunned(power)) {
+			return ConditionCheck.createNegative("stun");
+		}
 		if (!isCurrentlyInStoppedTime(user) && hasUncancellableStandAction(power)) {
 			return ConditionCheck.NEGATIVE;
 		}
@@ -195,6 +201,20 @@ public class TimeStopAbility extends StandEntityAbility implements TrainableAbil
 		return isTimeStopStartDenied(power)
 				? ConditionCheck.NEGATIVE
 				: ConditionCheck.POSITIVE;
+	}
+
+	@Override
+	protected ConditionCheck checkHeldSpecificConditions(EntityActionInstance action, Power<?> context) {
+		if (action.getPhase() == ActionPhase.BUTTON_CHARGE && context instanceof StandPower power && isChargeStunned(power)) {
+			return ConditionCheck.createNegative("stun");
+		}
+		return super.checkHeldSpecificConditions(action, context);
+	}
+
+	private static boolean isChargeStunned(StandPower power) {
+		LivingEntity user = power.getUser();
+		StandEntity stand = power.getSummonedStandEntity();
+		return user != null && ModStatusEffects.isStunned(user) || stand != null && ModStatusEffects.isStunned(stand);
 	}
 
 	@Override
@@ -211,6 +231,9 @@ public class TimeStopAbility extends StandEntityAbility implements TrainableAbil
 			return null;
 		}
 		StandPower power = !level.isClientSide() ? PowerClass.STAND.get(user) : null;
+		if (power != null && isChargeStunned(power)) {
+			return null;
+		}
 		boolean standAlreadySummoned = power != null && power.getSummonedStandEntity() != null;
 		boolean freshPress = !bufferingState.isBuffered();
 		if (power != null && freshPress && !isCurrentlyInStoppedTime(user) && isHeldPressHeldBack(user)) {
