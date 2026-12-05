@@ -93,7 +93,8 @@ public final class ControllerConsciousness {
 
 	@SubscribeEvent(priority = EventPriority.HIGHEST)
 	public static void cancelHandsRender(RenderHandEvent event) {
-		if (isSplitActive()) {
+		Minecraft mc = Minecraft.getInstance();
+		if (isSplitActive() && mc.getCameraEntity() == consciousnessEntity) {
 			event.setCanceled(true);
 		}
 	}

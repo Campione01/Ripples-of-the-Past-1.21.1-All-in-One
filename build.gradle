@@ -1011,6 +1011,16 @@ tasks.register('playerFormNameTagSmokeTest', JavaExec) {
     }
 }
 
+tasks.register('clientViewOwnershipSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks client render ownership during level teardown, shape changes, and camera switches.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.client.ClientViewOwnershipSmokeTest'
+    maxHeapSize = '128m'
+    workingDir projectDir
+}
+
 tasks.named('check').configure {
     dependsOn tasks.named('ironSpellReturnContractTest')
     dependsOn tasks.named('standAfterimageRuleSmokeTest')
@@ -1081,6 +1091,7 @@ tasks.named('check').configure {
     dependsOn tasks.named('skillBarExtraRowSmokeTest')
     dependsOn tasks.named('timeFlowClientLogicSmokeTest')
     dependsOn tasks.named('playerFormNameTagSmokeTest')
+    dependsOn tasks.named('clientViewOwnershipSmokeTest')
 }
 
 // IDEA no longer automatically downloads sources/javadoc jars for dependencies, so we need to explicitly enable the behavior.
