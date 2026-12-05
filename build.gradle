@@ -948,6 +948,15 @@ tasks.register('skillBarExtraRowSmokeTest', JavaExec) {
     workingDir projectDir
 }
 
+tasks.register('fixWaveSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Verifies the fix wave screen fixes without a game: the ability wheel clear of a long skill bar, a skill tooltip off the warning under the bar, a clicked roster row staying without its tooltip.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.client.ui.FixWaveSmokeTest'
+    workingDir projectDir
+}
+
 tasks.register('hoverTipSmokeTest', JavaExec) {
     group = 'verification'
     description = 'Verifies the 1.5 s hover box on the small text of an item: its timing, place, look, the screens that use it and the settings text.'
@@ -1074,6 +1083,7 @@ tasks.named('check').configure {
     dependsOn tasks.named('hudBarsSmokeTest')
     dependsOn tasks.named('choiceIconFallbackSmokeTest')
     dependsOn tasks.named('hoverTipSmokeTest')
+    dependsOn tasks.named('fixWaveSmokeTest')
     dependsOn tasks.named('skillBarExtraRowSmokeTest')
     dependsOn tasks.named('timeFlowClientLogicSmokeTest')
 }

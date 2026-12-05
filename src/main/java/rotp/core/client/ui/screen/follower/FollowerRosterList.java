@@ -166,6 +166,10 @@ final class FollowerRosterList extends PaperKit.PaperListBase<FollowerRosterList
 			return row.page() && row.orderable();
 		}
 
+		UUID followerId() {
+			return row.id();
+		}
+
 		/** Whether the pointer is on the row's own button (its page, or a permanent one's remove), which has its own tooltip. */
 		boolean overSideButton(double mouseX, double mouseY) {
 			return hasPage() && page.isMouseOver(mouseX, mouseY) || row.permanent() && forget.isMouseOver(mouseX, mouseY);

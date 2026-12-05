@@ -65,6 +65,8 @@ import rotp.core.api.temporal.TemporalSuspension;
 import rotp.core.compat.v1_21_4.missingmethods.ARGB;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.datafixers.util.Pair;
+import org.joml.Vector2i;
+import org.joml.Vector2ic;
 
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.DeltaTracker;
@@ -74,7 +76,7 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.gui.screens.inventory.tooltip.BelowOrAboveWidgetTooltipPositioner;
+import net.minecraft.client.gui.screens.inventory.tooltip.ClientTooltipPositioner;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.locale.Language;
 import net.minecraft.network.chat.Component;
@@ -176,6 +178,7 @@ public class PowerHudControlsElement extends HudElement {
 		if (shown.hudOpen()) this.updateWarnings(mc.player);
 		// XXX (controls HUD) update size
 		this.renderControls(this.getX(), this.getY(), mc, guiGraphics, deltaTracker, font, textColor, partialTick);
+		drawnAtNanos = System.nanoTime();
 		int alpha = InputHandler.inputsDisabled ? 0x40FFFFFF : BlitFloat.NO_TINT;
 		this.renderWarnings(this.getX(), this.getY() + controlsHeight + 6, guiGraphics, font, alpha);
 		if (!shown.hudOpen()) {
@@ -219,7 +222,7 @@ public class PowerHudControlsElement extends HudElement {
 								Component.translatable("jojo_ripples.ability.item_use")).withStyle(ChatFormatting.BLACK));
 					}
 					screen.setTooltipForNextRenderPass(TextUtil.splitMultiLine(minecraft.font, 
-							tooltip, TextUtil.TOOLTIP_MAX_WIDTH), new BelowOrAboveWidgetTooltipPositioner(rectangle), true);
+							tooltip, TextUtil.TOOLTIP_MAX_WIDTH), offTheWarnings(rectangle), true);
 					TooltipParams.set(TooltipParams.paperStyle());
 				}
 				break;
@@ -233,12 +236,64 @@ public class PowerHudControlsElement extends HudElement {
 				List<Component> tooltip = List.of(Component.translatable("ripples_hud.key_ability", extraRowUseKeyName(),
 						extraSlot.getFirst().name()).withStyle(ChatFormatting.BLACK));
 				screen.setTooltipForNextRenderPass(TextUtil.splitMultiLine(minecraft.font,
-						tooltip, TextUtil.TOOLTIP_MAX_WIDTH), new BelowOrAboveWidgetTooltipPositioner(rectangle), true);
+						tooltip, TextUtil.TOOLTIP_MAX_WIDTH), offTheWarnings(rectangle), true);
 				TooltipParams.set(TooltipParams.paperStyle());
 				break;
 			}
 		}
 	}
+
+	/** A slot's tooltip below it as vanilla puts it, else beside it where it does not lie on the warnings drawn under the bar. */
+	private ClientTooltipPositioner offTheWarnings(ScreenRectangle slot) {
+		HudTooltipRules.Rect at = new HudTooltipRules.Rect(slot.left(), slot.top(), slot.width(), slot.height());
+		List<HudTooltipRules.Rect> avoid = warningBounds();
+		return (screenWidth, screenHeight, mouseX, mouseY, width, height) -> {
+			int[] place = HudTooltipRules.place(screenWidth, screenHeight, at, width, height, avoid);
+			return new Vector2i(place[0], place[1]);
+		};
+	}
+
+	/** Where renderWarnings draws the lines under the bar: an icon and the longest line, 16 high each. */
+	private List<HudTooltipRules.Rect> warningBounds() {
+		if (warningLines.isEmpty()) {
+			return List.of();
+		}
+		Font font = Minecraft.getInstance().font;
+		int widest = 0;
+		for (Component warning : warningLines) {
+			widest = Math.max(widest, font.width(warning));
+		}
+		return List.of(new HudTooltipRules.Rect(getX(), getY() + controlsHeight + 4, 18 + widest, warningLines.size() * 16));
+	}
+
+	/**
+	 * What the shown skill bar covers on the screen, a rectangle per row with its keys, for the selection wheel to keep its
+	 * ring off (WheelPlacementRules); empty when the HUD has not drawn it lately.
+	 */
+	public List<ScreenRectangle> barBounds(int lineHeight) {
+		List<ScreenRectangle> bounds = new ArrayList<>();
+		if (System.nanoTime() - drawnAtNanos > DRAWN_RECENTLY_NANOS) {
+			return bounds;
+		}
+		for (BindUI bind : binds) {
+			bounds.add(new ScreenRectangle(getX(), getY() + bind.y, bind.keybindWidth + bind.slotCount() * SLOT_WIDTH + 2,
+					SLOT_HEIGHT + 2));
+		}
+		for (HotbarUILine line : hotbars) {
+			boolean hint = line.isSelectingAbility || line.switchHint != null;
+			bounds.add(new ScreenRectangle(getX(), getY() + line.y, line.width,
+					SLOT_HEIGHT + 2 + (hint ? lineHeight + 2 : 0)));
+		}
+		ExtraRowUI row = this.extraRow;
+		if (row != null) {
+			bounds.add(new ScreenRectangle(getX(), getY() + row.y,
+					row.keybindWidth + row.active.row().slots().size() * SLOT_WIDTH + 4, SLOT_HEIGHT + 2 + lineHeight + 2));
+		}
+		return bounds;
+	}
+
+	private static final long DRAWN_RECENTLY_NANOS = 250_000_000L;
+	private long drawnAtNanos;
 
 	/** The ability bar's use key, which an add-on's row is used with. */
 	static Component extraRowUseKeyName() {
