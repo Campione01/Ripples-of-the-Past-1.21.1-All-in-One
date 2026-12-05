@@ -31,6 +31,7 @@ import rotp.core.api.time.TimeFlowFields.Field;
 import rotp.core.api.time.TimeFlowFields.Scope;
 import rotp.core.core.JojoMod;
 import rotp.core.subsystems.time.LevelTickRateState;
+import rotp.core.subsystems.time.TimeFlowCatchUp;
 import rotp.core.subsystems.time.TimeFlowEntityClock;
 import rotp.core.subsystems.time.TimeFlowEntitySync;
 import rotp.core.subsystems.time.TimeFlowSlowEntry;
@@ -248,6 +249,108 @@ public final class TimeFlowCrossingGameTests {
 			}
 			helper.succeed();
 		});
+	}
+
+	/**
+	 * The server stalls for 3.5 seconds less than fifteen seconds after it last gave ticks up, so it gives up none and
+	 * runs all seventy it missed back to back. Its clients went on meanwhile: until it is on time again, the slowed item's
+	 * place and the level's time it would send are behind them.
+	 */
+	@GameTest(template = "empty", batch = "time_flow_long_stall", timeoutTicks = 300)
+	public static void timeFlowServerCatchingUpFromALongStallHoldsBackUntilOnTime(GameTestHelper helper) {
+		ServerLevel level = helper.getLevel();
+		MinecraftServer server = level.getServer();
+		Vec3 at = Vec3.atBottomCenterOf(helper.absolutePos(new BlockPos(0, 3, 0)));
+		ItemEntity item = new ItemEntity(level, at.x, at.y, at.z, new ItemStack(Items.GOLD_INGOT), 0.0D, 0.06D, 0.0D);
+		item.setNoGravity(true);
+		item.setUnlimitedLifetime();
+		item.setNeverPickUp();
+		helper.assertTrue(level.addFreshEntity(item), "Fixture: could not add the item");
+		UUID field = TimeFlowFields.add(server, new Field(JojoMod.resLoc("gametest_long_stall"),
+				Scope.dimension(level.dimension()), 0.25F, entity -> entity == item));
+		// Per tick: how late it ran, the place packets the item's tracker sent, 1 if the server held the item's place
+		// and the level's time back, the test's tick.
+		List<long[]> rows = new ArrayList<>();
+		int[] places = { 0 };
+		ServerEntity[] tracker = { null };
+		long[] stalledIn = { Long.MAX_VALUE };
+		helper.onEachTick(() -> {
+			if (tracker[0] == null) {
+				if (helper.getTick() < 5) {
+					return;
+				}
+				tracker[0] = new ServerEntity(level, item, 20, true, packet -> places[0] += isPlace(packet) ? 1 : 0);
+			}
+			places[0] = 0;
+			tracker[0].sendChanges();
+			long perTick = server.tickRateManager().nanosecondsPerTick();
+			rows.add(new long[] { Util.getNanos() - (server.getNextTickTime() - perTick), places[0],
+					TimeFlowCatchUp.holdsPlace(item) ? 1 : 0, helper.getTick() });
+		});
+		helper.runAfterDelay(20, () -> {
+			try {
+				Thread.sleep(300L);
+			}
+			catch (InterruptedException interrupted) {
+				Thread.currentThread().interrupt();
+			}
+			behind(server, 3500L * 1_000_000L);
+			gaveUpTicksJustNow(server);
+			stalledIn[0] = helper.getTick();
+		});
+		helper.runAfterDelay(160, () -> {
+			try {
+				long perTick = server.tickRateManager().nanosecondsPerTick();
+				// The catch-up begins with the tick after the stall: the stalled tick began on time, whichever of this
+				// test's two tasks of that tick ran first.
+				int stall = 0;
+				while (stall < rows.size() && rows.get(stall)[3] <= stalledIn[0]) {
+					stall++;
+				}
+				helper.assertTrue(stall < rows.size() && rows.get(stall)[0] >= 60L * perTick,
+						"Fixture: the server was not 3.5 seconds behind after its stall: "
+								+ rows.stream().map(row -> row[0] / 1_000_000L + "ms").toList());
+				int end = stall;
+				while (end < rows.size() && 2L * rows.get(end)[0] >= perTick) {
+					end++;
+				}
+				helper.assertTrue(end < rows.size(), "Fixture: the server was not on time again");
+				int letGo = 0;
+				long sentBehind = 0;
+				long mostBehind = 0;
+				for (int i = stall; i < end; i++) {
+					long[] row = rows.get(i);
+					if (row[0] >= perTick && row[2] == 0) {
+						letGo++;
+						sentBehind += row[1];
+						mostBehind = Math.max(mostBehind, row[0] / perTick);
+					}
+				}
+				helper.assertTrue(letGo == 0, "While the server caught up from a long stall it stopped holding back "
+						+ mostBehind + " ticks behind its clients: for " + letGo + " ticks the level's time and the slowed"
+						+ " item's place could go out behind them, setting their clock back and pulling the item back ("
+						+ sentBehind + " places sent)");
+				helper.assertTrue(rows.get(end)[2] == 0, "Once the server was on time again it still held back the"
+						+ " slowed item's place and the level's time");
+			}
+			finally {
+				TimeFlowFields.remove(server, field);
+				item.discard();
+			}
+			helper.succeed();
+		});
+	}
+
+	// MinecraftServer#runServer gives ticks up at most once in fifteen seconds: as if it had a moment ago.
+	private static void gaveUpTicksJustNow(MinecraftServer server) {
+		try {
+			java.lang.reflect.Field last = MinecraftServer.class.getDeclaredField("lastOverloadWarningNanos");
+			last.setAccessible(true);
+			last.setLong(server, server.getNextTickTime());
+		}
+		catch (ReflectiveOperationException error) {
+			throw new AssertionError("Could not set when the server last gave ticks up", error);
+		}
 	}
 
 	// MinecraftServer#runServer: the time the next tick is due at.

@@ -79,13 +79,33 @@ public final class TimeFlowCatchUpGameTests {
 		}
 		helper.assertTrue(held == 25 && now - due < TICK / 2,
 				"After a stall of 24 ticks the server held " + held + " ticks, not the 25 it ran half a tick late or more");
+		// A stall of 70 ticks, run back to back in full: within fifteen seconds of the server giving ticks up, it gives
+		// up none however far behind it is.
+		Clock longStall = new Clock();
+		long lateNow = 3_000L * TICK;
+		long lateDue = lateNow;
+		longStall.begin(lateNow, lateDue, TICK);
+		lateDue += TICK;
+		lateNow = lateDue + 70L * TICK;
+		int longHeld = longStall.begin(lateNow, lateDue, TICK) ? 1 : 0;
+		while (true) {
+			lateNow += 2L * MS;
+			lateDue += TICK;
+			if (!longStall.begin(lateNow, lateDue, TICK)) {
+				break;
+			}
+			longHeld++;
+		}
+		helper.assertTrue(lateNow - lateDue < TICK / 2, "After a stall of 70 ticks the server stopped holding "
+				+ (lateNow - lateDue) / TICK + " ticks behind its clients, after " + longHeld + " ticks");
 		helper.assertTrue(clock.takeHeldTimes().equals(List.of("overworld", "nether")) && clock.takeHeldTimes().isEmpty(),
 				"The periodic time held back was not sent once, at once, when the server was on time again");
 		now = due + TICK;
 		due += TICK;
 		helper.assertTrue(!clock.begin(now, due, TICK), "A tick on time after a catch-up was held");
 
-		// A stall the server never catches up from: forty ticks at most, as it gives up two seconds behind.
+		// A stall the server never catches up from: forty ticks at most after a short one, twice the ticks it missed
+		// after a long one.
 		due += TICK;
 		now = due + 10L * TICK;
 		helper.assertTrue(clock.begin(now, due, TICK), "The tick after a stall of 10 ticks was not held");
@@ -97,8 +117,21 @@ public final class TimeFlowCatchUpGameTests {
 				held++;
 			}
 		}
-		helper.assertTrue(held == Clock.LONGEST_HOLD, "A server that could not catch up held " + held + " ticks, not "
-				+ Clock.LONGEST_HOLD);
+		helper.assertTrue(held == Clock.SHORT_STALL_HOLD, "A server that could not catch up held " + held + " ticks, not "
+				+ Clock.SHORT_STALL_HOLD);
+		due += 200L * TICK;
+		now = due + 70L * TICK;
+		helper.assertTrue(clock.begin(now, due, TICK), "The tick after a stall of 70 ticks was not held");
+		held = 1;
+		for (int i = 0; i < 300; i++) {
+			now += 60L * MS;
+			due += TICK;
+			if (clock.begin(now, due, TICK)) {
+				held++;
+			}
+		}
+		helper.assertTrue(held == 70 * Clock.HOLD_PER_MISSED_TICK, "A server that could not catch up from a stall of 70"
+				+ " ticks held " + held + " ticks, not " + 70 * Clock.HOLD_PER_MISSED_TICK);
 
 		// Overloaded without a stall: ever later, each tick 60 ms after the one before. And a sprint.
 		Clock busy = new Clock();
