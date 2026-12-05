@@ -6,6 +6,9 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.network.protocol.game.ClientboundMoveEntityPacket;
@@ -23,16 +26,29 @@ import rotp.core.client.timeflow.ClientEntityTimeFlow;
 public abstract class ClientPacketListenerTimeFlowEntityMixin {
 	@Shadow private ClientLevel level;
 
+	@WrapOperation(method = "handleMoveEntity", at = @At(value = "INVOKE", ordinal = 0,
+			target = "Lnet/minecraft/world/entity/Entity;lerpTo(DDDFFI)V"), require = 1)
+	private void jojo_ripples$placeRelative(Entity entity, double x, double y, double z, float yRot, float xRot,
+			int steps, Operation<Void> original, ClientboundMoveEntityPacket packet) {
+		// Vanilla has already advanced the packet codec base. Only the applied entity position can be kept.
+		if (ClientEntityTimeFlow.keepPrediction(entity, x, y, z, packet.isOnGround())) {
+			original.call(entity, entity.getX(), entity.getY(), entity.getZ(), yRot, xRot, steps);
+		}
+		else {
+			original.call(entity, x, y, z, yRot, xRot, steps);
+		}
+	}
+
 	@Inject(method = "handleMoveEntity", at = @At("TAIL"), require = 1)
 	private void jojo_ripples$noteTrackedMove(ClientboundMoveEntityPacket packet, CallbackInfo ci) {
 		Entity entity = level != null && packet.hasPosition() ? packet.getEntity(level) : null;
 		if (entity != null) {
-			ClientEntityTimeFlow.onTrackerPosition(entity.getId());
+			ClientEntityTimeFlow.onTrackerPosition(entity.getId(), false);
 		}
 	}
 
 	@Inject(method = "handleTeleportEntity", at = @At("TAIL"), require = 1)
 	private void jojo_ripples$noteTrackedPlace(ClientboundTeleportEntityPacket packet, CallbackInfo ci) {
-		ClientEntityTimeFlow.onTrackerPosition(packet.getId());
+		ClientEntityTimeFlow.onTrackerPosition(packet.getId(), true);
 	}
 }

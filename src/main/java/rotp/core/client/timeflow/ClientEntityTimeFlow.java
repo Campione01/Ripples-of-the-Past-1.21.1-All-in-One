@@ -20,6 +20,7 @@ import rotp.core.core.JojoMod;
 import rotp.core.network.s2c.TrTimeFlowEntityPacket;
 import rotp.core.subsystems.time.TimeFlowEntityClock;
 import rotp.core.subsystems.time.TimeFlowEntitySync;
+import rotp.core.subsystems.time.TimeFlowSlowEntry;
 import rotp.core.subsystems.time.TimeFlowStepIndex;
 import rotp.core.subsystems.timestop.TimeStopState;
 
@@ -28,13 +29,13 @@ import rotp.core.subsystems.timestop.TimeStopState;
  * {@link TimeFlowEntityClock}. Such an entity takes its client ticks as the server takes its own: it waits below rate
  * 1, and above it an entity whose motion a client simulates itself ticks again in the same client tick. An entity that
  * only follows the server's positions is never ticked again: that would use its interpolation up at once. Between two
- * steps of a slowed entity its frames go on, by the partial tick its clock gives. An entity the server has not ticked
- * yet waits for the position the tracker sends before its first step. Nothing here outlives its level, its entity or
- * the connection. Client thread only.
+ * steps of a slowed entity its frames go on, by the partial tick its clock gives. A new or newly slowed entity may
+ * wait for the tracker before its next step. Nothing here outlives its level, its entity or the connection.
+ * Client thread only.
  */
 @EventBusSubscriber(modid = JojoMod.MOD_ID, value = Dist.CLIENT)
 public final class ClientEntityTimeFlow {
-	private static final Int2ObjectOpenHashMap<TimeFlowEntityClock> CLOCKS = new Int2ObjectOpenHashMap<>();
+	private static final Int2ObjectOpenHashMap<PacedEntity> CLOCKS = new Int2ObjectOpenHashMap<>();
 	@Nullable private static ClientLevel level;
 	// Client ticks of the level, counted here: the game time can be set back or forward by the server.
 	private static long tick;
@@ -47,6 +48,8 @@ public final class ClientEntityTimeFlow {
 	@Nullable private static Entity repeating;
 	private static int repeats;
 
+	private record PacedEntity(TimeFlowEntityClock clock, @Nullable TimeFlowSlowEntry entry) {}
+
 	private ClientEntityTimeFlow() {}
 
 	public static void onRate(TrTimeFlowEntityPacket packet) {
@@ -54,7 +57,7 @@ public final class ClientEntityTimeFlow {
 			return;
 		}
 		int id = packet.entityId();
-		TimeFlowEntityClock clock = CLOCKS.get(id);
+		TimeFlowEntityClock clock = clockFor(id);
 		if (!packet.isPaced()) {
 			CLOCKS.remove(id);
 			return;
@@ -64,21 +67,28 @@ public final class ClientEntityTimeFlow {
 		}
 		float partialTick = Minecraft.getInstance().getTimer().getGameTimeDeltaPartialTick(true);
 		Entity entity = level.getEntity(id);
-		if (entity != null && !entity.isPassenger()) {
-			// What is drawn now becomes where the frames at the new rate start from.
-			carryOnFrom(entity, clock == null ? partialTick : clock.partialTick(tick, partialTick));
-		}
+		float shown = clock == null ? partialTick : clock.partialTick(tick, partialTick);
+		boolean slowingFromNormal = clock == null && !packet.fresh() && packet.rate() < 1.0F;
 		long upcoming = STEP_INDEX.upcoming(sentTime(level));
 		if (clock == null) {
 			clock = new TimeFlowEntityClock(packet.rate(), upcoming, tick, partialTick);
 			if (packet.fresh() && entity != null && simulatesItsMotion(entity)) {
 				clock.holdUntilPlaced();
 			}
-			CLOCKS.put(id, clock);
 		}
 		else {
 			clock.retime(packet.rate(), upcoming, tick, partialTick);
 		}
+		TimeFlowSlowEntry entry = null;
+		if (slowingFromNormal && entity != null
+				&& !entity.isPassenger() && !entity.isVehicle() && simulatesItsMotion(entity)) {
+			entry = new TimeFlowSlowEntry(entity, clock, tick);
+		}
+		if (entity != null && !entity.isPassenger()) {
+			// Sample the whole previous step before changing the render endpoint.
+			carryOnFrom(entity, shown);
+		}
+		CLOCKS.put(id, new PacedEntity(clock, entry));
 	}
 
 	/** A frame begins that runs this many ticks by its timer, of which the game runs ten at most. */
@@ -88,13 +98,22 @@ public final class ClientEntityTimeFlow {
 	}
 
 	/** The server's tracker sent this entity's position. */
-	public static void onTrackerPosition(int id) {
+	public static void onTrackerPosition(int id, boolean teleport) {
 		if (!CLOCKS.isEmpty() && inLevel()) {
-			TimeFlowEntityClock clock = CLOCKS.get(id);
-			if (clock != null) {
-				clock.placed();
+			PacedEntity paced = CLOCKS.get(id);
+			if (paced != null) {
+				if (teleport && paced.entry() != null) {
+					paced.entry().relocated();
+				}
+				paced.clock().placed();
 			}
 		}
+	}
+
+	/** A relative position can describe the start of the step the client has already taken into a slower rate. */
+	public static boolean keepPrediction(Entity entity, double x, double y, double z, boolean onGround) {
+		PacedEntity paced = entity.level() == level ? CLOCKS.get(entity.getId()) : null;
+		return paced != null && paced.entry() != null && paced.entry().keepPrediction(entity, x, y, z, onGround, tick);
 	}
 
 	/** The level's entities are about to tick. */
@@ -116,7 +135,7 @@ public final class ClientEntityTimeFlow {
 		if (CLOCKS.isEmpty() || entity.isVehicle() || !inLevel() || entity.level() != level) {
 			return true;
 		}
-		TimeFlowEntityClock clock = CLOCKS.get(entity.getId());
+		TimeFlowEntityClock clock = clockFor(entity.getId());
 		if (clock == null) {
 			return true;
 		}
@@ -165,13 +184,19 @@ public final class ClientEntityTimeFlow {
 				|| TimeStopState.shouldFreezeClientEntity(entity)) {
 			return partialTick;
 		}
-		TimeFlowEntityClock clock = CLOCKS.get(entity.getId());
+		TimeFlowEntityClock clock = clockFor(entity.getId());
 		return clock == null ? partialTick : clock.partialTick(tick, partialTick);
 	}
 
 	/** Whether this client keeps the entity's ticks to a rate. */
 	public static boolean isPaced(Entity entity) {
 		return !CLOCKS.isEmpty() && level != null && entity.level() == level && CLOCKS.containsKey(entity.getId());
+	}
+
+	@Nullable
+	private static TimeFlowEntityClock clockFor(int id) {
+		PacedEntity paced = CLOCKS.get(id);
+		return paced == null ? null : paced.clock();
 	}
 
 	private static boolean simulatesItsMotion(Entity entity) {

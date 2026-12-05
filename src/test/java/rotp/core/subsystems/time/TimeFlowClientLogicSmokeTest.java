@@ -157,7 +157,11 @@ public final class TimeFlowClientLogicSmokeTest {
 				"privatestaticlongsentTime(ClientLevellevel){returnTimeFlowStepIndex.sentTime(level.getGameTime(),"
 						+ "level.dimension()==Level.OVERWORLD);}",
 				"if(packet.fresh()&&entity!=null&&simulatesItsMotion(entity)){clock.holdUntilPlaced();}",
-				"TimeFlowEntityClockclock=CLOCKS.get(id);if(clock!=null){clock.placed();}",
+				"booleanslowingFromNormal=clock==null&&!packet.fresh()&&packet.rate()<1.0F;",
+				"if(slowingFromNormal&&entity!=null&&!entity.isPassenger()&&!entity.isVehicle()&&simulatesItsMotion(entity)){"
+						+ "entry=newTimeFlowSlowEntry(entity,clock,tick);}",
+				"returnpaced!=null&&paced.entry()!=null&&paced.entry().keepPrediction(entity,x,y,z,onGround,tick);",
+				"if(teleport&&paced.entry()!=null){paced.entry().relocated();}paced.clock().placed();",
 				"intsteps=clock.steps(index,tick);if(steps<=0){returnfalse;}clock.stepped(index,tick);",
 				"if(steps>1&&simulatesItsMotion(entity)){repeating=entity;repeats=steps-1;}",
 				"entity.setOldPosAndRot();entity.tickCount++;",
@@ -167,7 +171,8 @@ public final class TimeFlowClientLogicSmokeTest {
 				"if(current!=level){level=current;CLOCKS.clear();repeating=null;STEP_INDEX.forget();}",
 				"publicstaticvoidonLoggingOut(ClientPlayerNetworkEvent.LoggingOutevent){level=null;CLOCKS.clear();repeating=null;STEP_INDEX.forget();}",
 				"if(event.getLevel().isClientSide()&&!CLOCKS.isEmpty()){CLOCKS.remove(event.getEntity().getId());}",
-				"carryOnFrom(entity,clock==null?partialTick:clock.partialTick(tick,partialTick));",
+				"floatshown=clock==null?partialTick:clock.partialTick(tick,partialTick);",
+				"carryOnFrom(entity,shown);",
 		}) {
 			require(entities.contains(bound), "ClientEntityTimeFlow no longer reads: " + bound);
 		}
@@ -191,10 +196,16 @@ public final class TimeFlowClientLogicSmokeTest {
 		String heard = compact(source("mixin/client/timeflow/ClientPacketListenerTimeFlowEntityMixin.java"));
 		require(heard.contains("@Inject(method=\"handleMoveEntity\",at=@At(\"TAIL\"),require=1)")
 				&& heard.contains("Entityentity=level!=null&&packet.hasPosition()?packet.getEntity(level):null;"
-						+ "if(entity!=null){ClientEntityTimeFlow.onTrackerPosition(entity.getId());}")
+						+ "if(entity!=null){ClientEntityTimeFlow.onTrackerPosition(entity.getId(),false);}")
 				&& heard.contains("@Inject(method=\"handleTeleportEntity\",at=@At(\"TAIL\"),require=1)")
-				&& heard.contains("ClientEntityTimeFlow.onTrackerPosition(packet.getId());"),
+				&& heard.contains("ClientEntityTimeFlow.onTrackerPosition(packet.getId(),true);"),
 				"the entity rates hear of the positions the server's tracker sends");
+		require(heard.contains("@WrapOperation(method=\"handleMoveEntity\",at=@At(value=\"INVOKE\",ordinal=0,"
+				+ "target=\"Lnet/minecraft/world/entity/Entity;lerpTo(DDDFFI)V\"),require=1)")
+				&& heard.contains("if(ClientEntityTimeFlow.keepPrediction(entity,x,y,z,packet.isOnGround())){"
+						+ "original.call(entity,entity.getX(),entity.getY(),entity.getZ(),yRot,xRot,steps);}"
+						+ "else{original.call(entity,x,y,z,yRot,xRot,steps);}"),
+				"prediction changes just the first relative lerpTo position, after the codec has been updated");
 
 		String mixins = compact(resource("jojo_ripples.mixins.json"));
 		for (String mixin : new String[] { "BoatTimeFlowPlaybackMixin", "MinecartTimeFlowPlaybackMixin",

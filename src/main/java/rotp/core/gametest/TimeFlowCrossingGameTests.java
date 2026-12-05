@@ -12,10 +12,13 @@ import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientboundMoveEntityPacket;
 import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
 import net.minecraft.network.protocol.game.ClientboundTeleportEntityPacket;
+import net.minecraft.network.protocol.game.VecDeltaCodec;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerEntity;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.projectile.Snowball;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ChunkPos;
@@ -28,7 +31,9 @@ import rotp.core.api.time.TimeFlowFields.Field;
 import rotp.core.api.time.TimeFlowFields.Scope;
 import rotp.core.core.JojoMod;
 import rotp.core.subsystems.time.LevelTickRateState;
+import rotp.core.subsystems.time.TimeFlowEntityClock;
 import rotp.core.subsystems.time.TimeFlowEntitySync;
+import rotp.core.subsystems.time.TimeFlowSlowEntry;
 
 /**
  * What a client moves by its own ticks stays where the server has it when the server's side of a field changes under
@@ -73,6 +78,91 @@ public final class TimeFlowCrossingGameTests {
 			TimeFlowFields.remove(level.getServer(), field);
 		}
 		helper.succeed();
+	}
+
+	@GameTest(template = "empty", batch = "time_flow_crossing")
+	public static void timeFlowQuarterEntryDoesNotReverseItemOrSnowball(GameTestHelper helper) {
+		ServerLevel level = helper.getLevel();
+		ChunkPos chunk = new ChunkPos(helper.absolutePos(BlockPos.ZERO));
+		Vec3 outside = new Vec3(chunk.getMiddleBlockX() + 0.5D, helper.absolutePos(BlockPos.ZERO).getY() + 5.0D,
+				chunk.getMaxBlockZ() + 1.1D);
+		int wait = 4 - Math.floorMod(level.getGameTime(), 4);
+		helper.runAfterDelay(wait, () -> {
+			assertQuarterEntry(helper, chunk,
+					new ItemEntity(level, outside.x, outside.y, outside.z, new ItemStack(Items.GOLD_INGOT)),
+					new ItemEntity(level, outside.x, outside.y, outside.z, new ItemStack(Items.GOLD_INGOT)),
+					new Vec3(0.0D, -0.15D, -0.32D));
+			assertQuarterEntry(helper, chunk,
+					new Snowball(level, outside.x, outside.y, outside.z), new Snowball(level, outside.x, outside.y, outside.z),
+					new Vec3(0.0D, 0.35D, -0.466D));
+			helper.succeed();
+		});
+	}
+
+	private static void assertQuarterEntry(GameTestHelper helper, ChunkPos chunk, Entity server, Entity client, Vec3 motion) {
+		ServerLevel level = helper.getLevel();
+		long time = level.getGameTime();
+		helper.assertTrue(TimeFlowEntityClock.stepsAt(time, 0.25F) == 0, "Fixture: the crossing tick must have no quarter-rate step");
+		server.setDeltaMovement(motion);
+		client.setDeltaMovement(motion);
+		List<Packet<?>> wire = new ArrayList<>();
+		ServerEntity tracker = new ServerEntity(level, server, 20, true, wire::add);
+		VecDeltaCodec codec = client.getPositionCodec();
+		codec.setBase(server.position());
+		UUID field = TimeFlowFields.add(level.getServer(), new Field(JojoMod.resLoc("gametest_slow_entry"),
+				Scope.area(level.dimension(), chunk, 0), 0.25F, entity -> entity == server));
+		try {
+			tracker.sendChanges();
+			wire.clear();
+			level.tickNonPassenger(server);
+			helper.assertTrue(server.chunkPosition().equals(chunk), "Fixture: the server never entered the test field");
+
+			// The client ran its ordinary step into the field and another step before hearing the new rate.
+			client.tick();
+			client.setOldPosAndRot();
+			client.tick();
+			Vec3 predicted = client.position();
+			helper.assertTrue(predicted.z < server.getZ() - 0.3D, "Fixture: the client must be one physical step ahead");
+
+			int previousTicks = server.tickCount;
+			level.tickNonPassenger(server);
+			helper.assertTrue(TimeFlowEntitySync.toldRate(server) == 0.25F && server.tickCount == previousTicks
+					&& server.hasImpulse && wire.isEmpty(), "Fixture: the rate must precede the forced tracking position");
+			TimeFlowEntityClock clock = new TimeFlowEntityClock(0.25F, time + 1, 100, 0.0F);
+			TimeFlowSlowEntry entry = new TimeFlowSlowEntry(client, clock, 100);
+			helper.assertTrue(clock.steps(time + 1, 101) == 0, "The client stepped while awaiting the delayed tracker");
+
+			tracker.sendChanges();
+			for (Packet<?> packet : wire) {
+				if (packet instanceof ClientboundSetEntityMotionPacket speed) {
+					client.lerpMotion(speed.getXa(), speed.getYa(), speed.getZa());
+				}
+			}
+			ClientboundMoveEntityPacket move = wire.stream().filter(ClientboundMoveEntityPacket.class::isInstance)
+					.map(ClientboundMoveEntityPacket.class::cast).filter(ClientboundMoveEntityPacket::hasPosition)
+					.findFirst().orElseThrow(() -> new AssertionError("Fixture: the tracker did not send a relative position"));
+			Vec3 tracked = codec.decode(move.getXa(), move.getYa(), move.getZa());
+			codec.setBase(tracked);
+			if (!entry.keepPrediction(client, tracked.x, tracked.y, tracked.z, move.isOnGround(), 101)) {
+				client.lerpTo(tracked.x, tracked.y, tracked.z, client.getYRot(), client.getXRot(), 3);
+			}
+			clock.placed();
+			helper.assertTrue(client.position().equals(predicted), "Quarter-rate entry rewound " + server.getType()
+					+ " by " + (client.getZ() - predicted.z) + " blocks");
+			helper.assertTrue(codec.decode(0, 0, 0).equals(tracked) && tracked.distanceToSqr(server.position()) < 1.0E-7D,
+					"The position codec must follow the server while the client keeps the step");
+			helper.assertTrue(clock.steps(time + 3, 103) == 0 && clock.steps(time + 7, 107) == 1,
+					"The predicted step must be counted once before ordinary quarter-rate ticking resumes");
+
+			Vec3 correction = tracked.add(0.0D, 0.05D, 0.0D);
+			helper.assertTrue(!entry.keepPrediction(client, correction.x, correction.y, correction.z, move.isOnGround(), 102),
+					"A different authoritative position must still be applied during the handoff");
+		}
+		finally {
+			TimeFlowFields.remove(level.getServer(), field);
+			server.discard();
+			client.discard();
+		}
 	}
 
 	/**

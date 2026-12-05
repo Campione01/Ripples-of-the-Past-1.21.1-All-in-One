@@ -16,8 +16,8 @@ public final class TimeFlowEntityClock {
 	private static final int LONGEST_WAIT = 65536;
 	// A client's step index is corrected by a tick or two; a wider gap, either way, is another count altogether.
 	private static final int WIDEST_CORRECTION = 2;
-	// The client ticks a new entity waits at most for the position the server sends before its first step
-	private static final int FRESH_WAIT = 2;
+	// The client ticks an entity waits at most for a tracking position during a handoff
+	private static final int PLACEMENT_WAIT = 2;
 
 	private float rate;
 	// The last step index whose steps were taken, and the client tick that asked for them
@@ -26,8 +26,10 @@ public final class TimeFlowEntityClock {
 	// In client ticks: when the frames of the last step began, and how long they take over it
 	private double shownFrom;
 	private double shownOver;
-	// The client ticks a new entity still waits for its first position
+	// The client ticks the entity still waits for a tracking position
 	private int held;
+	private boolean heldStep;
+	private boolean predictedStep;
 
 	/** A clock that starts at the frame {@code partialTick} into client tick {@code tick}; see {@link #retime}. */
 	public TimeFlowEntityClock(float rate, long nextIndex, long tick, float partialTick) {
@@ -54,6 +56,7 @@ public final class TimeFlowEntityClock {
 	public int steps(long index, long tick) {
 		if (held > 0) {
 			held--;
+			heldStep |= stepsAt(index, rate) > 0;
 			through = index;
 			askedAt = tick;
 			return 0;
@@ -68,21 +71,37 @@ public final class TimeFlowEntityClock {
 		double perTick = Math.min(rate, MAX_RATE);
 		int steps = (int) (Math.floor((index + 1) * perTick) - Math.floor((through + 1) * perTick));
 		through = index;
+		if (predictedStep && steps > 0) {
+			predictedStep = false;
+			steps--;
+		}
 		return steps;
 	}
 
 	/**
-	 * The entity is new on the server, which sends its position once more before it first steps it. A client that
-	 * stepped it before that arrived would be put back there with the speed it had gained, and fly beside its
-	 * path from then on. So it takes no step until {@link #placed}, or until two client ticks have gone by.
+	 * A new entity takes no step until the tracker places it, or two client ticks have gone by.
 	 */
 	public void holdUntilPlaced() {
-		held = FRESH_WAIT;
+		holdUntilPlaced(PLACEMENT_WAIT);
+	}
+
+	void holdUntilPlaced(int ticks) {
+		held = ticks;
+		heldStep = false;
 	}
 
 	/** The server's tracker sent the entity's position. */
 	public void placed() {
 		held = 0;
+	}
+
+	/** Count an already simulated step once, including any step skipped while waiting for placement. */
+	void keepPredictedStep() {
+		predictedStep = !heldStep;
+	}
+
+	void forgetPredictedStep() {
+		predictedStep = false;
 	}
 
 	/** The entity stepped in client tick {@code tick}, of this step index: its frames run until its next step. */
@@ -108,6 +127,7 @@ public final class TimeFlowEntityClock {
 		// A paused or frozen frame reports a partial tick of 1: there is still a next tick to draw up to.
 		float into = Math.max(0.0F, Math.min(partialTick, 0.999F));
 		this.rate = rate;
+		forgetPredictedStep();
 		through = nextIndex - 1;
 		askedAt = tick;
 		shownFrom = tick + into;
