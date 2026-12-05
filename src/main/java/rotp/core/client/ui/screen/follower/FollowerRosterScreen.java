@@ -90,8 +90,7 @@ public class FollowerRosterScreen extends Screen implements IJojoMenuScreen {
 	private SearchQuery query = SearchQuery.parse(savedSearch);
 	@Nullable private PaperKit.Field searchBox;
 	@Nullable private LifeformClearButton clearSearchButton;
-	@Nullable private FollowerRosterList.Entry hoverEntry;
-	private long hoverSince;
+	private final RowHoverClock rowHover = new RowHoverClock();
 
 	public FollowerRosterScreen(Tab tab) {
 		super(Component.translatable(TEXT + "title"));
@@ -375,10 +374,9 @@ public class FollowerRosterScreen extends Screen implements IJojoMenuScreen {
 		if (clickTab(mouseX, mouseY, button, this)) {
 			return true;
 		}
+		UUID clickedFollower = hoveredFollower(mouseX, mouseY);
 		if (super.mouseClicked(mouseX, mouseY, button)) {
-			// a click closes the row's tooltip until the pointer moves to another row
-			hoverEntry = list != null ? list.hoveredEntry() : null;
-			hoverSince = Long.MAX_VALUE;
+			rowHover.clicked(clickedFollower);
 			return true;
 		}
 		return false;
@@ -440,20 +438,22 @@ public class FollowerRosterScreen extends Screen implements IJojoMenuScreen {
 		renderTabTooltip(graphics, this, mouseX, mouseY);
 	}
 
+	@Nullable
+	private UUID hoveredFollower(double mouseX, double mouseY) {
+		FollowerRosterList.Entry hovered = list != null ? list.entryAt(mouseX, mouseY) : null;
+		return hovered != null ? hovered.followerId() : null;
+	}
+
 	// a row's tooltip after the pointer rests on it, or at once for the row the keyboard is on; not over its own button
 	private void renderRowTooltip(int mouseX, int mouseY) {
 		if (list == null) {
 			return;
 		}
-		long now = Util.getMillis();
-		FollowerRosterList.Entry hovered = list.isMouseOver(mouseX, mouseY) ? list.hoveredEntry() : null;
-		if (hovered != hoverEntry) {
-			hoverEntry = hovered;
-			hoverSince = now;
-		}
+		FollowerRosterList.Entry hovered = list.entryAt(mouseX, mouseY);
+		boolean due = rowHover.due(hovered != null ? hovered.followerId() : null, Util.getMillis(), TOOLTIP_DELAY_MILLIS);
 		FollowerRosterList.Entry shown = null;
 		int anchorX = mouseX;
-		if (hovered != null && now - hoverSince >= TOOLTIP_DELAY_MILLIS && !hovered.overSideButton(mouseX, mouseY)) {
+		if (hovered != null && due && !hovered.overSideButton(mouseX, mouseY)) {
 			shown = hovered;
 		}
 		else if (hovered == null && minecraft.getLastInputType().isKeyboard() && getFocused() == list

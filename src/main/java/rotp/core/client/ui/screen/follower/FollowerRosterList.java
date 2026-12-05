@@ -98,8 +98,8 @@ final class FollowerRosterList extends PaperKit.PaperListBase<FollowerRosterList
 	}
 
 	@Nullable
-	Entry hoveredEntry() {
-		return getHovered();
+	Entry entryAt(double mouseX, double mouseY) {
+		return isMouseOver(mouseX, mouseY) ? getEntryAtPosition(mouseX, mouseY) : null;
 	}
 
 	int topOf(Entry entry) {
@@ -164,6 +164,10 @@ final class FollowerRosterList extends PaperKit.PaperListBase<FollowerRosterList
 
 		private boolean hasPage() {
 			return row.page() && row.orderable();
+		}
+
+		UUID followerId() {
+			return row.id();
 		}
 
 		/** Whether the pointer is on the row's own button (its page, or a permanent one's remove), which has its own tooltip. */
