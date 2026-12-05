@@ -485,9 +485,14 @@ public class TimeStopAbility extends StandEntityAbility implements TrainableAbil
 		StandPower power = PowerClass.STAND.get(user);
 		if (power != null && power.getPowerType() != ModStands.STAR_PLATINUM.get()
 				&& shortensChargeAtResolveFour(power) && power.getResolveLevel() >= 4) {
-			return getResolveFourChargeTicks(chargeTicks);
+			chargeTicks = getResolveFourChargeTicks(chargeTicks);
 		}
-		return chargeTicks;
+		return chargeTicks * chargeDurationMultiplier();
+	}
+
+	/** Scales the normal charge after applying any Resolve discount. */
+	protected float chargeDurationMultiplier() {
+		return 1.0F;
 	}
 
 	/** Two thirds of the charge, 1.16's 20 of 30, never under the config's minimum. */
