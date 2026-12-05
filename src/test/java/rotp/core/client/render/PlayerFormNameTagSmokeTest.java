@@ -14,12 +14,12 @@ public final class PlayerFormNameTagSmokeTest {
         Path root = Path.of("src/main/java/rotp/core");
         Path renderer = args.length == 0 ? root.resolve("client/render/PlayerFormRenderer.java") : Path.of(args[0]);
         String render = compact(renderer);
-        String handoff = "renderPlayerNameTag(event,player,body);";
+        String handoff = "renderPlayerNameTag(event,event.getEntity(),body,scale);";
         int proxyRender = render.indexOf("renderer.render(body,");
         int nameRender = render.indexOf(handoff);
         require(proxyRender >= 0 && nameRender > proxyRender && nameRender == render.lastIndexOf(handoff),
                 "The proxy draw must be followed by one original-player name tag");
-        require(render.contains("finally{drawingProxy=previousProxy;}" + handoff)
+        require(render.contains("finally{drawingProxy=previousProxy;poseStack.popPose();}" + handoff)
                         && render.contains("if(event.getEntity()==drawingProxy)event.setCanRender(TriState.FALSE);"),
                 "Only the proxy's name plate must be suppressed during its render");
         require(render.contains("((NameTagRenderer)event.getRenderer()).jojo_ripples$renderFormNameTag(player,partialTick,")
@@ -42,11 +42,14 @@ public final class PlayerFormNameTagSmokeTest {
 
         Vec3 playerAnchor = new Vec3(0.0, 1.8, 0.0);
         for (Vec3 formAnchor : new Vec3[] { new Vec3(0.0, 1.95, 0.0), new Vec3(-0.25, 0.98, 0.5), playerAnchor }) {
-            require(playerAnchor.add(PlayerFormRenderer.nameTagOffset(playerAnchor, formAnchor)).distanceToSqr(formAnchor) < 1.0E-12,
-                    "Form attachment mismatch for " + formAnchor);
+            for (float scale : new float[] { 1.0F, 1.3F }) {
+                Vec3 offset = PlayerFormRenderer.nameTagOffset(playerAnchor, formAnchor, scale);
+                require(playerAnchor.add(offset).distanceToSqr(formAnchor.scale(scale)) < 1.0E-12,
+                        "Form attachment mismatch for " + formAnchor + " at scale " + scale);
+            }
         }
-        require(Vec3.ZERO.equals(PlayerFormRenderer.nameTagOffset(null, playerAnchor))
-                        && Vec3.ZERO.equals(PlayerFormRenderer.nameTagOffset(playerAnchor, null)),
+        require(Vec3.ZERO.equals(PlayerFormRenderer.nameTagOffset(null, playerAnchor, 1.0F))
+                        && Vec3.ZERO.equals(PlayerFormRenderer.nameTagOffset(playerAnchor, null, 1.0F)),
                 "Missing name attachments must retain the player's original placement");
         System.out.println("PlayerFormNameTagSmokeTest passed");
     }

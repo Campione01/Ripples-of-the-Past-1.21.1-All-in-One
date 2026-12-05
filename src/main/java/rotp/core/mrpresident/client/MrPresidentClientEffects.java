@@ -4,6 +4,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.WeakHashMap;
 
+import rotp.core.client.render.PlayerFormRenderer;
 import rotp.core.core.JojoMod;
 import rotp.core.init.ModItems;
 import rotp.core.init.ModStatusEffects;
@@ -82,14 +83,10 @@ public final class MrPresidentClientEffects {
 			TURTLES.put(player.getUUID(), turtle);
 		}
 		pose(turtle, player);
-		event.setCanceled(true);
 		EntityRenderer<? super Turtle> renderer = Minecraft.getInstance().getEntityRenderDispatcher().getRenderer(turtle);
+		if (renderer == null) return;
 		float yaw = Mth.rotLerp(event.getPartialTick(), player.yRotO, player.getYRot());
-		PoseStack poseStack = event.getPoseStack();
-		poseStack.pushPose();
-		poseStack.scale(1.3F, 1.3F, 1.3F);
-		renderer.render(turtle, yaw, event.getPartialTick(), poseStack, event.getMultiBufferSource(), event.getPackedLight());
-		poseStack.popPose();
+		PlayerFormRenderer.renderProxyWithNameTag(event, turtle, renderer, yaw, 1.3F);
 	}
 
 	private static void pose(Turtle turtle, Player player) {

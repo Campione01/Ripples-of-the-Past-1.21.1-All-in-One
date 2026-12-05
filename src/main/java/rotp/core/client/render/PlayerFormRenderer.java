@@ -12,6 +12,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.EntityAttachment;
@@ -68,17 +69,26 @@ public final class PlayerFormRenderer {
         copyPose(player, body, partialTick);
         Style style = STYLES.get(form.source());
         if (style != null) style.prepare.accept(player, body);
+
+        renderProxyWithNameTag(event, body, renderer, Mth.rotLerp(partialTick, player.yBodyRotO, player.yBodyRot), 1.0F);
+    }
+
+    public static <T extends LivingEntity> void renderProxyWithNameTag(RenderPlayerEvent.Pre event, T body,
+            EntityRenderer<? super T> renderer, float yaw, float scale) {
         event.setCanceled(true);
+        PoseStack poseStack = event.getPoseStack();
+        poseStack.pushPose();
         LivingEntity previousProxy = drawingProxy;
         drawingProxy = body;
         try {
-            renderer.render(body, Mth.rotLerp(partialTick, player.yBodyRotO, player.yBodyRot), partialTick,
-                    event.getPoseStack(), event.getMultiBufferSource(), event.getPackedLight());
+            if (scale != 1.0F) poseStack.scale(scale, scale, scale);
+            renderer.render(body, yaw, event.getPartialTick(), poseStack, event.getMultiBufferSource(), event.getPackedLight());
         }
         finally {
             drawingProxy = previousProxy;
+            poseStack.popPose();
         }
-        renderPlayerNameTag(event, player, body);
+        renderPlayerNameTag(event, event.getEntity(), body, scale);
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
@@ -86,11 +96,11 @@ public final class PlayerFormRenderer {
         if (event.getEntity() == drawingProxy) event.setCanRender(TriState.FALSE);
     }
 
-    private static void renderPlayerNameTag(RenderPlayerEvent.Pre event, Player player, LivingEntity body) {
+    private static void renderPlayerNameTag(RenderPlayerEvent.Pre event, Player player, LivingEntity body, float scale) {
         float partialTick = event.getPartialTick();
         Vec3 originalAnchor = player.getAttachments().getNullable(EntityAttachment.NAME_TAG, 0, player.getViewYRot(partialTick));
         Vec3 formAnchor = body.getAttachments().getNullable(EntityAttachment.NAME_TAG, 0, body.getViewYRot(partialTick));
-        Vec3 offset = nameTagOffset(originalAnchor, formAnchor);
+        Vec3 offset = nameTagOffset(originalAnchor, formAnchor, scale);
         PoseStack poseStack = event.getPoseStack();
         poseStack.pushPose();
         try {
@@ -103,8 +113,8 @@ public final class PlayerFormRenderer {
         }
     }
 
-    static Vec3 nameTagOffset(@Nullable Vec3 originalAnchor, @Nullable Vec3 formAnchor) {
-        return originalAnchor == null || formAnchor == null ? Vec3.ZERO : formAnchor.subtract(originalAnchor);
+    static Vec3 nameTagOffset(@Nullable Vec3 originalAnchor, @Nullable Vec3 formAnchor, float scale) {
+        return originalAnchor == null || formAnchor == null ? Vec3.ZERO : formAnchor.scale(scale).subtract(originalAnchor);
     }
 
     @SubscribeEvent
