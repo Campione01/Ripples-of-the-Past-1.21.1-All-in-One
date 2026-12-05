@@ -1,5 +1,7 @@
 package rotp.core.client;
 
+import java.util.Arrays;
+
 import javax.annotation.Nullable;
 import org.jetbrains.annotations.ApiStatus;
 
@@ -24,11 +26,11 @@ public class ClientPowerCache {
 	}
 	
 	private static void cache(Minecraft mc) {
+		if (clearIfDisconnected(mc)) {
+			return;
+		}
 		if (!mc.isPaused()) {
-			for (int i = 0; i < powersCache.length; i++) {
-				powersCache[i] = null;
-				availableAbilitiesCache[i] = null;
-			}
+			clear();
 			if (mc.player != null) {
 				for (int i = 0; i < PowerClass.VALUES.length; i++) {
 					PowerClass<?> powerClass = PowerClass.VALUES[i];
@@ -51,6 +53,19 @@ public class ClientPowerCache {
 			}
 		}
 	}
+
+	private static boolean clearIfDisconnected(Minecraft mc) {
+		if (mc.gameMode != null && mc.level != null && mc.player != null) {
+			return false;
+		}
+		clear();
+		return true;
+	}
+
+	private static void clear() {
+		Arrays.fill(powersCache, null);
+		Arrays.fill(availableAbilitiesCache, null);
+	}
 	
 	@SuppressWarnings("unchecked")
 	public static <P extends Power<P>> P getPower(PowerClass<P> powerClass) {
@@ -62,6 +77,9 @@ public class ClientPowerCache {
 	 * @param power Just in case, you don't have to provide it
 	 */
 	public static AvailableAbilities getAvailableAbilities(PowerClass<?> powerClass, @Nullable Power<?> power) {
+		if (clearIfDisconnected(Minecraft.getInstance())) {
+			return null;
+		}
 		int i = powerClass.ordinal();
 		if (availableAbilitiesCache[i] == null && power != null) {
 			powersCache[i] = power;
@@ -79,7 +97,7 @@ public class ClientPowerCache {
 	@ApiStatus.Internal
 	public static void recomputeAvailableAbilities() {
 		Minecraft mc = Minecraft.getInstance();
-		if (mc.player == null) {
+		if (clearIfDisconnected(mc)) {
 			return;
 		}
 		for (int i = 0; i < PowerClass.VALUES.length; i++) {
@@ -94,6 +112,9 @@ public class ClientPowerCache {
 
 	@ApiStatus.Internal
 	public static void refreshPower(Power<?> power) {
+		if (clearIfDisconnected(Minecraft.getInstance())) {
+			return;
+		}
 		int i = power.getPowerClass().ordinal();
 		powersCache[i] = power;
 		availableAbilitiesCache[i] = power.updateAvailableMoves();
