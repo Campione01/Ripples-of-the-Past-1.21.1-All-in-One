@@ -2,9 +2,13 @@ package rotp.core.gametest;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 
+import com.mojang.authlib.GameProfile;
+
+import rotp.core.JojoModConfig;
 import rotp.core.api.playerpower.PlayerPowerTransitions;
 import rotp.core.api.playerpower.PlayerPowerTransitions.SlotSnapshot;
 import rotp.core.core.JojoMod;
@@ -32,8 +36,11 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.EventPriority;
+import net.neoforged.neoforge.common.ModConfigSpec;
 import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.event.PlayLevelSoundEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
@@ -41,6 +48,53 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 @PrefixGameTestTemplate(false)
 public final class ReversiblePlayerPowerGameTests {
 	private ReversiblePlayerPowerGameTests() {}
+
+	@GameTest(template = "empty")
+	public static void vampireDeathCloneKeepsOnlyFullPowerWhenEnabled(GameTestHelper helper) {
+		ModConfigSpec.BooleanValue keep = JojoModConfig.COMMON_SPEC.getValues()
+				.get(List.of("Keep Powers After Death", "keepVampirismOnDeath"));
+		boolean previous = keep.get();
+		try {
+			keep.set(true);
+			assertVampireDeathClone(helper, false, false, false);
+			assertVampireDeathClone(helper, true, false, true);
+			assertVampireDeathClone(helper, false, true, false);
+			assertVampireDeathClone(helper, true, true, true);
+			keep.set(false);
+			assertVampireDeathClone(helper, true, true, false);
+		}
+		finally {
+			keep.set(previous);
+		}
+		helper.succeed();
+	}
+
+	private static void assertVampireDeathClone(GameTestHelper helper, boolean fullPower, boolean exchanged, boolean retained) {
+		GameProfile profile = new GameProfile(UUID.randomUUID(), "VampireClone");
+		FakePlayer original = new FakePlayer(helper.getLevel(), profile);
+		FakePlayer replacement = new FakePlayer(helper.getLevel(), profile);
+		try {
+			PlayerPower power = PowerClass.PLAYER_POWER.attachGet(original);
+			if (exchanged) {
+				PlayerPowerTransitions.exchangeFresh(power, null, ModPlayerPowers.VAMPIRISM.get()).orElseThrow();
+			}
+			else {
+				power.setPowerType(ModPlayerPowers.VAMPIRISM.get());
+			}
+			power.getCurTypeData(ModPlayerPowers.VAMPIRISM).orElseThrow().setVampireFullPower(fullPower, original);
+
+			replacement.getAttributes().assignBaseValues(original.getAttributes());
+			NeoForge.EVENT_BUS.post(new PlayerEvent.Clone(replacement, original, true));
+			var cloned = PowerClass.PLAYER_POWER.attachGet(replacement).getCurTypeData(ModPlayerPowers.VAMPIRISM);
+			helper.assertTrue(retained ? cloned.filter(VampirismData::isVampireAtFullPower).isPresent() : cloned.isEmpty(),
+					"Unexpected vampire death clone, fullPower=" + fullPower + ", exchanged=" + exchanged
+							+ ", expected retained=" + retained);
+		}
+		finally {
+			original.discard();
+			replacement.discard();
+		}
+	}
 
 	@GameTest(template = "empty", timeoutTicks = 40)
 	public static void emptyNonStandSlotRoundTrips(GameTestHelper helper) {
