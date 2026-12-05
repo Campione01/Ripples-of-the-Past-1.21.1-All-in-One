@@ -119,8 +119,9 @@ public final class PlayerFormRenderer {
 
     @SubscribeEvent
     public static void onRenderHand(RenderHandEvent event) {
-        LocalPlayer local = Minecraft.getInstance().player;
-        if (local != null && PlayerForms.form(local).isPresent()) event.setCanceled(true);
+        Minecraft mc = Minecraft.getInstance();
+        LocalPlayer local = mc.player;
+        if (local != null && mc.getCameraEntity() == local && PlayerForms.form(local).isPresent()) event.setCanceled(true);
     }
 
     @SubscribeEvent
