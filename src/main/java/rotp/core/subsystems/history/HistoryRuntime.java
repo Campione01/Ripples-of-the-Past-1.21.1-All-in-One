@@ -53,9 +53,8 @@ import net.minecraft.world.level.storage.DimensionDataStorage;
 import net.neoforged.neoforge.common.NeoForge;
 
 /**
- * The world-history service of one running server: its open sessions, its safe point, and what a rewind in progress
- * needs from the event handlers. It exists from the server's start to its stop and holds nothing of the server's
- * world while no session is open. Server thread only.
+ * The world-history service of one running server: its sessions, its safe point, and pending work from rewinds.
+ * It exists from the server's start to its stop. Server thread only.
  */
 public final class HistoryRuntime implements SavedDataJournal.Listener {
 	private static final Logger LOGGER = LogUtils.getLogger();
@@ -92,6 +91,7 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 	/** Saved data names whose mod was seen to hold the object: never replaced again in this run. */
 	private final Set<String> heldSavedData = Collections.synchronizedSet(new HashSet<>());
 	private final Set<UUID> pendingLogins = new LinkedHashSet<>();
+	private final PendingWork.Relief pendingRelief = new PendingWork.Relief();
 	private boolean budgetCheck;
 	private int ticks;
 
@@ -112,6 +112,7 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 	public static void serverStopped(MinecraftServer server) {
 		HistoryRuntime runtime = current;
 		if (runtime != null && runtime.server == server) {
+			runtime.pendingRelief.cancel();
 			current = null;
 			reset();
 			SavedDataJournal.setListener(null);
@@ -143,6 +144,7 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 	}
 
 	public void serverStopping() {
+		pendingRelief.cancel();
 		for (ChainSessionImpl chain : List.copyOf(chains)) {
 			closeChain(chain, HistoryCloseReason.SERVER_STOPPING);
 		}
@@ -410,9 +412,7 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 		if (!pendingLogins.isEmpty()) {
 			servePendingLogins();
 		}
-		if (PendingStore.anyPatch && ticks % 20 == 0) {
-			PendingWork.relieve(server);
-		}
+		pendingRelief.tick(server, ticks);
 		if (safePointWork.isEmpty()) {
 			return;
 		}
@@ -576,6 +576,10 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 	}
 
 	public void levelUnloaded(ServerLevel level) {
+		pendingRelief.cancel(level);
+		if (!anySession) {
+			return;
+		}
 		for (WholeWorldSessionImpl session : List.copyOf(wholeWorld)) {
 			if (session.levels.containsKey(level.dimension())) {
 				close(session, HistoryCloseReason.LEVEL_UNLOADED);

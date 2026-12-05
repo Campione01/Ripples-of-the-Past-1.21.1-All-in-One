@@ -2,11 +2,16 @@ package rotp.core.gametest;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Consumer;
+
+import javax.annotation.Nullable;
 
 import com.mojang.authlib.GameProfile;
 
+import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import rotp.core.api.history.BlockEntityRecord;
 import rotp.core.api.history.BlockRestore;
 import rotp.core.api.history.HistoryCloseReason;
@@ -26,20 +31,26 @@ import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.mixin.history.ServerLevelHistoryAccessor;
 import rotp.core.subsystems.history.HistoryRuntime;
 import rotp.core.subsystems.history.HistorySettings;
+import rotp.core.subsystems.history.pending.ChunkPatch;
 import rotp.core.subsystems.history.pending.PendingStore;
 import rotp.core.subsystems.history.pending.PendingWork;
 import rotp.core.subsystems.history.world.LoadedChunks;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtAccounter;
 import net.minecraft.nbt.NbtIo;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ChunkLevel;
+import net.minecraft.server.level.DistanceManager;
+import net.minecraft.server.level.FullChunkStatus;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.level.Ticket;
 import net.minecraft.world.Clearable;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
@@ -59,6 +70,9 @@ import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraft.world.level.storage.LevelResource;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.bus.api.EventPriority;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.level.ChunkEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
@@ -527,9 +541,7 @@ public final class WorldHistoryDataGameTests {
 		});
 	}
 
-	// Over its cap the pending store loads the chunk whose patch has waited longest, which applies it. A patch whose
-	// chunk is loaded is applied already and only waits for that chunk's save: it is passed over, so the next call
-	// loads the next oldest.
+	// Two actual rewind patches are applied by their chunk load events, with just one relief ticket at a time.
 	@NoGameTestChunkMargin
 	@GameTest(template = "empty", timeoutTicks = 600, batch = BATCH + "pending_relief")
 	public static void overItsCapThePendingStoreLoadsItsOldestPatchedChunks(GameTestHelper helper) {
@@ -559,18 +571,19 @@ public final class WorldHistoryDataGameTests {
 			scene.when(() -> LoadedChunks.find(level, first.toLong()) == null
 					&& LoadedChunks.find(level, second.toLong()) == null, 300, "the far chunks unload", () -> {
 						scene.rewind(session, RewindRequest.EVERYTHING);
-						helper.runAfterDelay(1, () -> afterRewindOfTwoUnloadedChunks(scene, first, second, firstStone,
-								secondStone));
+						helper.runAfterDelay(1, () -> afterRewindOfTwoUnloadedChunks(scene, session, first, second,
+								firstStone, secondStone));
 					});
 		});
 	}
 
-	private static void afterRewindOfTwoUnloadedChunks(WorldHistoryScene scene, ChunkPos first, ChunkPos second,
-			BlockPos firstStone, BlockPos secondStone) {
+	private static void afterRewindOfTwoUnloadedChunks(WorldHistoryScene scene, WholeWorldSession session,
+			ChunkPos first, ChunkPos second, BlockPos firstStone, BlockPos secondStone) {
 		GameTestHelper helper = scene.helper;
 		ServerLevel level = scene.level;
 		RewindSummary summary = scene.rewound();
 		helper.assertTrue(summary.chunksPatchedLater() == 2, "both unloaded chunks got a patch: " + summary.chunksPatchedLater());
+		session.close();
 		PendingStore store = PendingStore.existing(level);
 		helper.assertTrue(store != null && store.patch(first.toLong()) != null && store.patch(second.toLong()) != null,
 				"which wait in the level's pending store");
@@ -579,19 +592,125 @@ public final class WorldHistoryDataGameTests {
 		ChunkPos newer = firstIsOlder ? second : first;
 		BlockPos olderStone = firstIsOlder ? firstStone : secondStone;
 		BlockPos newerStone = firstIsOlder ? secondStone : firstStone;
+		long olderSequence = store.patch(older.toLong()).sequence;
+		long newerSequence = store.patch(newer.toLong()).sequence;
 
-		PendingWork.relieve(scene.server);
-		helper.assertTrue(LoadedChunks.find(level, older.toLong()) == null && LoadedChunks.find(level, newer.toLong()) == null,
-				"under its cap the store loads no chunk");
+		HistoryRuntime runtime = HistoryRuntime.of(scene.server);
+		HistorySettings.setPendingCapForTest(Long.MAX_VALUE);
+		advanceHistoryTicks(runtime, 20);
+		helper.assertTrue(LoadedChunks.find(level, older.toLong()) == null && LoadedChunks.find(level, newer.toLong()) == null
+				&& pendingReliefTicket(level, older) == null && pendingReliefTicket(level, newer) == null,
+				"under its cap the store makes no chunk request");
+
+		// Read the patch stamp and restored block on load, before releasing the ticket can let the chunk unload again.
+		List<ChunkPos> replayed = new ArrayList<>(2);
+		Consumer<ChunkEvent.Load> recordReplay = event -> {
+			if (event.getLevel() == level && event.getChunk() instanceof LevelChunk chunk) {
+				if (restoredPatch(chunk, older, olderStone, olderSequence)) {
+					replayed.add(older);
+				}
+				else if (restoredPatch(chunk, newer, newerStone, newerSequence)) {
+					replayed.add(newer);
+				}
+			}
+		};
+		NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, ChunkEvent.Load.class, recordReplay);
+		scene.afterTest(() -> NeoForge.EVENT_BUS.unregister(recordReplay));
+
 		HistorySettings.setPendingCapForTest(0L);
-		PendingWork.relieve(scene.server);
-		helper.assertTrue(LoadedChunks.find(level, older.toLong()) != null && LoadedChunks.find(level, newer.toLong()) == null,
-				"over its cap it loads the chunk whose patch has waited longest, and that chunk alone");
-		helper.assertTrue(level.getBlockState(olderStone).is(Blocks.STONE), "which applies that patch");
-		PendingWork.relieve(scene.server);
-		helper.assertTrue(LoadedChunks.find(level, newer.toLong()) != null && level.getBlockState(newerStone).is(Blocks.STONE),
-				"the next call passes over the patch that is applied and loads the chunk of the next oldest");
+		requestColdPatch(helper, runtime, older);
+		helper.assertTrue(pendingReliefTicket(level, newer) == null && LoadedChunks.find(level, newer.toLong()) == null,
+				"the newer patch must wait for the oldest request");
+		scene.when(() -> replayed.size() >= 2 && pendingReliefTicket(level, older) == null
+				&& pendingReliefTicket(level, newer) == null, 240, "both patches replay and release their tickets", () -> {
+					helper.assertTrue(replayed.equals(List.of(older, newer)), "pending patches replayed out of order: " + replayed);
+					helper.succeed();
+				});
+	}
+
+	private static boolean restoredPatch(LevelChunk chunk, ChunkPos pos, BlockPos stone, long sequence) {
+		return chunk.getPos().equals(pos) && chunk.getData(ModDataAttachmentTypes.HISTORY_PATCH_SEQ) == sequence
+				&& chunk.getBlockState(stone).is(Blocks.STONE);
+	}
+
+	@NoGameTestChunkMargin
+	@GameTest(template = "empty", batch = BATCH + "pending_relief_timeout")
+	public static void pendingReliefReleasesTimedOutAndCancelledTickets(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		ServerLevel level = scene.level;
+		ChunkPos far = new ChunkPos(GameTestChunkTickets.offGridCell(helper, 26));
+		PendingStore store = PendingStore.of(level);
+		CompoundTag saved = new CompoundTag();
+		saved.putLong("seq", store.nextSequence());
+		saved.putInt("minY", level.getMinBuildHeight());
+		ChunkPatch patch = ChunkPatch.load(saved, level.registryAccess().lookupOrThrow(Registries.BLOCK));
+		store.putPatch(far.toLong(), patch);
+		scene.afterTest(() -> {
+			HistorySettings.setPendingCapForTest(null);
+			store.removePatch(far.toLong());
+			PendingStore.refreshFlags(scene.server);
+		});
+
+		// Advance history only, so the real ticket stays on a cold chunk while its request times out.
+		HistoryRuntime runtime = HistoryRuntime.of(scene.server);
+		HistorySettings.setPendingCapForTest(0L);
+		requestColdPatch(helper, runtime, far);
+		advanceHistoryTicks(runtime, 99);
+		helper.assertTrue(pendingReliefTicket(level, far) != null, "pending relief ticket released before the deadline");
+		runtime.tickEnd();
+		helper.assertTrue(pendingReliefTicket(level, far) == null && store.patch(far.toLong()) == patch,
+				"timed-out relief must release its ticket and keep its patch queued");
+
+		requestColdPatch(helper, runtime, far);
+		HistorySettings.setPendingCapForTest(Long.MAX_VALUE);
+		runtime.tickEnd();
+		helper.assertTrue(pendingReliefTicket(level, far) == null && store.patch(far.toLong()) == patch,
+				"relief cancelled under the cap must release its ticket and keep its patch queued");
 		helper.succeed();
+	}
+
+	private static void advanceHistoryTicks(HistoryRuntime runtime, int count) {
+		for (int tick = 0; tick < count; tick++) {
+			runtime.tickEnd();
+		}
+	}
+
+	private static void requestColdPatch(GameTestHelper helper, HistoryRuntime runtime, ChunkPos pos) {
+		ServerLevel level = helper.getLevel();
+		helper.assertTrue(LoadedChunks.find(level, pos.toLong()) == null, "fixture chunk must start cold");
+		for (int tick = 0; tick < 20; tick++) {
+			runtime.tickEnd();
+			helper.assertTrue(LoadedChunks.find(level, pos.toLong()) == null,
+					"Pending relief synchronously loaded its oldest cold chunk");
+			Ticket<?> ticket = pendingReliefTicket(level, pos);
+			if (ticket != null) {
+				helper.assertTrue(ticket.getTicketLevel() == ChunkLevel.byStatus(FullChunkStatus.FULL) && !ticket.isForceTicks(),
+						"pending relief must hold just the requested FULL chunk");
+				return;
+			}
+		}
+		helper.fail("pending relief did not request the oldest cold chunk");
+	}
+
+	@Nullable
+	private static Ticket<?> pendingReliefTicket(ServerLevel level, ChunkPos pos) {
+		try {
+			var tickets = DistanceManager.class.getDeclaredField("tickets");
+			tickets.setAccessible(true);
+			DistanceManager manager = level.getChunkSource().chunkMap.getDistanceManager();
+			Object entries = ((Long2ObjectMap<?>) tickets.get(manager)).get(pos.toLong());
+			if (entries instanceof Iterable<?> active) {
+				for (Object entry : active) {
+					if (entry instanceof Ticket<?> ticket && ticket.getType().toString().equals("rotp_history_pending_relief")) {
+						return ticket;
+					}
+				}
+			}
+			return null;
+		}
+		catch (ReflectiveOperationException exception) {
+			throw new AssertionError("Could not read pending relief tickets", exception);
+		}
 	}
 
 	// The range the owner set for Bites the Dust: a session records, and its rewind reaches, the chunks a player has

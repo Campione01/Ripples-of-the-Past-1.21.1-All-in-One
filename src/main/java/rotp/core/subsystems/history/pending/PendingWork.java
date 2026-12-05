@@ -3,6 +3,7 @@ package rotp.core.subsystems.history.pending;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -28,6 +29,7 @@ import net.minecraft.nbt.NbtAccounter;
 import net.minecraft.nbt.NbtIo;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.TicketType;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.chunk.ChunkAccess;
@@ -118,21 +120,74 @@ public final class PendingWork {
 		return stale;
 	}
 
-	/**
-	 * Once a second while the store is over its cap: loads the chunk whose patch has waited longest, which applies
-	 * it. The only chunk loading the service does. A patch whose chunk is loaded is applied already and leaves the
-	 * store with that chunk's next save, so it is passed over: the next oldest gets its turn meanwhile.
-	 */
-	public static void relieve(MinecraftServer server) {
-		long cap = HistorySettings.pendingMaxBytes();
-		for (ServerLevel level : server.getAllLevels()) {
-			PendingStore store = PendingStore.existing(level);
-			if (store != null && store.patchBytes() > cap) {
-				ChunkPos oldest = store.oldestPatch(chunk -> LoadedChunks.find(level, chunk) == null);
-				if (oldest != null) {
-					level.getChunk(oldest.x, oldest.z);
-					return;
+	/** One server's request for the oldest cold patch while its level's pending store is over the cap. */
+	public static final class Relief {
+		private static final int RETRY_INTERVAL_TICKS = 20;
+		private static final int TIMEOUT_TICKS = 100;
+		private static final int FULL_RADIUS = 0;
+		private static final TicketType<ChunkPos> TICKET = TicketType.create("rotp_history_pending_relief",
+				Comparator.comparingLong(ChunkPos::toLong), TIMEOUT_TICKS);
+
+		private record Request(ServerLevel level, ChunkPos chunk, int startTick) {}
+
+		@Nullable private Request request;
+
+		public void tick(MinecraftServer server, int tick) {
+			if (request != null) {
+				if (finished(request, tick)) {
+					cancel();
 				}
+				return;
+			}
+			if (PendingStore.anyPatch && tick % RETRY_INTERVAL_TICKS == 0) {
+				requestOldest(server, tick);
+			}
+		}
+
+		private void requestOldest(MinecraftServer server, int tick) {
+			long cap = HistorySettings.pendingMaxBytes();
+			for (ServerLevel level : server.getAllLevels()) {
+				PendingStore store = PendingStore.existing(level);
+				if (store != null && store.patchBytes() > cap) {
+					// A loaded patch is already applied and leaves the store with the next chunk save.
+					ChunkPos oldest = store.oldestPatch(chunk -> LoadedChunks.find(level, chunk) == null);
+					if (oldest != null) {
+						level.getChunkSource().addRegionTicket(TICKET, oldest, FULL_RADIUS, oldest);
+						request = new Request(level, oldest, tick);
+						return;
+					}
+				}
+			}
+		}
+
+		private static boolean finished(Request request, int tick) {
+			ServerLevel level = request.level();
+			ChunkPos pos = request.chunk();
+			PendingStore store = PendingStore.existing(level);
+			if (store == null || store.patchBytes() <= HistorySettings.pendingMaxBytes()
+					|| tick - request.startTick() >= TIMEOUT_TICKS) {
+				return true;
+			}
+			ChunkPatch patch = store.patch(pos.toLong());
+			if (patch == null) {
+				return true;
+			}
+			// The chunk load event applies the patch. Its replay stamp acknowledges completion.
+			LevelChunk chunk = level.getChunkSource().getChunkNow(pos.x, pos.z);
+			return chunk != null && stampOf(chunk) >= patch.sequence;
+		}
+
+		public void cancel(ServerLevel level) {
+			if (request != null && request.level() == level) {
+				cancel();
+			}
+		}
+
+		public void cancel() {
+			if (request != null) {
+				ChunkPos chunk = request.chunk();
+				request.level().getChunkSource().removeRegionTicket(TICKET, chunk, FULL_RADIUS, chunk);
+				request = null;
 			}
 		}
 	}

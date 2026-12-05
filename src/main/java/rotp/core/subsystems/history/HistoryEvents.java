@@ -29,8 +29,8 @@ import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
 /**
- * What the world-history service hears from the game. Every handler reads one static flag first and returns while no
- * session is open and nothing is pending.
+ * What the world-history service hears from the game. Chunk and entity handlers check whether history needs them
+ * before looking up sessions or pending work.
  */
 @EventBusSubscriber(modid = JojoMod.MOD_ID)
 public final class HistoryEvents {
@@ -77,8 +77,8 @@ public final class HistoryEvents {
 
 	@SubscribeEvent
 	public static void onLevelUnload(LevelEvent.Unload event) {
-		if (HistoryRuntime.anySession && event.getLevel() instanceof ServerLevel level) {
-			HistoryRuntime runtime = HistoryRuntime.of(level.getServer());
+		if (event.getLevel() instanceof ServerLevel level) {
+			HistoryRuntime runtime = runtimeOf(level);
 			if (runtime != null) {
 				runtime.levelUnloaded(level);
 			}
