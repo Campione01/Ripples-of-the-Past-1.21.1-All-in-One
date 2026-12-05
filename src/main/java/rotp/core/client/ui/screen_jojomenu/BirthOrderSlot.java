@@ -16,6 +16,7 @@ import rotp.core.api.creature.OrderParamKind;
 import rotp.core.api.creature.OrderVariants;
 import rotp.core.api.creature.Stance;
 import rotp.core.client.creature.ClientBirthPresets;
+import rotp.core.client.ui.utils.HoverTip;
 import rotp.core.config.client.screen.PaperKit;
 import rotp.core.impl.stands.goldexperience.GoldExperienceOrders;
 import rotp.core.network.c2s.ClBirthPresetPacket;
@@ -23,7 +24,6 @@ import rotp.core.powersystem.standpower.StandPower;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
@@ -45,9 +45,10 @@ final class BirthOrderSlot extends PaperKit.Action {
     private final List<BirthOrder> options = new ArrayList<>();
     private final int fullWidth;
     private final VariantButton variants;
-    // "Birth:" before the order only when alone in its row; two half slots say it in their tooltip
+    // "Birth:" before the order only when alone in its row; two half slots say it in their hover box
     private final boolean saysBirth;
     private int index;
+    private List<Component> hoverLines = List.of();
 
     BirthOrderSlot(int x, int y, int width, int height, CommanderProfile profile, @Nullable StandPower power,
             List<BirthOrderSlot> slots) {
@@ -162,18 +163,32 @@ final class BirthOrderSlot extends PaperKit.Action {
         BirthOrder chosen = options.get(index);
         setMessage(label(chosen, saysBirth));
         Component what = chosen != null ? typeOf(chosen).description() : Component.translatable(TEXT + "none.desc");
-        setTooltip(Tooltip.create(Component.translatable(TEXT + "slot_title").append("\n").append(what).append("\n")
-                .append(Component.translatable(TEXT + "hint"))));
+        // a half slot does not say "Birth:" on its face, so its hover box does
+        List<Component> lines = new ArrayList<>();
+        if (!saysBirth) {
+            lines.add(Component.translatable(TEXT + "slot_title"));
+        }
+        lines.add(what);
+        lines.add(Component.translatable(TEXT + "hint").withColor(PaperKit.INK_SOFT & 0xFFFFFF));
+        hoverLines = List.copyOf(lines);
         // the chevron shows only for a stop with variants, and the slot gives it its room
         boolean grouped = chosen != null && grouped(chosen);
         setWidth(grouped ? fullWidth - getHeight() - 2 : fullWidth);
         variants.visible = grouped;
         variants.setX(getX() + fullWidth - getHeight());
         variants.setY(getY());
-        if (grouped) {
-            Component variant = variantName(typeOf(chosen));
-            variants.setTooltip(Tooltip.create(Component.translatable(TEXT + "variant_now", variant).append("\n")
-                    .append(typeOf(chosen).description()).append("\n").append(Component.translatable(TEXT + "variant_hint"))));
+        variants.hoverLines = grouped ? List.of(Component.translatable(TEXT + "variant_now", variantName(typeOf(chosen))),
+                typeOf(chosen).description(), Component.translatable(TEXT + "variant_hint").withColor(PaperKit.INK_SOFT & 0xFFFFFF))
+                : List.of();
+    }
+
+    /** The slot and its chevron are their own items: what the order does and how to change it, in the hover box. */
+    void offerHoverTips(HoverTip tip, int mouseX, int mouseY) {
+        if (visible) {
+            tip.offer(this, mouseX, mouseY, () -> hoverLines);
+        }
+        if (variants.visible) {
+            tip.offer(variants, mouseX, mouseY, () -> variants.hoverLines);
         }
     }
 
@@ -286,6 +301,7 @@ final class BirthOrderSlot extends PaperKit.Action {
     /** The slot's variant chevron: a click takes the next variant, a right click the one before. */
     private static final class VariantButton extends PaperKit.Action {
         private final BirthOrderSlot slot;
+        private List<Component> hoverLines = List.of();
 
         VariantButton(BirthOrderSlot slot, int x, int y, int size) {
             super(x, y, size, size, Component.empty(), () -> slot.stepVariant(1));

@@ -12,19 +12,51 @@ import rotp.core.config.editor.CoreConfigPresets;
 import rotp.core.config.editor.client.ConfigStore;
 import rotp.core.config.editor.client.ConfigWidgetRules;
 
-/** The lines of a setting's tooltip: what it does, its limits, its default, and what its flags mean. */
+/** The lines of a setting's tooltip and hover box: what it does, its limits, its default, and what its flags mean. */
 final class ConfigTooltips {
 	private static final String TEXT = "jojo_ripples.config.screen.";
 	private static final double ABOVE_ZERO_BELOW = 1e-100;
 
 	private ConfigTooltips() {}
 
+	/** The row's small text: what the setting does, in one line; empty for none. */
+	static String smallText(ConfigEntry entry) {
+		return Language.getInstance().getOrDefault(ConfigWidgetRules.tooltipKey(entry), "");
+	}
+
+	/** Everything, the name first: the tooltip of a row reached with the keyboard. */
 	static List<Component> forEntry(ConfigEntry entry, ConfigStore store) {
 		List<Component> lines = new ArrayList<>();
 		lines.add(PaperUi.label(entry).copy().withStyle(ChatFormatting.BOLD));
-		String description = Language.getInstance().getOrDefault(ConfigWidgetRules.tooltipKey(entry), "");
+		String description = smallText(entry);
 		if (!description.isBlank()) {
 			lines.add(Component.literal(description));
+		}
+		addDetails(lines, entry, store);
+		return lines;
+	}
+
+	/**
+	 * The hover box of a row's small text: what the row shows only in part (its name or small text cut short), then the
+	 * hover text, what it needs, its range, its default and its flags.
+	 */
+	static List<Component> forHover(ConfigEntry entry, ConfigStore store, boolean nameCut, boolean smallTextCut) {
+		List<Component> lines = new ArrayList<>();
+		if (nameCut) {
+			lines.add(PaperUi.label(entry));
+		}
+		String description = smallText(entry);
+		if (smallTextCut && !description.isBlank()) {
+			lines.add(Component.literal(description));
+		}
+		addDetails(lines, entry, store);
+		return lines;
+	}
+
+	private static void addDetails(List<Component> lines, ConfigEntry entry, ConfigStore store) {
+		String hover = Language.getInstance().getOrDefault(ConfigWidgetRules.hoverKey(entry), "");
+		if (!hover.isBlank()) {
+			lines.add(Component.literal(hover));
 		}
 		String needs = ConfigWidgetRules.enabledBy(entry.key());
 		ConfigEntry needed = needs != null ? store.entry(needs) : null;
@@ -46,7 +78,6 @@ final class ConfigTooltips {
 			case GAME -> lines.add(Component.translatable(TEXT + "flag.restart_game"));
 			case NONE -> {}
 		}
-		return lines;
 	}
 
 	static Component rangeOf(ConfigEntry.Kind kind, Bounds bounds) {
@@ -85,9 +116,12 @@ final class ConfigTooltips {
 		return Component.translatableWithFallback("jojo_ripples.config.preset." + preset.id(), preset.name());
 	}
 
-	static List<Component> forPreset(CoreConfigPresets.Preset preset, boolean editable) {
+	/** A preset button's text; {@code named} puts its name first, for the keyboard's tooltip (the button shows it to the mouse). */
+	static List<Component> forPreset(CoreConfigPresets.Preset preset, boolean editable, boolean named) {
 		List<Component> lines = new ArrayList<>();
-		lines.add(presetName(preset).copy().withStyle(ChatFormatting.BOLD));
+		if (named) {
+			lines.add(presetName(preset).copy().withStyle(ChatFormatting.BOLD));
+		}
 		String description = Language.getInstance().getOrDefault("jojo_ripples.config.preset." + preset.id() + ".desc", "");
 		if (!description.isBlank()) {
 			lines.add(Component.literal(description));
@@ -96,9 +130,11 @@ final class ConfigTooltips {
 		return lines;
 	}
 
-	static List<Component> forPresetDefaults(boolean editable) {
+	static List<Component> forPresetDefaults(boolean editable, boolean named) {
 		List<Component> lines = new ArrayList<>();
-		lines.add(Component.translatable("jojo_ripples.config.preset.defaults").withStyle(ChatFormatting.BOLD));
+		if (named) {
+			lines.add(Component.translatable("jojo_ripples.config.preset.defaults").withStyle(ChatFormatting.BOLD));
+		}
 		lines.add(Component.translatable("jojo_ripples.config.preset.defaults.desc"));
 		lines.add(Component.translatable(editable ? TEXT + "preset_shows_first" : TEXT + "preset_read_only"));
 		return lines;

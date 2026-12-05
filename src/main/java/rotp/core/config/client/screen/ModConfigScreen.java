@@ -1,6 +1,7 @@
 package rotp.core.config.client.screen;
 
 import rotp.core.client.ui.utils.CjkText;
+import rotp.core.client.ui.utils.HoverTip;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -56,7 +57,6 @@ public final class ModConfigScreen extends Screen implements IJojoMenuScreen, Co
 	private static final int SIDE_TABS = 60;
 	private static final int TALL_HEADER_FROM = 190;
 	private static final int FOOTER = 26;
-	private static final long TOOLTIP_DELAY_MILLIS = 350;
 	private static final long OK_NOTICE_MILLIS = 2500;
 	private static final long ERROR_NOTICE_MILLIS = 7000;
 	// what is folded stays folded while the game runs: the aura's twenty-odd tuning values start folded
@@ -93,9 +93,7 @@ public final class ModConfigScreen extends Screen implements IJojoMenuScreen, Co
 	private boolean closing;
 	private long closingSince;
 	private @Nullable List<Component> tooltipNow;
-	private @Nullable ConfigRowList.Row hoverRow;
-	private long hoverSince;
-	private boolean clickedHoverRow;
+	private final HoverTip hoverTip = HoverTip.onPaper();
 
 	public ModConfigScreen(@Nullable Screen lastScreen, Page page) {
 		super(Component.translatable(TEXT + "title"));
@@ -464,6 +462,11 @@ public final class ModConfigScreen extends Screen implements IJojoMenuScreen, Co
 	}
 
 	@Override
+	public HoverTip hoverTip() {
+		return hoverTip;
+	}
+
+	@Override
 	public void openList(ConfigEntry entry) {
 		// the entry's own card: a colour's palette, a list's tick boxes, or the plain list editor
 		minecraft.setScreen(ConfigWidgetRules.isColor(entry) ? new ConfigColorScreen(this, store(), entry)
@@ -641,12 +644,20 @@ public final class ModConfigScreen extends Screen implements IJojoMenuScreen, Co
 		if (clickTab(mouseX, mouseY, button, this)) {
 			return true;
 		}
-		// a click answers the row: its tooltip waits until the pointer has been elsewhere
-		if (list != null) {
-			hoverRow = list.rowAt(mouseX, mouseY);
-			clickedHoverRow = true;
-		}
+		hoverTip.cancel();
 		return super.mouseClicked(mouseX, mouseY, button);
+	}
+
+	@Override
+	public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+		hoverTip.cancel();
+		return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+	}
+
+	@Override
+	public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
+		hoverTip.cancel();
+		return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
 	}
 
 	@Override
@@ -675,8 +686,9 @@ public final class ModConfigScreen extends Screen implements IJojoMenuScreen, Co
 		renderEmptyMessage(graphics);
 		renderStatus(graphics);
 		renderTabs(graphics, this);
-		renderTooltips(mouseX, mouseY);
+		renderTooltips();
 		renderTabTooltip(graphics, this, mouseX, mouseY);
+		hoverTip.render(graphics, font, mouseX, mouseY);
 	}
 
 	private void renderHeader(GuiGraphics graphics) {
@@ -754,28 +766,14 @@ public final class ModConfigScreen extends Screen implements IJojoMenuScreen, Co
 		PaperUi.text(graphics, font, Component.literal(shown), left + (right - left - font.width(shown)) / 2, y, color);
 	}
 
-	private void renderTooltips(int mouseX, int mouseY) {
-		long now = Util.getMillis();
+	// a reset's or a part's words at once; a row reached with the keyboard has its whole text beside it. The rows'
+	// own text under the pointer is the hover box's.
+	private void renderTooltips() {
 		if (tooltipNow != null) {
 			setPaperTooltip(tooltipNow, null);
 			return;
 		}
 		if (list == null) {
-			return;
-		}
-		ConfigRowList.Row hovered = list.isMouseOver(mouseX, mouseY) ? list.hoveredRow() : null;
-		if (hovered != hoverRow) {
-			hoverRow = hovered;
-			hoverSince = now;
-			clickedHoverRow = false;
-		}
-		if (hovered != null) {
-			List<Component> lines = hovered.tooltip();
-			if (!clickedHoverRow && !lines.isEmpty() && now - hoverSince >= TOOLTIP_DELAY_MILLIS) {
-				// under or over the row, so what the pointer is about to press stays in sight
-				int rowTop = list.topOf(hovered);
-				setPaperTooltip(lines, new ScreenRectangle(mouseX, rowTop, 1, PaperUi.ROW_HEIGHT - 2));
-			}
 			return;
 		}
 		if (minecraft.getLastInputType().isKeyboard() && list.getFocused() != null) {

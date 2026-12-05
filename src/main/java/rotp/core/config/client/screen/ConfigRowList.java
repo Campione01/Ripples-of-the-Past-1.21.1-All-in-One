@@ -21,8 +21,8 @@ import net.minecraft.client.gui.narration.NarratableEntry;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.util.FormattedCharSequence;
 import rotp.core.client.ui.utils.BlitFloat;
+import rotp.core.client.ui.utils.HoverTip;
 import rotp.core.client.ui.utils.SearchQuery;
 import rotp.core.config.editor.AddonConfigKeys;
 import rotp.core.config.client.ClientModSettingsScreen;
@@ -226,6 +226,10 @@ public final class ConfigRowList extends PaperList<ConfigRowList.Row> {
 		if (pinned != null) {
 			renderPinned(graphics, mouseX, mouseY);
 		}
+		Row hovered = hoveredRow();
+		if (hovered != null && mouseX < getScrollbarPosition()) {
+			hovered.offerHoverTip(host.hoverTip(), mouseX, mouseY, getY(), getBottom());
+		}
 	}
 
 	private void findPinned() {
@@ -354,21 +358,32 @@ public final class ConfigRowList extends PaperList<ConfigRowList.Row> {
 			return false;
 		}
 
-		/** What the row's tooltip says, when the pointer rests on it. */
+		/** What the row's tooltip says, when it is reached with the keyboard. */
 		List<Component> tooltip() {
 			return List.of();
 		}
+
+		/** The pointer is on this row (and in the list's sight): it offers its hover box, if it has one. */
+		void offerHoverTip(HoverTip tip, int mouseX, int mouseY, int listTop, int listBottom) {}
 
 		abstract @Nullable AbstractWidget focusedWidget();
 	}
 
 	static final class SettingRow extends Row {
+		private static final int SMALL_TEXT_Y = 10;
 		private final ConfigScreenHost host;
 		private final String key;
 		private final Control control;
 		private final GlyphButton reset;
 		private final @Nullable ResourceLocation icon;
 		private boolean enabled = true;
+		// what the last frame drew: whether the name and the small text were cut, and where the hover box is offered
+		private boolean nameCut;
+		private boolean smallCut;
+		private int hoverX;
+		private int hoverY;
+		private int hoverWidth;
+		private int hoverHeight;
 
 		SettingRow(ConfigScreenHost host, ConfigEntry entry) {
 			this.host = host;
@@ -433,24 +448,38 @@ public final class ConfigRowList extends PaperList<ConfigRowList.Row> {
 			}
 			boolean restart = entry.restart() != ConfigEntry.Restart.NONE;
 			int flagsWidth = (entry.synced() ? 11 : 0) + (restart ? 11 : 0);
-			int labelWidth = control.leftEdge() - 6 - flagsWidth - textX;
+			int labelRight = control.leftEdge() - 6;
 			int color = !enabled ? PaperUi.INK_FAINT : host.editable() ? PaperUi.INK : PaperUi.INK_SOFT;
-			List<FormattedCharSequence> lines = PaperUi.fit(font, PaperUi.label(entry).getString(), labelWidth, 2);
-			int textY = lines.size() == 1 ? top + (PaperUi.CONTROL_HEIGHT - 8) / 2 : top - 1;
-			int widest = 0;
-			for (FormattedCharSequence line : lines) {
-				PaperUi.text(graphics, font, line, textX, textY, color);
-				widest = Math.max(widest, font.width(line));
-				textY += 10;
-			}
+			// the name on one line and under it the small text, what the setting does; the rest is in the hover box
+			String small = ConfigTooltips.smallText(entry);
+			String label = PaperUi.label(entry).getString();
+			String name = PaperUi.oneLine(font, label, labelRight - flagsWidth - textX);
+			nameCut = !name.equals(label);
+			int nameY = small.isBlank() ? top + (PaperUi.CONTROL_HEIGHT - 8) / 2 : top;
+			PaperUi.text(graphics, font, Component.literal(name), textX, nameY, color);
 			// the flags belong to the name, so they sit right after it
-			int flagX = textX + widest + 5;
+			int flagX = textX + font.width(name) + 5;
 			if (entry.synced()) {
-				PaperUi.glyph(graphics, Glyph.SYNC, flagX, top + 4, PaperUi.LINE);
+				PaperUi.glyph(graphics, Glyph.SYNC, flagX, nameY - 1, PaperUi.LINE);
 				flagX += 11;
 			}
 			if (restart) {
-				PaperUi.glyph(graphics, Glyph.RESTART, flagX, top + 4, PaperUi.PENDING);
+				PaperUi.glyph(graphics, Glyph.RESTART, flagX, nameY - 1, PaperUi.PENDING);
+			}
+			hoverX = textX;
+			hoverWidth = labelRight - textX;
+			if (small.isBlank()) {
+				smallCut = false;
+				hoverY = nameY - 1;
+				hoverHeight = 10;
+			}
+			else {
+				String shown = PaperUi.oneLine(font, small, labelRight - textX);
+				smallCut = !shown.equals(small);
+				PaperUi.text(graphics, font, Component.literal(shown), textX, top + SMALL_TEXT_Y,
+						enabled ? PaperUi.INK_SOFT : PaperUi.INK_FAINT);
+				hoverY = top + SMALL_TEXT_Y - 1;
+				hoverHeight = 10;
 			}
 			if (reset.isHovered() && reset.visible) {
 				host.showTooltip(List.of(reset.getMessage(), Component.translatable("jojo_ripples.config.screen.default",
@@ -462,6 +491,22 @@ public final class ConfigRowList extends PaperList<ConfigRowList.Row> {
 		List<Component> tooltip() {
 			ConfigEntry entry = host.store().entry(key);
 			return entry == null || reset.isHovered() ? List.of() : ConfigTooltips.forEntry(entry, host.store());
+		}
+
+		// the small text's line across the text column (the name's, for a setting with no small text), cut to the list
+		@Override
+		void offerHoverTip(HoverTip tip, int mouseX, int mouseY, int listTop, int listBottom) {
+			int top = Math.max(hoverY, listTop);
+			int bottom = Math.min(hoverY + hoverHeight, listBottom);
+			if (hoverWidth <= 0 || bottom <= top) {
+				return;
+			}
+			boolean name = nameCut;
+			boolean small = smallCut;
+			tip.offer(this, hoverX, top, hoverWidth, bottom - top, mouseX, mouseY, () -> {
+				ConfigEntry entry = host.store().entry(key);
+				return entry == null ? List.of() : ConfigTooltips.forHover(entry, host.store(), name, small);
+			});
 		}
 
 		@Override
@@ -784,12 +829,28 @@ public final class ConfigRowList extends PaperList<ConfigRowList.Row> {
 		@Override
 		List<Component> tooltip() {
 			for (int i = 0; i < buttons.size(); i++) {
-				if (buttons.get(i).isHovered()) {
-					return i < presets.size() ? ConfigTooltips.forPreset(presets.get(i), host.editable())
-							: ConfigTooltips.forPresetDefaults(host.editable());
+				if (buttons.get(i).isFocused()) {
+					return lines(i, true);
 				}
 			}
 			return List.of();
+		}
+
+		// a preset button has no small text: the button is the item
+		@Override
+		void offerHoverTip(HoverTip tip, int mouseX, int mouseY, int listTop, int listBottom) {
+			for (int i = 0; i < buttons.size(); i++) {
+				int index = i;
+				PaperAction button = buttons.get(i);
+				if (button.getY() >= listTop && button.getBottom() <= listBottom) {
+					tip.offer(button, mouseX, mouseY, () -> lines(index, false));
+				}
+			}
+		}
+
+		private List<Component> lines(int index, boolean named) {
+			return index < presets.size() ? ConfigTooltips.forPreset(presets.get(index), host.editable(), named)
+					: ConfigTooltips.forPresetDefaults(host.editable(), named);
 		}
 
 		@Override
