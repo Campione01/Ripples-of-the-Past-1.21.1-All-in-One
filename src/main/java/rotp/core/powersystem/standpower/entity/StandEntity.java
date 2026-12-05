@@ -406,6 +406,10 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 	private boolean summonPoseEnded;
 	@Override
 	public void tick() {
+		if (standId == null && !level().isClientSide()) {
+			discard();
+			return;
+		}
 		StandPower slotPower = getSlotPower();
 		LivingEntity host = slotPower != null ? slotPower.getUser() : null;
 		if (host != null) {
@@ -3774,6 +3778,16 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 	}
 
 	
+	/*
+	 * A summon names the Stand before the entity joins its level. One made from saved data (a rewind's copy of a Stand
+	 * that was out, a command) names none and has no user: 1.16's spawn data named no Stand and such a Stand went on its
+	 * first tick, so here no client is told of it and its first server tick discards it.
+	 */
+	@Override
+	public boolean broadcastToPlayer(ServerPlayer player) {
+		return standId != null && super.broadcastToPlayer(player);
+	}
+
 	/**
 	 * Apparently we have to do this to make sure the user's id is read before the EntityJoinLevelEvent fires on client side.
 	 */
