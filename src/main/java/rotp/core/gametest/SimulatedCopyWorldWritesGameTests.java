@@ -35,8 +35,12 @@ import net.minecraft.advancements.AdvancementHolder;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.gametest.framework.GameTestInfo;
+import net.minecraft.gametest.framework.GameTestListener;
+import net.minecraft.gametest.framework.GameTestRunner;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.network.Connection;
 import net.minecraft.network.PacketSendListener;
 import net.minecraft.network.protocol.Packet;
@@ -100,7 +104,7 @@ public final class SimulatedCopyWorldWritesGameTests {
 	}
 
 	// a copy that has its real turtle's UUID: its death must not take the real turtle's room apart
-	@GameTest(template = "empty", timeoutTicks = 40)
+	@GameTest(template = "empty", timeoutTicks = 220)
 	public static void aCocoJumbosCopyRemovedLeavesTheRoomOfItsUuidAlone(GameTestHelper helper) {
 		ResourceLocation rule = JojoMod.resLoc("gametest_sim_coco_remove");
 		MinecraftServer server = helper.getLevel().getServer();
@@ -108,33 +112,35 @@ public final class SimulatedCopyWorldWritesGameTests {
 		CocoJumboTurtleEntity copy = mrPresidentTurtle(helper);
 		Pig pig = helper.spawnWithNoFreeWill(EntityType.PIG, new BlockPos(3, 2, 3));
 		UUID pigId = pig.getUUID();
+		helper.testInfo.addListener(new GameTestListener() {
+			private void clean() {
+				Entity entity = live(server, pigId);
+				if (entity != null) entity.discard();
+				forget(rooms, copy.getUUID());
+			}
+			@Override public void testStructureLoaded(GameTestInfo test) {}
+			@Override public void testPassed(GameTestInfo test, GameTestRunner runner) { clean(); }
+			@Override public void testFailed(GameTestInfo test, GameTestRunner runner) { clean(); }
+			@Override public void testAddedForRerun(GameTestInfo oldTest, GameTestInfo newTest, GameTestRunner runner) { clean(); }
+		});
+		rooms.rememberTurtlePosition(copy);
+		helper.assertTrue(rooms.enterTargets(helper.getLevel(), copy.getUUID(), List.of(pig)),
+				"Setup: the pig did not go into the turtle's room");
+		helper.assertTrue(inRoom(server, rooms, copy.getUUID(), pigId), "Setup: the pig is not in the room");
+		EntitySimulations.register(rule, entity -> entity == copy);
 		try {
-			rooms.rememberTurtlePosition(copy);
-			helper.assertTrue(rooms.enterTargets(helper.getLevel(), copy.getUUID(), List.of(pig)),
-					"Setup: the pig did not go into the turtle's room");
-			helper.assertTrue(inRoom(server, rooms, copy.getUUID(), pigId), "Setup: the pig is not in the room");
-			EntitySimulations.register(rule, entity -> entity == copy);
-			try {
-				copy.remove(Entity.RemovalReason.KILLED);
-			}
-			finally {
-				EntitySimulations.unregister(rule);
-			}
-			helper.assertTrue(inRoom(server, rooms, copy.getUUID(), pigId),
-					"A Coco Jumbo's copy, killed, emptied the room of its UUID: the pig came out");
-			rooms.cleanupRoomForTurtle(server, copy.getUUID());
-			helper.assertTrue(!inRoom(server, rooms, copy.getUUID(), pigId),
-					"Setup: the room's cleanup, as the real turtle's death runs it, did not put the pig out");
+			copy.remove(Entity.RemovalReason.KILLED);
 		}
 		finally {
-			rooms.cleanupRoomForTurtle(server, copy.getUUID());
-			Entity live = live(server, pigId);
-			if (live != null) {
-				live.discard();
-			}
-			forget(rooms, copy.getUUID());
+			EntitySimulations.unregister(rule);
 		}
-		helper.succeed();
+		ListTag pending = rooms.save(new CompoundTag(), helper.getLevel().registryAccess()).getList("PendingRoomWork", Tag.TAG_COMPOUND);
+		helper.assertTrue(inRoom(server, rooms, copy.getUUID(), pigId) && pending.stream().noneMatch(entry ->
+				entry instanceof CompoundTag request && request.hasUUID("Owner") && request.getUUID("Owner").equals(copy.getUUID())),
+				"A simulated Coco Jumbo's death changed or queued cleanup of its real room");
+		helper.assertTrue(rooms.cleanupRoomForTurtle(server, copy.getUUID()), "Could not queue the real room's cleanup");
+		helper.succeedWhen(() -> helper.assertTrue(!inRoom(server, rooms, copy.getUUID(), pigId),
+				"The queued room cleanup did not put the pig out"));
 	}
 
 	@GameTest(template = "empty", timeoutTicks = 20)

@@ -19,6 +19,7 @@ import net.neoforged.neoforge.event.ItemAttributeModifierEvent;
 import net.neoforged.neoforge.event.entity.EntityEvent;
 import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
@@ -88,7 +89,12 @@ public final class MrPresidentPlayerEvents {
 
 	@SubscribeEvent
 	public static void onServerTickStart(ServerTickEvent.Pre event) {
-		MrPresidentRoomStateOwner.get(event.getServer()).tickCopyRoomRetirements(event.getServer());
+		MrPresidentRoomStateOwner.get(event.getServer()).tickRoomWork(event.getServer());
+	}
+
+	@SubscribeEvent
+	public static void onServerStopping(ServerStoppingEvent event) {
+		MrPresidentRoomStateOwner.get(event.getServer()).stopRoomWork();
 	}
 
 	@SubscribeEvent

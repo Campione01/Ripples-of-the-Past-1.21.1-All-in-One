@@ -186,7 +186,11 @@ public class CocoJumboTurtleEntity extends Turtle {
 	@Override
 	public void remove(Entity.RemovalReason reason) {
 		if (reason.shouldDestroy() && !level().isClientSide() && level().getServer() != null && isInWorld()) {
-			MrPresidentRoomStateOwner.get(level().getServer()).cleanupRoomForTurtle(level().getServer(), getUUID());
+			MrPresidentRoomStateOwner rooms = MrPresidentRoomStateOwner.get(level().getServer());
+			if (rooms.getForTurtle(getUUID()) != null) {
+				rooms.rememberTurtlePosition(this);
+				rooms.cleanupRoomForTurtle(level().getServer(), getUUID());
+			}
 		}
 		super.remove(reason);
 	}

@@ -1,8 +1,10 @@
 package rotp.core.mrpresident;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -28,12 +30,15 @@ import net.minecraft.nbt.Tag;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.level.TicketType;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityDimensions;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.structure.templatesystem.BlockIgnoreProcessor;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructurePlaceSettings;
@@ -54,11 +59,21 @@ public class MrPresidentRoomStateOwner extends SavedData {
 	private static final int ROOM_ENTER_Z_OFFSET = 8;
 	private static final List<BlockPos> WALL_OFFSETS = makeWallOffsets(false);
 	private static final List<BlockPos> CEILING_OFFSETS = makeWallOffsets(true);
+	private static final int ROOM_EDGE = 16;
+	private static final int ROOM_VOLUME = ROOM_EDGE * ROOM_EDGE * ROOM_EDGE;
+	static final int ROOM_WORK_WAIT_TICKS = 100;
+	private static final int BLOCKS_PER_TICK = 512;
+	private static final int RETURNS_PER_TICK = 64;
+	private static final int ENTITY_TICKET_RADIUS = 2;
+	static final TicketType<UUID> ROOM_WORK_TICKET =
+			TicketType.create("jojo_ripples_room_work", Comparator.<UUID>naturalOrder());
 
 	private final Map<UUID, RoomRecord> roomsByTurtle = new HashMap<>();
 	private final Set<UUID> lockedRooms = new HashSet<>();
-	private final Set<UUID> pendingCopyRoomCleanup = new HashSet<>();
+	private final Map<UUID, RoomWorkKind> queuedRoomWork = new LinkedHashMap<>();
+	private final Map<UUID, Long> roomWorkRetryAfter = new HashMap<>();
 	private final Set<UUID> retiringCopyRooms = new HashSet<>();
+	private ActiveRoomWork activeRoomWork;
 	// a player owner's room (the player's UUID in the turtle's place): who he kidnapped, the ticks until each goes back,
 	// and the key marker he left where he went in (the rotp_mrpresident add-on)
 	private final Map<UUID, Map<UUID, Integer>> kidnappedByOwner = new HashMap<>();
@@ -123,7 +138,15 @@ public class MrPresidentRoomStateOwner extends SavedData {
 			if (element instanceof CompoundTag entry && entry.hasUUID("Owner")) data.retiringCopyRooms.add(entry.getUUID("Owner"));
 		}
 		for (Tag element : nbt.getList("PendingCopyRoomCleanup", Tag.TAG_COMPOUND)) {
-			if (element instanceof CompoundTag entry && entry.hasUUID("Owner")) data.pendingCopyRoomCleanup.add(entry.getUUID("Owner"));
+			if (element instanceof CompoundTag entry && entry.hasUUID("Owner")) {
+				data.queuedRoomWork.put(entry.getUUID("Owner"), RoomWorkKind.RETIRE_COPY);
+			}
+		}
+		for (Tag element : nbt.getList("PendingRoomWork", Tag.TAG_COMPOUND)) {
+			if (element instanceof CompoundTag entry && entry.hasUUID("Owner")) {
+				RoomWorkKind kind = RoomWorkKind.fromSavedName(entry.getString("Kind"));
+				if (kind != null) data.queuedRoomWork.putIfAbsent(entry.getUUID("Owner"), kind);
+			}
 		}
 		return data;
 	}
@@ -196,13 +219,21 @@ public class MrPresidentRoomStateOwner extends SavedData {
 			retiring.add(entry);
 		});
 		if (!retiring.isEmpty()) nbt.put("RetiringCopyRooms", retiring);
+		ListTag pendingCopies = new ListTag();
 		ListTag pending = new ListTag();
-		pendingCopyRoomCleanup.forEach(owner -> {
+		queuedRoomWork.forEach((owner, kind) -> {
 			CompoundTag entry = new CompoundTag();
 			entry.putUUID("Owner", owner);
-			pending.add(entry);
+			if (kind == RoomWorkKind.RETIRE_COPY) {
+				pendingCopies.add(entry);
+			}
+			else {
+				entry.putString("Kind", kind.name());
+				pending.add(entry);
+			}
 		});
-		if (!pending.isEmpty()) nbt.put("PendingCopyRoomCleanup", pending);
+		if (!pendingCopies.isEmpty()) nbt.put("PendingCopyRoomCleanup", pendingCopies);
+		if (!pending.isEmpty()) nbt.put("PendingRoomWork", pending);
 		return nbt;
 	}
 
@@ -268,7 +299,6 @@ public class MrPresidentRoomStateOwner extends SavedData {
 		if (roomLevel == null || roomSection(record) == null && !record.generated()) {
 			return List.of();
 		}
-		ensureRoomChunkLoaded(roomLevel, record);
 		return roomLevel.getEntitiesOfClass(LivingEntity.class, roomBounds(record),
 				entity -> !(entity instanceof ArmorStand) && entity.isAlive());
 	}
@@ -324,6 +354,12 @@ public class MrPresidentRoomStateOwner extends SavedData {
 				}
 				Entity inside = findLiveEntity(server, victim);
 				if (inside == null && roomsByTurtle.containsKey(owner)) {
+					entries.put(victim, 1);
+					continue;
+				}
+				if (inside != null && retiringCopyRooms.contains(owner) && isInRoom(server, owner, inside)) {
+					RoomRecord room = roomsByTurtle.get(owner);
+					if (findReturnTarget(server, room) != null) queueRoomWork(owner, RoomWorkKind.RETURN_RETIRED);
 					entries.put(victim, 1);
 					continue;
 				}
@@ -383,7 +419,7 @@ public class MrPresidentRoomStateOwner extends SavedData {
 			return false;
 		}
 		RoomRecord existing = roomsByTurtle.get(turtleUuid);
-		if (existing == null) {
+		if (existing == null || isClearingRoom(turtleUuid)) {
 			return false;
 		}
 		existing = ensureRoomSectionAllocated(existing);
@@ -439,7 +475,7 @@ public class MrPresidentRoomStateOwner extends SavedData {
 	/** Takes the targets into the room of its owner, a turtle or a player who holds Mr. President. */
 	public boolean enterTargets(ServerLevel level, UUID ownerUuid, List<Entity> targets) {
 		RoomRecord existing = roomsByTurtle.get(ownerUuid);
-		if (existing == null || targets.isEmpty()) {
+		if (existing == null || targets.isEmpty() || isClearingRoom(ownerUuid)) {
 			return false;
 		}
 		existing = ensureRoomSectionAllocated(existing);
@@ -530,16 +566,16 @@ public class MrPresidentRoomStateOwner extends SavedData {
 	}
 
 	public boolean ejectLockedRoom(MinecraftServer server, UUID turtleUuid) {
-		RoomRecord record = roomsByTurtle.get(turtleUuid);
-		if (record == null) {
-			return false;
-		}
-		return returnRoomEntities(server, record, entity -> entity instanceof LivingEntity && !(entity instanceof ArmorStand));
+		return queueRoomWork(turtleUuid, RoomWorkKind.EJECT_LOCKED);
 	}
 
 	public boolean tickRoomLockState(MinecraftServer server, UUID turtleUuid, boolean roomLocked) {
 		if (!roomLocked) {
 			lockedRooms.remove(turtleUuid);
+			if (queuedRoomWork.remove(turtleUuid, RoomWorkKind.EJECT_LOCKED)) {
+				roomWorkRetryAfter.remove(turtleUuid);
+				setDirty();
+			}
 			return false;
 		}
 		if (!lockedRooms.add(turtleUuid)) {
@@ -554,53 +590,136 @@ public class MrPresidentRoomStateOwner extends SavedData {
 			return false;
 		}
 		BlockPos lowerCorner = roomLowerCornerFor(record);
-		if (hasDecoratedRoomWalls(player.level(), lowerCorner)) {
+		if (chunksReady(player.serverLevel(), roomChunks(lowerCorner, 0)) && hasDecoratedRoomWalls(player.level(), lowerCorner)) {
 			ModCriteriaTriggers.triggerMrPresidentRoomWalls(player);
 			return true;
 		}
 		return false;
 	}
 
-	public boolean cleanupRoomForTurtle(MinecraftServer server, UUID turtleUuid) {
-		RoomRecord record = roomsByTurtle.get(turtleUuid);
+	void expelRoom(MinecraftServer server, UUID owner, boolean includeOwner) {
+		RoomRecord record = roomsByTurtle.get(owner);
 		if (record == null) {
-			return false;
+			return;
 		}
+		RoomWorkKind kind = includeOwner ? RoomWorkKind.EXPEL_ALL : RoomWorkKind.EXPEL_GUESTS;
 		ServerLevel roomLevel = findRoomLevel(server, record);
-		if (roomLevel != null) {
-			ensureRoomChunkLoaded(roomLevel, record);
-			breakAndTeleportRoomBlocks(roomLevel, roomLowerCornerFor(record));
+		List<ChunkPos> footprint = roomChunks(roomLowerCornerFor(record), 0);
+		if (roomLevel == null || !chunksReady(roomLevel, footprint)) {
+			queueRoomWork(owner, kind);
+			return;
 		}
-		return returnRoomEntities(server, record, entity -> true);
+		Set<Entity> occupants = collectRoomEntities(server, record, entity -> kind.includes(owner, entity));
+		ReturnTarget target = findReturnTarget(server, record);
+		if (target != null && !chunksReady(target.level(), returnChunks(server, owner, target, occupants))) {
+			queueRoomWork(owner, kind);
+			return;
+		}
+		returnRoomEntities(server, record, kind, target, occupants);
+		if (footprint.stream().anyMatch(chunk -> !roomLevel.areEntitiesLoaded(chunk.toLong()))) {
+			queueRoomWork(owner, kind);
+		}
+	}
+
+	/** Schedules the room's block cleanup and evacuation. */
+	public boolean cleanupRoomForTurtle(MinecraftServer server, UUID turtleUuid) {
+		return queueRoomWork(turtleUuid, RoomWorkKind.CLEAR);
 	}
 
 	public void retireLifeformCopyRoom(MinecraftServer server, UUID owner) {
 		// Copy expiry can run while the chunk source is adding entities.
-		if (roomsByTurtle.containsKey(owner) && pendingCopyRoomCleanup.add(owner)) {
+		queueRoomWork(owner, RoomWorkKind.RETIRE_COPY);
+	}
+
+	private boolean queueRoomWork(UUID owner, RoomWorkKind kind) {
+		if (!roomsByTurtle.containsKey(owner)) return false;
+		RoomWorkKind previous = queuedRoomWork.get(owner);
+		if (previous == null || kind.ordinal() > previous.ordinal()) {
+			queuedRoomWork.put(owner, kind);
+			roomWorkRetryAfter.remove(owner);
 			setDirty();
+		}
+		return true;
+	}
+
+	private boolean isClearingRoom(UUID owner) {
+		RoomWorkKind kind = queuedRoomWork.get(owner);
+		return kind != null && kind.clearsBlocks();
+	}
+
+	void tickRoomWork(MinecraftServer server) {
+		tickRoomWork(server, server.getTickCount());
+	}
+
+	void tickRoomWork(MinecraftServer server, long tick) {
+		if (activeRoomWork != null && !activeRoomWork.stillQueued()) stopRoomWork();
+		if (activeRoomWork == null) startNextRoomWork(server, tick);
+		ActiveRoomWork work = activeRoomWork;
+		if (work == null) return;
+
+		try {
+			switch (work.advance(server)) {
+				case WORKING -> work.lastProgress = tick;
+				case WAITING -> {
+					if (tick - work.lastProgress >= ROOM_WORK_WAIT_TICKS) deferRoomWork(work, tick);
+				}
+				case DONE -> {
+					queuedRoomWork.remove(work.owner, work.kind);
+					roomWorkRetryAfter.remove(work.owner);
+					if (work.kind == RoomWorkKind.RETIRE_COPY) {
+						RoomRecord remaining = roomsByTurtle.get(work.owner);
+						if (remaining != null) {
+							retiringCopyRooms.add(work.owner);
+							remaining.enteredEntities().forEach(victim -> addKidnapped(work.owner, victim, 1));
+							if (remaining.occupyingPlayer() != null) addKidnapped(work.owner, remaining.occupyingPlayer(), 1);
+							finishCopyRoomRetirement(remaining);
+						}
+					}
+					setDirty();
+					stopRoomWork();
+				}
+			}
+		}
+		catch (RuntimeException error) {
+			deferRoomWork(work, tick);
+			JojoMod.LOGGER.error("Mr. President room work failed for {}", work.owner, error);
 		}
 	}
 
-	void tickCopyRoomRetirements(MinecraftServer server) {
-		for (UUID owner : List.copyOf(pendingCopyRoomCleanup)) {
-			if (roomsByTurtle.containsKey(owner)) {
-				retiringCopyRooms.add(owner);
-				cleanupRoomForTurtle(server, owner);
-				RoomRecord remaining = roomsByTurtle.get(owner);
-				if (remaining != null) {
-					remaining.enteredEntities().forEach(victim -> addKidnapped(owner, victim, 1));
-					if (remaining.occupyingPlayer() != null) addKidnapped(owner, remaining.occupyingPlayer(), 1);
-					finishCopyRoomRetirement(remaining);
-				}
+	private void startNextRoomWork(MinecraftServer server, long tick) {
+		var queued = queuedRoomWork.entrySet().iterator();
+		while (queued.hasNext()) {
+			var request = queued.next();
+			UUID owner = request.getKey();
+			RoomRecord room = roomsByTurtle.get(owner);
+			if (room == null) {
+				queued.remove();
+				roomWorkRetryAfter.remove(owner);
+				setDirty();
 			}
-			pendingCopyRoomCleanup.remove(owner);
-			setDirty();
+			else if (tick >= roomWorkRetryAfter.getOrDefault(owner, Long.MIN_VALUE)) {
+				activeRoomWork = new ActiveRoomWork(room, request.getValue(), tick, findRoomLevel(server, room));
+				return;
+			}
+		}
+	}
+
+	private void deferRoomWork(ActiveRoomWork work, long tick) {
+		roomWorkRetryAfter.put(work.owner, tick + ROOM_WORK_WAIT_TICKS);
+		stopRoomWork();
+	}
+
+	void stopRoomWork() {
+		if (activeRoomWork != null) {
+			activeRoomWork.close();
+			activeRoomWork = null;
 		}
 	}
 
 	private void finishCopyRoomRetirement(RoomRecord room) {
 		UUID owner = room.turtleUuid();
-		if (room.enteredEntities().isEmpty() && room.occupyingPlayer() == null && retiringCopyRooms.remove(owner)) {
+		if (!isClearingRoom(owner) && room.enteredEntities().isEmpty() && room.occupyingPlayer() == null
+				&& retiringCopyRooms.remove(owner)) {
 			roomsByTurtle.remove(owner);
 			lockedRooms.remove(owner);
 			kidnappedByOwner.remove(owner);
@@ -609,18 +728,27 @@ public class MrPresidentRoomStateOwner extends SavedData {
 		}
 	}
 
-	private boolean returnRoomEntities(MinecraftServer server, RoomRecord record, Predicate<Entity> filter) {
-		ensureRoomChunkLoaded(server, record);
-		Set<Entity> entities = collectRoomEntities(server, record, filter);
-		boolean changed = false;
+	private void returnRoomEntities(MinecraftServer server, RoomRecord record, RoomWorkKind kind, ReturnTarget target,
+			Iterable<Entity> entities) {
 		for (Entity entity : entities) {
 			RoomRecord current = roomsByTurtle.get(record.turtleUuid());
 			if (current == null) {
 				break;
 			}
-			changed |= returnEntityFromRoom(server, current, entity);
+			returnRoomEntity(server, current, kind, target, entity);
 		}
-		return changed;
+	}
+
+	private void returnRoomEntity(MinecraftServer server, RoomRecord record, RoomWorkKind kind, ReturnTarget target, Entity entity) {
+		if (entity.isRemoved()) return;
+		boolean inRoom = isInRoom(server, record.turtleUuid(), entity);
+		UUID id = entity.getUUID();
+		if (!inRoom && !id.equals(record.occupyingPlayer()) && !record.enteredEntities().contains(id)) return;
+		if (kind == RoomWorkKind.EXPEL_ALL || kind == RoomWorkKind.EXPEL_GUESTS) {
+			if (!inRoom) return;
+			MrPresidentPlayerRooms.entityFx(entity);
+		}
+		returnEntityFromRoom(server, record, entity, target);
 	}
 
 	private Set<Entity> collectRoomEntities(MinecraftServer server, RoomRecord record, Predicate<Entity> filter) {
@@ -639,10 +767,11 @@ public class MrPresidentRoomStateOwner extends SavedData {
 	}
 
 	private boolean returnEntityFromRoom(MinecraftServer server, RoomRecord record, Entity entity) {
-		if (entity instanceof ServerPlayer player) {
-			return returnPlayerFromRecord(player, record);
-		}
-		ReturnTarget target = besideOwner(server, record, entity, findReturnTarget(server, record));
+		return returnEntityFromRoom(server, record, entity, findReturnTarget(server, record));
+	}
+
+	private boolean returnEntityFromRoom(MinecraftServer server, RoomRecord record, Entity entity, ReturnTarget base) {
+		ReturnTarget target = besideOwner(server, record, entity, base);
 		if (target == null || !teleportEntityToTarget(entity, target)) {
 			return false;
 		}
@@ -722,18 +851,162 @@ public class MrPresidentRoomStateOwner extends SavedData {
 		setDirty();
 	}
 
-	private static void breakAndTeleportRoomBlocks(ServerLevel level, BlockPos lowerCorner) {
-		BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
-		for (int x = 0; x < 16; x++) {
-			for (int y = 0; y < 16; y++) {
-				for (int z = 0; z < 16; z++) {
-					pos.set(lowerCorner.getX() + x, lowerCorner.getY() + y, lowerCorner.getZ() + z);
-					BlockState blockState = level.getBlockState(pos);
-					if (!blockState.isAir() && blockState.getDestroySpeed(level, pos) >= 0.0F) {
-						JojoModUtil.destroyBlock(level, pos, true, null);
+	private static List<ChunkPos> roomChunks(BlockPos corner, int border) {
+		return chunkRange(corner.getX() - border, corner.getZ() - border,
+				corner.getX() + ROOM_EDGE - 1 + border, corner.getZ() + ROOM_EDGE - 1 + border);
+	}
+
+	private static List<ChunkPos> chunkRange(int minX, int minZ, int maxX, int maxZ) {
+		List<ChunkPos> chunks = new ArrayList<>();
+		for (int x = minX >> 4; x <= maxX >> 4; x++) {
+			for (int z = minZ >> 4; z <= maxZ >> 4; z++) chunks.add(new ChunkPos(x, z));
+		}
+		return chunks;
+	}
+
+	private static List<ChunkPos> returnChunks(MinecraftServer server, UUID owner, ReturnTarget target, Iterable<Entity> entities) {
+		if (findLiveTurtle(server, owner) instanceof Player) {
+			// Include the candidate cells beside the owner and the collision query's boundary.
+			double halfWidth = 0;
+			for (Entity entity : entities) halfWidth = Math.max(halfWidth, entity.getBbWidth() / 2.0D);
+			BlockPos at = BlockPos.containing(target.x(), target.y(), target.z());
+			int radius = FREE_SPOT_RADIUS + Mth.ceil(halfWidth) + 1;
+			return chunkRange(at.getX() - radius, at.getZ() - radius, at.getX() + radius, at.getZ() + radius);
+		}
+		return List.of(new ChunkPos(BlockPos.containing(target.x(), target.y(), target.z())));
+	}
+
+	private static boolean chunksReady(ServerLevel level, List<ChunkPos> chunks) {
+		return chunks.stream().allMatch(chunk -> level.getChunkSource().getChunkNow(chunk.x, chunk.z) != null);
+	}
+
+	private enum RoomWorkKind {
+		EJECT_LOCKED, EXPEL_GUESTS, EXPEL_ALL, RETURN_RETIRED, CLEAR, RETIRE_COPY;
+
+		static RoomWorkKind fromSavedName(String name) {
+			for (RoomWorkKind kind : values()) {
+				if (kind.name().equals(name)) return kind;
+			}
+			return null;
+		}
+
+		boolean clearsBlocks() {
+			return this == CLEAR || this == RETIRE_COPY;
+		}
+
+		boolean includes(UUID owner, Entity entity) {
+			return switch (this) {
+				case EJECT_LOCKED -> entity instanceof LivingEntity && !(entity instanceof ArmorStand);
+				case EXPEL_GUESTS, EXPEL_ALL -> entity instanceof LivingEntity && !(entity instanceof ArmorStand)
+						&& entity.isAlive() && (this == EXPEL_ALL || !entity.getUUID().equals(owner));
+				case RETURN_RETIRED, CLEAR, RETIRE_COPY -> true;
+			};
+		}
+	}
+
+	private enum WorkStep { WAITING, WORKING, DONE }
+
+	private final class ActiveRoomWork implements AutoCloseable {
+		private final UUID owner;
+		private final UUID roomId;
+		private final boolean generated;
+		private final RoomWorkKind kind;
+		private final ServerLevel roomLevel;
+		private final BlockPos lowerCorner;
+		private final List<ChunkPos> footprint;
+		private final RoomChunkLease roomLease;
+		private RoomChunkLease returnLease;
+		private ReturnTarget target;
+		private List<Entity> returning;
+		private int blockCursor;
+		private int entityCursor;
+		private long lastProgress;
+
+		ActiveRoomWork(RoomRecord room, RoomWorkKind kind, long tick, ServerLevel roomLevel) {
+			owner = room.turtleUuid();
+			roomId = room.roomId();
+			generated = room.generated();
+			this.kind = kind;
+			this.roomLevel = roomLevel;
+			lastProgress = tick;
+			lowerCorner = roomLowerCornerFor(room);
+			footprint = room.generated() && roomLevel != null ? roomChunks(lowerCorner, 0) : List.of();
+			// Normal block destruction also reads neighbors across the room's edge.
+			roomLease = footprint.isEmpty() ? null
+					: new RoomChunkLease(roomLevel, kind.clearsBlocks() ? roomChunks(lowerCorner, 1) : footprint);
+		}
+
+		boolean stillQueued() {
+			RoomRecord room = roomsByTurtle.get(owner);
+			return room != null && room.roomId().equals(roomId) && room.generated() == generated && queuedRoomWork.get(owner) == kind;
+		}
+
+		WorkStep advance(MinecraftServer server) {
+			RoomRecord room = roomsByTurtle.get(owner);
+			if ((room.generated() && roomLease == null) || (roomLease != null
+					&& (!roomLease.ready() || footprint.stream().anyMatch(chunk -> !roomLevel.areEntitiesLoaded(chunk.toLong()))))) {
+				return WorkStep.WAITING;
+			}
+			if (kind.clearsBlocks() && roomLease != null && blockCursor < ROOM_VOLUME) {
+				BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+				int end = Math.min(ROOM_VOLUME, blockCursor + BLOCKS_PER_TICK);
+				while (blockCursor < end) {
+					int x = blockCursor / (ROOM_EDGE * ROOM_EDGE);
+					int y = blockCursor / ROOM_EDGE % ROOM_EDGE;
+					int z = blockCursor % ROOM_EDGE;
+					pos.setWithOffset(lowerCorner, x, y, z);
+					var chunk = roomLevel.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4);
+					if (chunk == null) return WorkStep.WAITING;
+					BlockState state = chunk.getBlockState(pos);
+					if (!state.isAir() && state.getDestroySpeed(roomLevel, pos) >= 0.0F) {
+						JojoModUtil.destroyBlock(roomLevel, pos, true, null);
 					}
+					blockCursor++;
+				}
+				return WorkStep.WORKING;
+			}
+			if (returning == null) {
+				returning = new ArrayList<>(collectRoomEntities(server, room, entity -> kind.includes(owner, entity)));
+				target = findReturnTarget(server, room);
+				if (target != null && !returning.isEmpty()) {
+					returnLease = new RoomChunkLease(target.level(), returnChunks(server, owner, target, returning));
 				}
 			}
+			if (returnLease != null && !returnLease.ready()) return WorkStep.WAITING;
+			int end = Math.min(returning.size(), entityCursor + RETURNS_PER_TICK);
+			while (entityCursor < end) {
+				RoomRecord current = roomsByTurtle.get(owner);
+				if (current == null) return WorkStep.DONE;
+				returnRoomEntity(server, current, kind, target, returning.get(entityCursor++));
+			}
+			return entityCursor == returning.size() ? WorkStep.DONE : WorkStep.WORKING;
+		}
+
+		@Override
+		public void close() {
+			if (roomLease != null) roomLease.close();
+			if (returnLease != null) returnLease.close();
+		}
+	}
+
+	private static final class RoomChunkLease implements AutoCloseable {
+		private final UUID ticket = UUID.randomUUID();
+		private final ServerLevel level;
+		private final List<ChunkPos> chunks;
+
+		RoomChunkLease(ServerLevel level, List<ChunkPos> chunks) {
+			this.level = level;
+			this.chunks = chunks;
+			for (ChunkPos chunk : chunks) level.getChunkSource().addRegionTicket(ROOM_WORK_TICKET, chunk, ENTITY_TICKET_RADIUS, ticket);
+		}
+
+		boolean ready() {
+			return chunksReady(level, chunks);
+		}
+
+		@Override
+		public void close() {
+			for (ChunkPos chunk : chunks) level.getChunkSource().removeRegionTicket(ROOM_WORK_TICKET, chunk, ENTITY_TICKET_RADIUS, ticket);
 		}
 	}
 
@@ -917,23 +1190,6 @@ public class MrPresidentRoomStateOwner extends SavedData {
 		}
 		ServerLevel mrPresidentLevel = server.getLevel(ModDimensions.MR_PRESIDENT);
 		return mrPresidentLevel != null ? mrPresidentLevel : fallback;
-	}
-
-	private static void ensureRoomChunkLoaded(MinecraftServer server, RoomRecord record) {
-		ServerLevel roomLevel = findRoomLevel(server, record);
-		if (roomLevel != null) {
-			ensureRoomChunkLoaded(roomLevel, record);
-		}
-	}
-
-	private static void ensureRoomChunkLoaded(ServerLevel level, RoomRecord record) {
-		RoomSectionPos section = roomSection(record);
-		if (section != null) {
-			level.getChunk(section.x(), section.z());
-			return;
-		}
-		BlockPos lowerCorner = roomLowerCornerFor(record);
-		level.getChunk(lowerCorner.getX() >> 4, lowerCorner.getZ() >> 4);
 	}
 
 	private RoomRecord ensureRoomSectionAllocated(RoomRecord record) {

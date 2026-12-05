@@ -115,13 +115,7 @@ public final class MrPresidentPlayerRooms {
 	}
 
 	public static void expel(MinecraftServer server, UUID ownerUuid, boolean includeOwner) {
-		MrPresidentRoomStateOwner rooms = rooms(server);
-		for (LivingEntity occupant : rooms.roomOccupants(server, ownerUuid)) {
-			if (includeOwner || !occupant.getUUID().equals(ownerUuid)) {
-				entityFx(occupant);
-				rooms.returnEntity(server, ownerUuid, occupant);
-			}
-		}
+		rooms(server).expelRoom(server, ownerUuid, includeOwner);
 	}
 
 	public static List<LivingEntity> occupants(MinecraftServer server, UUID ownerUuid) {
