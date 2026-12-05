@@ -57,6 +57,7 @@ public class MrPresidentRoomStateOwner extends SavedData {
 
 	private final Map<UUID, RoomRecord> roomsByTurtle = new HashMap<>();
 	private final Set<UUID> lockedRooms = new HashSet<>();
+	private final Set<UUID> pendingCopyRoomCleanup = new HashSet<>();
 	private final Set<UUID> retiringCopyRooms = new HashSet<>();
 	// a player owner's room (the player's UUID in the turtle's place): who he kidnapped, the ticks until each goes back,
 	// and the key marker he left where he went in (the rotp_mrpresident add-on)
@@ -120,6 +121,9 @@ public class MrPresidentRoomStateOwner extends SavedData {
 		}
 		for (Tag element : nbt.getList("RetiringCopyRooms", Tag.TAG_COMPOUND)) {
 			if (element instanceof CompoundTag entry && entry.hasUUID("Owner")) data.retiringCopyRooms.add(entry.getUUID("Owner"));
+		}
+		for (Tag element : nbt.getList("PendingCopyRoomCleanup", Tag.TAG_COMPOUND)) {
+			if (element instanceof CompoundTag entry && entry.hasUUID("Owner")) data.pendingCopyRoomCleanup.add(entry.getUUID("Owner"));
 		}
 		return data;
 	}
@@ -192,6 +196,13 @@ public class MrPresidentRoomStateOwner extends SavedData {
 			retiring.add(entry);
 		});
 		if (!retiring.isEmpty()) nbt.put("RetiringCopyRooms", retiring);
+		ListTag pending = new ListTag();
+		pendingCopyRoomCleanup.forEach(owner -> {
+			CompoundTag entry = new CompoundTag();
+			entry.putUUID("Owner", owner);
+			pending.add(entry);
+		});
+		if (!pending.isEmpty()) nbt.put("PendingCopyRoomCleanup", pending);
 		return nbt;
 	}
 
@@ -564,15 +575,25 @@ public class MrPresidentRoomStateOwner extends SavedData {
 	}
 
 	public void retireLifeformCopyRoom(MinecraftServer server, UUID owner) {
-		if (roomsByTurtle.containsKey(owner)) {
-			retiringCopyRooms.add(owner);
-			cleanupRoomForTurtle(server, owner);
-			RoomRecord remaining = roomsByTurtle.get(owner);
-			if (remaining != null) {
-				remaining.enteredEntities().forEach(victim -> addKidnapped(owner, victim, 1));
-				if (remaining.occupyingPlayer() != null) addKidnapped(owner, remaining.occupyingPlayer(), 1);
-				finishCopyRoomRetirement(remaining);
+		// Copy expiry can run while the chunk source is adding entities.
+		if (roomsByTurtle.containsKey(owner) && pendingCopyRoomCleanup.add(owner)) {
+			setDirty();
+		}
+	}
+
+	void tickCopyRoomRetirements(MinecraftServer server) {
+		for (UUID owner : List.copyOf(pendingCopyRoomCleanup)) {
+			if (roomsByTurtle.containsKey(owner)) {
+				retiringCopyRooms.add(owner);
+				cleanupRoomForTurtle(server, owner);
+				RoomRecord remaining = roomsByTurtle.get(owner);
+				if (remaining != null) {
+					remaining.enteredEntities().forEach(victim -> addKidnapped(owner, victim, 1));
+					if (remaining.occupyingPlayer() != null) addKidnapped(owner, remaining.occupyingPlayer(), 1);
+					finishCopyRoomRetirement(remaining);
+				}
 			}
+			pendingCopyRoomCleanup.remove(owner);
 			setDirty();
 		}
 	}

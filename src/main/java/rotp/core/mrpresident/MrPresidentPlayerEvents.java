@@ -87,6 +87,11 @@ public final class MrPresidentPlayerEvents {
 	}
 
 	@SubscribeEvent
+	public static void onServerTickStart(ServerTickEvent.Pre event) {
+		MrPresidentRoomStateOwner.get(event.getServer()).tickCopyRoomRetirements(event.getServer());
+	}
+
+	@SubscribeEvent
 	public static void onServerTick(ServerTickEvent.Post event) {
 		MrPresidentRoomStateOwner.get(event.getServer()).tickKidnapped(event.getServer());
 	}
