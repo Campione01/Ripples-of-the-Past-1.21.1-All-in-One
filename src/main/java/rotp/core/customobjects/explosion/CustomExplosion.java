@@ -536,6 +536,10 @@ public abstract class CustomExplosion extends Explosion {
 	}
 
 	public void lithiumCollectBlocksToBlow(Collection<BlockPos> dest) {
+		// Chunk readiness can change between collections.
+		this.lithiumPrevChunkX = Integer.MIN_VALUE;
+		this.lithiumPrevChunkZ = Integer.MIN_VALUE;
+
 		// Using integer encoding for the block positions provides a massive speedup and prevents us from needing to
 		// allocate a block position for every step we make along each ray, eliminating essentially all the memory
 		// allocations of this function. The overhead of packing block positions into integer format is negligible
@@ -643,7 +647,7 @@ public abstract class CustomExplosion extends Explosion {
 	 * @param blockX   The x-coordinate of the block the ray is inside of
 	 * @param blockY   The y-coordinate of the block the ray is inside of
 	 * @param blockZ   The z-coordinate of the block the ray is inside of
-	 * @return The resistance of the current block space to the ray
+	 * @return The resistance of the current block space to the ray, or positive infinity at an unavailable chunk
 	 */
 	protected float lithiumTraverseBlock(float strength, int blockX, int blockY, int blockZ, LongOpenHashSet touched) {
 		BlockPos pos = this.lithiumCachedPos.set(blockX, blockY, blockZ);
@@ -653,7 +657,7 @@ public abstract class CustomExplosion extends Explosion {
 
 			// Avoid calling into the chunk manager as much as possible through managing chunks locally
 			if (this.lithiumPrevChunkX != chunkX || this.lithiumPrevChunkZ != chunkZ) {
-				this.lithiumPrevChunk = this.level.getChunk(chunkX, chunkZ);
+			this.lithiumPrevChunk = this.level.getChunkSource().getChunkNow(chunkX, chunkZ);
 
 				this.lithiumPrevChunkX = chunkX;
 				this.lithiumPrevChunkZ = chunkZ;
@@ -667,7 +671,6 @@ public abstract class CustomExplosion extends Explosion {
 
 			labelGetBlastResistance:
 			{
-				// If the chunk is missing or out of bounds, assume that it is air
 				if (chunk != null) {
 					// We operate directly on chunk sections to avoid interacting with BlockPos and to squeeze out as much
 					// performance as possible here
@@ -692,6 +695,9 @@ public abstract class CustomExplosion extends Explosion {
 							break labelGetBlastResistance;
 						}
 					}
+				} else {
+					// Stop before recording a block or fire position whose state is unavailable.
+					return Float.POSITIVE_INFINITY;
 				}
 				blastResistance = this.damageCalculator.getBlockExplosionResistance(this, this.level, pos, Blocks.AIR.defaultBlockState(), Fluids.EMPTY.defaultFluidState());
 			}
