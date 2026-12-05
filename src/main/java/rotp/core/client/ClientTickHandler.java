@@ -220,30 +220,30 @@ public class ClientTickHandler {
 	@SubscribeEvent
 	public static void onFrameRender(RenderFrameEvent.Pre event) {
 		Minecraft mc = Minecraft.getInstance();
-		if (mc.player != null) {
-			ClientTimeStopHandler.applyLockedRotation(mc.player);
-			if (mc.player.isSpectator() && mc.options.keySpectatorOutlines.isDown()) {
-				JojoModUtil.getActualGameModeWhilePossessing(mc.player).ifPresent(actualGameMode -> {
-					if (actualGameMode != GameType.SPECTATOR) {
-						mc.options.keySpectatorOutlines.setDown(false);
-					}
-				});
-			}
+		if (mc.gameMode == null || mc.level == null || mc.player == null || mc.player.level() != mc.level) {
+			return;
 		}
 
-		if (mc.level != null) {
-			float tickDelta = mc.getTimer().getGameTimeDeltaTicks();
-			float renderTicks = ClientUtil.getTime(false);
-			for (Entity entity : mc.level.entitiesForRendering()) {
-				if (entity instanceof StandEntity stand && stand.clientStuff != null) {
-					stand.clientStuff.barrageHitSounds.playSound(stand, renderTicks);
+		ClientTimeStopHandler.applyLockedRotation(mc.player);
+		if (mc.player.isSpectator() && mc.options.keySpectatorOutlines.isDown()) {
+			JojoModUtil.getActualGameModeWhilePossessing(mc.player).ifPresent(actualGameMode -> {
+				if (actualGameMode != GameType.SPECTATOR) {
+					mc.options.keySpectatorOutlines.setDown(false);
 				}
-				if (entity instanceof LivingEntity living) {
-					StandPower standPower = entity == mc.player ? ClientPowerCache.getPower(PowerClass.STAND) : StandPower.get(living);
-					if (standPower != null) {
-						for (StandEffectInstance standEffect : standPower.userStandEffects.getEffects()) {
-							standEffect.onFrame(tickDelta);
-						}
+			});
+		}
+
+		float tickDelta = mc.getTimer().getGameTimeDeltaTicks();
+		float renderTicks = ClientUtil.getTime(false);
+		for (Entity entity : mc.level.entitiesForRendering()) {
+			if (entity instanceof StandEntity stand && stand.clientStuff != null) {
+				stand.clientStuff.barrageHitSounds.playSound(stand, renderTicks);
+			}
+			if (entity instanceof LivingEntity living) {
+				StandPower standPower = entity == mc.player ? ClientPowerCache.getPower(PowerClass.STAND) : StandPower.get(living);
+				if (standPower != null) {
+					for (StandEffectInstance standEffect : standPower.userStandEffects.getEffects()) {
+						standEffect.onFrame(tickDelta);
 					}
 				}
 			}
