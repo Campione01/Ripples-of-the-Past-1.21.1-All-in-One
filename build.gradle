@@ -997,6 +997,20 @@ tasks.register('timeFlowClientLogicSmokeTest', JavaExec) {
     workingDir projectDir
 }
 
+tasks.register('playerFormNameTagSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks player name placement through the native renderer when a form replaces the player model.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.client.render.PlayerFormNameTagSmokeTest'
+    maxHeapSize = '128m'
+    workingDir projectDir
+    def rendererSource = providers.gradleProperty('rotpPlayerFormRendererSource')
+    if (rendererSource.isPresent()) {
+        args rendererSource.get()
+    }
+}
+
 tasks.named('check').configure {
     dependsOn tasks.named('ironSpellReturnContractTest')
     dependsOn tasks.named('standAfterimageRuleSmokeTest')
@@ -1066,6 +1080,7 @@ tasks.named('check').configure {
     dependsOn tasks.named('choiceIconFallbackSmokeTest')
     dependsOn tasks.named('skillBarExtraRowSmokeTest')
     dependsOn tasks.named('timeFlowClientLogicSmokeTest')
+    dependsOn tasks.named('playerFormNameTagSmokeTest')
 }
 
 // IDEA no longer automatically downloads sources/javadoc jars for dependencies, so we need to explicitly enable the behavior.

@@ -241,6 +241,7 @@
 	"client.render.PlayerBaseModelVisibilityMixin",
 	"client.render.EntityRenderDispatcherExtensionMixin",
 	"client.render.LivingEntityRenderLayerExtensionMixin",
+	"client.render.LivingEntityRendererFormNameTagMixin",
 	"client.render.ClientLevelSkyPresentationMixin",
 	"client.render.LevelRendererSkyPresentationMixin",
 	"client.render.LevelRendererStarFieldMixin",

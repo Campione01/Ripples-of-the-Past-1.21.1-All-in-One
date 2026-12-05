@@ -8,18 +8,25 @@ import java.util.function.Consumer;
 
 import javax.annotation.Nullable;
 
+import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
+import net.minecraft.world.entity.EntityAttachment;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.RenderHandEvent;
+import net.neoforged.neoforge.client.event.RenderNameTagEvent;
 import net.neoforged.neoforge.client.event.RenderPlayerEvent;
+import net.neoforged.neoforge.common.util.TriState;
 import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
 import rotp.core.api.entity.PlayerForms;
 import rotp.core.api.entity.PlayerForms.Form;
@@ -30,6 +37,12 @@ import rotp.core.core.JojoMod;
 public final class PlayerFormRenderer {
     private static final Map<UUID, Proxy> PROXIES = new HashMap<>();
     private static final Map<ResourceLocation, Style> STYLES = new HashMap<>();
+    @Nullable private static LivingEntity drawingProxy;
+
+    public interface NameTagRenderer {
+        void jojo_ripples$renderFormNameTag(Player player, float partialTick,
+                PoseStack poseStack, MultiBufferSource buffer, int packedLight);
+    }
 
     private PlayerFormRenderer() {}
 
@@ -56,8 +69,42 @@ public final class PlayerFormRenderer {
         Style style = STYLES.get(form.source());
         if (style != null) style.prepare.accept(player, body);
         event.setCanceled(true);
-        renderer.render(body, Mth.rotLerp(partialTick, player.yBodyRotO, player.yBodyRot), partialTick,
-                event.getPoseStack(), event.getMultiBufferSource(), event.getPackedLight());
+        LivingEntity previousProxy = drawingProxy;
+        drawingProxy = body;
+        try {
+            renderer.render(body, Mth.rotLerp(partialTick, player.yBodyRotO, player.yBodyRot), partialTick,
+                    event.getPoseStack(), event.getMultiBufferSource(), event.getPackedLight());
+        }
+        finally {
+            drawingProxy = previousProxy;
+        }
+        renderPlayerNameTag(event, player, body);
+    }
+
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public static void hideProxyNameTag(RenderNameTagEvent event) {
+        if (event.getEntity() == drawingProxy) event.setCanRender(TriState.FALSE);
+    }
+
+    private static void renderPlayerNameTag(RenderPlayerEvent.Pre event, Player player, LivingEntity body) {
+        float partialTick = event.getPartialTick();
+        Vec3 originalAnchor = player.getAttachments().getNullable(EntityAttachment.NAME_TAG, 0, player.getViewYRot(partialTick));
+        Vec3 formAnchor = body.getAttachments().getNullable(EntityAttachment.NAME_TAG, 0, body.getViewYRot(partialTick));
+        Vec3 offset = nameTagOffset(originalAnchor, formAnchor);
+        PoseStack poseStack = event.getPoseStack();
+        poseStack.pushPose();
+        try {
+            poseStack.translate(offset.x, offset.y, offset.z);
+            ((NameTagRenderer) event.getRenderer()).jojo_ripples$renderFormNameTag(player, partialTick,
+                    poseStack, event.getMultiBufferSource(), event.getPackedLight());
+        }
+        finally {
+            poseStack.popPose();
+        }
+    }
+
+    static Vec3 nameTagOffset(@Nullable Vec3 originalAnchor, @Nullable Vec3 formAnchor) {
+        return originalAnchor == null || formAnchor == null ? Vec3.ZERO : formAnchor.subtract(originalAnchor);
     }
 
     @SubscribeEvent
