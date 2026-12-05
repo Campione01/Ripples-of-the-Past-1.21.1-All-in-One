@@ -176,6 +176,7 @@ public class PowerHudControlsElement extends HudElement {
 		if (shown.hudOpen()) this.updateWarnings(mc.player);
 		// XXX (controls HUD) update size
 		this.renderControls(this.getX(), this.getY(), mc, guiGraphics, deltaTracker, font, textColor, partialTick);
+		drawnAtNanos = System.nanoTime();
 		int alpha = InputHandler.inputsDisabled ? 0x40FFFFFF : BlitFloat.NO_TINT;
 		this.renderWarnings(this.getX(), this.getY() + controlsHeight + 6, guiGraphics, font, alpha);
 		if (!shown.hudOpen()) {
@@ -239,6 +240,35 @@ public class PowerHudControlsElement extends HudElement {
 			}
 		}
 	}
+
+	/**
+	 * What the shown skill bar covers on the screen, a rectangle per row with its keys, for the selection wheel to keep its
+	 * ring off (WheelPlacementRules); empty when the HUD has not drawn it lately.
+	 */
+	public List<ScreenRectangle> barBounds(int lineHeight) {
+		List<ScreenRectangle> bounds = new ArrayList<>();
+		if (System.nanoTime() - drawnAtNanos > DRAWN_RECENTLY_NANOS) {
+			return bounds;
+		}
+		for (BindUI bind : binds) {
+			bounds.add(new ScreenRectangle(getX(), getY() + bind.y, bind.keybindWidth + bind.slotCount() * SLOT_WIDTH + 2,
+					SLOT_HEIGHT + 2));
+		}
+		for (HotbarUILine line : hotbars) {
+			boolean hint = line.isSelectingAbility || line.switchHint != null;
+			bounds.add(new ScreenRectangle(getX(), getY() + line.y, line.width,
+					SLOT_HEIGHT + 2 + (hint ? lineHeight + 2 : 0)));
+		}
+		ExtraRowUI row = this.extraRow;
+		if (row != null) {
+			bounds.add(new ScreenRectangle(getX(), getY() + row.y,
+					row.keybindWidth + row.active.row().slots().size() * SLOT_WIDTH + 4, SLOT_HEIGHT + 2 + lineHeight + 2));
+		}
+		return bounds;
+	}
+
+	private static final long DRAWN_RECENTLY_NANOS = 250_000_000L;
+	private long drawnAtNanos;
 
 	/** The ability bar's use key, which an add-on's row is used with. */
 	static Component extraRowUseKeyName() {
