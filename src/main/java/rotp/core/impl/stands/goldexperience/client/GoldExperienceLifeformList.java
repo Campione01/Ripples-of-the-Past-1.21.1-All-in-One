@@ -110,8 +110,8 @@ final class GoldExperienceLifeformList extends PaperKit.PaperListBase<GoldExperi
     }
 
     @Nullable
-    Entry hoveredEntry() {
-        return getHovered();
+    Entry entryAt(double mouseX, double mouseY) {
+        return isMouseOver(mouseX, mouseY) ? getEntryAtPosition(mouseX, mouseY) : null;
     }
 
     int topOf(Entry entry) {

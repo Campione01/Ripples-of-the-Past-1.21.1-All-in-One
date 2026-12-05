@@ -1021,6 +1021,20 @@ tasks.register('clientViewOwnershipSmokeTest', JavaExec) {
     workingDir projectDir
 }
 
+tasks.register('fixWaveSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks ability wheel and tooltip placement and stable roster hover targets.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.client.ui.FixWaveSmokeTest'
+    maxHeapSize = '128m'
+    workingDir projectDir
+    def sourceRoot = providers.gradleProperty('rotpFixWaveSourceRoot')
+    if (sourceRoot.isPresent()) {
+        args sourceRoot.get()
+    }
+}
+
 tasks.named('check').configure {
     dependsOn tasks.named('ironSpellReturnContractTest')
     dependsOn tasks.named('standAfterimageRuleSmokeTest')
@@ -1092,6 +1106,7 @@ tasks.named('check').configure {
     dependsOn tasks.named('timeFlowClientLogicSmokeTest')
     dependsOn tasks.named('playerFormNameTagSmokeTest')
     dependsOn tasks.named('clientViewOwnershipSmokeTest')
+    dependsOn tasks.named('fixWaveSmokeTest')
 }
 
 // IDEA no longer automatically downloads sources/javadoc jars for dependencies, so we need to explicitly enable the behavior.

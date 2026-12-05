@@ -17,6 +17,7 @@ import rotp.core.client.input.InputHandler;
 import rotp.core.client.input.controlscheme.ClientKey;
 import rotp.core.client.input.controlscheme.VariationKey;
 import rotp.core.client.input.controlscheme.VariationKeyName;
+import rotp.core.client.ui.screen.follower.RowHoverClock;
 import rotp.core.client.ui.screen_jojomenu.IJojoMenuScreen;
 import rotp.core.client.ui.screen_jojomenu.JojoMenuTabs;
 import rotp.core.client.ui.screen_jojomenu.Tab;
@@ -98,8 +99,7 @@ public class GoldExperienceLifeformsScreen extends Screen implements IJojoMenuSc
     @Nullable private Component notice;
     private int noticeColor;
     private long noticeUntil;
-    @Nullable private GoldExperienceLifeformList.Entry hoverEntry;
-    private long hoverSince;
+    private final RowHoverClock rowHover = new RowHoverClock();
     private long lastRevertAsked = Long.MIN_VALUE / 2;
     // the user's life points as the last rows came with them, and the records holding them (NONE until rows come)
     private LifeformBudgetView budget = LifeformBudgetView.NONE;
@@ -515,9 +515,9 @@ public class GoldExperienceLifeformsScreen extends Screen implements IJojoMenuSc
         if (clickTab(mouseX, mouseY, button, this)) {
             return true;
         }
+        UUID clickedLifeform = hoveredLifeform(mouseX, mouseY);
         if (super.mouseClicked(mouseX, mouseY, button)) {
-            hoverEntry = list != null ? list.hoveredEntry() : null;
-            hoverSince = Long.MAX_VALUE;
+            rowHover.clicked(clickedLifeform);
             return true;
         }
         if (isOpeningKey(ClientKey.make(InputConstants.Type.MOUSE, button))) {
@@ -636,19 +636,21 @@ public class GoldExperienceLifeformsScreen extends Screen implements IJojoMenuSc
         PaperKit.text(graphics, font, Component.literal(shown), left, y, color);
     }
 
+    @Nullable
+    private UUID hoveredLifeform(double mouseX, double mouseY) {
+        GoldExperienceLifeformList.Entry hovered = list != null ? list.entryAt(mouseX, mouseY) : null;
+        return hovered != null ? hovered.id() : null;
+    }
+
     private void renderRowTooltip(int mouseX, int mouseY) {
         if (list == null) {
             return;
         }
-        long now = Util.getMillis();
-        GoldExperienceLifeformList.Entry hovered = list.isMouseOver(mouseX, mouseY) ? list.hoveredEntry() : null;
-        if (hovered != hoverEntry) {
-            hoverEntry = hovered;
-            hoverSince = now;
-        }
+        GoldExperienceLifeformList.Entry hovered = list.entryAt(mouseX, mouseY);
+        boolean due = rowHover.due(hovered != null ? hovered.id() : null, Util.getMillis(), TOOLTIP_DELAY_MILLIS);
         GoldExperienceLifeformList.Entry shown = null;
         int anchorX = mouseX;
-        if (hovered != null && now - hoverSince >= TOOLTIP_DELAY_MILLIS) {
+        if (hovered != null && due) {
             shown = hovered;
         }
         else if (hovered == null && minecraft.getLastInputType().isKeyboard() && list.getFocused() != null) {
