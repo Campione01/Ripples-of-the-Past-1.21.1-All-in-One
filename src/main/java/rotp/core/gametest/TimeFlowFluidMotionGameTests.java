@@ -111,6 +111,44 @@ public final class TimeFlowFluidMotionGameTests {
 		helper.succeed();
 	}
 
+	/**
+	 * Walking into a wall too high to climb while holding jump: each time the player comes up, travel lifts it out of
+	 * the fluid against the wall, and once out it rises on as from a jump, then falls back in.
+	 */
+	@GameTest(template = "empty", batch = BATCH, timeoutTicks = 200)
+	public static void timeFlowFluidLiftAgainstAWallBobsAsHighAsVanilla(GameTestHelper helper) {
+		List<String> faults = new ArrayList<>();
+		for (Block fluid : new Block[] { Blocks.WATER, Blocks.LAVA }) {
+			Course course = new Course("holding jump against a wall in " + fluid, fluid.defaultBlockState(), 3,
+					TimeFlowFluidMotionGameTests::onFloor, body -> {
+						body.zza = 1.0F;
+						body.setJumping(true);
+					}, 160, 0.0);
+			double[] plain = bob(run(helper, course, 1.0F, 160, false, TimeFlowFluidMotionGameTests::wallAhead));
+			helper.assertTrue(plain[1] > 3.3, "Fixture: vanilla was not lifted out of the " + fluid + " against the wall: "
+					+ plain[1]);
+			for (int r : new int[] { 4, 2 }) {
+				double[] fast = bob(run(helper, course, r, 160 / r, false, TimeFlowFluidMotionGameTests::wallAhead));
+				if (fast[0] < plain[0] - 0.5 || fast[1] > plain[1] + 0.5) {
+					faults.add(String.format("%s at x%d bobbed between %.2f and %.2f, vanilla between %.2f and %.2f",
+							course.name(), r, fast[0], fast[1], plain[0], plain[1]));
+				}
+			}
+		}
+		helper.assertTrue(faults.isEmpty(), "Lifted out of a fluid against a wall, a player in a field did not bob as high"
+				+ " as vanilla does: " + faults);
+		helper.succeed();
+	}
+
+	// Across the corridor a block ahead, four blocks higher than the fluid.
+	private static void wallAhead(Arena arena) {
+		for (int x = -1; x <= 1; x++) {
+			for (int y = 0; y < 7; y++) {
+				arena.set(x, y, 1, Blocks.STONE.defaultBlockState());
+			}
+		}
+	}
+
 	@GameTest(template = "empty", batch = BATCH, timeoutTicks = 200)
 	public static void timeFlowFluidBubbleColumnLiftsAtTheRate(GameTestHelper helper) {
 		BlockState column = Blocks.BUBBLE_COLUMN.defaultBlockState().setValue(BubbleColumnBlock.DRAG_DOWN, false);
@@ -210,8 +248,14 @@ public final class TimeFlowFluidMotionGameTests {
 	}
 
 	private static double[][] run(GameTestHelper helper, Course course, float rate, int ticks, boolean compareClient) {
+		return run(helper, course, rate, ticks, compareClient, arena -> {});
+	}
+
+	private static double[][] run(GameTestHelper helper, Course course, float rate, int ticks, boolean compareClient,
+			Consumer<Arena> build) {
 		try (Arena arena = new Arena(helper)) {
 			arena.floor().fill(course.fluid(), course.depth());
+			build.accept(arena);
 			try (TimeFlowSyncedBodies bodies = new TimeFlowSyncedBodies(helper, arena.start())) {
 				Vec3 start = arena.start();
 				course.start().accept(bodies.server, start);

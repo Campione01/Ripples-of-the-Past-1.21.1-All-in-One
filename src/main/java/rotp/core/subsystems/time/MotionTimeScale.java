@@ -166,6 +166,35 @@ public final class MotionTimeScale {
 		return powerForHeight(height, gravity, airDrag(rate));
 	}
 
+	/**
+	 * The lift travel sets against a wall at the end of a tick in water or lava, so that once out of the fluid the being
+	 * rises as high as vanilla's: vanilla's lift carries it a height H above where travel set it, at its base gravity
+	 * and vanilla's drag, and the lift is the power for that height under the entity's gravity and the air drag of r.
+	 * Above rate 1 a tick holds r vanilla ticks. If its climb from {@code startY} to {@code endY} carried the feet over
+	 * the fluid's {@code surface}, vanilla came out within it, at the first of those ticks to end above the surface,
+	 * taking the climb as even over them, and lifted there: the lift is then for what is left of H from that height. If
+	 * the tick already rose past the top, the lift takes it back down to the top within the next tick, so that its fall
+	 * starts from vanilla's height and does not dive deeper. Set r times vanilla's, the lift rose 1.7 times as high at 4
+	 * times and 0.8 times as high at a quarter. Without gravity it is r times vanilla's. A NaN surface is no fluid under
+	 * the feet.
+	 */
+	public static double liftPower(double vanillaPower, double gravity, double baseGravity, float rate, double startY,
+			double endY, double surface) {
+		if (rate == 1.0F || !(rate > 0.0F) || !(gravity > 0.0) || !(baseGravity > 0.0)) {
+			return vanillaPower * rate;
+		}
+		double height = jumpHeight(vanillaPower, baseGravity, AIR_DRAG);
+		if (rate > 1.0F && endY > surface && surface > startY) {
+			double climb = (endY - startY) / rate;
+			double out = Math.min(endY, startY + climb * Math.ceil((surface - startY) / climb));
+			height += out - endY;
+			if (height < 0.0) {
+				return height;
+			}
+		}
+		return powerForHeight(height, gravity, airDrag(rate));
+	}
+
 	/** LivingEntity.travel in the air at vanilla's drag: each tick the entity moves by its velocity, then it becomes (v - g) x 0.98. */
 	public static double jumpHeight(double power, double gravity) {
 		return jumpHeight(power, gravity, AIR_DRAG);
@@ -192,14 +221,9 @@ public final class MotionTimeScale {
 		if (!(height > 0.0)) {
 			return 0.0;
 		}
-		// without drag a jump of power p rises about p^2 / 2g + p / 2 (within g / 8), and a drag only lowers it
-		double low = gravity > 0.0
-				? 0.9 * Math.max(0.0, Math.sqrt(2.0 * gravity * height + gravity * gravity / 4.0) - gravity / 2.0) : 0.0;
-		double high = Math.max(2.0 * low, 1.0E-3);
-		for (int step = 0; step < 64 && jumpHeight(high, gravity, drag) < height; step++) {
-			low = high;
-			high *= 2.0;
-		}
+		// the first tick alone rises by the power, so the height itself reaches the height
+		double low = 0.0;
+		double high = height;
 		for (int step = 0; step < 50; step++) {
 			double middle = (low + high) / 2.0;
 			if (jumpHeight(middle, gravity, drag) < height) {

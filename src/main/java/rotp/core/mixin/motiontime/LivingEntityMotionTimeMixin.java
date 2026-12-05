@@ -23,9 +23,12 @@ import rotp.core.subsystems.directional_gravity.DirectionalGravityRuntime;
 import rotp.core.subsystems.time.MotionTimeScale;
 import rotp.core.subsystems.time.TimeFlowPlayerActions;
 
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction.Axis;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.MoverType;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.phys.Vec3;
 
 /**
@@ -34,9 +37,9 @@ import net.minecraft.world.phys.Vec3;
  * vanilla's terminal speed, Levitation's speed so that it rises r times as fast, the climb on ladders, vines and powder
  * snow so that each tick rises r times as far, the climbing caps times r, Slow Falling's gravity cap times r squared, and
  * a jump the power that reaches its full height under that gravity and drag. In water and lava: vanilla's sinking rule
- * on the velocity divided by r and the gravity divided by r squared, lava's own sinking likewise, and the climb out of
- * water and the boost out of a fluid times r. Shrinks aiStep's rest threshold when time flows more slowly, so that a
- * new gravity or movement step survives. At r = 1 every value is vanilla.
+ * on the velocity divided by r and the gravity divided by r squared, lava's own sinking likewise, the climb out of water
+ * times r, and the lift out of a fluid the power that rises as high as vanilla's. Shrinks aiStep's rest threshold when
+ * time flows more slowly, so that a new gravity or movement step survives. At r = 1 every value is vanilla.
  */
 @Mixin(LivingEntity.class)
 public abstract class LivingEntityMotionTimeMixin {
@@ -46,6 +49,7 @@ public abstract class LivingEntityMotionTimeMixin {
 	@Shadow private int noJumpDelay;
 	@Shadow protected abstract boolean isAffectedByFluids();
 	@Unique private double jojo_ripples$jumpCooldown;
+	@Unique private double jojo_ripples$travelStartY;
 
 	private float jojo_ripples$motionRate() {
 		LivingEntity self = (LivingEntity) (Object) this;
@@ -111,10 +115,42 @@ public abstract class LivingEntityMotionTimeMixin {
 				MotionTimeScale.fluidDragRate((LivingEntity) (Object) this, rate));
 	}
 
+	@Inject(method = "travel", at = @At("HEAD"))
+	private void jojo_ripples$rememberTravelStart(Vec3 input, CallbackInfo ci) {
+		jojo_ripples$travelStartY = ((LivingEntity) (Object) this).getY();
+	}
+
 	// the lift out of water or lava onto a ledge
 	@ModifyConstant(method = "travel", constant = @Constant(doubleValue = FLUID_EXIT_BOOST))
 	private double jojo_ripples$fluidExitBoost(double speed) {
-		return speed * jojo_ripples$motionRate();
+		float rate = jojo_ripples$motionRate();
+		if (rate == 1.0F) {
+			return speed;
+		}
+		LivingEntity self = (LivingEntity) (Object) this;
+		double startY = jojo_ripples$travelStartY;
+		return MotionTimeScale.liftPower(speed, self.getGravity(), MotionTimeScale.baseGravity(self), rate, startY,
+				self.getY(), jojo_ripples$fluidSurface(self, startY));
+	}
+
+	// The surface of the fluid in the feet's column where the tick began, NaN for none.
+	@Unique
+	private static double jojo_ripples$fluidSurface(LivingEntity self, double startY) {
+		Level level = self.level();
+		BlockPos.MutableBlockPos pos = BlockPos.containing(self.getX(), startY, self.getZ()).mutable();
+		FluidState fluid = level.getFluidState(pos);
+		if (fluid.isEmpty()) {
+			return Double.NaN;
+		}
+		while (pos.getY() <= self.getY()) {
+			FluidState above = level.getFluidState(pos.above());
+			if (above.isEmpty()) {
+				break;
+			}
+			pos.move(0, 1, 0);
+			fluid = above;
+		}
+		return pos.getY() + fluid.getHeight(level, pos);
 	}
 
 	@ModifyConstant(method = "travel", constant = @Constant(doubleValue = 0.01))
