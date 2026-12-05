@@ -35,9 +35,11 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.vehicle.Boat;
 import net.minecraft.world.entity.vehicle.Minecart;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.PoweredRailBlock;
 import net.minecraft.world.level.block.RailBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.RailShape;
@@ -46,6 +48,9 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.core.api.time.TimeFlowFields;
 import rotp.core.core.JojoMod;
+import rotp.core.network.s2c.TrTimeFlowVehiclePosePacket;
+import rotp.core.subsystems.time.MinecartRailPlayback;
+import rotp.core.subsystems.time.TimeFlowPlayback;
 
 @GameTestHolder(JojoMod.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -151,6 +156,150 @@ public final class TimeFlowVehicleGameTests {
 		}
 		helper.succeed();
 	}
+
+	@GameTest(template = "empty", batch = BATCH)
+	public static void timeFlowPoweredMinecartsStayOnTheSameTurnRiddenOrEmpty(GameTestHelper helper) {
+		ServerLevel level = helper.getLevel();
+		BlockPos startRail = helper.absolutePos(new BlockPos(1, 20, 1));
+		BlockPos turn = startRail.offset(31, 1, 0);
+		Map<BlockPos, BlockState> track = new LinkedHashMap<>();
+		for (int x = -1; x < 11; x++) {
+			track.put(startRail.east(x), poweredRail(RailShape.EAST_WEST));
+		}
+		track.put(startRail.east(11), poweredRail(RailShape.ASCENDING_EAST));
+		for (int x = 12; x < 31; x++) {
+			track.put(startRail.offset(x, 1, 0), poweredRail(RailShape.EAST_WEST));
+		}
+		track.put(turn, Blocks.RAIL.defaultBlockState().setValue(RailBlock.SHAPE, RailShape.SOUTH_WEST));
+		for (int z = 1; z < 7; z++) {
+			track.put(turn.south(z), poweredRail(RailShape.NORTH_SOUTH));
+		}
+		track.put(turn.south(7).below(), poweredRail(RailShape.ASCENDING_NORTH));
+		for (int z = 8; z <= 16; z++) {
+			track.put(turn.south(z).below(), poweredRail(RailShape.NORTH_SOUTH));
+		}
+
+		try (Scene scene = new Scene(helper)) {
+			scene.set(turn.south(17).below(), Blocks.SMOOTH_STONE.defaultBlockState());
+			track.forEach((pos, state) -> scene.set(pos.below(),
+					state.is(Blocks.POWERED_RAIL) ? Blocks.REDSTONE_BLOCK.defaultBlockState() : Blocks.STONE.defaultBlockState()));
+			track.forEach(scene::set);
+			track.forEach(scene::set);
+			track.forEach((pos, state) -> helper.assertTrue(level.getBlockState(pos).equals(state),
+					"Fixture: powered track changed at " + pos + " to " + level.getBlockState(pos)));
+
+			Vec3 start = Vec3.atBottomCenterOf(startRail).add(0, 0.1, 0);
+			checkPoweredTurn(helper, scene, start, turn, false);
+			checkPoweredTurn(helper, scene, start, turn, true);
+		}
+		helper.succeed();
+	}
+
+	private static BlockState poweredRail(RailShape shape) {
+		return Blocks.POWERED_RAIL.defaultBlockState().setValue(PoweredRailBlock.SHAPE, shape)
+				.setValue(PoweredRailBlock.POWERED, true);
+	}
+
+	private static void checkPoweredTurn(GameTestHelper helper, Scene scene, Vec3 start, BlockPos turn, boolean occupied) {
+		ServerLevel level = helper.getLevel();
+		Minecart cart = scene.spawn(EntityType.MINECART, start);
+		try (PacketRider rider = occupied ? new PacketRider(level) : null; var wire = new TimeFlowVehicleSyncGameTests.Wire()) {
+			if (rider != null) {
+				rider.mount(helper, cart);
+				helper.assertTrue(cart.getFirstPassenger() == rider.player && cart.getControllingPassenger() == null,
+						"Fixture: the passenger must ride a server-controlled cart");
+			}
+			cart.setDeltaMovement(0.4, 0, 0);
+			ChunkPos center = new ChunkPos(BlockPos.containing(start).offset(16, 0, 8));
+			UUID field = TimeFlowFields.add(level.getServer(), new TimeFlowFields.Field(JojoMod.resLoc("gametest_time_flow_vehicle"),
+					TimeFlowFields.Scope.area(level.dimension(), center, 1), 4.0F,
+					entity -> entity == cart || rider != null && entity == rider.player));
+			String label = occupied ? "Ridden ×4 minecart" : "Empty ×4 minecart";
+			TrTimeFlowVehiclePosePacket approach = null;
+			TrTimeFlowVehiclePosePacket southbound = null;
+			double farthest = start.z;
+			try {
+				for (int tick = 0; tick < 60; tick++) {
+					Vec3 before = cart.position();
+					level.tickNonPassenger(cart);
+					Vec3 after = cart.position();
+					var pose = wire.sent.stream().filter(TrTimeFlowVehiclePosePacket.class::isInstance)
+							.map(TrTimeFlowVehiclePosePacket.class::cast).findFirst().orElse(null);
+					wire.sent.clear();
+					if (pose != null && after.x < turn.getX() - 2.0 && after.x > turn.getX() - 5.0) {
+						approach = pose;
+					}
+					if (pose != null && southbound == null && after.z > turn.getZ() + 2.0) {
+						southbound = pose;
+					}
+					helper.assertTrue(cart.isOnRails() && cart.getPos(after.x, after.y, after.z) != null,
+							label + " left the rail at step " + tick + ": " + before + " → " + after);
+					if (after.z < before.z - 0.125) {
+						// A single accelerated tick can reach the bumper and begin the return.
+						helper.assertTrue(farthest >= turn.getZ() + 15.0 && approach != null && southbound != null,
+								label + " reversed before the powered end stop: " + before + " → " + after);
+						JojoMod.LOGGER.info("US-D19 {} only reversed at the end stop, after z={}", label, farthest - turn.getZ());
+						if (occupied) {
+							checkRiddenTurnPlayback(helper, cart, approach, southbound);
+						}
+						return;
+					}
+					farthest = Math.max(farthest, after.z);
+					helper.assertTrue(after.x >= before.x - 0.125,
+							label + " reversed before the turn: " + before + " → " + after);
+					if (rider != null) {
+						helper.assertTrue(rider.player.getVehicle() == cart
+								&& horizontalDistance(rider.player.position(), after) < EPS,
+								"Ridden ×4 minecart left its passenger behind at step " + tick);
+					}
+					if (after.z >= turn.getZ() + 9.0) {
+						helper.assertTrue(Math.abs(after.x - turn.getX() - 0.5) < EPS && after.y < turn.getY(),
+								label + " did not stay on the lower southbound rail: " + after);
+					}
+				}
+				helper.fail(label + " did not complete the course: " + cart.position());
+			}
+			finally {
+				TimeFlowFields.remove(level.getServer(), field);
+			}
+		}
+		finally {
+			cart.discard();
+		}
+	}
+
+	private static void checkRiddenTurnPlayback(GameTestHelper helper, Minecart cart, TrTimeFlowVehiclePosePacket approach,
+			TrTimeFlowVehiclePosePacket southbound) {
+		// Replay the gap when several server poses arrive before the passenger's client ticks again.
+		Vec3 lastShown = new Vec3(approach.x(), approach.y(), approach.z());
+		Vec3 received = new Vec3(southbound.x(), southbound.y(), southbound.z());
+		helper.assertTrue(!southbound.relocated() && cart.getPos(lastShown.x, lastShown.y, lastShown.z) != null
+				&& cart.getPos(received.x, received.y, received.z) != null,
+				"Fixture: both positions for the delayed playback must come from the powered track");
+		Vec3 shown;
+		if (MinecartRailPlayback.wouldCutTrack(cart.level(), lastShown, southbound, 4.0F)) {
+			Entity passenger = Objects.requireNonNull(cart.getFirstPassenger());
+			cart.setPos(lastShown);
+			cart.setOldPosAndRot();
+			cart.positionRider(passenger);
+			passenger.setOldPosAndRot();
+			MinecartRailPlayback.placeAtRailPose(cart, southbound);
+			shown = cart.position();
+			helper.assertTrue(shown.equals(received) && cart.getPosition(0.0F).equals(received)
+					&& horizontalDistance(passenger.getPosition(0.0F), received) < EPS
+					&& passenger.getPosition(0.0F).equals(passenger.position()),
+					"Minecart resync left a frame of off-track interpolation for the cart or its passenger");
+		}
+		else {
+			shown = lastShown.lerp(received, 1.0 / TimeFlowPlayback.lerpSteps(4.0F, false));
+		}
+		helper.assertTrue(cart.getPos(shown.x, shown.y, shown.z) != null,
+				"Ridden ×4 minecart playback cut the corner: " + lastShown + " → " + shown + " toward " + received);
+		helper.assertTrue(!MinecartRailPlayback.wouldCutTrack(cart.level(), received.add(0, 0, -0.25), southbound, 4.0F)
+				&& !MinecartRailPlayback.wouldCutTrack(cart.level(), lastShown, southbound, 0.25F),
+				"Minecart playback must still interpolate on straight rails and at slow rates");
+	}
+
 
 	private static void checkMinecart(GameTestHelper helper, Scene scene, Vec3 start, BlockPos exit, boolean occupied) {
 		ServerLevel level = helper.getLevel();
@@ -330,9 +479,9 @@ public final class TimeFlowVehicleGameTests {
 			};
 		}
 
-		void mount(GameTestHelper helper, Boat boat) {
-			player.setPos(boat.position());
-			helper.assertTrue(helper.getLevel().addFreshEntity(player) && player.startRiding(boat, true),
+		void mount(GameTestHelper helper, Entity vehicle) {
+			player.setPos(vehicle.position());
+			helper.assertTrue(helper.getLevel().addFreshEntity(player) && player.startRiding(vehicle, true),
 					"Fixture: could not mount the packet player");
 			ClientboundPlayerPositionPacket correction = outbound.reversed().stream()
 					.filter(ClientboundPlayerPositionPacket.class::isInstance)

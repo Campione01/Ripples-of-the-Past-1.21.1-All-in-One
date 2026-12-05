@@ -8,6 +8,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.vehicle.AbstractMinecart;
 import net.minecraft.world.entity.vehicle.Boat;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
@@ -19,6 +20,7 @@ import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
 import rotp.core.core.JojoMod;
 import rotp.core.network.s2c.TrTimeFlowVehiclePacket;
 import rotp.core.network.s2c.TrTimeFlowVehiclePosePacket;
+import rotp.core.subsystems.time.MinecartRailPlayback;
 import rotp.core.subsystems.time.TimeFlowPlayback;
 import rotp.core.subsystems.time.TimeFlowPlayerActions;
 
@@ -81,6 +83,12 @@ public final class ClientVehicleTimeFlow {
 		}
 		if (covered) {
 			// Where the boat was when the field took it over: it is gliding on from there.
+			return;
+		}
+		if (vehicle instanceof AbstractMinecart cart
+				&& MinecartRailPlayback.wouldCutTrack(level, vehicle.position(), packet, RATES.get(packet.entityId()))) {
+			target.jojo_ripples$stopLerp();
+			MinecartRailPlayback.placeAtRailPose(cart, packet);
 			return;
 		}
 		target.jojo_ripples$lerpToward(packet.x(), packet.y(), packet.z(), packet.yRot(), packet.xRot(),
