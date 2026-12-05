@@ -18,15 +18,22 @@ abstract class ServerVesselInputMixin {
 
     @Shadow public ServerPlayer player;
 
-    @Inject(method = "handleMovePlayer", at = @At(value = "INVOKE", target = CHECK_THREAD, shift = At.Shift.AFTER),
+    @Shadow public abstract void teleport(double x, double y, double z, float yaw, float pitch);
+
+    // The first coordinate clamp is reached only after validation and the pending teleport check.
+    @Inject(method = "handleMovePlayer", at = @At(value = "INVOKE", ordinal = 0,
+            target = "Lnet/minecraft/server/network/ServerGamePacketListenerImpl;clampHorizontal(D)D"),
             cancellable = true)
     private void jojo_ripples$keepVesselPosition(ServerboundMovePlayerPacket packet, CallbackInfo callback) {
         if (!PlayerVessels.isBound(player)) return;
-        float yaw = packet.getYRot(player.getYRot());
-        float pitch = packet.getXRot(player.getXRot());
-        if (Float.isFinite(yaw) && Float.isFinite(pitch)) {
-            player.setYRot(Mth.wrapDegrees(yaw));
-            player.setXRot(Mth.clamp(pitch, -90, 90));
+        if (packet.hasRotation()) {
+            player.setYRot(Mth.wrapDegrees(packet.getYRot(player.getYRot())));
+            player.setXRot(Mth.clamp(packet.getXRot(player.getXRot()), -90, 90));
+        }
+        if (!player.isPassenger() && packet.hasPosition()
+                && (packet.getX(player.getX()) != player.getX() || packet.getY(player.getY()) != player.getY()
+                        || packet.getZ(player.getZ()) != player.getZ())) {
+            teleport(player.getX(), player.getY(), player.getZ(), player.getYRot(), player.getXRot());
         }
         callback.cancel();
     }

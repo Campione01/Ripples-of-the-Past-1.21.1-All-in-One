@@ -17,6 +17,8 @@ import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
+import net.minecraft.network.protocol.game.ServerboundAcceptTeleportationPacket;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.network.protocol.game.ServerboundTeleportToEntityPacket;
 import net.minecraft.resources.ResourceLocation;
@@ -98,6 +100,36 @@ public final class PlayerVesselsGameTests {
                 "Release did not restore the saved game mode");
         helper.assertTrue(player.getInventory().getItem(0).is(Items.EMERALD)
                 && player.getInventory().getItem(0).getCount() == 3, "Binding changed the player's inventory");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", batch = BATCH)
+    public static void vesselPlayerMovementWaitsForNativeTeleportAcknowledgement(GameTestHelper helper) {
+        CreatureScene scene = CreatureScene.open(helper, 357);
+        Vec3 pin = scene.at(0, 0);
+        var player = mockConnection(scene, "VesselPlayerMove", pin);
+        var connection = (VesselTestConnection) player.connection;
+        UUID token = UUID.randomUUID();
+        scene.onClose(() -> PlayerVessels.release(player, token, null));
+        helper.assertTrue(PlayerVessels.bind(player, token, SOURCE, null, Anchor.item(scene.level, pin), Options.PINNED),
+                "Could not bind the player to its position");
+        connection.teleport(pin.x, pin.y, pin.z, 11, 12);
+        Vec3 target = pin.add(0.25, 0, 0);
+        var move = new ServerboundMovePlayerPacket.PosRot(target.x, target.y, target.z, 71, -13, false);
+
+        connection.handleMovePlayer(move);
+        helper.assertTrue(player.position().equals(pin) && player.getYRot() == 11 && player.getXRot() == 12,
+                "Vessel movement used the packet look before native teleport acknowledgement");
+
+        connection.acknowledgeTeleport();
+        connection.handleMovePlayer(move);
+        helper.assertTrue(player.position().equals(pin) && player.getYRot() == 71 && player.getXRot() == -13,
+                "Admitted vessel movement must preserve the pin and accept the packet look");
+
+        helper.assertTrue(PlayerVessels.release(player, token, null), "Could not release the player vessel");
+        connection.acknowledgeTeleport();
+        connection.handleMovePlayer(move);
+        helper.assertTrue(player.position().equals(target), "Release did not restore native player movement");
         helper.succeed();
     }
 
@@ -373,16 +405,32 @@ public final class PlayerVesselsGameTests {
         var profile = new GameProfile(UUID.randomUUID(), name);
         var player = new ServerPlayer(scene.level.getServer(), scene.level, profile, ClientInformation.createDefault());
         player.setPos(position);
-        new ServerGamePacketListenerImpl(scene.level.getServer(), new Connection(PacketFlow.SERVERBOUND),
-                player, CommonListenerCookie.createInitial(profile, false)) {
-            @Override public void send(Packet<?> packet) {}
-            @Override public void send(Packet<?> packet, PacketSendListener listener) {}
-        };
+        new VesselTestConnection(player);
         if (!scene.level.addFreshEntity(player)) throw new IllegalStateException("Could not place the mock player");
         scene.onClose(() -> {
             player.discard();
             player.getAdvancements().stopListening();
         });
         return player;
+    }
+
+    private static final class VesselTestConnection extends ServerGamePacketListenerImpl {
+        private ClientboundPlayerPositionPacket positionCorrection;
+
+        VesselTestConnection(ServerPlayer player) {
+            super(player.server, new Connection(PacketFlow.SERVERBOUND),
+                    player, CommonListenerCookie.createInitial(player.getGameProfile(), false));
+        }
+
+        @Override
+        public void send(Packet<?> packet, PacketSendListener listener) {
+            if (packet instanceof ClientboundPlayerPositionPacket correction) positionCorrection = correction;
+        }
+
+        void acknowledgeTeleport() {
+            if (positionCorrection == null) throw new IllegalStateException("Fixture has no position correction to acknowledge");
+            handleAcceptTeleportPacket(new ServerboundAcceptTeleportationPacket(positionCorrection.getId()));
+            positionCorrection = null;
+        }
     }
 }
