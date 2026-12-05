@@ -212,6 +212,10 @@
 	"fate.LivingEntityTotemFateMixin",
 	"fate.LivingEntityLastHurtFateMixin",
 	"fate.LivingEntityKillCreditFateAccessor",
+	"nonfinite.LivingEntityNonFiniteMixin",
+	"nonfinite.PlayerNonFiniteMixin",
+	"nonfinite.DamageContainerNonFiniteMixin",
+	"nonfinite.LivingHealEventNonFiniteMixin",
 
 	"RegistryDataLoaderLoaderMixin"
   ],
