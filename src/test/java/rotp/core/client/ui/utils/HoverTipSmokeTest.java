@@ -14,6 +14,12 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
+import rotp.core.api.client.StandInfoBlocks;
+
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.network.chat.Component;
+
 /**
  * R773 text rules (ui-text/TEXT-RULES.md): an item's hover box shows after the pointer rests 1.5 s on its small text, at
  * (8, 8) beside the pointer and turned back at the screen's edges, see-through at 0xC0-0xCC on the page's colour with a
@@ -33,6 +39,7 @@ public final class HoverTipSmokeTest {
 		verifyFollowerButtons();
 		verifyBirthSlots();
 		verifyButtonSettings();
+		verifyStandInfoBlocks();
 		verifyText();
 		System.out.println("Hover tip smoke test passed");
 	}
@@ -48,6 +55,67 @@ public final class HoverTipSmokeTest {
 		String display = compact(source("powersystem/standpower/client_screens/StandDisplaySettingsScreen.java"));
 		require(display.contains("HoverTip.smallTextAndHover(\"jojo_ripples.stand_display.attack_target_lock\")")
 				&& display.contains("HoverTip.smallTextAndHover(\"jojo_ripples.stand_display.aim_assist\")"), "the barrage lock and aim assist buttons say both");
+	}
+
+	// the add-ons' blocks about the player on the Stand info page: right of the model, above the description, one under
+	// another; a block the server's add-on does not back, or one that fails, does not show; their hover texts in the box
+	private static void verifyStandInfoBlocks() {
+		StandInfoBlocks.Block shown = block(true);
+		StandInfoBlocks.register(block(false));
+		StandInfoBlocks.register(shown);
+		StandInfoBlocks.register(new StandInfoBlocks.Block() {
+			@Override public boolean visible() { throw new IllegalStateException("an add-on's fault"); }
+			@Override public int height(int width) { return 10; }
+			@Override public void render(GuiGraphics graphics, Font font, int x, int y, int width, int mouseX, int mouseY) {}
+			@Override public List<Component> hover(int mouseX, int mouseY) { return List.of(); }
+		});
+		require(StandInfoBlocks.visible().equals(List.of(shown)), "a hidden or failing block shows, or a visible one does not");
+		// an add-on built against an older core sends a block that only has the methods, by IMC
+		StandInfoBlocks.Block adapted = StandInfoBlocks.adapt((java.util.function.Supplier<Object>) DuckBlock::new);
+		require(adapted.visible() && adapted.height(98) == 98 + 1 && adapted.hover(3, 4).equals(List.of(Component.literal("3,4")))
+				&& adapted.hover(0, 0).isEmpty(), "a block sent by IMC does not answer as its own methods do");
+		boolean refused = false;
+		try {
+			StandInfoBlocks.adapt(new Object());
+		}
+		catch (IllegalArgumentException expected) {
+			refused = true;
+		}
+		require(refused, "an object without the block's methods was taken as a block");
+		require(java.util.Arrays.equals(StandInfoBlocks.tops(new int[] {64, 20, 5}), new int[] {0, 68, 92}),
+				"blocks do not follow one another 4 apart");
+		require(StandInfoBlocks.X >= 120 && StandInfoBlocks.X + StandInfoBlocks.WIDTH <= 226
+				&& StandInfoBlocks.Y >= 64 && StandInfoBlocks.Y + StandInfoBlocks.HEIGHT <= 160,
+				"the blocks' area runs into the stats, the model's half or the description");
+		String page = compact(source("powersystem/standpower/client_screens/StandInfoScreen.java"));
+		require(page.contains("renderBlocks(guiGraphics,x,y,mouseX,mouseY);renderTabs(guiGraphics,this);"
+				+ "renderTabTooltip(guiGraphics,this,mouseX,mouseY);hoverTip.render(guiGraphics,font,mouseX,mouseY);}"),
+				"the page does not draw the blocks, or the hover box is not last");
+		require(page.contains("guiGraphics.enableScissor(left,top,left+StandInfoBlocks.WIDTH,top+StandInfoBlocks.HEIGHT);"),
+				"a block can draw outside its area");
+		for (String handler : List.of("mouseClicked(doublemouseX,doublemouseY,intbutton){hoverTip.cancel();",
+				"mouseDragged(doublemouseX,doublemouseY,intbutton,doubledragX,doubledragY){hoverTip.cancel();",
+				"mouseScrolled(doublemouseX,doublemouseY,doublescrollX,doublescrollY){hoverTip.cancel();")) {
+			require(page.contains(handler), "the page's hover box does not go on " + handler.substring(0, handler.indexOf('(')));
+		}
+	}
+
+	public static final class DuckBlock {
+		public boolean visible() { return true; }
+		public int height(int width) { return width + 1; }
+		public void render(GuiGraphics graphics, Font font, int x, int y, int width, int mouseX, int mouseY) {}
+		public List<Component> hover(int mouseX, int mouseY) {
+			return mouseX == 0 ? null : List.of(Component.literal(mouseX + "," + mouseY));
+		}
+	}
+
+	private static StandInfoBlocks.Block block(boolean visible) {
+		return new StandInfoBlocks.Block() {
+			@Override public boolean visible() { return visible; }
+			@Override public int height(int width) { return 10; }
+			@Override public void render(GuiGraphics graphics, Font font, int x, int y, int width, int mouseX, int mouseY) {}
+			@Override public List<Component> hover(int mouseX, int mouseY) { return List.of(); }
+		};
 	}
 
 	// R773 text rules: a setting's small text is one line and its hover box text is in all three languages; the other
