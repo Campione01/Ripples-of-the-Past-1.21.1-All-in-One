@@ -230,7 +230,8 @@ public class ClAbilityInputPacket implements CustomPacketPayload {
 
 		@Override
 		public void handle(ClAbilityInputPacket payload, IPayloadContext context) {
-			if (!(context.player() instanceof ServerPlayer player)) {
+			if (!(context.player() instanceof ServerPlayer player)
+					|| payload.inputEvent != InputEventType.RELEASE && rotp.core.api.time.EntityTimeRates.isPersonallyFrozen(player)) {
 				return;
 			}
 			FriendlyByteBuf extraInput = payload.extraData != null

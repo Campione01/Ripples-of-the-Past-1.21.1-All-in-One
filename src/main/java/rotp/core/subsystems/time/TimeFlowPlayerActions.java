@@ -35,6 +35,7 @@ import rotp.core.core.JojoMod;
 @ApiStatus.Internal
 public final class TimeFlowPlayerActions {
 	private static final ResourceLocation FIELD_MODIFIER = JojoMod.resLoc("time_flow");
+	private static final ResourceLocation PERSONAL_MODIFIER = JojoMod.resLoc("personal_time");
 	private static volatile boolean syncedRatesSeen;
 
 	private TimeFlowPlayerActions() {}
@@ -52,14 +53,14 @@ public final class TimeFlowPlayerActions {
 
 	public static float motionRate(LivingEntity entity) {
 		if (entity instanceof ServerPlayer) {
-			return fieldRate(Channel.MOTION, entity);
+			return playerRate(Channel.MOTION, entity);
 		}
 		return usesSyncedRates(entity) ? syncedRate(entity, Attributes.MOVEMENT_SPEED) : 1.0F;
 	}
 
 	public static float actionRate(LivingEntity entity) {
 		if (entity instanceof ServerPlayer) {
-			return fieldRate(Channel.BEING, entity);
+			return playerRate(Channel.BEING, entity);
 		}
 		return usesSyncedRates(entity) ? syncedRate(entity, Attributes.BLOCK_BREAK_SPEED) : 1.0F;
 	}
@@ -103,14 +104,38 @@ public final class TimeFlowPlayerActions {
 		syncedRatesSeen = false;
 	}
 
-	private static float fieldRate(Channel channel, LivingEntity entity) {
-		float rate = EntityTimeRates.fieldRate(channel, entity);
-		return Float.isNaN(rate) ? 1.0F : rate;
+	private static float playerRate(Channel channel, LivingEntity entity) {
+		return PersonalTime.combine(fieldOrNormal(channel, entity), personalOrNormal(entity));
+	}
+
+	private static float personalOrNormal(Entity entity) {
+		float personal = EntityTimeRates.personalRate(entity);
+		// Zero is carried separately from the positive movement and action attributes.
+		return personal == 0.0F ? 1.0F : personal;
+	}
+
+	private static float fieldOrNormal(Channel channel, Entity entity) {
+		float field = EntityTimeRates.fieldRate(channel, entity);
+		return Float.isNaN(field) ? 1.0F : field;
+	}
+
+	public static float syncedPersonalRate(Entity entity) {
+		if (!(entity instanceof Player player)) return 1.0F;
+		AttributeModifier modifier = modifier(player, Attributes.MOVEMENT_SPEED, PERSONAL_MODIFIER);
+		if (modifier == null) return 1.0F;
+		syncedRatesSeen = true;
+		return carriedRate(modifier);
 	}
 
 	private static float syncedRate(LivingEntity entity, Holder<Attribute> carrier) {
-		AttributeModifier modifier = syncedModifier(entity, carrier);
-		return modifier == null ? 1.0F : carriedRate(modifier);
+		AttributeModifier field = syncedModifier(entity, carrier);
+		AttributeModifier personal = modifier(entity, carrier, PERSONAL_MODIFIER);
+		if (personal != null) syncedRatesSeen = true;
+		return combinedModifiers(field, personal);
+	}
+
+	private static float combinedModifiers(@Nullable AttributeModifier field, @Nullable AttributeModifier personal) {
+		return (field == null ? 1.0F : carriedRate(field)) * (personal == null ? 1.0F : carriedRate(personal));
 	}
 
 	@Nullable
@@ -124,8 +149,13 @@ public final class TimeFlowPlayerActions {
 
 	@Nullable
 	private static AttributeModifier fieldModifier(LivingEntity entity, Holder<Attribute> attribute) {
+		return modifier(entity, attribute, FIELD_MODIFIER);
+	}
+
+	@Nullable
+	private static AttributeModifier modifier(LivingEntity entity, Holder<Attribute> attribute, ResourceLocation id) {
 		AttributeInstance instance = entity.getAttribute(attribute);
-		return instance == null ? null : instance.getModifier(FIELD_MODIFIER);
+		return instance == null ? null : instance.getModifier(id);
 	}
 
 	// The server wrote rate - 1 from a float, so the sum gives that float back exactly.
@@ -140,8 +170,9 @@ public final class TimeFlowPlayerActions {
 	 */
 	public static void updateMotionAttributes(ServerPlayer player, float rate) {
 		List<AttributeInstance> changed = new ArrayList<>(4);
-		setMultiplier(player, Attributes.MOVEMENT_SPEED, rate, changed);
-		setMultiplier(player, NeoForgeMod.SWIM_SPEED, rate, changed);
+		float field = personalOrNormal(player) == 1.0F ? rate : fieldOrNormal(Channel.MOTION, player);
+		setClockMultipliers(player, Attributes.MOVEMENT_SPEED, field, rate, changed);
+		setClockMultipliers(player, NeoForgeMod.SWIM_SPEED, field, rate, changed);
 		double gravityMultiplier = (double) rate * rate;
 		setMultiplier(player, Attributes.GRAVITY, gravityMultiplier, changed);
 		setMultiplier(player, Attributes.JUMP_STRENGTH, jumpMultiplier(player, gravityMultiplier), changed);
@@ -150,28 +181,28 @@ public final class TimeFlowPlayerActions {
 
 	public static float updateMiningAttribute(ServerPlayer player) {
 		float rate = actionRate(player);
-		AttributeInstance instance = player.getAttribute(Attributes.BLOCK_BREAK_SPEED);
-		if (instance != null && setMultiplier(instance, rate)) {
-			sendNow(player, List.of(instance));
-		}
+		List<AttributeInstance> changed = new ArrayList<>(1);
+		setClockMultipliers(player, Attributes.BLOCK_BREAK_SPEED, fieldOrNormal(Channel.BEING, player), rate, changed);
+		sendNow(player, changed);
 		return rate;
 	}
 
 	/** The field's factor in the entity's movement speed, on either side: 1 without the modifier. */
 	public static float appliedMovementMultiplier(LivingEntity entity) {
-		AttributeModifier modifier = entity instanceof Player ? fieldModifier(entity, Attributes.MOVEMENT_SPEED) : null;
-		return modifier == null ? 1.0F : carriedRate(modifier);
+		return entity instanceof Player ? combinedModifiers(fieldModifier(entity, Attributes.MOVEMENT_SPEED),
+				modifier(entity, Attributes.MOVEMENT_SPEED, PERSONAL_MODIFIER)) : 1.0F;
 	}
 
 	public static double attributeValueWithoutField(LivingEntity entity, Holder<Attribute> attribute) {
 		AttributeInstance applied = entity.getAttribute(attribute);
-		if (applied == null || !applied.hasModifier(FIELD_MODIFIER)) {
+		if (applied == null || !applied.hasModifier(FIELD_MODIFIER) && !applied.hasModifier(PERSONAL_MODIFIER)) {
 			return entity.getAttributeValue(attribute);
 		}
 		// A capped value cannot be recovered by division. Reuse vanilla's modifier order and attribute bounds.
 		AttributeInstance unscaled = new AttributeInstance(attribute, ignored -> {});
 		unscaled.replaceFrom(applied);
 		unscaled.removeModifier(FIELD_MODIFIER);
+		unscaled.removeModifier(PERSONAL_MODIFIER);
 		return unscaled.getValue();
 	}
 
@@ -213,20 +244,32 @@ public final class TimeFlowPlayerActions {
 		}
 	}
 
+	private static void setClockMultipliers(ServerPlayer player, Holder<Attribute> attribute, float field, float total,
+			List<AttributeInstance> changed) {
+		AttributeInstance instance = player.getAttribute(attribute);
+		if (instance != null && (setMultiplier(instance, field) | setMultiplier(instance, PERSONAL_MODIFIER, (double) total / field))) {
+			changed.add(instance);
+		}
+	}
+
 	private static boolean setMultiplier(AttributeInstance instance, double multiplier) {
-		AttributeModifier previous = instance.getModifier(FIELD_MODIFIER);
+		return setMultiplier(instance, FIELD_MODIFIER, multiplier);
+	}
+
+	private static boolean setMultiplier(AttributeInstance instance, ResourceLocation id, double multiplier) {
+		AttributeModifier previous = instance.getModifier(id);
 		if (multiplier == 1.0) {
 			if (previous == null) {
 				return false;
 			}
-			instance.removeModifier(FIELD_MODIFIER);
+			instance.removeModifier(id);
 			return true;
 		}
 		if (previous != null && previous.amount() == multiplier - 1.0) {
 			return false;
 		}
 		instance.addOrUpdateTransientModifier(new AttributeModifier(
-				FIELD_MODIFIER, multiplier - 1.0, AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL));
+				id, multiplier - 1.0, AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL));
 		return true;
 	}
 

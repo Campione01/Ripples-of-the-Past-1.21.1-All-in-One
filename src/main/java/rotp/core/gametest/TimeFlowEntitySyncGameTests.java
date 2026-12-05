@@ -288,6 +288,7 @@ public final class TimeFlowEntitySyncGameTests {
 	public static void timeFlowEntityRatePacketSurvivesTheWire(GameTestHelper helper) {
 		for (TrTimeFlowEntityPacket packet : List.of(TrTimeFlowEntityPacket.paced(7, TimeFlowFields.MIN_RATE),
 				TrTimeFlowEntityPacket.paced(1 << 21, 64.0F), TrTimeFlowEntityPacket.paced(9, 4.0F, true),
+				TrTimeFlowEntityPacket.paced(10, 0.0F),
 				TrTimeFlowEntityPacket.released(12))) {
 			RegistryFriendlyByteBuf wire = new RegistryFriendlyByteBuf(Unpooled.buffer(), helper.getLevel().registryAccess());
 			try {
@@ -303,7 +304,7 @@ public final class TimeFlowEntitySyncGameTests {
 		}
 		helper.assertTrue(TrTimeFlowEntityPacket.paced(1, 0.01F).isPaced() && TrTimeFlowEntityPacket.paced(1, 4.0F).isPaced()
 				&& !TrTimeFlowEntityPacket.released(1).isPaced() && !TrTimeFlowEntityPacket.paced(1, 1.0F).isPaced()
-				&& !TrTimeFlowEntityPacket.paced(1, 0.0F).isPaced() && !TrTimeFlowEntityPacket.paced(1, -2.0F).isPaced()
+				&& TrTimeFlowEntityPacket.paced(1, 0.0F).isPaced() && !TrTimeFlowEntityPacket.paced(1, -2.0F).isPaced()
 				&& !TrTimeFlowEntityPacket.paced(1, Float.POSITIVE_INFINITY).isPaced(),
 				"A rate nothing can keep to was taken for one");
 		helper.succeed();

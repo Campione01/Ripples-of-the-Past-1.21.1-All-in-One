@@ -357,7 +357,7 @@ public class AbilityInput {
 			Runnable releaseSync) {
 		RuntimeException failure = null;
 		try {
-			if (heldAction != null && heldAction.action != null) {
+			if (heldAction != null && heldAction.action != null && !rotp.core.api.time.EntityTimeRates.isPersonallyFrozen(user)) {
 				try (var stand = StandDamageContext.enter(StandDamageContext.of(heldAction.powerClass, user));
 						var use = StandAbilityFatigue.enterUse(user, heldAction.action);
 						var scope = PowerAbilityScope.open(user, heldAction.powerClass, heldAction.abilitySource, user)) {

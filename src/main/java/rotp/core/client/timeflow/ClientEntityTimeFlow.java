@@ -17,7 +17,9 @@ import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
 
 import rotp.core.api.time.EntityTimeRates;
 import rotp.core.core.JojoMod;
+import rotp.core.customobjects.entity_projectile.OwnerBoundProjectileEntity;
 import rotp.core.network.s2c.TrTimeFlowEntityPacket;
+import rotp.core.subsystems.time.PersonalTime;
 import rotp.core.subsystems.time.TimeFlowEntityClock;
 import rotp.core.subsystems.time.TimeFlowEntitySync;
 import rotp.core.subsystems.time.TimeFlowSlowEntry;
@@ -58,7 +60,11 @@ public final class ClientEntityTimeFlow {
 		}
 		int id = packet.entityId();
 		TimeFlowEntityClock clock = clockFor(id);
-		if (!packet.isPaced()) {
+		Entity entity = level.getEntity(id);
+		boolean ownerTimed = entity instanceof OwnerBoundProjectileEntity part && part.usesOwnerTimeSteps();
+		if (entity != null) PersonalTime.syncClientRate(entity, packet.isPaced() && (packet.rate() == 0.0F || ownerTimed)
+				? packet.rate() : 1.0F);
+		if (!packet.isPaced() || ownerTimed && packet.rate() != 0.0F) {
 			CLOCKS.remove(id);
 			return;
 		}
@@ -66,7 +72,6 @@ public final class ClientEntityTimeFlow {
 			return;
 		}
 		float partialTick = Minecraft.getInstance().getTimer().getGameTimeDeltaPartialTick(true);
-		Entity entity = level.getEntity(id);
 		float shown = clock == null ? partialTick : clock.partialTick(tick, partialTick);
 		boolean slowingFromNormal = clock == null && !packet.fresh() && packet.rate() < 1.0F;
 		long upcoming = STEP_INDEX.upcoming(sentTime(level));
@@ -84,7 +89,10 @@ public final class ClientEntityTimeFlow {
 				&& !entity.isPassenger() && !entity.isVehicle() && simulatesItsMotion(entity)) {
 			entry = new TimeFlowSlowEntry(entity, clock, tick);
 		}
-		if (entity != null && !entity.isPassenger()) {
+		if (entity != null && packet.rate() == 0.0F) {
+			entity.setOldPosAndRot();
+		}
+		else if (entity != null && !entity.isPassenger()) {
 			// Sample the whole previous step before changing the render endpoint.
 			carryOnFrom(entity, shown);
 		}
@@ -106,6 +114,10 @@ public final class ClientEntityTimeFlow {
 					paced.entry().relocated();
 				}
 				paced.clock().placed();
+				if (paced.clock().rate() == 0.0F) {
+					Entity entity = level.getEntity(id);
+					if (entity != null) entity.setOldPosAndRot();
+				}
 			}
 		}
 	}
@@ -132,6 +144,7 @@ public final class ClientEntityTimeFlow {
 	/** At the head of a non-passenger entity's client tick: false if its rate holds it back this tick. */
 	public static boolean beginTick(Entity entity) {
 		repeating = null;
+		if (EntityTimeRates.isPersonallyFrozen(entity)) return false;
 		if (CLOCKS.isEmpty() || entity.isVehicle() || !inLevel() || entity.level() != level) {
 			return true;
 		}
@@ -148,6 +161,14 @@ public final class ClientEntityTimeFlow {
 			repeating = entity;
 			repeats = steps - 1;
 		}
+		return true;
+	}
+
+	public static boolean beginPassengerTick(Entity entity) {
+		TimeFlowEntityClock clock = clockFor(entity.getId());
+		if (clock == null || !inLevel() || entity.level() != level) return true;
+		if (clock.steps(index, tick) <= 0) return false;
+		clock.stepped(index, tick);
 		return true;
 	}
 
@@ -180,6 +201,7 @@ public final class ClientEntityTimeFlow {
 
 	/** The partial tick to draw this entity with in a frame of the given one. */
 	public static float partialTick(Entity entity, float partialTick) {
+		if (EntityTimeRates.isPersonallyFrozen(entity)) return 0.0F;
 		if (CLOCKS.isEmpty() || entity.isPassenger() || entity.isVehicle() || level == null || entity.level() != level
 				|| TimeStopState.shouldFreezeClientEntity(entity)) {
 			return partialTick;
@@ -233,6 +255,7 @@ public final class ClientEntityTimeFlow {
 
 	@SubscribeEvent
 	public static void onEntityLeave(EntityLeaveLevelEvent event) {
+		if (event.getLevel().isClientSide()) PersonalTime.syncClientRate(event.getEntity(), 1.0F);
 		if (event.getLevel().isClientSide() && !CLOCKS.isEmpty()) {
 			CLOCKS.remove(event.getEntity().getId());
 		}

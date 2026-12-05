@@ -20,12 +20,14 @@ import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.network.protocol.game.ServerboundMoveVehiclePacket;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
+import net.minecraft.util.Mth;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import rotp.core.api.gravity.DirectionalGravityApi;
 import rotp.core.api.gravity.DirectionalGravityTransforms;
+import rotp.core.api.time.EntityTimeRates;
 import rotp.core.subsystems.timestop.TimeStopState;
 import rotp.core.subsystems.timestop.TimeStopTravel;
 import rotp.core.subsystems.timestop.TimeStopTravel.AirMoveCost;
@@ -57,6 +59,15 @@ public abstract class ServerGamePacketListenerTimeStopMixin {
             target = "Lnet/minecraft/server/level/ServerPlayer;isPassenger()Z"), cancellable = true)
     private void jojo_ripples$holdFrozenPlayer(ServerboundMovePlayerPacket packet, CallbackInfo ci) {
         if (TimeStopState.shouldFreezeOnServer(player)) {
+            ci.cancel();
+        }
+        else if (EntityTimeRates.isPersonallyFrozen(player)) {
+            player.setYRot(Mth.wrapDegrees(packet.getYRot(player.getYRot())));
+            player.setXRot(Mth.wrapDegrees(packet.getXRot(player.getXRot())));
+            if (packet.hasPosition() && (packet.getX(player.getX()) != player.getX()
+                    || packet.getY(player.getY()) != player.getY() || packet.getZ(player.getZ()) != player.getZ())) {
+                teleport(player.getX(), player.getY(), player.getZ(), player.getYRot(), player.getXRot());
+            }
             ci.cancel();
         }
     }
@@ -134,7 +145,7 @@ public abstract class ServerGamePacketListenerTimeStopMixin {
     @Inject(method = "tick", at = @At(value = "FIELD",
             target = "Lnet/minecraft/server/network/ServerGamePacketListenerImpl;clientIsFloating:Z", opcode = Opcodes.GETFIELD))
     private void jojo_ripples$resumeFloatingCheckAfterStop(CallbackInfo ci) {
-        if (clientIsFloating && TimeStopState.shouldFreezeOnServer(player)) {
+        if (clientIsFloating && (TimeStopState.shouldFreezeOnServer(player) || EntityTimeRates.isPersonallyFrozen(player))) {
             clientIsFloating = false;
         }
         MovePermit suppressed = jojo_ripples$suppressedFloating;
@@ -173,7 +184,8 @@ public abstract class ServerGamePacketListenerTimeStopMixin {
             target = "Lnet/minecraft/world/entity/Entity;getX()D"), cancellable = true)
     private void jojo_ripples$holdFrozenVehicle(ServerboundMoveVehiclePacket packet, CallbackInfo ci,
             @Local Entity vehicle) {
-        if (TimeStopState.shouldFreezeOnServer(player) || TimeStopState.shouldFreezeOnServer(vehicle)) {
+        if (TimeStopState.shouldFreezeOnServer(player) || TimeStopState.shouldFreezeOnServer(vehicle)
+                || EntityTimeRates.isPersonallyFrozen(player) || EntityTimeRates.isPersonallyFrozen(vehicle)) {
             ((ServerGamePacketListenerImpl) (Object) this).send(new ClientboundMoveVehiclePacket(vehicle));
             ci.cancel();
         }
@@ -184,7 +196,8 @@ public abstract class ServerGamePacketListenerTimeStopMixin {
             opcode = Opcodes.GETFIELD))
     private void jojo_ripples$holdFrozenVehicleFloatingCheck(CallbackInfo ci) {
         if (clientVehicleIsFloating && (TimeStopState.shouldFreezeOnServer(player)
-                || TimeStopState.shouldFreezeOnServer(lastVehicle))) {
+                || TimeStopState.shouldFreezeOnServer(lastVehicle) || EntityTimeRates.isPersonallyFrozen(player)
+                || EntityTimeRates.isPersonallyFrozen(lastVehicle))) {
             clientVehicleIsFloating = false;
         }
     }

@@ -31,12 +31,14 @@ public final class TimeFlowVehicles {
 	}
 
 	public static float motionRate(Entity vehicle) {
-		if (!(vehicle.level() instanceof ServerLevel level) || vehicle.isPassenger()
-				|| !TimeFlowFields.hasFields(level.getServer())) {
+		if (!(vehicle.level() instanceof ServerLevel level) || vehicle.isPassenger()) {
 			return EntityTimeRates.NO_RATE;
 		}
+		float personal = EntityTimeRates.personalRate(vehicle);
+		if (personal == 1.0F && !TimeFlowFields.hasFields(level.getServer())) return EntityTimeRates.NO_RATE;
 		float rate = EntityTimeRates.fieldRate(EntityTimeRates.Channel.ENTITY_TICK, vehicle);
-		return Float.isNaN(rate) || rate == 1.0F || TimeStopState.shouldFreezeOnServer(vehicle)
+		rate = PersonalTime.combine(Float.isNaN(rate) ? 1.0F : rate, personal);
+		return rate == 1.0F || TimeStopState.shouldFreezeOnServer(vehicle)
 				? EntityTimeRates.NO_RATE : rate;
 	}
 

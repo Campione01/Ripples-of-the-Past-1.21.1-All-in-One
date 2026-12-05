@@ -41,7 +41,9 @@ public final class CarriedPassengerActionHooksSmokeTest {
 				+ "ServerGamePacketListenerCarriedPassengerActionMixin.java"));
 		for (String token : new String[] {
 			"@Shadow public ServerPlayer player",
-			"at = @At(\"HEAD\")",
+			"ensureRunningOnSameThread",
+			"shift = At.Shift.AFTER",
+			"!EntityTimeRates.isPersonallyFrozen(player)",
 			"cancellable = true",
 			"packet.getAction()",
 			"CarriedPassengerActionHooks.handle(",

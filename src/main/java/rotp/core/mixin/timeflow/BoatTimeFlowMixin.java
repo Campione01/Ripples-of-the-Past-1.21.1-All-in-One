@@ -18,6 +18,7 @@ import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.vehicle.Boat;
 import net.minecraft.world.phys.Vec3;
+import rotp.core.api.time.EntityTimeRates;
 import rotp.core.subsystems.time.TimeFlowPlayback;
 import rotp.core.subsystems.time.TimeFlowVehicleSync;
 import rotp.core.subsystems.time.TimeFlowVehicles;
@@ -116,7 +117,7 @@ public abstract class BoatTimeFlowMixin implements TimeFlowVehicles.DriverPoses 
 			jojo_ripples$fieldStepped = true;
 			floatBoat();
 			if (boat.getControllingPassenger() instanceof ServerPlayer driver
-					&& !TimeStopState.shouldFreezeOnServer(driver)) {
+					&& !TimeStopState.shouldFreezeOnServer(driver) && !EntityTimeRates.isPersonallyFrozen(driver)) {
 				// The vanilla mounted-input packet already supplies these validated axes.
 				boat.setInput(driver.xxa > 0, driver.xxa < 0, driver.zza > 0, driver.zza < 0);
 				controlBoat();

@@ -572,7 +572,7 @@ public class LivingComponentAction implements SynchronizablePlayerData, TickingE
 			return 1;
 		}
 		float rate = stand != null ? stand.ownerTimeActionRate()
-				: EntityTimeRates.rate(EntityTimeRates.Channel.STAND_ACTIONS, entity);
+				: EntityTimeRates.actionStepRate(entity);
 		if (rate == 1.0F && actionClock == null) {
 			return 1;
 		}

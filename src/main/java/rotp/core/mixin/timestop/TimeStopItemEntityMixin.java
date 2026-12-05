@@ -7,6 +7,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import rotp.core.init.ModDataAttachmentTypes;
+import rotp.core.api.time.EntityTimeRates;
 import rotp.core.subsystems.timestop.TimeStopState;
 
 import net.minecraft.server.level.ServerLevel;
@@ -15,6 +16,12 @@ import net.minecraft.world.entity.item.ItemEntity;
 @Mixin(ItemEntity.class)
 public abstract class TimeStopItemEntityMixin {
     @Shadow private int pickupDelay;
+
+    @Inject(method = "tryToMerge", at = @At("HEAD"), cancellable = true)
+    private void jojo_ripples$keepPersonallyStoppedItem(ItemEntity other, CallbackInfo ci) {
+        if (EntityTimeRates.isPersonallyFrozen((ItemEntity) (Object) this)
+                || EntityTimeRates.isPersonallyFrozen(other)) ci.cancel();
+    }
 
     @Inject(method = "tick", at = @At("HEAD"), cancellable = true)
     private void jojo_ripples$freezeItemEntityTickInTimeStop(CallbackInfo ci) {

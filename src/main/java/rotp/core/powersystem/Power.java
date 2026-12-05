@@ -11,6 +11,7 @@ import org.jetbrains.annotations.ApiStatus;
 
 import rotp.core.api.entity.PlayerVessels;
 import rotp.core.api.stand.ZeroingSpectatorAccess;
+import rotp.core.api.time.EntityTimeRates;
 import rotp.core.core.JojoMod;
 import rotp.core.entityattachment.SynchronizablePlayerData;
 import rotp.core.entityattachment.TickingEntityData;
@@ -55,7 +56,7 @@ public abstract class Power<P extends Power<P>> implements SynchronizablePlayerD
 		cachedMovesThisTick = false;
 		// 1.16 skipped a stopped user's whole tick, so the power's timers (cooldowns, stamina, energy) wait for time to resume.
 		pausedInStoppedTime = TimeStopState.shouldFreezeOnServer(user);
-		if (pausedInStoppedTime) {
+		if (pausedInStoppedTime || EntityTimeRates.isPersonallyFrozen(user)) {
 			return;
 		}
 		beforePowerDataTick();
@@ -74,11 +75,12 @@ public abstract class Power<P extends Power<P>> implements SynchronizablePlayerD
 	 * Whether this tick's timers were skipped because the user is frozen in stopped time.
 	 */
 	public boolean isPausedInStoppedTime() {
-		return pausedInStoppedTime;
+		return pausedInStoppedTime || EntityTimeRates.isPersonallyFrozen(user);
 	}
 	
 	/** General controls and direct Stand commands follow the user's mode and any vessel policy. */
 	public boolean canUsePower() {
+		if (EntityTimeRates.isPersonallyFrozen(user)) return false;
 		return PlayerVessels.isBound(user) ? PlayerVessels.keepsPowers(user) : !user.isSpectator();
 	}
 
@@ -91,7 +93,8 @@ public abstract class Power<P extends Power<P>> implements SynchronizablePlayerD
 
 	/** Admission at a known ability, with normal ability conditions still checked by the caller. */
 	public boolean canUsePower(Ability ability) {
-		return canUsePower() || this instanceof StandPower standPower && ZeroingSpectatorAccess.allows(standPower, ability);
+		return canUsePower() || !EntityTimeRates.isPersonallyFrozen(user)
+				&& this instanceof StandPower standPower && ZeroingSpectatorAccess.allows(standPower, ability);
 	}
 	
 	

@@ -3,6 +3,7 @@ package rotp.core.network.c2s;
 import java.util.Map;
 
 import rotp.core.PacketsRegister;
+import rotp.core.api.time.EntityTimeRates;
 import rotp.core.mechanics.clothes.container.PlayerClothesMenu;
 import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.powersystem.standpower.StandPower;
@@ -54,6 +55,7 @@ public record ClNoParamsPacket(PacketType packetType) implements CustomPacketPay
 		@Override
 		public void handle(ClNoParamsPacket payload, IPayloadContext context) {
 			Player player = context.player();
+			if (EntityTimeRates.isPersonallyFrozen(player)) return;
 			switch (payload.packetType) {
 				case SUMMON_STAND -> {
 					StandPower standPower = StandPower.get(player);

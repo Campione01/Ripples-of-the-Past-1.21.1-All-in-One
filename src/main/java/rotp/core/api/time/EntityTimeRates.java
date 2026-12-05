@@ -7,11 +7,15 @@ import java.util.UUID;
 
 import javax.annotation.Nullable;
 
+import org.jetbrains.annotations.ApiStatus;
+
 import rotp.core.core.JojoMod;
 import rotp.core.customobjects.entity_projectile.DamagingEntity;
 import rotp.core.customobjects.entity_projectile.OwnerBoundProjectileEntity;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.subsystems.time.PersonalTime;
 import rotp.core.subsystems.time.StandProjectileClock;
+import rotp.core.subsystems.time.TimeFlowPlayerActions;
 
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
@@ -68,7 +72,7 @@ public final class EntityTimeRates {
 		 */
 		MOTION,
 		/**
-		 * Whole entity ticks. The core excludes players, linked Stands, and vehicles carrying a passenger. A
+		 * Whole entity ticks. Ordinary rate providers exclude players, linked Stands, and occupied vehicles. A
 		 * Stand-authored projectile advances by its user's action clock. A part with its own owner-time steps still
 		 * accepts explicit ENTITY_TICK rates for the part itself. Above 1 eligible entities tick again within the level budget,
 		 * below 1 they wait. Stopped time takes priority.
@@ -81,9 +85,17 @@ public final class EntityTimeRates {
 		float rate(Entity entity, Channel channel);
 	}
 
+	/** The nominal rate of this entity's own clock. NaN abstains and zero stops the entity. */
+	@FunctionalInterface
+	public interface PersonalClockProvider {
+		float rate(Entity entity);
+	}
+
 	private static final Map<ResourceLocation, Provider> PROVIDERS = new LinkedHashMap<>();
+	private static final Map<ResourceLocation, PersonalClockProvider> PERSONAL_PROVIDERS = new LinkedHashMap<>();
 	private static volatile ResourceLocation[] owners = new ResourceLocation[0];
 	private static volatile Provider[] providers = new Provider[0];
+	private static volatile PersonalClockProvider[] personalProviders = new PersonalClockProvider[0];
 
 	private EntityTimeRates() {}
 
@@ -97,9 +109,45 @@ public final class EntityTimeRates {
 		providers = PROVIDERS.values().toArray(new Provider[0]);
 	}
 
+	/** Registers a separate multiplier on the selected world, field or legacy clock. The slowest personal answer wins. */
+	public static synchronized void registerPersonalClock(ResourceLocation owner, PersonalClockProvider provider) {
+		Objects.requireNonNull(owner, "owner");
+		Objects.requireNonNull(provider, "provider");
+		if (PERSONAL_PROVIDERS.putIfAbsent(owner, provider) != null) {
+			throw new IllegalStateException("Duplicate personal clock provider: " + owner);
+		}
+		personalProviders = PERSONAL_PROVIDERS.values().toArray(new PersonalClockProvider[0]);
+	}
+
+	/** This entity's nominal multiplier on the server, or the personal state the client has received. */
+	public static float personalRate(Entity entity) {
+		if (entity.level().isClientSide() || TimeFlowPlayerActions.usesSyncedRates(entity)) {
+			float synced = PersonalTime.syncedClientRate(entity);
+			return synced != 1.0F ? synced : TimeFlowPlayerActions.syncedPersonalRate(entity);
+		}
+		PersonalClockProvider[] all = personalProviders;
+		float slowest = Float.POSITIVE_INFINITY;
+		for (PersonalClockProvider provider : all) {
+			try {
+				float rate = provider.rate(entity);
+				if (rate == 0.0F) return 0.0F;
+				if (Float.isFinite(rate) && rate > 0.0F) slowest = Math.min(slowest, rate);
+			}
+			catch (RuntimeException error) {
+				JojoMod.getLogger().error("Personal clock provider {} failed.", provider, error);
+			}
+		}
+		return orNormal(slowest);
+	}
+
+	/** Whether the entity's own clock currently stops its gameplay, independently of stopped time. */
+	public static boolean isPersonallyFrozen(Entity entity) {
+		return entity != null && !entity.isRemoved() && personalRate(entity) == 0.0F;
+	}
+
 	/** Whether any provider is registered; every rate is 1 while none is. */
 	public static boolean hasProviders() {
-		return providers.length > 0 || TimeFlowFields.hasAnyFields();
+		return providers.length > 0 || personalProviders.length > 0 || TimeFlowFields.hasAnyFields();
 	}
 
 	/** The slowest rate the providers answer for the entity on this channel, 1 when none does. */
@@ -112,6 +160,26 @@ public final class EntityTimeRates {
 	 * owner answers, 1 when none does.
 	 */
 	public static float rateExcluding(Channel channel, Entity entity, @Nullable ResourceLocation owner) {
+		return PersonalTime.combine(baseRateExcluding(channel, entity, owner), personalRate(entity));
+	}
+
+	/** Personal clocks for non-players already pace their whole tick, including its native motion. */
+	@ApiStatus.Internal
+	public static float motionStepRate(Entity entity) {
+		float base = baseRateExcluding(Channel.MOTION, entity, null);
+		float personal = personalRate(entity);
+		return entity instanceof Player && personal != 0.0F ? PersonalTime.combine(base, personal) : base;
+	}
+
+	/** Per-tick self action rate, within an already paced body. */
+	@ApiStatus.Internal
+	public static float actionStepRate(Entity entity) {
+		return entity instanceof Player ? rate(Channel.STAND_ACTIONS, entity)
+				: baseRateExcluding(Channel.STAND_ACTIONS, entity, null);
+	}
+
+	@ApiStatus.Internal
+	public static float baseRateExcluding(Channel channel, Entity entity, @Nullable ResourceLocation owner) {
 		if (!hasProviders()) {
 			return 1.0F;
 		}
@@ -185,7 +253,7 @@ public final class EntityTimeRates {
 		if (!(entity instanceof StandEntity) || subject != entity) {
 			rate = Math.min(rate, effectiveRate(Channel.BEING, subject, null));
 		}
-		return Math.min(orNormal(rate), MAX_RATE);
+		return Math.min(PersonalTime.combine(orNormal(rate), personalRate(subject)), MAX_RATE);
 	}
 
 	private static float effectiveRate(Channel channel, Entity entity, @Nullable ResourceLocation owner) {
@@ -265,9 +333,9 @@ public final class EntityTimeRates {
 				|| ((channel == Channel.MOTION || channel == Channel.STAND_ACTIONS) && !(entity instanceof Player))) {
 			return Float.POSITIVE_INFINITY;
 		}
-		if (rotp.core.subsystems.time.TimeFlowPlayerActions.usesSyncedRates(entity)) {
+		if (TimeFlowPlayerActions.usesSyncedRates(entity)) {
 			// A client's player: the server weighed its field against the other providers before it sent this rate.
-			float synced = rotp.core.subsystems.time.TimeFlowPlayerActions.syncedFieldRate(channel, entity);
+			float synced = TimeFlowPlayerActions.syncedFieldRate(channel, entity);
 			return Float.isNaN(synced) ? Float.POSITIVE_INFINITY : synced;
 		}
 		float field = TimeFlowFields.entityRate(entity);

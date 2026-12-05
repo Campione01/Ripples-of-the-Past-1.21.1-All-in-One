@@ -3591,6 +3591,7 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 	protected void touch(Entity entity) {
 		switch (entity) {
 			case ItemEntity itemEntity -> {
+				if (EntityTimeRates.isPersonallyFrozen(itemEntity)) return;
 				ItemStack itemStack = itemEntity.getItem();
 				Item item = itemStack.getItem();
 				int count = itemStack.getCount();

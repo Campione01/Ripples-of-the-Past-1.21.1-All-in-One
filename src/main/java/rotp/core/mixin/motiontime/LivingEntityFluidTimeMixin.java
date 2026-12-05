@@ -280,7 +280,7 @@ public abstract class LivingEntityFluidTimeMixin {
 	private float jojo_ripples$fluidMotionRate() {
 		LivingEntity self = (LivingEntity) (Object) this;
 		return self instanceof StandEntity stand && stand.hasOwnerTime() ? 1.0F
-				: EntityTimeRates.rate(EntityTimeRates.Channel.MOTION, self);
+				: EntityTimeRates.motionStepRate(self);
 	}
 
 	// travel's water drag: (f4, 0.8, f4)

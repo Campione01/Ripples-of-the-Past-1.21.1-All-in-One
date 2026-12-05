@@ -25,7 +25,7 @@ public abstract class FireworkRocketBoostTimeMixin {
 			target = "Lnet/minecraft/world/entity/LivingEntity;setDeltaMovement(Lnet/minecraft/world/phys/Vec3;)V"))
 	private void jojo_ripples$boostOnTheGlidersTime(LivingEntity glider, Vec3 boosted, Operation<Void> original) {
 		float rate = glider instanceof StandEntity stand && stand.hasOwnerTime() ? 1.0F
-				: EntityTimeRates.rate(EntityTimeRates.Channel.MOTION, glider);
+				: EntityTimeRates.motionStepRate(glider);
 		if (rate == 1.0F) {
 			original.call(glider, boosted);
 			return;

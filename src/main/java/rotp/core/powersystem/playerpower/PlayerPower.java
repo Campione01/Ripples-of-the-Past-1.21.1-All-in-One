@@ -169,7 +169,7 @@ public class PlayerPower extends Power<PlayerPower> {
 			cooldownClock = null;
 			return 1;
 		}
-		float rate = EntityTimeRates.rate(EntityTimeRates.Channel.STAND_ACTIONS, user);
+		float rate = EntityTimeRates.actionStepRate(user);
 		if (rate == 1.0F && cooldownClock == null) {
 			return 1;
 		}

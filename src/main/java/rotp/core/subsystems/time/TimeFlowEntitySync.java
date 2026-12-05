@@ -5,6 +5,7 @@ import java.util.WeakHashMap;
 
 import org.jetbrains.annotations.ApiStatus;
 
+import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.ExperienceOrb;
@@ -28,8 +29,8 @@ import rotp.core.network.s2c.TrTimeFlowEntityPacket;
 /**
  * Tells the clients tracking an entity the rate the server runs its whole ticks at, whenever that rate changes and to
  * each client that comes to track it. A client cannot work the rate out: the fields, their exemptions and the other
- * providers are the server's. Players are not told of here (their rates travel in their attributes), nor boats and
- * minecarts in a field ({@link TimeFlowVehicleSync}). With the rate the tracker sends where the entity is, so that
+ * providers are the server's. Players' positive action and motion rates travel in their attributes, and boats and
+ * minecarts in a field use {@link TimeFlowVehicleSync}. With the rate the tracker sends where the entity is, so that
  * a client that moves it itself starts the new rate from the server's place. Called on the server thread.
  */
 @ApiStatus.Internal
@@ -79,15 +80,38 @@ public final class TimeFlowEntitySync {
 		if (rate == 1.0F) {
 			if (told != null) {
 				TOLD.remove(entity);
-				TimeFlowVehicleSync.transport().toTrackers(entity, TrTimeFlowEntityPacket.released(entity.getId()));
+				send(entity, TrTimeFlowEntityPacket.released(entity.getId()));
+				resumePlayerMotion(entity, told);
 				placeAfresh(entity);
 			}
 			return;
 		}
 		if (told == null || told != rate) {
 			TOLD.put(entity, rate);
-			TimeFlowVehicleSync.transport().toTrackers(entity, TrTimeFlowEntityPacket.paced(entity.getId(), rate));
+			send(entity, TrTimeFlowEntityPacket.paced(entity.getId(), rate));
+			resumePlayerMotion(entity, told);
 			placeAfresh(entity);
+		}
+	}
+
+	/** A stopped mount or stopped time can keep the entity out of the level's normal tick path. */
+	public static void refreshPersonalStop(Entity entity) {
+		Float previous = TOLD.get(entity);
+		if (previous != null && previous == 0.0F || EntityTimeRates.isPersonallyFrozen(entity)) beforeTick(entity);
+	}
+
+	private static void send(Entity entity, TrTimeFlowEntityPacket packet) {
+		TimeFlowVehicleSync.transport().toTrackers(entity, packet);
+		if (entity instanceof ServerPlayer player) {
+			if (packet.rate() == 0.0F) player.setPlayerInput(0, 0, false, false);
+			TimeFlowVehicleSync.transport().toPlayer(player, packet);
+		}
+	}
+
+	private static void resumePlayerMotion(Entity entity, Float previous) {
+		if (previous != null && previous == 0.0F && entity instanceof ServerPlayer player
+				&& player.isAlive() && player.connection != null) {
+			player.connection.send(new ClientboundSetEntityMotionPacket(player));
 		}
 	}
 
@@ -100,13 +124,18 @@ public final class TimeFlowEntitySync {
 
 	/** The rate a client keeps this entity's ticks to: the level's own for it, 1 for one a client ticks as ever. */
 	public static float rateFor(Entity entity) {
+		if (EntityTimeRates.isPersonallyFrozen(entity)) return 0.0F;
 		// A rider ticks with what it rides. A part that keeps its owner's time ticks once a tick on a client whatever
 		// rate the level holds it to, and scales its own steps; one that counts plain ticks is told its rate.
-		if (entity.isPassenger() || entity instanceof OwnerBoundProjectileEntity part && part.usesOwnerTimeSteps()) {
+		float personal = EntityTimeRates.personalRate(entity);
+		if (entity instanceof OwnerBoundProjectileEntity part && part.usesOwnerTimeSteps()) {
+			return personal;
+		}
+		if (entity.isPassenger() && personal == 1.0F) {
 			return 1.0F;
 		}
 		float rate = LevelTickRateState.scheduledRate(entity);
-		return Float.isFinite(rate) && rate > 0.0F ? Math.min(rate, EntityTimeRates.MAX_RATE) : 1.0F;
+		return Float.isFinite(rate) && rate >= 0.0F ? Math.min(rate, EntityTimeRates.MAX_RATE) : 1.0F;
 	}
 
 	// A new entity has not ticked yet when its first clients come: they hear its rate before its first step.

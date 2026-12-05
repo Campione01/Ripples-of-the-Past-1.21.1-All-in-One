@@ -19,7 +19,7 @@ public abstract class PlayerSwimMotionTimeMixin {
 	private Vec3 jojo_ripples$swimTowardSlowedPitchSpeed(Vec3 motion, double x, double y, double z,
 			Operation<Vec3> original, @Local(ordinal = 0) double lookY, @Local(ordinal = 1) double gain) {
 		Player player = (Player) (Object) this;
-		float rate = EntityTimeRates.rate(EntityTimeRates.Channel.MOTION, player);
+		float rate = EntityTimeRates.motionStepRate(player);
 		boolean scalePitch = rate < 1.0F
 				|| rate > 1.0F && EntityTimeRates.fieldRate(EntityTimeRates.Channel.MOTION, player) == rate;
 		if (!scalePitch) {

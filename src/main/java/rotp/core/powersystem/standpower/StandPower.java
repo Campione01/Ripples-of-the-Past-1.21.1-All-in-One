@@ -861,7 +861,7 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 		// A mob's own tick already carries ENTITY_TICK/BEING scheduling. Player ticks stay at server cadence.
 		return user instanceof Player
 				? EntityTimeRates.standRate(EntityTimeRates.Channel.STAND_ACTIONS, user)
-				: EntityTimeRates.rate(EntityTimeRates.Channel.STAND_ACTIONS, user);
+				: EntityTimeRates.actionStepRate(user);
 	}
 
 	/** The fatigue of the no-cooldown mode per ability (StandAbilityFatigue), kept on the server. */

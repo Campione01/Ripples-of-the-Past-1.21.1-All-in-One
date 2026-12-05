@@ -170,6 +170,7 @@ public final class TimeFlowClientLogicSmokeTest {
 				"returnclock==null?partialTick:clock.partialTick(tick,partialTick);",
 				"if(current!=level){level=current;CLOCKS.clear();repeating=null;STEP_INDEX.forget();}",
 				"publicstaticvoidonLoggingOut(ClientPlayerNetworkEvent.LoggingOutevent){level=null;CLOCKS.clear();repeating=null;STEP_INDEX.forget();}",
+				"if(event.getLevel().isClientSide())PersonalTime.syncClientRate(event.getEntity(),1.0F);",
 				"if(event.getLevel().isClientSide()&&!CLOCKS.isEmpty()){CLOCKS.remove(event.getEntity().getId());}",
 				"floatshown=clock==null?partialTick:clock.partialTick(tick,partialTick);",
 				"carryOnFrom(entity,shown);",

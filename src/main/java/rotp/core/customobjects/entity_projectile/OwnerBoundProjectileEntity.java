@@ -11,6 +11,7 @@ import rotp.core.api.time.EntityTimeRates;
 import rotp.core.client.ClientProxy;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.time.LevelTickRateState;
+import rotp.core.subsystems.time.PersonalTime;
 import rotp.core.util.functions.DamageUtil;
 
 import net.minecraft.nbt.CompoundTag;
@@ -130,8 +131,12 @@ public abstract class OwnerBoundProjectileEntity extends ModdedProjectileEntity 
 	// a smaller share of its owner's time, or its owner's rate would count twice. Clients tick it once a tick.
 	private float nextOwnerTimeStep() {
 		float step = ownerTimeRate();
-		if (runsInOwnerTime() && !level().isClientSide()) {
-			step /= Math.min(LevelTickRateState.scheduledRate(this), EntityTimeRates.MAX_RATE);
+		if (runsInOwnerTime()) {
+			step = PersonalTime.combine(step, EntityTimeRates.personalRate(this));
+			if (!level().isClientSide()) {
+				float scheduled = Math.min(LevelTickRateState.scheduledRate(this), EntityTimeRates.MAX_RATE);
+				return scheduled == 0.0F ? 0.0F : step / scheduled;
+			}
 		}
 		return step;
 	}

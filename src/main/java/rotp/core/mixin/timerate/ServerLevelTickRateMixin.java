@@ -1,5 +1,10 @@
 package rotp.core.mixin.timerate;
 
+import java.util.Map;
+
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -8,6 +13,7 @@ import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import rotp.core.api.time.LevelTimeRates;
+import rotp.core.api.time.EntityTimeRates;
 import rotp.core.subsystems.time.LevelTickRateState;
 
 import net.minecraft.server.level.ServerLevel;
@@ -28,6 +34,12 @@ public abstract class ServerLevelTickRateMixin implements LevelTickRateState.Hol
 			jojo_ripples$tickRateState = new LevelTickRateState();
 		}
 		return jojo_ripples$tickRateState;
+	}
+
+	@WrapOperation(method = "explode", at = @At(value = "INVOKE", target = "Ljava/util/Map;get(Ljava/lang/Object;)Ljava/lang/Object;"))
+	private Object jojo_ripples$deferPersonalStopExplosionMotion(Map<?, ?> impulses, Object player, Operation<Object> original) {
+		// Explosion applies the impulse to the server entity. Send it at release instead of moving its client now.
+		return player instanceof Entity entity && EntityTimeRates.isPersonallyFrozen(entity) ? null : original.call(impulses, player);
 	}
 
 	@Inject(method = "<init>", at = @At("RETURN"), require = 1)

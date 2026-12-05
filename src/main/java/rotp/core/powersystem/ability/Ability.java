@@ -542,7 +542,8 @@ public class Ability {
 	
 	@ApiStatus.Internal
 	public ConditionCheck checkMainModLogicConditions(Power<?> context) {
-		if (context != null && ZeroingSpectatorAccess.isRestricted(context.getUser()) && !context.canUsePower(this)) {
+		if (context != null && (rotp.core.api.time.EntityTimeRates.isPersonallyFrozen(context.getUser())
+				|| ZeroingSpectatorAccess.isRestricted(context.getUser()) && !context.canUsePower(this))) {
 			return ConditionCheck.NEGATIVE;
 		}
 		if (isRefusedByHeldAction(context)) {

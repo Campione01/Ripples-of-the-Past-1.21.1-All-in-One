@@ -8,6 +8,7 @@ import java.util.Objects;
 
 import org.jetbrains.annotations.ApiStatus;
 
+import rotp.core.api.time.EntityTimeRates;
 import rotp.core.core.JojoMod;
 
 import net.minecraft.resources.ResourceLocation;
@@ -46,6 +47,7 @@ public final class PlayerOperationPolicies {
 	public static boolean intercept(
 			ServerPlayer player,
 			PlayerOperation operation) {
+		if (EntityTimeRates.isPersonallyFrozen(player)) return true;
 		PlayerOperationDecision decision =
 				evaluate(new PlayerOperationQuery(player, operation));
 		if (!decision.denied()) {

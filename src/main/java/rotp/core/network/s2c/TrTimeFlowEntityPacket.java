@@ -32,9 +32,9 @@ public record TrTimeFlowEntityPacket(int entityId, float rate, boolean fresh) im
 		return new TrTimeFlowEntityPacket(entityId, EntityTimeRates.NO_RATE, false);
 	}
 
-	/** Whether this carries a rate to keep to: any finite rate above 0 but 1. */
+	/** Whether this carries a rate to keep to, including zero for a personally stopped entity. */
 	public boolean isPaced() {
-		return Float.isFinite(rate) && rate > 0.0F && rate != 1.0F;
+		return Float.isFinite(rate) && rate >= 0.0F && rate != 1.0F;
 	}
 
 	public static class Handler implements PacketsRegister.PacketCodecHandler<TrTimeFlowEntityPacket> {

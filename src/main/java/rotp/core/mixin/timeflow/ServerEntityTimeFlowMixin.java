@@ -13,6 +13,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
 
 import rotp.core.subsystems.time.TimeFlowCatchUp;
+import rotp.core.subsystems.time.TimeFlowEntitySync;
 import rotp.core.subsystems.time.TimeFlowVehicleSync;
 
 @Mixin(ServerEntity.class)
@@ -30,6 +31,7 @@ public abstract class ServerEntityTimeFlowMixin {
 	 */
 	@Inject(method = "sendChanges", at = @At("HEAD"), require = 1)
 	private void jojo_ripples$placeVehicleAfterField(CallbackInfo ci) {
+		TimeFlowEntitySync.refreshPersonalStop(entity);
 		TimeFlowVehicleSync.Release release = TimeFlowVehicleSync.takeRelease(entity);
 		if (release == null) {
 			return;

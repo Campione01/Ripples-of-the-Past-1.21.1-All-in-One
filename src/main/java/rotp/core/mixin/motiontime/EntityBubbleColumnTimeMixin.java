@@ -31,7 +31,7 @@ public abstract class EntityBubbleColumnTimeMixin implements MotionTimeScale.Bub
 	private float jojo_ripples$motionRate() {
 		Entity self = (Entity) (Object) this;
 		return self instanceof StandEntity stand && stand.hasOwnerTime() ? 1.0F
-				: EntityTimeRates.rate(EntityTimeRates.Channel.MOTION, self);
+				: EntityTimeRates.motionStepRate(self);
 	}
 
 	@Inject(method = "onInsideBubbleColumn", at = @At("HEAD"))

@@ -136,6 +136,7 @@ import net.neoforged.neoforge.event.entity.living.LivingEntityUseItemEvent;
 import net.neoforged.neoforge.event.entity.living.MobEffectEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.entity.player.ItemEntityPickupEvent;
+import net.neoforged.neoforge.event.entity.EntityMountEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerWakeUpEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
@@ -650,9 +651,11 @@ public class EventHandler {
 		}
 	}
 
-	private static void cancelStunnedInteraction(PlayerInteractEvent event,
+	private static void cancelBlockedInteraction(PlayerInteractEvent event, Entity target,
 			java.util.function.Consumer<InteractionResult> setResult) {
-		if (ModStatusEffects.isStunned(event.getEntity())) {
+		if (ModStatusEffects.isStunned(event.getEntity())
+				|| rotp.core.api.time.EntityTimeRates.isPersonallyFrozen(event.getEntity())
+				|| rotp.core.api.time.EntityTimeRates.isPersonallyFrozen(target)) {
 			((net.neoforged.bus.api.ICancellableEvent) event).setCanceled(true);
 			if (setResult != null) {
 				setResult.accept(InteractionResult.FAIL);
@@ -662,32 +665,42 @@ public class EventHandler {
 
 	@SubscribeEvent(priority = EventPriority.HIGHEST)
 	public static void cancelStunnedRightClickBlock(PlayerInteractEvent.RightClickBlock event) {
-		cancelStunnedInteraction(event, event::setCancellationResult);
+		cancelBlockedInteraction(event, null, event::setCancellationResult);
 	}
 
 	@SubscribeEvent(priority = EventPriority.HIGHEST)
 	public static void cancelStunnedRightClickItem(PlayerInteractEvent.RightClickItem event) {
-		cancelStunnedInteraction(event, event::setCancellationResult);
+		cancelBlockedInteraction(event, null, event::setCancellationResult);
 	}
 
 	@SubscribeEvent(priority = EventPriority.HIGHEST)
 	public static void cancelStunnedEntityInteract(PlayerInteractEvent.EntityInteract event) {
-		cancelStunnedInteraction(event, event::setCancellationResult);
+		cancelBlockedInteraction(event, event.getTarget(), event::setCancellationResult);
 	}
 
 	@SubscribeEvent(priority = EventPriority.HIGHEST)
 	public static void cancelStunnedEntityInteractSpecific(PlayerInteractEvent.EntityInteractSpecific event) {
-		cancelStunnedInteraction(event, event::setCancellationResult);
+		cancelBlockedInteraction(event, event.getTarget(), event::setCancellationResult);
 	}
 
 	@SubscribeEvent(priority = EventPriority.HIGHEST)
 	public static void cancelStunnedLeftClickBlock(PlayerInteractEvent.LeftClickBlock event) {
-		cancelStunnedInteraction(event, null);
+		cancelBlockedInteraction(event, null, null);
+	}
+
+	@SubscribeEvent(priority = EventPriority.HIGHEST)
+	public static void cancelMountInPersonalStop(EntityMountEvent event) {
+		if (event.isMounting() && (rotp.core.api.time.EntityTimeRates.isPersonallyFrozen(event.getEntityMounting())
+				|| rotp.core.api.time.EntityTimeRates.isPersonallyFrozen(event.getEntityBeingMounted()))) {
+			event.setCanceled(true);
+		}
 	}
 
 	@SubscribeEvent(priority = EventPriority.HIGHEST)
 	public static void cancelItemPickupInStunOrTimeStop(ItemEntityPickupEvent.Pre event) {
-		if (ModStatusEffects.isStunned(event.getPlayer()) || TimeStopState.shouldFreezeOnServer(event.getPlayer())) {
+		if (ModStatusEffects.isStunned(event.getPlayer()) || TimeStopState.shouldFreezeOnServer(event.getPlayer())
+				|| rotp.core.api.time.EntityTimeRates.isPersonallyFrozen(event.getPlayer())
+				|| rotp.core.api.time.EntityTimeRates.isPersonallyFrozen(event.getItemEntity())) {
 			event.setCanPickup(TriState.FALSE);
 		}
 	}

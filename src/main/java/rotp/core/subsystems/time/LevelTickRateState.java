@@ -91,13 +91,11 @@ public final class LevelTickRateState {
 	 * back this tick; remembers its extra ticks for {@link #endEntityTick}.
 	 */
 	public static boolean beginEntityTick(ServerLevel level, Entity entity) {
-		if (!EntityTimeRates.hasProviders() || entity instanceof Player
-				|| (entity instanceof StandEntity && EntityTimeRates.timeSubject(entity) != entity)
-				|| entity.isVehicle()) {
+		if (!EntityTimeRates.hasProviders()) {
 			return true;
 		}
 		Entity subject = EntityTimeRates.timeSubject(entity);
-		float rate = entityTickRate(entity, subject);
+		float rate = entityTickRate(entity, subject, EntityTimeRates.personalRate(entity));
 		if (rate == 1.0F) {
 			return true;
 		}
@@ -115,16 +113,22 @@ public final class LevelTickRateState {
 		return true;
 	}
 
-	private static float entityTickRate(Entity entity, Entity subject) {
-		if (entity instanceof Projectile && subject != entity) {
-			return EntityTimeRates.rate(EntityTimeRates.Channel.ENTITY_TICK, entity);
-		}
-		float field = EntityTimeRates.fieldRate(EntityTimeRates.Channel.ENTITY_TICK, entity);
-		if (Float.isNaN(field) && entity instanceof LivingEntity
-				|| !Float.isNaN(field) && (entity instanceof Boat || entity instanceof AbstractMinecart)) {
+	private static float entityTickRate(Entity entity, Entity subject, float personal) {
+		if (personal == 0.0F) return 0.0F;
+		boolean motionVehicle = entity instanceof Boat || entity instanceof AbstractMinecart;
+		if (entity instanceof Player || personal != 1.0F && motionVehicle
+				|| personal == 1.0F && (entity.isVehicle() || entity instanceof StandEntity && subject != entity)) {
 			return 1.0F;
 		}
-		return Float.isNaN(field) ? EntityTimeRates.rate(EntityTimeRates.Channel.ENTITY_TICK, entity) : field;
+		if (entity instanceof Projectile && subject != entity) {
+			return PersonalTime.combine(EntityTimeRates.baseRateExcluding(EntityTimeRates.Channel.ENTITY_TICK, entity, null),
+					personal);
+		}
+		float field = EntityTimeRates.fieldRate(EntityTimeRates.Channel.ENTITY_TICK, entity);
+		if (!Float.isNaN(field) && motionVehicle) return 1.0F;
+		float base = !Float.isNaN(field) ? field : entity instanceof LivingEntity ? 1.0F
+				: EntityTimeRates.baseRateExcluding(EntityTimeRates.Channel.ENTITY_TICK, entity, null);
+		return PersonalTime.combine(base, personal);
 	}
 
 	/**
@@ -147,8 +151,9 @@ public final class LevelTickRateState {
 		state.pendingTimeSubject = null;
 		state.pendingExtraTicks = 0;
 		for (int i = 0; i < extra; i++) {
-			if (entity.isRemoved() || entity.level() != level || entity.isPassenger() || entity.isVehicle()
-					|| TimeStopState.shouldFreezeOnServer(entity)) {
+			if (entity.isRemoved() || entity.level() != level || entity.isPassenger()
+					|| entity.isVehicle() && EntityTimeRates.personalRate(entity) == 1.0F
+					|| TimeStopState.shouldFreezeOnServer(entity) || EntityTimeRates.isPersonallyFrozen(entity)) {
 				return;
 			}
 			if (EntityTimeRates.timeSubject(entity) != subject) {
@@ -252,12 +257,26 @@ public final class LevelTickRateState {
 	 * the two ask the same function.
 	 */
 	public static float scheduledRate(Entity entity) {
-		if (!EntityTimeRates.hasProviders() || entity instanceof Player
-				|| (entity instanceof StandEntity && EntityTimeRates.timeSubject(entity) != entity)
-				|| entity.isVehicle()) {
+		if (!EntityTimeRates.hasProviders()) {
 			return 1.0F;
 		}
-		return entityTickRate(entity, EntityTimeRates.timeSubject(entity));
+		return entityTickRate(entity, EntityTimeRates.timeSubject(entity), EntityTimeRates.personalRate(entity));
+	}
+
+	public static int personalPassengerSteps(ServerLevel level, Entity rider) {
+		return EntityTimeRates.personalRate(rider) == 1.0F ? 1
+				: stepsAt(level.getGameTime(), scheduledRate(rider), 1);
+	}
+
+	public static void extraPersonalPassengerSteps(ServerLevel level, Entity vehicle, Entity rider) {
+		int steps = personalPassengerSteps(level, rider);
+		for (int step = 1; step < steps; step++) {
+			if (rider.isRemoved() || rider.getVehicle() != vehicle || EntityTimeRates.isPersonallyFrozen(rider)
+					|| TimeStopState.shouldFreezeOnServer(rider) || !takeExtraEntityTick(level)) return;
+			rider.setOldPosAndRot();
+			rider.tickCount++;
+			rider.rideTick();
+		}
 	}
 
 	/** A scheduled tick moved to {@code triggerTick}. */

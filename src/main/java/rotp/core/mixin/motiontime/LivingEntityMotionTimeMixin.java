@@ -50,7 +50,7 @@ public abstract class LivingEntityMotionTimeMixin {
 	private float jojo_ripples$motionRate() {
 		LivingEntity self = (LivingEntity) (Object) this;
 		return self instanceof StandEntity stand && stand.hasOwnerTime() ? 1.0F
-				: EntityTimeRates.rate(EntityTimeRates.Channel.MOTION, self);
+				: EntityTimeRates.motionStepRate(self);
 	}
 
 	@Inject(method = "aiStep", at = @At("HEAD"))

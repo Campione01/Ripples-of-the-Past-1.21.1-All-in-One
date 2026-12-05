@@ -7,6 +7,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import rotp.core.api.control.CarriedPassengerActionHooks;
+import rotp.core.api.time.EntityTimeRates;
 
 import net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
@@ -19,12 +20,13 @@ public abstract class ServerGamePacketListenerCarriedPassengerActionMixin {
 
 	@Inject(
 			method = "handlePlayerAction",
-			at = @At("HEAD"),
+			at = @At(value = "INVOKE", shift = At.Shift.AFTER,
+					target = "Lnet/minecraft/network/protocol/PacketUtils;ensureRunningOnSameThread(Lnet/minecraft/network/protocol/Packet;Lnet/minecraft/network/PacketListener;Lnet/minecraft/server/level/ServerLevel;)V"),
 			cancellable = true)
 	private void jojo_ripples$handleCarriedPassengerAction(
 			ServerboundPlayerActionPacket packet,
 			CallbackInfo ci) {
-		if (CarriedPassengerActionHooks.handle(
+		if (!EntityTimeRates.isPersonallyFrozen(player) && CarriedPassengerActionHooks.handle(
 				player, packet.getAction())) {
 			int selected = player.getInventory().selected;
 			player.connection.send(
