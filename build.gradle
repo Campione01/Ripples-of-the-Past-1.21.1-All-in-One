@@ -948,6 +948,15 @@ tasks.register('skillBarExtraRowSmokeTest', JavaExec) {
     workingDir projectDir
 }
 
+tasks.register('hoverTipSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Verifies the 1.5 s hover box on the small text of an item: its timing, place, look, the screens that use it and the settings text.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.client.ui.utils.HoverTipSmokeTest'
+    workingDir projectDir
+}
+
 tasks.register('choiceIconFallbackSmokeTest', JavaExec) {
     group = 'verification'
     description = 'Verifies that an offered item, Stand or creature with no icon shows the question mark, and that it can be seen.'
@@ -1102,6 +1111,7 @@ tasks.named('check').configure {
     dependsOn tasks.named('listPagingSmokeTest')
     dependsOn tasks.named('hudBarsSmokeTest')
     dependsOn tasks.named('choiceIconFallbackSmokeTest')
+    dependsOn tasks.named('hoverTipSmokeTest')
     dependsOn tasks.named('skillBarExtraRowSmokeTest')
     dependsOn tasks.named('timeFlowClientLogicSmokeTest')
     dependsOn tasks.named('playerFormNameTagSmokeTest')

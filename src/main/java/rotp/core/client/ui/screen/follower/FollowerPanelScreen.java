@@ -10,6 +10,7 @@ import rotp.core.api.creature.OrderView;
 import rotp.core.client.creature.ClientFollowerRoster;
 import rotp.core.client.standskin.StandSkin;
 import rotp.core.client.standskin.StandSkinsLoader;
+import rotp.core.client.ui.utils.HoverTip;
 import rotp.core.config.client.screen.PaperKit;
 import rotp.core.core.JojoMod;
 import rotp.core.core.JojoRegistries;
@@ -51,6 +52,7 @@ public class FollowerPanelScreen extends AbstractContainerScreen<FollowerMenu> {
 	private static final int ASK_TICKS = 20;
 	private static final long NOTICE_MILLIS = 4000;
 	private final FollowerControls controls = new FollowerControls(this::rebuildWidgets);
+	private final HoverTip hoverTip = HoverTip.onPaper();
 	private final List<AbstractWidget> pageWidgets = new ArrayList<>();
 	@Nullable private FollowerRow row;
 	private String controlsKey = "";
@@ -170,6 +172,26 @@ public class FollowerPanelScreen extends AbstractContainerScreen<FollowerMenu> {
 	public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
 		super.render(graphics, mouseX, mouseY, partialTick);
 		renderTooltip(graphics, mouseX, mouseY);
+		controls.offerHoverTips(hoverTip, children(), mouseX, mouseY);
+		hoverTip.render(graphics, font, mouseX, mouseY);
+	}
+
+	@Override
+	public boolean mouseClicked(double mouseX, double mouseY, int button) {
+		hoverTip.cancel();
+		return super.mouseClicked(mouseX, mouseY, button);
+	}
+
+	@Override
+	public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+		hoverTip.cancel();
+		return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+	}
+
+	@Override
+	public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
+		hoverTip.cancel();
+		return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
 	}
 
 	// the buttons' tooltips on paper, as on the overall panel (their words are in ink: FollowerControls#tip)

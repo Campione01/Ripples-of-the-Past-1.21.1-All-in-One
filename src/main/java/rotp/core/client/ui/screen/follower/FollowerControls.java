@@ -2,8 +2,10 @@ package rotp.core.client.ui.screen.follower;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
@@ -23,6 +25,7 @@ import rotp.core.api.creature.OrderVariants;
 import rotp.core.api.creature.OrderView;
 import rotp.core.api.creature.Stance;
 import rotp.core.client.creature.ClientFollowerRoster;
+import rotp.core.client.ui.utils.HoverTip;
 import rotp.core.config.client.screen.PaperKit;
 import rotp.core.impl.stands.goldexperience.GoldExperienceOrders;
 import rotp.core.network.c2s.ClFollowerPanelPacket;
@@ -34,6 +37,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Tooltip;
+import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.locale.Language;
 import net.minecraft.network.chat.Component;
@@ -54,6 +58,8 @@ final class FollowerControls {
 	private static final int MAX_PLAYERS = 16;
 
 	private final Runnable changed;
+	// what an order or mode button's hover box says, for the buttons of the last orders()
+	private final Map<AbstractWidget, Component> hovers = new IdentityHashMap<>();
 	// an order that waits for its parameter
 	@Nullable private CreatureOrderType choosing;
 	// the entry it was picked from, when that has variants (its selector stays shown)
@@ -132,6 +138,7 @@ final class FollowerControls {
 
 	/** The orders all the picked may take now, or the choices of the one that waits for its parameter. */
 	List<AbstractWidget> orders(Font font, Minecraft minecraft, List<FollowerRow> picked) {
+		hovers.clear();
 		List<AbstractWidget> widgets = new ArrayList<>();
 		List<UUID> ids = ids(picked);
 		if (ids.isEmpty()) {
@@ -149,7 +156,7 @@ final class FollowerControls {
 					Component name = variantName(variant);
 					AbstractWidget choice = button(font, variant == type ? name.copy().withStyle(ChatFormatting.UNDERLINE) : name,
 							() -> chooseVariant(variant, minecraft));
-					choice.setTooltip(tip(variant.description()));
+					hover(choice, variant.description());
 					widgets.add(choice);
 				}
 			}
@@ -157,7 +164,7 @@ final class FollowerControls {
 				int max = maxTicks(type, minecraft);
 				FollowerTimeSlider time = new FollowerTimeSlider(Mth.clamp(ticks, Math.min(OrderVariants.TICKS_STEP, max), max),
 						max, chosen -> ticks = chosen);
-				time.setTooltip(tip(type.description()));
+				hover(time, type.description());
 				widgets.add(time);
 				widgets.add(button(font, Component.translatable(TEXT + "give"), () -> give(ids, type, OrderParam.ticks(time.ticks()))));
 			}
@@ -188,7 +195,7 @@ final class FollowerControls {
 					Component tooltip = modeTooltip(Language.getInstance().has(key + ".desc")
 							? Component.translatable(key + ".desc") : null, i == 0);
 					if (tooltip != null) {
-						choice.setTooltip(tip(tooltip));
+						hover(choice, tooltip);
 					}
 					widgets.add(choice);
 				}
@@ -226,13 +233,13 @@ final class FollowerControls {
 			if (entry.grouped()) {
 				CreatureOrderType parent = CreatureOrders.type(entry.id());
 				AbstractWidget order = button(font, parent.name(), () -> pickEntry(entry, minecraft));
-				order.setTooltip(tip(variantsText(entry)));
+				hover(order, variantsText(entry));
 				widgets.add(order);
 			}
 			else {
 				CreatureOrderType type = CreatureOrders.type(entry.first());
 				AbstractWidget order = button(font, type.name(), () -> pick(ids, type, minecraft));
-				order.setTooltip(tip(type.description()));
+				hover(order, type.description());
 				widgets.add(order);
 			}
 		}
@@ -449,5 +456,19 @@ final class FollowerControls {
 	/** A button's tooltip in the paper's ink (the panels draw their tooltips on paper: FollowerTooltips). */
 	static Tooltip tip(Component text) {
 		return Tooltip.create(FollowerTooltips.ink(text));
+	}
+
+	// what an order does goes in the hover box: the button is its own item
+	private void hover(AbstractWidget widget, Component text) {
+		hovers.put(widget, text);
+	}
+
+	/** Offers the hover box of the order and mode buttons the screen shows ({@code shown}: its widgets now). */
+	void offerHoverTips(HoverTip tip, List<? extends GuiEventListener> shown, int mouseX, int mouseY) {
+		hovers.forEach((widget, text) -> {
+			if (shown.contains(widget)) {
+				tip.offer(widget, mouseX, mouseY, () -> List.of(text));
+			}
+		});
 	}
 }

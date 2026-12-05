@@ -8,6 +8,7 @@ import rotp.core.client.ui.screen_jojomenu.IJojoMenuScreen;
 import rotp.core.client.ui.screen_jojomenu.Tab;
 import rotp.core.client.ui.screen_jojomenu.TabCategory;
 import rotp.core.client.ui.utils.BlitFloat;
+import rotp.core.client.ui.utils.HoverTip;
 import rotp.core.config.client.ClientModSettings;
 import rotp.core.config.client.StandToggle;
 import rotp.core.core.JojoMod;
@@ -45,7 +46,7 @@ public class StandTogglesScreen extends Screen implements IJojoMenuScreen {
 				ClientModSettings.edit(settings -> toggle.flip(settings.broadcasted), true);
 				button.setMessage(message(toggle));
 			}).bounds(x, y + toggle.ordinal() * ROW_STEP, width, 20)
-					.tooltip(Tooltip.create(Component.translatable(toggle.langKey() + ".tooltip")))
+					.tooltip(Tooltip.create(HoverTip.smallTextAndHover(toggle.langKey())))
 					.build()));
 		}
 	}

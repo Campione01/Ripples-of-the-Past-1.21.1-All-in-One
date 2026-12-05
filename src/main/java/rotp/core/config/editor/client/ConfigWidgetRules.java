@@ -510,8 +510,14 @@ public final class ConfigWidgetRules {
 		return entry.translationKey() != null ? entry.translationKey() : CLIENT_TEXT + entry.key();
 	}
 
+	/** The row's small text under its name: what the setting does, in one line. */
 	public static String tooltipKey(ConfigEntry entry) {
 		return labelKey(entry) + ".tooltip";
+	}
+
+	/** What the row's hover box adds to its small text (limits, costs, what it does to others); optional. */
+	public static String hoverKey(ConfigEntry entry) {
+		return labelKey(entry) + ".hover";
 	}
 
 	/** A readable name for a key that has no text yet: timeStopRangeChunks reads Time Stop Range Chunks. */

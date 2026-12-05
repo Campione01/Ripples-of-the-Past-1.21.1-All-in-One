@@ -7,6 +7,7 @@ import rotp.core.client.ui.screen_jojomenu.Tab;
 import rotp.core.client.ui.screen_jojomenu.TabCategory;
 import rotp.core.client.ui.screen_widgets.HeightScaledSlider;
 import rotp.core.client.ui.utils.BlitFloat;
+import rotp.core.client.ui.utils.HoverTip;
 import rotp.core.client.ui.utils.ResetConfirmScreen;
 import rotp.core.client.ui.utils.ResetConfirmation;
 import rotp.core.config.client.ClientModSettings;
@@ -91,14 +92,14 @@ public class StandDisplaySettingsScreen extends Screen implements IJojoMenuScree
 					!settings.broadcasted.standAttackTargetLock, true);
 			updateControls();
 		}).bounds(x, y + 144, controlWidth, 20)
-				.tooltip(Tooltip.create(Component.translatable("jojo_ripples.stand_display.attack_target_lock.tooltip")))
+				.tooltip(Tooltip.create(HoverTip.smallTextAndHover("jojo_ripples.stand_display.attack_target_lock")))
 				.build());
 		aimAssistButton = addRenderableWidget(Button.builder(aimAssistMessage(), button -> {
 			ClientModSettings.edit(settings -> settings.broadcasted.standAimAssist =
 					!settings.broadcasted.standAimAssist, true);
 			updateControls();
 		}).bounds(x, y + 168, controlWidth, 20)
-				.tooltip(Tooltip.create(Component.translatable("jojo_ripples.stand_display.aim_assist.tooltip")))
+				.tooltip(Tooltip.create(HoverTip.smallTextAndHover("jojo_ripples.stand_display.aim_assist")))
 				.build());
 		updateControls();
 	}

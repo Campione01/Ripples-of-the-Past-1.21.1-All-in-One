@@ -1,6 +1,7 @@
 package rotp.core.client.ui.screen.follower;
 
 import rotp.core.client.ui.utils.CjkText;
+import rotp.core.client.ui.utils.HoverTip;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -74,6 +75,7 @@ public class FollowerRosterScreen extends Screen implements IJojoMenuScreen {
 
 	private final Tab tab;
 	private final FollowerControls controls = new FollowerControls(this::rebuildWidgets);
+	private final HoverTip hoverTip = HoverTip.onPaper();
 	private final Set<UUID> picked = new LinkedHashSet<>();
 	private int windowWidth = DEFAULT_WIDTH;
 	private int windowHeight = DEFAULT_HEIGHT;
@@ -374,8 +376,11 @@ public class FollowerRosterScreen extends Screen implements IJojoMenuScreen {
 		if (clickTab(mouseX, mouseY, button, this)) {
 			return true;
 		}
+		hoverTip.cancel();
+		// the follower under the pointer before the click, which may rebuild the list
 		UUID clickedFollower = hoveredFollower(mouseX, mouseY);
 		if (super.mouseClicked(mouseX, mouseY, button)) {
+			// a click closes the row's tooltip until the pointer moves to another follower
 			rowHover.clicked(clickedFollower);
 			return true;
 		}
@@ -436,6 +441,20 @@ public class FollowerRosterScreen extends Screen implements IJojoMenuScreen {
 		renderTabs(graphics, this);
 		renderRowTooltip(mouseX, mouseY);
 		renderTabTooltip(graphics, this, mouseX, mouseY);
+		controls.offerHoverTips(hoverTip, children(), mouseX, mouseY);
+		hoverTip.render(graphics, font, mouseX, mouseY);
+	}
+
+	@Override
+	public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+		hoverTip.cancel();
+		return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+	}
+
+	@Override
+	public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
+		hoverTip.cancel();
+		return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
 	}
 
 	@Nullable

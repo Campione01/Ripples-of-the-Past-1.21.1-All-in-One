@@ -3,6 +3,7 @@ package rotp.core.powersystem.standpower.client_screens;
 import rotp.core.client.ui.utils.CjkText;
 import java.util.List;
 
+import rotp.core.api.client.StandInfoBlocks;
 import rotp.core.client.standskin.StandSkin;
 import rotp.core.client.standskin.StandSkinsLoader;
 import rotp.core.client.standskin.StandSkinsScreen;
@@ -14,6 +15,7 @@ import rotp.core.client.ui.screen_jojomenu.JojoMenuTabs;
 import rotp.core.client.ui.screen_jojomenu.Tab;
 import rotp.core.client.ui.screen_jojomenu.TabCategory;
 import rotp.core.client.ui.utils.BlitFloat;
+import rotp.core.client.ui.utils.HoverTip;
 import rotp.core.client.ui.utils.ScrollGrip;
 import rotp.core.client.ui.utils.ScrollingText;
 import rotp.core.client.ui.utils.tooltip.TooltipParams;
@@ -58,6 +60,7 @@ public class StandInfoScreen extends Screen implements IJojoMenuScreen {
 	private final ScrollingText description = new ScrollingText(0, 0, DESCRIPTION_WIDTH + 10, DESCRIPTION_HEIGHT);
 	private final ScrollGrip descriptionGrip = new ScrollGrip(description.scrolling, 6);
 	private String descriptionShown;
+	private final HoverTip hoverTip = HoverTip.onPaper();
 
 	public StandInfoScreen(TabCategory category, Tab tab) {
 		this(category, tab,
@@ -115,9 +118,38 @@ public class StandInfoScreen extends Screen implements IJojoMenuScreen {
 			renderContents(standData, guiGraphics, mouseX, mouseY,
 					minecraft.player, true, true, true);
 		}
-		
+		renderBlocks(guiGraphics, x, y, mouseX, mouseY);
+
 		renderTabs(guiGraphics, this);
 		renderTabTooltip(guiGraphics, this, mouseX, mouseY);
+		hoverTip.render(guiGraphics, font, mouseX, mouseY);
+	}
+
+	// the add-ons' blocks about the player, cut at the area's edges
+	private void renderBlocks(GuiGraphics guiGraphics, int x, int y, int mouseX, int mouseY) {
+		List<StandInfoBlocks.Block> blocks = StandInfoBlocks.visible();
+		if (blocks.isEmpty()) return;
+		int[] heights = new int[blocks.size()];
+		for (int i = 0; i < heights.length; i++) {
+			heights[i] = blocks.get(i).height(StandInfoBlocks.WIDTH);
+		}
+		int[] tops = StandInfoBlocks.tops(heights);
+		int left = x + StandInfoBlocks.X;
+		int top = y + StandInfoBlocks.Y;
+		guiGraphics.enableScissor(left, top, left + StandInfoBlocks.WIDTH, top + StandInfoBlocks.HEIGHT);
+		for (int i = 0; i < heights.length && tops[i] < StandInfoBlocks.HEIGHT; i++) {
+			StandInfoBlocks.Block block = blocks.get(i);
+			int blockTop = top + tops[i];
+			int blockHeight = Math.min(heights[i], StandInfoBlocks.HEIGHT - tops[i]);
+			block.render(guiGraphics, font, left, blockTop, StandInfoBlocks.WIDTH, mouseX, mouseY);
+			if (mouseX >= left && mouseX < left + StandInfoBlocks.WIDTH && mouseY >= blockTop && mouseY < blockTop + blockHeight) {
+				List<Component> says = block.hover(mouseX, mouseY);
+				if (!says.isEmpty()) {
+					hoverTip.offer(says, left, blockTop, StandInfoBlocks.WIDTH, blockHeight, mouseX, mouseY, () -> says);
+				}
+			}
+		}
+		guiGraphics.disableScissor();
 	}
 	
 	protected void renderContents(StandPower power, GuiGraphics guiGraphics, int mouseX, int mouseY,
@@ -255,6 +287,7 @@ public class StandInfoScreen extends Screen implements IJojoMenuScreen {
 
 	@Override
 	public boolean mouseClicked(double mouseX, double mouseY, int button) {
+		hoverTip.cancel();
 		if (clickTab(mouseX, mouseY, button, this)) return true;
 		if (descriptionGrip.mouseClicked(mouseX, mouseY, button)) return true;
 		return super.mouseClicked(mouseX, mouseY, button);
@@ -262,6 +295,7 @@ public class StandInfoScreen extends Screen implements IJojoMenuScreen {
 
 	@Override
 	public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
+		hoverTip.cancel();
 		return descriptionGrip.mouseDragged(mouseY, button) || super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
 	}
 
@@ -273,6 +307,7 @@ public class StandInfoScreen extends Screen implements IJojoMenuScreen {
 
 	@Override
 	public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+		hoverTip.cancel();
 		return descriptionShown != null && description.mouseScrolled(mouseX, mouseY, scrollX, scrollY)
 				|| super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
 	}

@@ -17,6 +17,7 @@ import rotp.core.client.input.InputHandler;
 import rotp.core.client.input.controlscheme.ClientKey;
 import rotp.core.client.textsymbols.IconSymbols;
 import rotp.core.client.ui.ScreenLetsUseWASD;
+import rotp.core.client.ui.utils.HoverTip;
 import rotp.core.client.ui.utils.SearchQuery;
 import rotp.core.config.client.screen.PaperKit;
 import rotp.core.impl.stands.goldexperience.GoldExperienceBirthOrders;
@@ -104,6 +105,8 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
     @Nullable private ScreenRectangle geneCountBox;
     @Nullable private Object hoverTarget;
     private long hoverSince;
+    private final HoverTip hoverTip = HoverTip.onPaper();
+    private final List<BirthOrderSlot> birthSlots = new ArrayList<>();
 
     enum FilterMode {
         ALL("jojo.ui.lifeform_ui_mode.all"),
@@ -204,6 +207,7 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
         }
         filterButtons.clear();
         viewButtons.clear();
+        birthSlots.clear();
 
         addSearchRow(profile, power);
         if (layout.birthRow()) {
@@ -264,6 +268,7 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
             BirthOrderSlot slot = new BirthOrderSlot(x + i * (each + gap), y, each, PaperKit.CONTROL_HEIGHT,
                     profile, power, slots);
             slots.add(addRenderableWidget(slot));
+            birthSlots.add(slot);
             // its variant chevron, shown at its right end while the order picked has variants
             addRenderableWidget(slot.variantButton());
         }
@@ -657,6 +662,10 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
         renderEmptyMessage(gui);
         renderFooterText(gui);
         renderTooltips(gui, mouseX, mouseY);
+        for (BirthOrderSlot slot : birthSlots) {
+            slot.offerHoverTips(hoverTip, mouseX, mouseY);
+        }
+        hoverTip.render(gui, font, mouseX, mouseY);
         if (!holdsButton && holdMode) {
             onClose();
         }
@@ -1069,11 +1078,24 @@ public class GoldExperienceChooseLifeformScreen extends Screen implements Screen
                 return true;
             }
         }
+        hoverTip.cancel();
         if (super.mouseClicked(mouseX, mouseY, button)) {
             hoverSince = Long.MAX_VALUE;
             return true;
         }
         return closeOnSecondClick(ClientKey.make(InputConstants.Type.MOUSE, button));
+    }
+
+    @Override
+    public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+        hoverTip.cancel();
+        return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+    }
+
+    @Override
+    public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
+        hoverTip.cancel();
+        return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
     }
 
     private void toggleFavorite(String lifeformId) {
