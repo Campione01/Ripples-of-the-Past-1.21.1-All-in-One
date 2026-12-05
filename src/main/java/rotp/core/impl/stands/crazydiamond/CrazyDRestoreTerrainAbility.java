@@ -13,6 +13,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import java.util.function.BiPredicate;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
@@ -71,6 +72,7 @@ import net.minecraft.Util;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Vec3i;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.TicketType;
 import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.InteractionHand;
@@ -82,6 +84,7 @@ import net.minecraft.world.entity.decoration.ItemFrame;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.FallingBlock;
@@ -162,9 +165,15 @@ public class CrazyDRestoreTerrainAbility extends NoPoseStandEntityAbility {
 
 
 	public static class TerrainRestoration extends EntityActionInstance {
+		private static final int CHUNK_WAIT_TICKS = 100;
+		private static final int FULL_CHUNK_TICKET_RADIUS = 0;
+		private static final TicketType<UUID> CHUNK_TICKET = TicketType.create(
+				"rotp_crazy_diamond_terrain", Comparator.<UUID>naturalOrder(), CHUNK_WAIT_TICKS);
+
 		public boolean useOtherPlayersInventories = false;
 		public CrazyDRestoreTerrainAbility terrainRestoreAbility;
 		private boolean clientRestoreEffectsStarted;
+		@Nullable private TerrainChunkPreparation chunkPreparation;
 
 		public TerrainRestoration(EntityActionType ability) {
 			super(ability);
@@ -192,10 +201,14 @@ public class CrazyDRestoreTerrainAbility extends NoPoseStandEntityAbility {
 					stopClientRestoreEffects();
 				}
 			}
+			else if (newPhase != ActionPhase.PERFORM) {
+				clearChunkPreparation();
+			}
 		}
 
 		@Override
 		public void onActionCleared(@Nullable EntityActionInstance newAction) {
+			clearChunkPreparation();
 			if (level().isClientSide()) {
 				stopClientRestoreEffects();
 			}
@@ -233,6 +246,10 @@ public class CrazyDRestoreTerrainAbility extends NoPoseStandEntityAbility {
 		@Override
 		public void actionTick() {
 			LivingEntity user = getPowerUser();
+			if (user == null) {
+				startRecovery();
+				return;
+			}
 			Level level = user.level();
 			if (!level.isClientSide()) {
 				StandPower userPower = StandPower.get(user);
@@ -257,29 +274,111 @@ public class CrazyDRestoreTerrainAbility extends NoPoseStandEntityAbility {
 				// formula, cost per block times stamina); an empty bar restores nothing but the hold goes on
 				int blocksToRestore = resolveEffect ? 64
 						: Math.min(blocksPerTick((StandEntity) standEntity), (int) (staminaPerBlock * userPower.getStamina()));
+				if (blocksToRestore == 0) {
+					clearChunkPreparation();
+					return;
+				}
 				boolean onlyAimedAt = StandManualInput.isShiftHeld(user);
+				boolean randomizePos = resolveEffect && !onlyAimedAt;
+				// Placement reads neighboring blocks. Resolve can extend the footprint before those reads.
+				int footprintRange = manhattanRange + (randomizePos ? 2 : 1);
+				if (!prepareChunks(serverLevel, new RestoreFootprint(eyePos, footprintRange))) {
+					return;
+				}
 
-				Collection<BlockToFix<?>> blocks = getFixableBlocksInRange(serverLevel, user, eyePos, manhattanRange,
-						blockPos -> blockPosSelectedForRestoration(blockPos, cameraEntity,
-								lookVec, eyePosD, eyePos, manhattanRange,
-								resolveEffect, onlyAimedAt));
-				
-				AABB area = cameraEntity.getBoundingBox().inflate(manhattanRange * 2);
-				Vec3 center = area.getCenter();
-				List<ItemStack> itemsSource = sourceItemStacks(area, center, user, level, 
-						SourceType.MOB_HELD.fromAllNearby(), 
-						SourceType.ITEM_ENTITY.fromAllNearby(), 
-						playerUser != null ? SourceType.PLAYER_INVENTORY.from(playerUser) : null, 
-								useOtherPlayersInventories ? SourceType.PLAYER_INVENTORY.fromAllNearby().sort() : null);
-				
-				RestoreResult result = restoreBlocks(serverLevel, standEntity, blocks.stream(), 
-						blocksToRestore, eyePos, 
-						creative, resolveEffect && !onlyAimedAt, true, 
-						playerUser, itemsSource);
-				
-				if (result.blockForStaminaCost > 0) {
-					userPower.consumeStamina(staminaPerBlock * result.blockForStaminaCost);
-					userPower.addExp(result.blockForStaminaCost * 0.04f);
+				try {
+					Collection<BlockToFix<?>> blocks = getFixableBlocksInRange(serverLevel, user, eyePos, manhattanRange,
+							blockPos -> blockPosSelectedForRestoration(blockPos, cameraEntity,
+									lookVec, eyePosD, eyePos, manhattanRange,
+									resolveEffect, onlyAimedAt));
+
+					AABB area = cameraEntity.getBoundingBox().inflate(manhattanRange * 2);
+					Vec3 center = area.getCenter();
+					List<ItemStack> itemsSource = sourceItemStacks(area, center, user, level,
+							SourceType.MOB_HELD.fromAllNearby(),
+							SourceType.ITEM_ENTITY.fromAllNearby(),
+							playerUser != null ? SourceType.PLAYER_INVENTORY.from(playerUser) : null,
+							useOtherPlayersInventories ? SourceType.PLAYER_INVENTORY.fromAllNearby().sort() : null);
+
+					RestoreResult result = restoreBlocks(serverLevel, standEntity, blocks.stream(),
+							blocksToRestore, eyePos, creative, randomizePos, true, playerUser, itemsSource);
+
+					if (result.blockForStaminaCost > 0) {
+						userPower.consumeStamina(staminaPerBlock * result.blockForStaminaCost);
+						userPower.addExp(result.blockForStaminaCost * 0.04f);
+					}
+				}
+				finally {
+					clearChunkPreparation();
+				}
+			}
+		}
+
+		private boolean prepareChunks(ServerLevel level, RestoreFootprint footprint) {
+			if (footprint.isReady(level)) {
+				return true;
+			}
+			long now = level.getGameTime();
+			long deadline = chunkPreparation != null ? chunkPreparation.deadline : now + CHUNK_WAIT_TICKS;
+			if (now >= deadline) {
+				startRecovery();
+				return false;
+			}
+			if (chunkPreparation == null || chunkPreparation.level != level || !chunkPreparation.footprint.equals(footprint)) {
+				clearChunkPreparation();
+				chunkPreparation = new TerrainChunkPreparation(level, footprint, deadline);
+			}
+			return false;
+		}
+
+		private void clearChunkPreparation() {
+			if (chunkPreparation != null) {
+				chunkPreparation.close();
+				chunkPreparation = null;
+			}
+		}
+
+		private record RestoreFootprint(int minX, int maxX, int minZ, int maxZ) {
+			RestoreFootprint(Vec3i center, int range) {
+				this((center.getX() - range) >> 4, (center.getX() + range) >> 4,
+						(center.getZ() - range) >> 4, (center.getZ() + range) >> 4);
+			}
+
+			boolean isReady(ServerLevel level) {
+				for (int x = minX; x <= maxX; x++) {
+					for (int z = minZ; z <= maxZ; z++) {
+						if (level.getChunkSource().getChunkNow(x, z) == null) {
+							return false;
+						}
+					}
+				}
+				return true;
+			}
+		}
+
+		private static final class TerrainChunkPreparation {
+			private final ServerLevel level;
+			private final RestoreFootprint footprint;
+			private final long deadline;
+			private final UUID ticket = UUID.randomUUID();
+			private final List<ChunkPos> chunks = new ArrayList<>();
+
+			TerrainChunkPreparation(ServerLevel level, RestoreFootprint footprint, long deadline) {
+				this.level = level;
+				this.footprint = footprint;
+				this.deadline = deadline;
+				for (int x = footprint.minX; x <= footprint.maxX; x++) {
+					for (int z = footprint.minZ; z <= footprint.maxZ; z++) {
+						ChunkPos chunk = new ChunkPos(x, z);
+						level.getChunkSource().addRegionTicket(CHUNK_TICKET, chunk, FULL_CHUNK_TICKET_RADIUS, ticket);
+						chunks.add(chunk);
+					}
+				}
+			}
+
+			void close() {
+				for (ChunkPos chunk : chunks) {
+					level.getChunkSource().removeRegionTicket(CHUNK_TICKET, chunk, FULL_CHUNK_TICKET_RADIUS, ticket);
 				}
 			}
 		}
@@ -316,7 +415,10 @@ public class CrazyDRestoreTerrainAbility extends NoPoseStandEntityAbility {
 		ServerBlockDestroyTracker trackers = ComponentUtil.getExistingDataOrNull(level, ModDataAttachmentTypes.BLOCK_DESTROY);
 		if (trackers != null) {
 			trackers.blockDestroy.entrySet().stream()
-					.filter(entry -> filter.test(entry.getKey()))
+					.filter(entry -> {
+						BlockPos pos = entry.getKey();
+						return filter.test(pos) && level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4) != null;
+					})
 					.map(entry -> new BlockToFix<>(entry.getValue(), entry.getKey()))
 					.forEach(list::add);;
 		}
@@ -489,7 +591,7 @@ public class CrazyDRestoreTerrainAbility extends NoPoseStandEntityAbility {
 		List<PrevBlockInfo> allBlocks = new ArrayList<>();
 		for (int x = chunkXMin; x <= chunkXMax; x++) {
 			for (int z = chunkZMin; z <= chunkZMax; z++) {
-				LevelChunk chunk = level.getChunk(x, z);
+				LevelChunk chunk = level.getChunkSource().getChunkNow(x, z);
 				if (chunk != null) {
 					BrokenBlocksChunkData data = BrokenBlocksChunkData.getExistingData(chunk);
 					if (data != null) {
