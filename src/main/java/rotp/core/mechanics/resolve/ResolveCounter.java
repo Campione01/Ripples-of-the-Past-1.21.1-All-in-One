@@ -659,7 +659,9 @@ public class ResolveCounter {
 		boostAttack = nbt.getFloat("BoostAttack");
 		boostRemoteControl = nbt.getFloat("BoostRemoteControl");
 		boostChat = nbt.getFloat("BoostChat");
-		hpOnGettingAttacked = nbt.contains("HpOnGettingAttacked") ? OptionalFloat.of(nbt.getFloat("HpOnGettingAttacked")) : OptionalFloat.empty();
+		// a save written while its owner's health was NaN keeps NaN here, and Math.min would hand it on for good
+		hpOnGettingAttacked = nbt.contains("HpOnGettingAttacked") && Float.isFinite(nbt.getFloat("HpOnGettingAttacked"))
+				? OptionalFloat.of(nbt.getFloat("HpOnGettingAttacked")) : OptionalFloat.empty();
 		noBoostDecayTicks = nbt.getInt("NoDecayTicks");
 		resolveRecords.clear();
 		ListTag records = nbt.getList("ResolveRecord", Tag.TAG_FLOAT);
