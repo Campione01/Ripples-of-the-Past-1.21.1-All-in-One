@@ -62,7 +62,7 @@ public class StandVirusActualEffect extends EntityCustomEffect implements Synced
 	protected boolean mobGiverResolutionHandled;
 	private boolean awakeningClaimed;
 	@Nullable private String awakeningRefusalTranslationKey;
-	private boolean awakeningClaimRefused;
+	private boolean playerAwakeningRefused;
 
 	public StandVirusActualEffect() {
 		this(ModEntityCustomEffects.STAND_VIRUS.get());
@@ -210,7 +210,7 @@ public class StandVirusActualEffect extends EntityCustomEffect implements Synced
 		this.mobGiverResolutionHandled = false;
 		this.awakeningClaimed = false;
 		this.awakeningRefusalTranslationKey = null;
-		this.awakeningClaimRefused = false;
+		this.playerAwakeningRefused = false;
 		return this;
 	}
 
@@ -396,7 +396,7 @@ public class StandVirusActualEffect extends EntityCustomEffect implements Synced
 	protected boolean stopEffectOnGaveStand;
 	@Override
 	protected void stop() {
-		if (stopEffectOnGaveStand || mobGiverResolutionHandled || awakeningClaimRefused
+		if (stopEffectOnGaveStand || mobGiverResolutionHandled || playerAwakeningRefused
 				|| level.isClientSide()
 				|| !entity.isAlive()) {
 			return;
@@ -650,10 +650,10 @@ public class StandVirusActualEffect extends EntityCustomEffect implements Synced
 	 * A denied claim or an ordinary roll with every remaining Stand held can refund levels already counted by the virus.
 	 */
 	private void refusePlayerAwakening(Player player, Component error, boolean claimed) {
-		awakeningClaimRefused = claimed;
 		StandPower power = StandPower.get(player);
 		boolean allStandsHeld = error.getContents() instanceof TranslatableContents text
 				&& StandUtil.ALL_STANDS_HELD.equals(text.getKey());
+		playerAwakeningRefused |= claimed || allStandsHeld;
 		if (power == null || power.hasPower() || power.temporaryLoanId() != null
 				|| !claimed && !allStandsHeld) {
 			return;

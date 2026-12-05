@@ -224,24 +224,34 @@ public final class StandUniquenessGameTests {
 	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
 	public static void rule2DelayedArrowGrantRerollsOrRefunds(GameTestHelper helper) {
 		try (Fixture f = new Fixture(helper, MultiplayerMode.ALWAYS)) {
-			f.set(List.of("Stand settings", "standXpCostInitial"), 1);
+			f.set(List.of("Stand settings", "standXpCostInitial"), 3);
 			f.set(List.of("Stand settings", "standXpCostIncrease"), 0);
 			ServerPlayer a = f.join("UniqueVirusA");
-			ServerPlayer b = f.join("UniqueVirusB");
+			TestPlayer b = f.join("UniqueVirusB");
+			TestPlayer noRefund = f.join("UniqueNoRefund");
 			ServerPlayer c = f.join("UniqueVirusC");
 			List<StandType> pool = f.arrowPool(2);
 			StandType x = pool.get(0);
 			StandType y = pool.get(1);
 
 			f.narrowPool(List.of(x));
-			b.giveExperienceLevels(5);
-			helper.assertTrue(StandArrowItem.onPiercedByArrow(b, new ItemStack(ModItems.STAND_ARROW.get()), helper.getLevel(),
-					Optional.empty()), "B was not infected");
-			power(a).setStand(x);
-			tick(b, 10);
-			helper.assertTrue(!power(b).hasPower() && !b.hasEffect(ModStatusEffects.STAND_VIRUS) && b.experienceLevel == 5,
-					"With A holding the only Stand the virus must end without one and give the level back; Stand "
-							+ power(b).getPowerType() + ", level " + b.experienceLevel);
+			for (TestPlayer visitor : List.of(b, noRefund)) {
+				boolean refund = visitor == b;
+				f.set(uniqueness("refundArrowLevelsOnRefusal"), refund);
+				power(a).setStand(null);
+				visitor.giveExperienceLevels(20);
+				helper.assertTrue(StandArrowItem.onPiercedByArrow(visitor, new ItemStack(ModItems.STAND_ARROW.get()),
+						helper.getLevel(), Optional.empty()), "The visitor was not infected");
+				power(a).setStand(x);
+				tick(visitor, 40);
+				helper.assertTrue(!power(visitor).hasPower() && !visitor.hasEffect(ModStatusEffects.STAND_VIRUS)
+								&& visitor.experienceLevel == (refund ? 20 : 17),
+						"A delayed refusal must end once and settle exactly three levels");
+				List<Component> expected = List.of(Component.translatable(
+						refund ? "jojo.uniqueness.arrow_refunded" : "jojo.uniqueness.arrow_refused", 3));
+				helper.assertTrue(visitor.arrowMessages.equals(expected),
+						"An ordinary refusal was repeated or overlaid the refund: " + visitor.arrowMessages);
+			}
 
 			power(a).setStand(null);
 			c.giveExperienceLevels(5);
@@ -249,8 +259,8 @@ public final class StandUniquenessGameTests {
 					Optional.empty()), "C was not infected");
 			power(a).setStand(x);
 			f.narrowPool(List.of(x, y));
-			tick(c, 10);
-			helper.assertTrue(power(c).getPowerType() == y && c.experienceLevel == 4,
+			tick(c, 40);
+			helper.assertTrue(power(c).getPowerType() == y && c.experienceLevel == 2,
 					"The grant must roll again among the free Stands; got " + power(c).getPowerType() + ", level " + c.experienceLevel);
 		}
 		helper.succeed();
@@ -1224,6 +1234,7 @@ public final class StandUniquenessGameTests {
 	/** A real server player, not added to the level; its packets are dropped. */
 	private static final class TestPlayer extends ServerPlayer {
 		final List<String> cocoMessages = new ArrayList<>();
+		final List<Component> arrowMessages = new ArrayList<>();
 
 		TestPlayer(GameTestHelper helper, GameProfile profile, int slot) {
 			super(helper.getLevel().getServer(), helper.getLevel(), profile, ClientInformation.createDefault());
@@ -1234,9 +1245,13 @@ public final class StandUniquenessGameTests {
 
 		@Override
 		public void displayClientMessage(Component message, boolean actionBar) {
-			if (actionBar && message.getContents() instanceof TranslatableContents contents
-					&& contents.getKey().startsWith("coco_jumbo.arrow.")) {
-				cocoMessages.add(contents.getKey());
+			if (actionBar && message.getContents() instanceof TranslatableContents contents) {
+				if (contents.getKey().startsWith("coco_jumbo.arrow.")) {
+					cocoMessages.add(contents.getKey());
+				}
+				else if (contents.getKey().startsWith("jojo.uniqueness.arrow_")) {
+					arrowMessages.add(message.copy());
+				}
 			}
 		}
 	}
