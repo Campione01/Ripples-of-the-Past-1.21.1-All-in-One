@@ -15,6 +15,7 @@ import rotp.core.init.ModStatusEffects;
 import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.mechanics.CoreWeaknesses;
 import rotp.core.mechanics.HamonSpreadEffect;
+import rotp.core.mechanics.InPlaceRevival;
 import rotp.core.mechanics.StunEffect;
 import rotp.core.mechanics.resolve.ResolveCounter;
 import rotp.core.mechanics.VampireSunBurnEffect;
@@ -981,6 +982,7 @@ public class EventHandler {
 	@SubscribeEvent
 	public static void onEntityTick(EntityTickEvent.Post event) {
 		onEntityTicked(event.getEntity());
+		InPlaceRevival.afterTick(event.getEntity());
 	}
 
 	/** What the core does after an entity's tick; also run for a copy kept outside the world (EntitySimulations). */
