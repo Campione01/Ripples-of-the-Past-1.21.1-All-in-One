@@ -12,14 +12,18 @@ import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.Connection;
+import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.PacketSendListener;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.network.protocol.game.ClientboundMoveVehiclePacket;
 import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
 import net.minecraft.network.protocol.game.ServerboundAcceptTeleportationPacket;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
+import net.minecraft.network.protocol.game.ServerboundMoveVehiclePacket;
 import net.minecraft.network.protocol.game.ServerboundTeleportToEntityPacket;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ClientInformation;
@@ -130,6 +134,40 @@ public final class PlayerVesselsGameTests {
         connection.acknowledgeTeleport();
         connection.handleMovePlayer(move);
         helper.assertTrue(player.position().equals(target), "Release did not restore native player movement");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", batch = BATCH)
+    public static void vesselVehicleMovementKeepsNativePacketValidation(GameTestHelper helper) {
+        CreatureScene scene = CreatureScene.open(helper, 358);
+        var boat = scene.entity(EntityType.BOAT, scene.at(0, 0));
+        var rider = mockConnection(scene, "VesselBoatMove", scene.at(0, 0));
+        var connection = (VesselTestConnection) rider.connection;
+        UUID token = UUID.randomUUID();
+        scene.onClose(() -> PlayerVessels.release(rider, token, null));
+        helper.assertTrue(PlayerVessels.bind(rider, token, SOURCE, null, Anchor.entity(boat), new Options(false, true))
+                && boat.getControllingPassenger() == rider, "Fixture must bind the direct controller of the boat");
+        connection.acknowledgeTeleport();
+        connection.tick();
+        Vec3 boatPosition = boat.position();
+        Vec3 riderPosition = rider.position();
+
+        connection.handleMoveVehicle(vehicleMove(boatPosition.add(0.25, 0, 0)));
+        helper.assertTrue(boat.position().equals(boatPosition) && rider.position().equals(riderPosition),
+                "An admitted vehicle movement packet displaced a vessel or its rider");
+        connection.handleMovePlayer(new ServerboundMovePlayerPacket.Rot(61, -17, false));
+        helper.assertTrue(rider.position().equals(riderPosition) && rider.getYRot() == 61 && rider.getXRot() == -17,
+                "The bound rider lost ordinary packet look");
+
+        connection.handleMoveVehicle(vehicleMove(new Vec3(Double.NaN, boatPosition.y, boatPosition.z)));
+        helper.assertTrue(connection.disconnectReason != null
+                && connection.disconnectReason.getContents() instanceof TranslatableContents reason
+                && reason.getKey().equals("multiplayer.disconnect.invalid_vehicle_movement"),
+                "Bound rider bypassed native invalid vehicle movement rejection");
+        helper.assertTrue(connection.vehicleCorrection != null
+                && new Vec3(connection.vehicleCorrection.getX(), connection.vehicleCorrection.getY(),
+                        connection.vehicleCorrection.getZ()).equals(boatPosition),
+                "The valid but denied vehicle move did not correct to the server's boat position");
         helper.succeed();
     }
 
@@ -414,8 +452,25 @@ public final class PlayerVesselsGameTests {
         return player;
     }
 
+    private static ServerboundMoveVehiclePacket vehicleMove(Vec3 position) {
+        var buf = new FriendlyByteBuf(Unpooled.buffer());
+        try {
+            buf.writeDouble(position.x);
+            buf.writeDouble(position.y);
+            buf.writeDouble(position.z);
+            buf.writeFloat(0);
+            buf.writeFloat(0);
+            return ServerboundMoveVehiclePacket.STREAM_CODEC.decode(buf);
+        }
+        finally {
+            buf.release();
+        }
+    }
+
     private static final class VesselTestConnection extends ServerGamePacketListenerImpl {
         private ClientboundPlayerPositionPacket positionCorrection;
+        private ClientboundMoveVehiclePacket vehicleCorrection;
+        private Component disconnectReason;
 
         VesselTestConnection(ServerPlayer player) {
             super(player.server, new Connection(PacketFlow.SERVERBOUND),
@@ -425,6 +480,12 @@ public final class PlayerVesselsGameTests {
         @Override
         public void send(Packet<?> packet, PacketSendListener listener) {
             if (packet instanceof ClientboundPlayerPositionPacket correction) positionCorrection = correction;
+            if (packet instanceof ClientboundMoveVehiclePacket correction) vehicleCorrection = correction;
+        }
+
+        @Override
+        public void disconnect(Component reason) {
+            disconnectReason = reason;
         }
 
         void acknowledgeTeleport() {
