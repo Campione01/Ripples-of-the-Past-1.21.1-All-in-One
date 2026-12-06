@@ -63,6 +63,7 @@ public class ServerPlayerLivingWrapper extends FakePlayer implements EntityAsPla
 	protected ServerPlayerLivingWrapper(LivingEntity actualEntity, @Nullable ServerPlayer playerStandUser, 
 			ServerLevel level, GameProfile gameProfile) {
 		super(level, gameProfile);
+		this.connection = new NoChannelPacketListener(level.getServer(), this);
 		this.actualEntity = actualEntity;
 		this.playerStandUser = playerStandUser;
 	}
