@@ -148,6 +148,12 @@ final class LedgerSessionImpl implements LedgerSession {
 		}
 	}
 
+	// the one place that says whose nodes do not come: the nodes' due time and the phantoms ask it too
+	@Override
+	public boolean isExempt(UUID subject) {
+		return exempt.contains(subject) || dead.contains(subject);
+	}
+
 	@Override
 	public void end(ResourceLocation cause) {
 		if (ended) {
@@ -263,7 +269,7 @@ final class LedgerSessionImpl implements LedgerSession {
 			}
 			return false;
 		}
-		if (exempt.contains(subject) || dead.contains(subject)) {
+		if (isExempt(subject)) {
 			voided++;
 			return false;
 		}
@@ -383,7 +389,7 @@ final class LedgerSessionImpl implements LedgerSession {
 				iterator.remove();
 				continue;
 			}
-			if (exempt.contains(subject) || dead.contains(subject)) {
+			if (subject != null && isExempt(subject)) {
 				withdraw(moment);
 				iterator.remove();
 				continue;

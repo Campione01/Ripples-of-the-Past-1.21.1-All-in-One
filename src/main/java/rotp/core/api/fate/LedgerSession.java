@@ -28,6 +28,13 @@ public interface LedgerSession {
 	/** From now on none of the subject's nodes comes due (a King Crimson erase, a Return to Zero press in the loop). */
 	void exempt(UUID subject, ResourceLocation cause);
 
+	/**
+	 * Whether none of the subject's nodes comes due any more: he was named in the request, or taken out by {@link #exempt}, or
+	 * he died for real since the landing (fate does not kill twice). For an add-on that foretells what is fated for a player
+	 * and must not foretell a node that will not come.
+	 */
+	boolean isExempt(UUID subject);
+
 	/** Voids every pending node and frees the world of this fate. A second call does nothing. */
 	void end(ResourceLocation cause);
 
