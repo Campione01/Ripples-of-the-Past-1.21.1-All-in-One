@@ -557,7 +557,7 @@ public final class LifeformGeneGameTests {
 		helper.succeed();
 	}
 
-	@GameTest(template = "empty", batch = BATCH, timeoutTicks = 80)
+	@GameTest(template = "empty", batch = BATCH, timeoutTicks = 300)
 	public static void presidentRoomOrderHoldsAndReleasesItsTarget(GameTestHelper helper) {
 		CreatureScene scene = CreatureScene.open(helper, 266);
 		var owner = scene.player("RoomOwner", scene.at(0, 0));
@@ -589,9 +589,9 @@ public final class LifeformGeneGameTests {
 				helper.assertTrue(rooms.findRoomByEntity(second.getUUID()) != null, "Second target was not captured");
 				record.remove();
 				power.userStandEffects.tick();
-				helper.assertTrue(rooms.getForTurtle(turtle.getUUID()) == null && rooms.findRoomByEntity(second.getUUID()) == null,
-						"Copy ended without emptying and removing its room");
-				helper.succeed();
+				// the server tick retires the copy's room once its chunks are ready, not the call that ended the copy
+				helper.succeedWhen(() -> helper.assertTrue(rooms.getForTurtle(turtle.getUUID()) == null
+						&& rooms.findRoomByEntity(second.getUUID()) == null, "Copy ended without emptying and removing its room"));
 			});
 		});
 	}
