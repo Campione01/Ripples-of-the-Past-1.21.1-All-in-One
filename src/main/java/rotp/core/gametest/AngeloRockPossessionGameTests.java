@@ -1,8 +1,17 @@
 package rotp.core.gametest;
 
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
+
+import org.apache.logging.log4j.Level;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.core.LogEvent;
+import org.apache.logging.log4j.core.LoggerContext;
+import org.apache.logging.log4j.core.appender.AbstractAppender;
+import org.apache.logging.log4j.core.config.Property;
 
 import rotp.core.core.JojoMod;
 import rotp.core.impl.stands.crazydiamond.AngeloRockEntity;
@@ -16,6 +25,7 @@ import com.mojang.authlib.GameProfile;
 
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.DamageTypeTags;
@@ -24,6 +34,7 @@ import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.damagesource.DamageType;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.animal.Pig;
 import net.minecraft.world.entity.item.ItemEntity;
@@ -138,6 +149,85 @@ public final class AngeloRockPossessionGameTests {
 		finally {
 			rock.discard();
 			sealed.discard();
+		}
+	}
+
+	/**
+	 * UC-D26: how a player came to leave an Angelo rock is in the server log. A rock removed under its player says why and
+	 * whether the level holds another instance under its UUID (a rock saved and loaded back is one), and every release
+	 * says what asked for it, so a death as rockBroken that no test reproduces can be read from a live session.
+	 */
+	@GameTest(template = "empty", timeoutTicks = 40)
+	public static void angeloRockExitWritesItsFactsToTheServerLog(GameTestHelper helper) {
+		RecordingPlayer broken = createPlayer(helper, "RockLogBroken", GameType.SURVIVAL);
+		RecordingPlayer reloaded = createPlayer(helper, "RockLogReloaded", GameType.SURVIVAL);
+		RecordingPlayer respawned = createPlayer(helper, "RockLogRespawn", GameType.SURVIVAL);
+		AngeloRockEntity brokenRock = createFormedRock(helper, new Vec3(1.5D, 2.0D, 1.5D));
+		AngeloRockEntity savedRock = createFormedRock(helper, new Vec3(3.5D, 2.0D, 1.5D));
+		AngeloRockEntity liveRock = createRock(helper, new Vec3(5.5D, 2.0D, 1.5D));
+		AngeloRockEntity loadedBack = null;
+		try (LogCapture log = LogCapture.open()) {
+			helper.assertTrue(log.sees("Server log capture probe"),
+					"The test cannot see the server log, so it could not tell a missing line from a silent log");
+			long tick = helper.getLevel().getGameTime();
+
+			// broken under the player: the instance is gone and the level holds none under its UUID
+			LivingComponentPossession.setPossessionTarget(broken, brokenRock, "angelo_rock");
+			brokenRock.breakRock();
+			brokenRock.tick();
+			helper.assertTrue(brokenRock.isRemoved(), "Broken Angelo rock was not removed");
+			log.clear();
+			possession(broken).tick();
+			String gone = onlyLine(helper, log, "Angelo rock instance gone", broken.getUUID());
+			assertFacts(helper, gone, "possessor=" + broken.getUUID(), "rock=" + brokenRock.getId(),
+					"rockUuid=" + brokenRock.getUUID(), "removal=DISCARDED", "formed=true", "inLevel=none",
+					"sameInstance=false", "tick=" + tick);
+			String released = onlyLine(helper, log, "Angelo rock release", broken.getUUID());
+			assertFacts(helper, released, "player=" + broken.getUUID(), "rock=" + brokenRock.getId(),
+					"rockRemoval=DISCARDED", "formed=true", "playerAlive=true",
+					"death=" + ModDamageTypes.ROCK_BROKEN.location(), "tick=" + tick);
+			helper.assertTrue(released.contains("source=LivingComponentPossession.tick:"),
+					"The release does not name the possession tick as what asked for it: " + released);
+
+			// saved and loaded back, as a chunk unload and reload does: the player's rock is another instance now
+			CompoundTag saved = savedRock.saveWithoutId(new CompoundTag());
+			LivingComponentPossession.setPossessionTarget(reloaded, savedRock, "angelo_rock");
+			savedRock.setRemoved(Entity.RemovalReason.UNLOADED_TO_CHUNK);
+			loadedBack = new AngeloRockEntity(ModEntityTypes.ANGELO_ROCK.get(), helper.getLevel());
+			loadedBack.load(saved);
+			helper.assertTrue(helper.getLevel().addFreshEntity(loadedBack), "Could not load the Angelo rock back");
+			log.clear();
+			possession(reloaded).tick();
+			gone = onlyLine(helper, log, "Angelo rock instance gone", reloaded.getUUID());
+			assertFacts(helper, gone, "possessor=" + reloaded.getUUID(), "rock=" + savedRock.getId(),
+					"rockUuid=" + savedRock.getUUID(), "removal=UNLOADED_TO_CHUNK", "formed=true",
+					"inLevel=" + loadedBack.getId(), "sameInstance=false", "tick=" + tick);
+			released = onlyLine(helper, log, "Angelo rock release", reloaded.getUUID());
+			assertFacts(helper, released, "rockRemoval=UNLOADED_TO_CHUNK", "formed=true", "playerAlive=true");
+
+			// the Respawn button on a rock that is still there: no rock-gone line, and the release says who asked
+			LivingComponentPossession.setPossessionTarget(respawned, liveRock, "angelo_rock");
+			log.clear();
+			ClAngeloRockButtonPacket.handleOnServer(respawned, ClAngeloRockButtonPacket.respawn());
+			helper.assertTrue(log.linesStarting("Angelo rock instance gone", respawned.getUUID()).isEmpty(),
+					"A rock that was still there wrote a rock-gone line");
+			released = onlyLine(helper, log, "Angelo rock release", respawned.getUUID());
+			assertFacts(helper, released, "player=" + respawned.getUUID(), "rock=" + liveRock.getId(), "rockRemoval=none",
+					"formed=false", "playerAlive=true", "death=" + ModDamageTypes.ROCK_RESPAWN.location(), "tick=" + tick);
+			helper.assertTrue(released.contains("respawnFromAngeloRock"),
+					"The release does not name the Respawn button's path as what asked for it: " + released);
+			helper.succeed();
+		}
+		finally {
+			liveRock.discard();
+			savedRock.discard();
+			brokenRock.discard();
+			if (loadedBack != null) {
+				loadedBack.discard();
+			}
+			respawned.discard();
+			reloaded.discard();
+			broken.discard();
 		}
 	}
 
@@ -269,6 +359,77 @@ public final class AngeloRockPossessionGameTests {
 		rock.setPos(pos.x, pos.y, pos.z);
 		helper.assertTrue(helper.getLevel().addFreshEntity(rock), "Could not add Angelo rock");
 		return rock;
+	}
+
+	// a rock as a world loads it from a save: its creation is complete
+	private static AngeloRockEntity createFormedRock(GameTestHelper helper, Vec3 relativePos) {
+		AngeloRockEntity rock = new AngeloRockEntity(ModEntityTypes.ANGELO_ROCK.get(), helper.getLevel());
+		CompoundTag data = rock.saveWithoutId(new CompoundTag());
+		data.putBoolean("Created", true);
+		rock.load(data);
+		Vec3 pos = helper.absoluteVec(relativePos);
+		rock.setPos(pos.x, pos.y, pos.z);
+		helper.assertTrue(helper.getLevel().addFreshEntity(rock), "Could not add Angelo rock");
+		helper.assertTrue(rock.isFullyFormed(), "Fixture: the rock loaded as created is not formed");
+		return rock;
+	}
+
+	private static String onlyLine(GameTestHelper helper, LogCapture log, String start, UUID entity) {
+		List<String> found = log.linesStarting(start, entity);
+		helper.assertTrue(found.size() == 1,
+				"The server log got " + found.size() + " '" + start + "' lines for " + entity + ", expected 1");
+		return found.get(0);
+	}
+
+	// a fact is a whole space-separated word of the line, so rock=1 is not found in rock=12
+	private static void assertFacts(GameTestHelper helper, String line, String... facts) {
+		List<String> words = Arrays.asList(line.split(" "));
+		for (String fact : facts) {
+			helper.assertTrue(words.contains(fact), "The line lacks " + fact + ": " + line);
+		}
+	}
+
+	/** The messages the server log gets while it is open; the capture is taken off again on close. */
+	private static final class LogCapture implements AutoCloseable {
+		private final List<String> lines = Collections.synchronizedList(new ArrayList<>());
+		private final LoggerContext context = (LoggerContext) LogManager.getContext(JojoMod.class.getClassLoader(), false);
+		private final AbstractAppender appender = new AbstractAppender("angelo-rock-exit-capture", null, null, true,
+				Property.EMPTY_ARRAY) {
+			@Override
+			public void append(LogEvent event) {
+				lines.add(event.getMessage().getFormattedMessage());
+			}
+		};
+
+		static LogCapture open() {
+			LogCapture capture = new LogCapture();
+			capture.appender.start();
+			capture.context.getConfiguration().getRootLogger().addAppender(capture.appender, Level.INFO, null);
+			capture.context.updateLoggers();
+			return capture;
+		}
+
+		boolean sees(String probe) {
+			JojoMod.getLogger().info(probe);
+			return lines.contains(probe);
+		}
+
+		void clear() {
+			lines.clear();
+		}
+
+		List<String> linesStarting(String start, UUID entity) {
+			synchronized (lines) {
+				return lines.stream().filter(line -> line.startsWith(start) && line.contains(entity.toString())).toList();
+			}
+		}
+
+		@Override
+		public void close() {
+			context.getConfiguration().getRootLogger().removeAppender(appender.getName());
+			appender.stop();
+			context.updateLoggers();
+		}
 	}
 
 	private static RecordingPlayer createPlayer(GameTestHelper helper, String name, GameType gameType) {

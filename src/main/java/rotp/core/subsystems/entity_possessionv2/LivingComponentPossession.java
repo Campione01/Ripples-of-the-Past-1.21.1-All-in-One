@@ -102,6 +102,7 @@ public class LivingComponentPossession implements TickingEntityData, Synchroniza
 		}
 		if (possessTarget != null) {
 			if (!possessTarget.isAlive()) {
+				AngeloRockExitLog.instanceGone(thisEntity, possessTarget);
 				this.setPossessionTarget(null, null);
 			}
 			else if (!thisEntity.level().isClientSide() && thisEntity instanceof ServerPlayer serverPlayer) {
@@ -281,19 +282,20 @@ public class LivingComponentPossession implements TickingEntityData, Synchroniza
 			thisEntity.noPhysics = false;
 			if (thisEntity instanceof ServerPlayer serverPlayer) {
 				serverPlayer.connection.send(new ClientboundSetCameraPacket(serverPlayer));
-				if (prevTarget instanceof AngeloRockEntity) {
-					killReleasedFromRock(serverPlayer);
+				if (prevTarget instanceof AngeloRockEntity rock) {
+					killReleasedFromRock(serverPlayer, rock);
 				}
 			}
 		}
 	}
 
 	// 1.16 PlayerEntityMixin: leaving an Angelo rock kills a still-alive player (game mode already restored)
-	private void killReleasedFromRock(ServerPlayer player) {
+	private void killReleasedFromRock(ServerPlayer player, AngeloRockEntity rock) {
+		ResourceKey<DamageType> death = rockReleaseDeath != null ? rockReleaseDeath : ModDamageTypes.ROCK_BROKEN;
+		AngeloRockExitLog.released(player, rock, death);
 		if (player.isAlive()) {
 			player.invulnerableTime = 0;
-			player.hurt(DamageUtil.make(player.level(),
-					rockReleaseDeath != null ? rockReleaseDeath : ModDamageTypes.ROCK_BROKEN), Float.MAX_VALUE);
+			player.hurt(DamageUtil.make(player.level(), death), Float.MAX_VALUE);
 		}
 	}
 
