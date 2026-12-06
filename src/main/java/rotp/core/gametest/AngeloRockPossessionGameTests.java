@@ -48,7 +48,8 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
  * 1.16 Angelo rock and possession exits: the rock is pickable and only player melee mines it, leaving a rock kills
- * the sealed player (rockBroken / rockRespawn), and Pillar Man hiding ends on a fresh Variation press.
+ * the sealed player (rockBroken / rockRespawn) unless the rock was only unloaded, and Pillar Man hiding ends on a fresh
+ * Variation press.
  */
 @GameTestHolder(JojoMod.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -154,8 +155,9 @@ public final class AngeloRockPossessionGameTests {
 
 	/**
 	 * UC-D26: how a player came to leave an Angelo rock is in the server log. A rock removed under its player says why and
-	 * whether the level holds another instance under its UUID (a rock saved and loaded back is one), and every release
-	 * says what asked for it, so a death as rockBroken that no test reproduces can be read from a live session.
+	 * whether the level holds another instance under its UUID, and every release says what asked for it, so a death as
+	 * rockBroken that no test reproduces can be read from a live session. A rock saved and loaded back is another instance
+	 * under the same UUID: it keeps its sealed player, and the log says the seal was rebound instead of released.
 	 */
 	@GameTest(template = "empty", timeoutTicks = 40)
 	public static void angeloRockExitWritesItsFactsToTheServerLog(GameTestHelper helper) {
@@ -193,17 +195,43 @@ public final class AngeloRockPossessionGameTests {
 			CompoundTag saved = savedRock.saveWithoutId(new CompoundTag());
 			LivingComponentPossession.setPossessionTarget(reloaded, savedRock, "angelo_rock");
 			savedRock.setRemoved(Entity.RemovalReason.UNLOADED_TO_CHUNK);
-			loadedBack = new AngeloRockEntity(ModEntityTypes.ANGELO_ROCK.get(), helper.getLevel());
-			loadedBack.load(saved);
-			helper.assertTrue(helper.getLevel().addFreshEntity(loadedBack), "Could not load the Angelo rock back");
+			loadedBack = loadBack(helper, saved);
 			log.clear();
 			possession(reloaded).tick();
+			helper.assertTrue(LivingComponentPossession.getEntityPossessedBy(reloaded) == loadedBack,
+					"A rock loaded back under its UUID as another instance did not keep its sealed player");
+			helper.assertTrue(reloaded.isAlive() && reloaded.hurtSources.isEmpty(),
+					"The sealed player was hurt when his rock was loaded back as another instance");
+			helper.assertTrue(reloaded.gameMode.getGameModeForPlayer() == GameType.SPECTATOR,
+					"The sealed player left spectator mode when his rock was loaded back as another instance");
+			helper.assertTrue(LivingComponentPossession.getEntitiesPossessing(loadedBack).contains(possession(reloaded))
+					&& !LivingComponentPossession.getEntitiesPossessing(savedRock).contains(possession(reloaded)),
+					"The rock that was loaded back does not list its sealed player, or the removed one still does");
 			gone = onlyLine(helper, log, "Angelo rock instance gone", reloaded.getUUID());
 			assertFacts(helper, gone, "possessor=" + reloaded.getUUID(), "rock=" + savedRock.getId(),
 					"rockUuid=" + savedRock.getUUID(), "removal=UNLOADED_TO_CHUNK", "formed=true",
 					"inLevel=" + loadedBack.getId(), "sameInstance=false", "tick=" + tick);
+			String rebound = onlyLine(helper, log, "Angelo rock rebound", reloaded.getUUID());
+			assertFacts(helper, rebound, "possessor=" + reloaded.getUUID(), "rock=" + savedRock.getId(),
+					"newRock=" + loadedBack.getId(), "rockUuid=" + loadedBack.getUUID(), "removal=UNLOADED_TO_CHUNK",
+					"formed=true", "waited=0", "tick=" + tick);
+			helper.assertTrue(log.linesStarting("Angelo rock release", reloaded.getUUID()).isEmpty(),
+					"A rock loaded back as another instance wrote a release line");
+
+			// the rebound seal is a real one: the new instance breaking kills the player as before
+			possession(reloaded).tick();
+			helper.assertTrue(LivingComponentPossession.getEntityPossessedBy(reloaded) == loadedBack && reloaded.hurtSources.isEmpty(),
+					"The rebound seal did not hold on the tick after");
+			loadedBack.breakRock();
+			loadedBack.tick();
+			log.clear();
+			possession(reloaded).tick();
+			assertSingleRockKill(helper, reloaded, ModDamageTypes.ROCK_BROKEN, "rockBroken");
+			gone = onlyLine(helper, log, "Angelo rock instance gone", reloaded.getUUID());
+			assertFacts(helper, gone, "rock=" + loadedBack.getId(), "removal=DISCARDED", "inLevel=none");
 			released = onlyLine(helper, log, "Angelo rock release", reloaded.getUUID());
-			assertFacts(helper, released, "rockRemoval=UNLOADED_TO_CHUNK", "formed=true", "playerAlive=true");
+			assertFacts(helper, released, "rock=" + loadedBack.getId(), "rockRemoval=DISCARDED", "waited=0",
+					"death=" + ModDamageTypes.ROCK_BROKEN.location());
 
 			// the Respawn button on a rock that is still there: no rock-gone line, and the release says who asked
 			LivingComponentPossession.setPossessionTarget(respawned, liveRock, "angelo_rock");
@@ -228,6 +256,132 @@ public final class AngeloRockPossessionGameTests {
 			respawned.discard();
 			reloaded.discard();
 			broken.discard();
+		}
+	}
+
+	/**
+	 * UC-D26: a rock that is not in the level is not a broken rock. Only one that was killed or discarded kills its sealed
+	 * player. One that was merely unloaded is waited for (a chunk's entities load after the chunk, so a player loaded first
+	 * finds it missing for a few ticks) and taken back when it appears. Where the level has read the chunk's entities and
+	 * found nothing it counts as broken, as 1.16 counted a rock its UUID did not find. One that never comes back, or went
+	 * to another level, lets its player out alive.
+	 */
+	@GameTest(template = "empty", timeoutTicks = 40)
+	public static void sealedPlayerWaitsForAnAngeloRockThatIsNotInTheLevel(GameTestHelper helper) {
+		RecordingPlayer relogged = createPlayer(helper, "RockRelogged", GameType.SURVIVAL);
+		RecordingPlayer lost = createPlayer(helper, "RockLost", GameType.SURVIVAL);
+		RecordingPlayer left = createPlayer(helper, "RockLeftLevel", GameType.SURVIVAL);
+		RecordingPlayer stranded = createPlayer(helper, "RockStranded", GameType.SURVIVAL);
+		AngeloRockEntity lateRock = createFormedRock(helper, new Vec3(1.5D, 2.0D, 1.5D));
+		AngeloRockEntity lostRock = createFormedRock(helper, new Vec3(3.5D, 2.0D, 1.5D));
+		AngeloRockEntity leftRock = createFormedRock(helper, new Vec3(5.5D, 2.0D, 1.5D));
+		// never added to the level, and standing in a chunk it does not have
+		AngeloRockEntity farRock = new AngeloRockEntity(ModEntityTypes.ANGELO_ROCK.get(), helper.getLevel());
+		AngeloRockEntity lateBack = null;
+		try (LogCapture log = LogCapture.open()) {
+			helper.assertTrue(log.sees("Server log capture probe"),
+					"The test cannot see the server log, so it could not tell a missing line from a silent log");
+			long tick = helper.getLevel().getGameTime();
+
+			// the player is there before his rock: the level has the rock three ticks later
+			CompoundTag lateSaved = lateRock.saveWithoutId(new CompoundTag());
+			LivingComponentPossession.setPossessionTarget(relogged, lateRock, "angelo_rock");
+			lateRock.setRemoved(Entity.RemovalReason.UNLOADED_TO_CHUNK);
+			log.clear();
+			for (int miss = 1; miss <= 3; miss++) {
+				possession(relogged).tick();
+				helper.assertTrue(LivingComponentPossession.isPossessingSomeone(relogged) && relogged.isAlive()
+						&& relogged.hurtSources.isEmpty(),
+						"A sealed player was released or hurt while his Angelo rock was not in the level yet (miss " + miss + ")");
+			}
+			helper.assertTrue(relogged.gameMode.getGameModeForPlayer() == GameType.SPECTATOR,
+					"The sealed player left spectator mode while his rock was not in the level yet");
+			String missing = onlyLine(helper, log, "Angelo rock instance gone", relogged.getUUID());
+			assertFacts(helper, missing, "rock=" + lateRock.getId(), "removal=UNLOADED_TO_CHUNK", "inLevel=none");
+			helper.assertTrue(log.linesStarting("Angelo rock release", relogged.getUUID()).isEmpty(),
+					"A rock that was only not in the level yet wrote a release line");
+			lateBack = loadBack(helper, lateSaved);
+			possession(relogged).tick();
+			helper.assertTrue(LivingComponentPossession.getEntityPossessedBy(relogged) == lateBack && relogged.hurtSources.isEmpty(),
+					"A rock that appeared three ticks late was not taken back by its sealed player");
+			String rebound = onlyLine(helper, log, "Angelo rock rebound", relogged.getUUID());
+			assertFacts(helper, rebound, "rock=" + lateRock.getId(), "newRock=" + lateBack.getId(), "waited=3",
+					"tick=" + tick);
+
+			// the level has the chunk and has read its entities, and the rock is nowhere in them
+			LivingComponentPossession.setPossessionTarget(lost, lostRock, "angelo_rock");
+			lostRock.setRemoved(Entity.RemovalReason.UNLOADED_TO_CHUNK);
+			log.clear();
+			int heldLost = 0;
+			while (heldLost < 60) {
+				possession(lost).tick();
+				if (!LivingComponentPossession.isPossessingSomeone(lost)) {
+					break;
+				}
+				heldLost++;
+			}
+			helper.assertTrue(!LivingComponentPossession.isPossessingSomeone(lost),
+					"A rock that is nowhere in a chunk the level has read kept its sealed player for " + heldLost + " ticks");
+			helper.assertTrue(heldLost >= 5,
+					"A sealed player was broken after " + heldLost + " ticks without his rock, before the level could show it");
+			assertSingleRockKill(helper, lost, ModDamageTypes.ROCK_BROKEN, "rockBroken");
+			String lostRelease = onlyLine(helper, log, "Angelo rock release", lost.getUUID());
+			assertFacts(helper, lostRelease, "rockRemoval=UNLOADED_TO_CHUNK",
+					"death=" + ModDamageTypes.ROCK_BROKEN.location(), "waited=" + heldLost);
+
+			// a rock that went to another level cannot be followed, and nothing broke it
+			LivingComponentPossession.setPossessionTarget(left, leftRock, "angelo_rock");
+			leftRock.setRemoved(Entity.RemovalReason.CHANGED_DIMENSION);
+			log.clear();
+			possession(left).tick();
+			helper.assertTrue(!LivingComponentPossession.isPossessingSomeone(left),
+					"A sealed player stayed in a rock that went to another level");
+			helper.assertTrue(left.isAlive() && left.hurtSources.isEmpty(),
+					"A rock that went to another level killed its sealed player");
+			helper.assertTrue(left.gameMode.getGameModeForPlayer() == GameType.SURVIVAL,
+					"The player let out of a rock that went to another level did not get his game mode back");
+			String leftRelease = onlyLine(helper, log, "Angelo rock release", left.getUUID());
+			assertFacts(helper, leftRelease, "rockRemoval=CHANGED_DIMENSION", "playerAlive=true", "death=none", "waited=0");
+
+			// the rock's chunk is not in the level: waited for a good while, then the player is let out alive
+			farRock.setPos(2_000_000.5D, 80.0D, 2_000_000.5D);
+			LivingComponentPossession.setPossessionTarget(stranded, farRock, "angelo_rock");
+			farRock.setRemoved(Entity.RemovalReason.UNLOADED_TO_CHUNK);
+			log.clear();
+			int heldStranded = 0;
+			while (heldStranded < 1000) {
+				possession(stranded).tick();
+				if (!LivingComponentPossession.isPossessingSomeone(stranded)) {
+					break;
+				}
+				heldStranded++;
+			}
+			helper.assertTrue(heldStranded >= 100,
+					"A sealed player was let out after " + heldStranded + " ticks, though his rock's chunk is not in the level");
+			helper.assertTrue(!LivingComponentPossession.isPossessingSomeone(stranded),
+					"A sealed player was kept for " + heldStranded + " ticks for a rock that never comes back");
+			helper.assertTrue(stranded.isAlive() && stranded.hurtSources.isEmpty(),
+					"A rock that never came back killed its sealed player");
+			helper.assertTrue(stranded.gameMode.getGameModeForPlayer() == GameType.SURVIVAL,
+					"The player let out of a rock that never came back did not get his game mode back");
+			onlyLine(helper, log, "Angelo rock instance gone", stranded.getUUID());
+			String strandedRelease = onlyLine(helper, log, "Angelo rock release", stranded.getUUID());
+			assertFacts(helper, strandedRelease, "rockRemoval=UNLOADED_TO_CHUNK", "playerAlive=true", "death=none",
+					"waited=" + heldStranded);
+			helper.succeed();
+		}
+		finally {
+			farRock.discard();
+			leftRock.discard();
+			lostRock.discard();
+			lateRock.discard();
+			if (lateBack != null) {
+				lateBack.discard();
+			}
+			stranded.discard();
+			left.discard();
+			lost.discard();
+			relogged.discard();
 		}
 	}
 
@@ -371,6 +525,14 @@ public final class AngeloRockPossessionGameTests {
 		rock.setPos(pos.x, pos.y, pos.z);
 		helper.assertTrue(helper.getLevel().addFreshEntity(rock), "Could not add Angelo rock");
 		helper.assertTrue(rock.isFullyFormed(), "Fixture: the rock loaded as created is not formed");
+		return rock;
+	}
+
+	// the rock as a chunk load reads it from its saved data: the same UUID, another instance
+	private static AngeloRockEntity loadBack(GameTestHelper helper, CompoundTag saved) {
+		AngeloRockEntity rock = new AngeloRockEntity(ModEntityTypes.ANGELO_ROCK.get(), helper.getLevel());
+		rock.load(saved);
+		helper.assertTrue(helper.getLevel().addFreshEntity(rock), "Could not load the Angelo rock back");
 		return rock;
 	}
 

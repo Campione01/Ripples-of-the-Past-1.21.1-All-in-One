@@ -3,6 +3,8 @@ package rotp.core.subsystems.entity_possessionv2;
 import java.util.Set;
 import java.util.stream.Collectors;
 
+import javax.annotation.Nullable;
+
 import rotp.core.core.JojoMod;
 import rotp.core.impl.stands.crazydiamond.AngeloRockEntity;
 
@@ -14,13 +16,14 @@ import net.minecraft.world.entity.Entity;
 
 /**
  * Server log lines for how a player came to leave an Angelo rock (UC-D26: a sealed player died as rock_broken in a live
- * session that no test reproduced). One line when the rock a possessor remembers is no longer alive, one whenever a player
- * is released from a rock. They only report; nothing here changes what happens.
+ * session that no test reproduced). One line when the rock a possessor remembers is no longer alive, one when the seal is
+ * carried over to the level's other instance of that rock, one whenever a player is released from a rock. They only
+ * report; nothing here changes what happens.
  */
 final class AngeloRockExitLog {
 	private static final int SOURCE_FRAMES = 4;
 	// the possession class's own exit plumbing, which says nothing about who asked for the exit
-	private static final Set<String> EXIT_PLUMBING = Set.of("killReleasedFromRock", "setPossessionTarget", "stopPossession");
+	private static final Set<String> EXIT_PLUMBING = Set.of("releaseFromRock", "setPossessionTarget", "stopPossession");
 
 	private AngeloRockExitLog() {}
 
@@ -36,12 +39,21 @@ final class AngeloRockExitLog {
 				inLevel != null ? inLevel.getId() : "none", inLevel == rock, level.getGameTime());
 	}
 
-	/** A player is released from the rock, to die as {@code death} if he is still alive. */
-	static void released(ServerPlayer player, AngeloRockEntity rock, ResourceKey<DamageType> death) {
+	/** The seal moved to {@code next}, the level's instance of the same rock, after {@code waitedTicks} without one. */
+	static void rebound(ServerPlayer possessor, AngeloRockEntity gone, AngeloRockEntity next, int waitedTicks) {
 		JojoMod.getLogger().info(
-				"Angelo rock release: player={} rock={} rockUuid={} rockRemoval={} formed={} playerAlive={} death={} tick={} source={}",
+				"Angelo rock rebound: possessor={} rock={} newRock={} rockUuid={} removal={} formed={} waited={} tick={}",
+				possessor.getUUID(), gone.getId(), next.getId(), next.getUUID(), removalOf(gone), next.isFullyFormed(),
+				waitedTicks, possessor.level().getGameTime());
+	}
+
+	/** A player is released from the rock, to die as {@code death} if he is still alive; no death means he is spared. */
+	static void released(ServerPlayer player, AngeloRockEntity rock, @Nullable ResourceKey<DamageType> death,
+			int waitedTicks) {
+		JojoMod.getLogger().info(
+				"Angelo rock release: player={} rock={} rockUuid={} rockRemoval={} formed={} playerAlive={} death={} waited={} tick={} source={}",
 				player.getUUID(), rock.getId(), rock.getUUID(), removalOf(rock), rock.isFullyFormed(), player.isAlive(),
-				death.location(), player.level().getGameTime(), callSource());
+				death != null ? death.location() : "none", waitedTicks, player.level().getGameTime(), callSource());
 	}
 
 	private static String removalOf(Entity rock) {
