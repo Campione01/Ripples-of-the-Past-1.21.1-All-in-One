@@ -219,6 +219,10 @@ final class FateApplier {
 				.getHolderOrThrow(FateLedger.FATE_DAMAGE);
 		FateDamageSource source = new FateDamageSource(type, find(subject, node.cause()), node);
 		subject.hurt(source, Float.MAX_VALUE);
+		if (source.avoided()) {
+			// an answer took him out of reach and cancelled the hit: a death nobody dealt is not forced on him
+			return;
+		}
 		// not isAlive(): health a listener left as NaN is neither above nothing nor dead, and the fated death stands
 		if (!subject.isRemoved() && !subject.isDeadOrDying()) {
 			// Player death packets take their cause from the combat tracker even when hurt was rejected.

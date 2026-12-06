@@ -52,7 +52,11 @@ import net.minecraft.world.entity.LivingEntity;
  * {@link rotp.core.api.RotpAddonApi#FEATURE_FATE_LEDGER_V1}.</p>
  */
 public final class FateLedger {
-	/** The damage type of a fated death. An ability that answers deaths or hits must let it pass: see {@link #isFate}. */
+	/**
+	 * The damage type of a fated death. An ability that answers deaths or hits must let it pass: see {@link #isFate}. The one
+	 * answer it may give is an avoidance: a holder who is out of the world for the moment (a Time Erase) cancels the hit and
+	 * calls {@link rotp.core.subsystems.fate.FateDamageSource#avoid()} on its source, and is then not killed anyway.
+	 */
 	public static final ResourceKey<DamageType> FATE_DAMAGE = ResourceKey.create(Registries.DAMAGE_TYPE,
 			ResourceLocation.fromNamespaceAndPath("jojo_ripples", "fate"));
 	/** Entity types that are never a ledger's subject (an add-on's guardian that only stands for a Stand). */
@@ -219,7 +223,10 @@ public final class FateLedger {
 		return runtime != null ? runtime.barrierEpoch() : 0;
 	}
 
-	/** Whether damage is fate's own: nothing may answer it with a trigger, a counter or a rewind. */
+	/**
+	 * Whether damage is fate's own: nothing may answer it with a trigger, a counter or a rewind. A hit that only a listener
+	 * cancels still kills; the way out of it is {@link rotp.core.subsystems.fate.FateDamageSource#avoid()} on the source.
+	 */
 	public static boolean isFate(DamageSource source) {
 		return source.is(FATE_DAMAGE);
 	}

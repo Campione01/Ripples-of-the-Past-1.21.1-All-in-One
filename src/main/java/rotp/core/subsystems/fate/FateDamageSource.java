@@ -22,9 +22,12 @@ import net.minecraft.world.entity.LivingEntity;
 /**
  * The damage a fated death is dealt by. Its type lets it through every defence, because the result is recorded and
  * not to be decided again; its death message is the recorded cause's, with the recorded name of whoever did it then.
+ * Where the hit is cancelled the death is forced all the same, unless an answer that took its subject out of the world
+ * for the moment has declared the hit avoided ({@link #avoid()}).
  */
 public final class FateDamageSource extends DamageSource {
 	private final FateNode node;
+	private boolean avoided;
 
 	FateDamageSource(Holder<DamageType> type, @Nullable Entity attacker, FateNode node) {
 		super(type, attacker, attacker);
@@ -34,6 +37,20 @@ public final class FateDamageSource extends DamageSource {
 	/** The node that comes due with this damage. */
 	public FateNode node() {
 		return node;
+	}
+
+	/**
+	 * Declares the hit avoided: its subject is out of its reach for the moment (a Time Erase has taken him out of the
+	 * world) and nothing is forced on him. Call it from the damage event together with the cancel; a hit that was only
+	 * cancelled still kills him, as a recorded result does. Server thread only.
+	 */
+	public void avoid() {
+		avoided = true;
+	}
+
+	/** Whether an answer declared this hit avoided. */
+	public boolean avoided() {
+		return avoided;
 	}
 
 	@Override
