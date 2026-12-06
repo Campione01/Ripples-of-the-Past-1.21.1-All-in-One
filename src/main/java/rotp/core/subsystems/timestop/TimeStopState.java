@@ -595,6 +595,7 @@ public class TimeStopState {
         return isTimeStopped(player)
                 && !isTargetReleased(player)
                 && !Boolean.TRUE.equals(absoluteMovement(player, player.chunkPosition(), instances.values()))
+                && !TimeStopStands.isControlledAndMoving(player)
                 && TimeStopFrozenView.shouldFreeze(player);
     }
 
@@ -721,7 +722,7 @@ public class TimeStopState {
                 continue;
             }
             if (!covered && (entity instanceof Player player && gameModeIgnoresTimeStop(player)
-                    || WorldStateExemptions.isExempt(entity))) {
+                    || WorldStateExemptions.isExemptFromAbsoluteStop(entity))) {
                 return true;
             }
             covered = true;
@@ -814,6 +815,9 @@ public class TimeStopState {
         }
         if (entity == localPlayer) {
             return !localCanMove;
+        }
+        if (TimeStopEntityMovementAuthorizers.canMoveInStoppedTime(entity)) {
+            return false;
         }
         if (entity instanceof StandEntity stand) {
             return stand.getUser() == null
@@ -1021,9 +1025,14 @@ public class TimeStopState {
      * @return how many stops it ended
      */
     public int endStopsBegunAfter(long rewindPoint, AABB region) {
+        return endStopsBegunAfter(rewindPoint, region, stopper -> false);
+    }
+
+    /** {@link #endStopsBegunAfter(long, AABB)} but for the stops of stoppers the rewind did not reach ({@code spared}). */
+    public int endStopsBegunAfter(long rewindPoint, AABB region, Predicate<Entity> spared) {
         List<Integer> ended = new ArrayList<>();
         for (Instance instance : instances.values()) {
-            if (endsOnRewind(instance, rewindPoint, region)) {
+            if (endsOnRewind(instance, rewindPoint, region, spared)) {
                 ended.add(instance.id());
             }
         }
@@ -1032,7 +1041,8 @@ public class TimeStopState {
         }
         int count = ended.size();
         for (SuspensibleStop stop : List.copyOf(suspensions.values())) {
-            if (!stop.lastSegment.absolute() && hasSuspendedStop(stop.owner) && stop.lastStartedAt > rewindPoint && meetsRegion(stop.lastSegment, region)) {
+            if (!stop.lastSegment.absolute() && hasSuspendedStop(stop.owner) && stop.lastStartedAt > rewindPoint
+                    && meetsRegion(stop.lastSegment, region) && !spared.test(stop.owner)) {
                 finishSuspension(stop, null);
                 count++;
             }
@@ -1046,7 +1056,16 @@ public class TimeStopState {
      * stops go on (what they hold stays as it is).
      */
     public boolean endsOnRewind(Instance instance, long rewindPoint, AABB region) {
-        return !instance.absolute() && getStartGameTime(instance) > rewindPoint && meetsRegion(instance, region);
+        return endsOnRewind(instance, rewindPoint, region, stopper -> false);
+    }
+
+    /** {@link #endsOnRewind(Instance, long, AABB)} but a stop of a stopper the rewind did not reach ({@code spared}) goes on. */
+    public boolean endsOnRewind(Instance instance, long rewindPoint, AABB region, Predicate<Entity> spared) {
+        if (instance.absolute() || getStartGameTime(instance) <= rewindPoint || !meetsRegion(instance, region)) {
+            return false;
+        }
+        LivingEntity stopper = getLivingEntityById(instance.userId());
+        return stopper == null || !spared.test(stopper);
     }
 
     /**
@@ -2770,7 +2789,8 @@ public class TimeStopState {
     private static boolean canPlayerSeeInStoppedTime(ServerPlayer player, boolean canMove) {
         return canMove
                 || hasTimeStopAbility(player)
-                || TimeStopAwarenessProviders.resolve(player).canSee();
+                || TimeStopAwarenessProviders.resolve(player).canSee()
+                || TimeStopStands.isControlledAndMoving(player);
     }
 
     private static boolean canPlayerMoveInStoppedTime(ServerPlayer player) {

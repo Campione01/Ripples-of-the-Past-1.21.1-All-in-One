@@ -7,6 +7,7 @@ import javax.annotation.Nullable;
 
 import org.joml.Vector2f;
 
+import rotp.core.api.client.render.TimeStopBackgroundOverrides;
 import rotp.core.client.ClientPowerCache;
 import rotp.core.client.ResourcePathChecker;
 import rotp.core.client.ClientTimeStopHandler;
@@ -52,6 +53,7 @@ public class TimeStopShaderManager {
     private boolean justReset;
     private boolean openingEffectSuppressed;
     private boolean shaderRestartRequested;
+    private boolean backgroundWasReplaced;
     private int loggedActivationInstanceId = Integer.MIN_VALUE;
     private ResourceLocation loggedSelectedShader;
 
@@ -91,14 +93,21 @@ public class TimeStopShaderManager {
             return;
         }
         TimeStopState.Instance instance = activeInstance.get();
+        if (TimeStopBackgroundOverrides.replaces(instance)) {
+            reset();
+            backgroundWasReplaced = true;
+            return;
+        }
         if (restartRequested) {
             restartShaderPipeline();
         }
         boolean animationConfig = ClientModSettings.getSettingsReadOnly().timeStopAnimation;
         if (!this.active || this.activeInstanceId != instance.id() || openingVisualPending) {
             justActivated = true;
-            openingEffectSuppressed = false;
+            // The stop was on already while an add-on drew its own background: no ring from its user comes now.
+            openingEffectSuppressed = backgroundWasReplaced;
 		}
+		backgroundWasReplaced = false;
 		this.active = true;
         this.activeInstanceId = instance.id();
 		float partialTick = ClientUtil.partialTick(event.getPartialTick(), true);
@@ -330,6 +339,7 @@ public class TimeStopShaderManager {
         shaderRestartRequested = false;
         loggedActivationInstanceId = Integer.MIN_VALUE;
         loggedSelectedShader = null;
+        backgroundWasReplaced = false;
     }
 
     public boolean active() {

@@ -43,6 +43,7 @@ import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.timestop.TimeStopClientAwareness;
+import rotp.core.subsystems.timestop.TimeStopStands;
 import rotp.core.subsystems.timestop.TimeStopState;
 import rotp.core.util.functions.JojoModUtil;
 import rotp.core.util.functions.StringUtil;
@@ -709,13 +710,26 @@ public class Ability {
 		if (level.isClientSide()) {
 			return user == Minecraft.getInstance().player
 					&& ClientTimeStopHandler.isTimeStoppedStatic()
-					&& !TimeStopClientAwareness.canMove();
+					&& !TimeStopClientAwareness.canMove()
+					&& !standMovesInStop(context);
 		}
 		if (level instanceof ServerLevel serverLevel && serverLevel.hasData(ModDataAttachmentTypes.TIME_STOP.get())) {
 			TimeStopState timeStop = serverLevel.getData(ModDataAttachmentTypes.TIME_STOP.get());
-			return timeStop.shouldFreeze(user);
+			return timeStop.shouldFreeze(user) && !standMovesInStop(context);
 		}
 		return false;
+	}
+
+	/**
+	 * A Stand the stop leaves moving (its add-on let it) keeps its abilities while its user stands still in the stop:
+	 * the stopped user acts through it.
+	 */
+	private static boolean standMovesInStop(Power<?> context) {
+		if (!(context instanceof StandPower standPower)) {
+			return false;
+		}
+		StandEntity stand = standPower.getSummonedStandEntity();
+		return stand != null && TimeStopStands.moves(stand);
 	}
 	
 	@ApiStatus.OverrideOnly

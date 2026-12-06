@@ -16,8 +16,9 @@ import net.neoforged.neoforge.common.NeoForge;
 /**
  * Posted on the game bus by a rewind (Gold Experience Requiem's Return to Zero, Bites the Dust, Mandom) on the server
  * right after it has put things back, so that every time ability that began after the rewind's point inside its region
- * can end (rule G1); older ones go on. The core ends its time stops that began after the point and meet the region;
- * a time erase's add-on ends its erases the same way. Not cancelable: the rewind has happened.
+ * can end (rule G1); older ones go on. The core ends its time stops that began after the point and meet the region,
+ * but those of a user the rewind did not reach ({@link #sparesTimeAbilityOf}); a time erase's add-on ends its erases the
+ * same way. Not cancelable: the rewind has happened.
  */
 public class RewindAppliedEvent extends Event {
 	@Nullable private final LivingEntity rewinder;
@@ -26,6 +27,7 @@ public class RewindAppliedEvent extends Event {
 	private final AABB region;
 	private final ResourceLocation source;
 	private final Set<UUID> excluded;
+	private final Set<UUID> sparedTimeUsers;
 
 	public RewindAppliedEvent(@Nullable LivingEntity rewinder, ServerLevel level, long rewindPoint, AABB region,
 			ResourceLocation source) {
@@ -34,12 +36,18 @@ public class RewindAppliedEvent extends Event {
 
 	public RewindAppliedEvent(@Nullable LivingEntity rewinder, ServerLevel level, long rewindPoint, AABB region,
 			ResourceLocation source, Set<UUID> excluded) {
+		this(rewinder, level, rewindPoint, region, source, excluded, Set.of());
+	}
+
+	public RewindAppliedEvent(@Nullable LivingEntity rewinder, ServerLevel level, long rewindPoint, AABB region,
+			ResourceLocation source, Set<UUID> excluded, Set<UUID> sparedTimeUsers) {
 		this.rewinder = rewinder;
 		this.level = level;
 		this.rewindPoint = rewindPoint;
 		this.region = region;
 		this.source = source;
 		this.excluded = Set.copyOf(excluded);
+		this.sparedTimeUsers = Set.copyOf(sparedTimeUsers);
 	}
 
 	public static void post(@Nullable LivingEntity rewinder, ServerLevel level, long rewindPoint, AABB region,
@@ -49,7 +57,13 @@ public class RewindAppliedEvent extends Event {
 
 	public static void post(@Nullable LivingEntity rewinder, ServerLevel level, long rewindPoint, AABB region,
 			ResourceLocation source, Set<UUID> excluded) {
-		NeoForge.EVENT_BUS.post(new RewindAppliedEvent(rewinder, level, rewindPoint, region, source, excluded));
+		post(rewinder, level, rewindPoint, region, source, excluded, Set.of());
+	}
+
+	public static void post(@Nullable LivingEntity rewinder, ServerLevel level, long rewindPoint, AABB region,
+			ResourceLocation source, Set<UUID> excluded, Set<UUID> sparedTimeUsers) {
+		NeoForge.EVENT_BUS.post(new RewindAppliedEvent(rewinder, level, rewindPoint, region, source, excluded,
+				sparedTimeUsers));
 	}
 
 	/** Who rewound, if anyone. */
@@ -80,5 +94,13 @@ public class RewindAppliedEvent extends Event {
 	/** Whether the rewind explicitly left this entity outside its restore. */
 	public boolean isExcluded(Entity entity) {
 		return excluded.contains(entity.getUUID());
+	}
+
+	/**
+	 * Whether the rewind did not reach this entity's time ability: a time stop it holds, begun after the rewind's point
+	 * inside the region, goes on all the same. Return to Zero reaches only the stopper within its Requiem's range.
+	 */
+	public boolean sparesTimeAbilityOf(Entity user) {
+		return sparedTimeUsers.contains(user.getUUID());
 	}
 }

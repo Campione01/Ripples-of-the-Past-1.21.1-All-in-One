@@ -14,8 +14,7 @@ final class TimeStopFrozenView {
     private static final Set<ResourceLocation> ALWAYS_VISIBLE_STANDS = Set.of(
             ResourceLocation.fromNamespaceAndPath("rotp_mih", "made_in_heaven"),
             ResourceLocation.fromNamespaceAndPath("rotp_cm", "cmoon"),
-            ResourceLocation.fromNamespaceAndPath("cmoon_rm", "cmoon"),
-            ResourceLocation.fromNamespaceAndPath("geraddon", "ger_stand"));
+            ResourceLocation.fromNamespaceAndPath("cmoon_rm", "cmoon"));
 
     private TimeStopFrozenView() {}
 

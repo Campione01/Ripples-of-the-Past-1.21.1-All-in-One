@@ -9,26 +9,29 @@ import java.nio.file.Path;
  * the knockback impact (1.16 ticked it with the entity's own, untouched motion), the buffered ability input
  * (1.16 checked it in StandEntity.tick; the buffer already outlived a stop, the guard only stops a stopped user
  * replaying it) and the possession follow (1.16 moved the possessor in ServerPlayer.tick).
- * Each tick() must return before doing anything while TimeStopState.shouldFreezeOnServer holds.
+ * Each tick() must return before doing anything while TimeStopState.shouldFreezeOnServer holds; the buffered input
+ * goes on while the stop leaves the user's own Stand moving (it acts for him, who stands still).
  */
 public final class FrozenAttachmentsRestSmokeTest {
-	private static final String GUARD = "if(TimeStopState.shouldFreezeOnServer(%s)){return;}";
+	private static final String GUARD = "if(TimeStopState.shouldFreezeOnServer(%s)%s){return;}";
+	private static final String UNLESS_STAND_MOVES = "&&!standMovesInStop()";
 
 	private FrozenAttachmentsRestSmokeTest() {}
 
 	public static void run() {
-		requireFrozenGuardFirst("src/main/java/rotp/core/mechanics/KnockbackCollisionImpact.java", "entity");
-		requireFrozenGuardFirst("src/main/java/rotp/core/powersystem/entityaction/EntityActionInputState.java", "user");
+		requireFrozenGuardFirst("src/main/java/rotp/core/mechanics/KnockbackCollisionImpact.java", "entity", "");
+		requireFrozenGuardFirst("src/main/java/rotp/core/powersystem/entityaction/EntityActionInputState.java", "user",
+				UNLESS_STAND_MOVES);
 		requireFrozenGuardFirst("src/main/java/rotp/core/subsystems/entity_possessionv2/LivingComponentPossession.java",
-				"thisEntity");
+				"thisEntity", "");
 	}
 
-	private static void requireFrozenGuardFirst(String path, String entity) {
+	private static void requireFrozenGuardFirst(String path, String entity, String unless) {
 		String code = squash(stripComments(read(path)));
 		String tick = "@Overridepublicvoidtick(){";
 		int start = code.indexOf(tick);
 		check(start >= 0, path + " has no tick()");
-		check(code.startsWith(String.format(GUARD, entity), start + tick.length()),
+		check(code.startsWith(String.format(GUARD, entity, unless), start + tick.length()),
 				path + " must skip its tick while its entity is stopped in time");
 	}
 

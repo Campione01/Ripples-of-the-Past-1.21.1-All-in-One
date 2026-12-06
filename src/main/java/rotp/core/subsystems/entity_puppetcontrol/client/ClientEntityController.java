@@ -6,6 +6,7 @@ import org.jetbrains.annotations.ApiStatus;
 
 import rotp.core.client.util.functions.ClientUtil;
 import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
+import rotp.core.subsystems.timestop.TimeStopState;
 
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
@@ -16,6 +17,8 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.neoforged.neoforge.client.ClientHooks;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 public abstract class ClientEntityController {
@@ -71,9 +74,24 @@ public abstract class ClientEntityController {
 			
 			if (instance != null) {
 				instance.tickPre();
+				tickInputOfPlayerHeldInTime(mc);
 			}
 		}
 		syncManualShift(Minecraft.getInstance());
+	}
+
+	// A stop that holds the player stops his client tick too (ClientLevelTimeStopTickMixin), and his keys are read in
+	// that tick: while he controls an entity that moves, the read is made here, as the tick would make it.
+	private static void tickInputOfPlayerHeldInTime(Minecraft mc) {
+		LocalPlayer player = mc.player;
+		ClientEntityController controller = instance;
+		if (controller == null || player == null || player.input == null
+				|| !TimeStopState.shouldFreezeClientEntity(player)
+				|| TimeStopState.shouldFreezeClientEntity(controller.entity)) {
+			return;
+		}
+		player.input.tick(player.isMovingSlowly(), (float) player.getAttributeValue(Attributes.SNEAKING_SPEED));
+		ClientHooks.onMovementInputUpdate(player, player.input);
 	}
 
 	private static boolean manualShiftSent;

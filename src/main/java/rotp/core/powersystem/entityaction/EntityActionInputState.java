@@ -9,6 +9,9 @@ import org.jetbrains.annotations.ApiStatus;
 import rotp.core.entityattachment.TickingEntityData;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.input.ActionInputBuffer;
+import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.subsystems.timestop.TimeStopStands;
 import rotp.core.subsystems.timestop.TimeStopState;
 
 import it.unimi.dsi.fastutil.ints.Int2ObjectArrayMap;
@@ -42,12 +45,19 @@ public class EntityActionInputState implements TickingEntityData {
 	public void tick() {
 		// 1.16 checked the buffer in StandEntity.tick, which a stopped Stand skipped. The buffer outlives a stop anyway (its
 		// move is unusable then); this keeps a move check cached before the stop, in the same tick, from replaying it.
-		if (TimeStopState.shouldFreezeOnServer(user)) {
+		// A Stand the stop leaves moving is not skipped: it acts for its user, who stands still.
+		if (TimeStopState.shouldFreezeOnServer(user) && !standMovesInStop()) {
 			return;
 		}
 		// 1.16's power order: the non-Stand power first
 		playerPowerInputBuffer.tickInputBuffer(this);
 		inputBuffer.tickInputBuffer(this);
+	}
+
+	private boolean standMovesInStop() {
+		StandPower power = StandPower.get(user);
+		StandEntity stand = power != null ? power.getSummonedStandEntity() : null;
+		return stand != null && TimeStopStands.moves(stand);
 	}
 
 	// TODO (entity action 2) if the player logs out and the action gets saved in NBT, after relog they won't be able to stop the action - fix that

@@ -63,12 +63,16 @@ public final class TimeStopFrozenViewGameTests {
             power.setStand(ModStands.MAGICIANS_RED.get());
             power.setResolveLevel(power.getMaxResolveLevel());
             helper.assertTrue(state.shouldFreezePlayerView(viewer), "An ordinary Stand at max Resolve still needs the frame");
-            for (String standId : List.of("rotp_mih:made_in_heaven", "rotp_cm:cmoon", "cmoon_rm:cmoon", "geraddon:ger_stand")) {
+            for (String standId : List.of("rotp_mih:made_in_heaven", "rotp_cm:cmoon", "cmoon_rm:cmoon")) {
                 grantFixtureStand(power, ResourceLocation.parse(standId));
                 power.setResolveLevel(0);
                 helper.assertFalse(state.shouldFreezePlayerView(viewer), "The always-visible Stand lost sight: " + standId);
                 helper.assertFalse(state.canPlayerSeeAndMove(viewer).canMove(), "A sight grant changed movement: " + standId);
             }
+            grantFixtureStand(power, ResourceLocation.parse("geraddon:ger_stand"));
+            power.setResolveLevel(0);
+            helper.assertTrue(state.shouldFreezePlayerView(viewer),
+                    "The GER user's own sight in stopped time is gone: its Stand is no longer an always-visible one");
             power.setStand(ModStands.THE_WORLD.get());
             power.setResolveLevel(0);
             helper.assertFalse(power.getAbility("time_stop").isAbilityUnlocked(power),

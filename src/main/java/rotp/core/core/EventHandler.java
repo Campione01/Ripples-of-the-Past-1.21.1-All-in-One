@@ -946,7 +946,8 @@ public class EventHandler {
 	public static void onRewindApplied(RewindAppliedEvent event) {
 		var attachmentType = ModDataAttachmentTypes.TIME_STOP.get();
 		if (event.getLevel().hasData(attachmentType)) {
-			event.getLevel().getData(attachmentType).endStopsBegunAfter(event.getRewindPoint(), event.getRegion());
+			event.getLevel().getData(attachmentType).endStopsBegunAfter(event.getRewindPoint(), event.getRegion(),
+					event::sparesTimeAbilityOf);
 		}
 	}
 
