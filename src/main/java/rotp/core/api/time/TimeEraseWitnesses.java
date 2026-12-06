@@ -13,10 +13,10 @@ import net.minecraft.world.entity.player.Player;
 
 /**
  * Owner-keyed rules for players a time erase (King Crimson) does not fully take, so that the add-on that erases and
- * those that resist it meet here and never call each other. The owner: "黃鎮持有者能看到時刪狀態下的玩家，同時時刪狀態下玩家看到的黃鎮
- * 持有者的位置雖然是矢量偏移後的假身位置，但黃鎮玩家真身在時刪結束後不會被強制移動到假身". Any rule that answers yes wins and a rule that
- * fails counts as no. The eraser's add-on asks. Gold Experience Requiem answers the seeing and movement questions
- * for its holders; answers about hitting the eraser are opted into separately.
+ * those that resist it meet here and never call each other. Any rule that answers yes wins and a rule that fails
+ * counts as no. The eraser's add-on asks. Gold Experience Requiem answers all three questions yes (hitting the eraser is
+ * opted into separately) for its holder only while he controls his own Stand within four chunks of the eraser; the owner,
+ * R773: the holder alone is an ordinary victim of the erase.
  */
 public final class TimeEraseWitnesses {
 

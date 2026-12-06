@@ -16,9 +16,9 @@ import net.neoforged.neoforge.common.NeoForge;
  * Posted on the game bus by a time erase (King Crimson) on the server in each server tick of a running erase (the key,
  * the reflex, the last chance), so that other time abilities can answer it without depending on its code. Cancelled,
  * the eraser is thrown out of the erase at once where he stands, and the rest of the end runs as at any end but for
- * the blow and the Blood Throw that only his own exit gives; by the owner, Gold Experience Requiem cancels it within
- * 4 chunks of its summoned holder ("直接被強制退出時刪並顯示黃鎮的歸零特效"), and shows its own Return to Zero on him.
- * The canceller says who answered with {@link #answer}, so that the eraser's side can leave out its own exit effects.
+ * the blow and the Blood Throw that only his own exit gives. Gold Experience Requiem does not cancel it (the owner,
+ * R773); it listens only to learn where the eraser runs. The canceller says who answered with {@link #answer}, so that
+ * the eraser's side can leave out its own exit effects.
  */
 public class TimeEraseRunningEvent extends Event implements ICancellableEvent {
 	private final LivingEntity eraser;

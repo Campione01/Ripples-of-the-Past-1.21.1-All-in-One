@@ -12,9 +12,8 @@ import net.neoforged.neoforge.common.NeoForge;
 /**
  * Posted on the game bus by a time erase (King Crimson) on the server just before it starts, so that other time
  * abilities can answer it without depending on its code. Cancelled, the erase does not start; by owner Q4 an erase
- * that Gold Experience Requiem returns to zero still spends its stamina and cooldown, which the eraser's add-on does.
- * Its {@link Kind} tells a full erase from a step, which the Requiem answers within 4 chunks instead of 8 (the owner:
- * "這個技能的話改成四個區塊").
+ * that is returned to zero still spends its stamina and cooldown, which the eraser's add-on does. Its {@link Kind}
+ * tells a full erase from a step. Gold Experience Requiem does not cancel either (the owner, R773).
  */
 public class TimeEraseStartEvent extends Event implements ICancellableEvent {
 
