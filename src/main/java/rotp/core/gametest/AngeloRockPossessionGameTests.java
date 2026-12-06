@@ -6,6 +6,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 import org.apache.logging.log4j.Level;
 import org.apache.logging.log4j.LogManager;
@@ -15,6 +16,8 @@ import org.apache.logging.log4j.core.appender.AbstractAppender;
 import org.apache.logging.log4j.core.config.Property;
 
 import rotp.core.api.entity.EntityStateRestore;
+import rotp.core.api.history.RewindRequest;
+import rotp.core.api.history.WholeWorldSession;
 import rotp.core.core.JojoMod;
 import rotp.core.impl.stands.crazydiamond.AngeloRockEntity;
 import rotp.core.init.ModDamageTypes;
@@ -23,6 +26,7 @@ import rotp.core.init.ModEntityTypes;
 import rotp.core.network.c2s.ClAngeloRockButtonPacket;
 import rotp.core.subsystems.entity_possessionv2.LivingComponentPossession;
 import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
+import rotp.core.subsystems.history.pending.PendingWork;
 import com.mojang.authlib.GameProfile;
 
 import net.minecraft.gametest.framework.GameTest;
@@ -33,6 +37,7 @@ import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.damagesource.DamageSource;
@@ -46,8 +51,12 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.portal.DimensionTransition;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.bus.api.EventPriority;
+import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.common.util.FakePlayer;
+import net.neoforged.neoforge.event.entity.player.PlayerRespawnPositionEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import net.neoforged.neoforge.registries.NeoForgeRegistries;
@@ -60,6 +69,9 @@ import net.neoforged.neoforge.registries.NeoForgeRegistries;
 @GameTestHolder(JojoMod.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class AngeloRockPossessionGameTests {
+	// a whole-world rewind acts on every level, so a test that runs one has a batch of its own
+	private static final String HISTORY_BATCH = "jojo_ripples_world_history_possession_";
+
 	private AngeloRockPossessionGameTests() {}
 
 	@GameTest(template = "empty", timeoutTicks = 40)
@@ -791,6 +803,201 @@ public final class AngeloRockPossessionGameTests {
 		}
 	}
 
+	/**
+	 * Q5 follow-up: history puts a player back by replacing his object with a new one made from the mark's data. His seal is
+	 * a live link to the rock, not data a rewind puts back: the mark has none here, and the new object is held by the same
+	 * rock all the same. The new object used to be left outside the rock in spectator mode, with no seal.
+	 */
+	@GameTest(template = "empty", timeoutTicks = 60, batch = HISTORY_BATCH + "swap")
+	public static void sealedPlayerIsStillInHisAngeloRockWhenHistoryReplacesHisObject(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		scene.floor(2);
+		ServerPlayer player = scene.player(2.5D, 2.0D, 2.5D);
+		player.setGameMode(GameType.ADVENTURE);
+		AngeloRockEntity rock = createFormedRock(helper, new Vec3(1.5D, 2.0D, 1.5D));
+		UUID playerId = player.getUUID();
+		UUID rockId = rock.getUUID();
+		WholeWorldSession session = scene.open("possession_swap");
+
+		// sealed after the mark, and different from it, so that history replaces his object
+		helper.runAfterDelay(1, () -> {
+			LivingComponentPossession.setPossessionTarget(player, rock, LivingComponentPossession.ANGELO_ROCK);
+			player.giveExperienceLevels(5);
+		});
+		helper.runAfterDelay(2, () -> scene.rewind(session, RewindRequest.EVERYTHING));
+		helper.runAfterDelay(3, () -> {
+			scene.rewound();
+			ServerPlayer now = scene.online(playerId);
+			helper.assertTrue(now != null && now != player && player.isRemoved() && now.experienceLevel == 0,
+					"Fixture: history did not replace the sealed player's object with one holding the mark's data");
+			helper.assertTrue(LivingComponentPossession.isHeldByPossession(now),
+					"A sealed player is not sealed any more after history replaced his object");
+			scene.when(() -> LivingComponentPossession.getEntityPossessedBy(now) != null, 20,
+					"the new object of a sealed player is in his Angelo rock", () -> {
+				Entity inLevel = scene.level.getEntity(rockId);
+				LivingComponentPossession seal = possession(now);
+				helper.assertTrue(inLevel instanceof AngeloRockEntity && inLevel.isAlive()
+						&& LivingComponentPossession.getEntityPossessedBy(now) == inLevel,
+						"The new object of a sealed player is not in the Angelo rock the level has");
+				helper.assertTrue(now.isAlive() && now.gameMode.getGameModeForPlayer() == GameType.SPECTATOR,
+						"The new object of a sealed player is not a live spectator");
+				helper.assertTrue(LivingComponentPossession.getActualGameModeWhilePossessing(now).orElse(null) == GameType.ADVENTURE
+						&& LivingComponentPossession.ANGELO_ROCK.equals(seal.possessionType),
+						"The seal of the new object lost the game mode he had before it, or its type");
+				Set<LivingComponentPossession> inRock = LivingComponentPossession.getEntitiesPossessing(inLevel);
+				helper.assertTrue(inRock != null && inRock.size() == 1 && inRock.contains(seal),
+						"The rock does not list the new object and only it");
+				helper.assertTrue(now.position().distanceToSqr(inLevel.position()) < 1.0E-6D,
+						"The new object of a sealed player is not at his rock");
+				helper.succeed();
+			});
+		});
+	}
+
+	/**
+	 * Q5 follow-up: a new object that cannot hold the seal (the game gives a player made after a death none) is not left in
+	 * the spectator mode of the seal; it gets the game mode he had before the seal, and the rock stops listing his old object.
+	 */
+	@GameTest(template = "empty", timeoutTicks = 40, batch = HISTORY_BATCH + "letout")
+	public static void sealedPlayerWhoseNewObjectCannotBeHeldGetsHisGameModeBack(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		ServerPlayer player = scene.player(2.5D, 2.0D, 2.5D);
+		player.setGameMode(GameType.ADVENTURE);
+		AngeloRockEntity rock = createFormedRock(helper, new Vec3(1.5D, 2.0D, 1.5D));
+		LivingComponentPossession.setPossessionTarget(player, rock, LivingComponentPossession.ANGELO_ROCK);
+		helper.assertTrue(LivingComponentPossession.getEntitiesPossessing(rock).contains(possession(player))
+				&& player.gameMode.getGameModeForPlayer() == GameType.SPECTATOR,
+				"Fixture: the player is not sealed in the rock");
+
+		// the respawn of a death, without the death: the old object still holds the seal when the new one is made
+		ServerPlayer fresh = scene.server.getPlayerList().respawn(player, false, Entity.RemovalReason.KILLED);
+		fresh.connection.player = fresh;
+		assertLetOut(helper, rock, player, fresh);
+		helper.succeed();
+	}
+
+	/**
+	 * Q5 follow-up: a new object in another level cannot be held by a rock that is not there, and is not broken for it: the
+	 * player is let out alive with the game mode he had before the seal.
+	 */
+	@GameTest(template = "empty", timeoutTicks = 40, batch = HISTORY_BATCH + "level")
+	public static void sealedPlayerWhoseNewObjectIsInAnotherLevelIsLetOutAlive(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		ServerPlayer player = scene.player(2.5D, 2.0D, 2.5D);
+		player.setGameMode(GameType.ADVENTURE);
+		AngeloRockEntity rock = createFormedRock(helper, new Vec3(1.5D, 2.0D, 1.5D));
+		LivingComponentPossession.setPossessionTarget(player, rock, LivingComponentPossession.ANGELO_ROCK);
+		ServerLevel nether = scene.server.getLevel(net.minecraft.world.level.Level.NETHER);
+		helper.assertTrue(nether != null, "Fixture: the test server has no Nether");
+
+		Consumer<PlayerRespawnPositionEvent> toNether = event -> {
+			if (event.getEntity() == player) {
+				event.setDimensionTransition(new DimensionTransition(nether, new Vec3(0.5D, 100.0D, 0.5D), Vec3.ZERO, 0.0F,
+						0.0F, DimensionTransition.DO_NOTHING));
+			}
+		};
+		NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, true, PlayerRespawnPositionEvent.class, toNether);
+		ServerPlayer fresh;
+		try {
+			fresh = scene.server.getPlayerList().respawn(player, true, Entity.RemovalReason.CHANGED_DIMENSION);
+		}
+		finally {
+			NeoForge.EVENT_BUS.unregister(toNether);
+		}
+		fresh.connection.player = fresh;
+		helper.assertTrue(fresh.level() == nether, "Fixture: the new object is not in the Nether");
+		assertLetOut(helper, rock, player, fresh);
+		helper.succeed();
+	}
+
+	/**
+	 * Q5 follow-up: a player who is sealed and offline when the world is rewound keeps his seal. His file is written with the
+	 * mark's data, in which he was not sealed, but the seal is not the mark's to give or take, as the game mode already was
+	 * not; a player in spectator mode with no seal was left behind otherwise.
+	 */
+	@GameTest(template = "empty", timeoutTicks = 60, batch = HISTORY_BATCH + "offline")
+	public static void sealedPlayerWhoWasOfflineForARewindIsStillSealedAtHisLogin(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		scene.floor(2);
+		ServerPlayer player = scene.player(2.5D, 2.0D, 2.5D);
+		player.setGameMode(GameType.ADVENTURE);
+		AngeloRockEntity rock = createFormedRock(helper, new Vec3(1.5D, 2.0D, 1.5D));
+		GameProfile profile = player.getGameProfile();
+		UUID rockId = rock.getUUID();
+		WholeWorldSession session = scene.open("possession_offline");
+
+		// sealed after the mark, and gone from the server with the seal in his file
+		helper.runAfterDelay(1, () -> {
+			LivingComponentPossession.setPossessionTarget(player, rock, LivingComponentPossession.ANGELO_ROCK);
+			scene.server.getPlayerList().remove(player);
+		});
+		helper.runAfterDelay(2, () -> scene.rewind(session, RewindRequest.EVERYTHING));
+		helper.runAfterDelay(3, () -> {
+			helper.assertTrue(scene.rewound().playersLater() == 1, "Fixture: the offline player's data does not wait for him");
+			PendingWork.worldSaved(scene.server);
+			ServerPlayer back = scene.login(profile);
+			helper.assertTrue(LivingComponentPossession.isHeldByPossession(back),
+					"A sealed player who was offline for a rewind is not sealed when he logs in");
+			scene.when(() -> LivingComponentPossession.getEntityPossessedBy(back) != null, 20,
+					"the player who logged in is in his Angelo rock", () -> {
+				helper.assertTrue(LivingComponentPossession.getEntityPossessedBy(back) == scene.level.getEntity(rockId)
+						&& back.gameMode.getGameModeForPlayer() == GameType.SPECTATOR,
+						"The player who logged in sealed is not a spectator in his Angelo rock");
+				helper.succeed();
+			});
+		});
+	}
+
+	/**
+	 * Q5 follow-up: a rewind that erases the rock a player is sealed in (it did not exist at the mark) leaves him as any
+	 * vanished rock does: broken once the level has shown it is not there, with the game mode he had before the seal. A
+	 * spectator sealed nowhere is what he used to be.
+	 */
+	@GameTest(template = "empty", timeoutTicks = 80, batch = HISTORY_BATCH + "erased")
+	public static void sealedPlayerWhoseRockTheRewindErasesIsBrokenNotLeftASpectator(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		scene.floor(2);
+		ServerPlayer player = scene.player(2.5D, 2.0D, 2.5D);
+		player.setGameMode(GameType.ADVENTURE);
+		UUID playerId = player.getUUID();
+		UUID[] rockId = new UUID[1];
+		WholeWorldSession session = scene.open("possession_erased");
+
+		helper.runAfterDelay(1, () -> {
+			AngeloRockEntity rock = createFormedRock(helper, new Vec3(1.5D, 2.0D, 1.5D));
+			rockId[0] = rock.getUUID();
+			LivingComponentPossession.setPossessionTarget(player, rock, LivingComponentPossession.ANGELO_ROCK);
+		});
+		helper.runAfterDelay(2, () -> scene.rewind(session, RewindRequest.EVERYTHING));
+		helper.runAfterDelay(3, () -> {
+			scene.rewound();
+			ServerPlayer now = scene.online(playerId);
+			helper.assertTrue(now != null && now != player && player.isRemoved() && scene.level.getEntity(rockId[0]) == null,
+					"Fixture: the rewind did not replace the sealed player's object and erase his rock");
+			scene.when(() -> !now.isAlive(), 40, "the player whose rock the rewind erased is broken", () -> {
+				helper.assertTrue(now.gameMode.getGameModeForPlayer() == GameType.ADVENTURE
+						&& !LivingComponentPossession.isHeldByPossession(now),
+						"The player whose rock the rewind erased was broken in " + now.gameMode.getGameModeForPlayer()
+						+ ", not in the game mode he had before the seal");
+				helper.succeed();
+			});
+		});
+	}
+
+	private static void assertLetOut(GameTestHelper helper, AngeloRockEntity rock, ServerPlayer old, ServerPlayer fresh) {
+		helper.assertTrue(fresh != old && old.isRemoved() && fresh.isAlive(),
+				"Fixture: the player's object was not replaced by a live one");
+		helper.assertTrue(fresh.gameMode.getGameModeForPlayer() == GameType.ADVENTURE,
+				"A sealed player whose new object cannot be held was left in " + fresh.gameMode.getGameModeForPlayer()
+				+ ", not in the game mode he had before the seal");
+		helper.assertTrue(!LivingComponentPossession.isHeldByPossession(fresh),
+				"A new object that cannot be held by the rock was sealed in it");
+		Set<LivingComponentPossession> inRock = LivingComponentPossession.getEntitiesPossessing(rock);
+		helper.assertTrue(inRock != null && inRock.isEmpty(),
+				"The rock still lists the old object of a player who was let out: " + (inRock != null ? inRock.size() : -1));
+		helper.assertTrue(rock.isAlive() && fresh.getHealth() > 0.0F, "Letting the player out broke the rock or hurt him");
+	}
+
 	@GameTest(template = "empty", timeoutTicks = 40)
 	public static void pillarmanHideLeavesOnNewSneakAndBlocksTeleport(GameTestHelper helper) {
 		RecordingPlayer hider = createPlayer(helper, "PillarmanHider", GameType.SURVIVAL);
@@ -914,7 +1121,7 @@ public final class AngeloRockPossessionGameTests {
 				"Rock kill hit the player in " + player.gameModeAtHurt.get(0) + ", not the restored " + restoredGameMode);
 	}
 
-	private static LivingComponentPossession possession(RecordingPlayer player) {
+	private static LivingComponentPossession possession(ServerPlayer player) {
 		return player.getData(ModDataAttachmentTypes.ENTITY_POSSESSION.get());
 	}
 

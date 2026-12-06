@@ -47,6 +47,7 @@ import net.neoforged.neoforge.attachment.IAttachmentHolder;
 import net.neoforged.neoforge.attachment.IAttachmentSerializer;
 import net.neoforged.neoforge.entity.PartEntity;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 public class LivingComponentPossession implements TickingEntityData, SynchronizableEntityData {
@@ -64,9 +65,10 @@ public class LivingComponentPossession implements TickingEntityData, Synchroniza
 
 	/**
 	 * A player saved while possessing is saved with the UUID of what holds him and loads waiting for it. Nothing else is
-	 * saved; a player cloned from another starts without a possession, as before it was saved. A load onto an entity that
-	 * is in a level already (a snapshot put back, a rewind) leaves its possession as it is: it is a live link to its target,
-	 * not state to put back, and a second instance would leave the first one in the target's list.
+	 * saved; an attachment copy gives a player cloned from another no possession, and {@link CloneEvents} hands the seal on
+	 * to the new object of a player the game replaces. A load onto an entity that is in a level already (a snapshot put
+	 * back, a rewind) leaves its possession as it is: it is a live link to its target, not state to put back, and a second
+	 * instance would leave the first one in the target's list.
 	 */
 	public static final IAttachmentSerializer<CompoundTag, LivingComponentPossession> SERIALIZER = new IAttachmentSerializer<>() {
 		@Override
@@ -162,8 +164,11 @@ public class LivingComponentPossession implements TickingEntityData, Synchroniza
 		AttachmentType<LivingComponentPossession> type = ModDataAttachmentTypes.ENTITY_POSSESSION.get();
 		if (!entity.hasData(type)) return false;
 
-		LivingComponentPossession possession = entity.getData(type);
-		return possession.possessTarget != null || possession.awaitedTarget != null;
+		return entity.getData(type).isHeld();
+	}
+
+	private boolean isHeld() {
+		return possessTarget != null || awaitedTarget != null;
 	}
 
 	public static Optional<GameType> getActualGameModeWhilePossessing(Player player) {
@@ -365,6 +370,34 @@ public class LivingComponentPossession implements TickingEntityData, Synchroniza
 		}
 		finally {
 			spareOnRockRelease = false;
+		}
+	}
+
+	// His object is replaced by a new one, and the target no longer lists the old one. The new object in the level he was in
+	// is held by the target as a player loaded as sealed is, looked up by its UUID; one made after a death or in another
+	// level cannot be, and gets the game mode he had before the seal, so that nobody is left a spectator without a seal.
+	private void passOn(ServerPlayer fresh, boolean wasDeath) {
+		UUID target = possessTarget != null ? possessTarget.getUUID() : awaitedTarget;
+		if (possessTarget != null) {
+			LivingComponentPossession listed = possessTarget.getExistingDataOrNull(ModDataAttachmentTypes.ENTITY_POSSESSION.get());
+			if (listed != null) {
+				listed.possessingEntities.remove(this);
+			}
+		}
+		LivingComponentPossession kept = fresh.getExistingDataOrNull(ModDataAttachmentTypes.ENTITY_POSSESSION.get());
+		if (kept != null && kept.isHeld()) {
+			return;
+		}
+		if (!wasDeath && prePossessGameMode.isPresent() && fresh.level().dimension().equals(thisEntity.level().dimension())) {
+			LivingComponentPossession next = new LivingComponentPossession(fresh);
+			next.awaitedTarget = target;
+			next.prePossessGameMode = prePossessGameMode;
+			next.possessionType = possessionType;
+			next.standPossession = standPossession;
+			fresh.setData(ModDataAttachmentTypes.ENTITY_POSSESSION.get(), next);
+		}
+		else {
+			prePossessGameMode.ifPresent(fresh::setGameMode);
 		}
 	}
 
@@ -588,6 +621,23 @@ public class LivingComponentPossession implements TickingEntityData, Synchroniza
 			if (!dead.level().isClientSide() && isHeldByPossession(dead)) {
 				// a rock possessor is no longer alive here, so releaseFromRock does not hit it again
 				dead.getData(ModDataAttachmentTypes.ENTITY_POSSESSION.get()).stopPossession();
+			}
+		}
+	}
+
+	// A player the game replaces by a new object (a rewind of history, the way back from the End) keeps his seal. LOWEST: after
+	// the attachment copy and every other clone listener, so that what the new object has by then is what is judged.
+	@EventBusSubscriber(modid = JojoMod.MOD_ID)
+	public static final class CloneEvents {
+		private CloneEvents() {}
+
+		@SubscribeEvent(priority = EventPriority.LOWEST)
+		public static void onPlayerClone(PlayerEvent.Clone event) {
+			if (event.getOriginal() instanceof ServerPlayer old && event.getEntity() instanceof ServerPlayer fresh) {
+				LivingComponentPossession held = old.getExistingDataOrNull(ModDataAttachmentTypes.ENTITY_POSSESSION.get());
+				if (held != null && held.isHeld()) {
+					held.passOn(fresh, event.isWasDeath());
+				}
 			}
 		}
 	}

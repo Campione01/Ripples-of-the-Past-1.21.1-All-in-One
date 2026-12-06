@@ -140,7 +140,8 @@ public final class ModDataAttachmentTypes {
 	public static final Supplier<AttachmentType<LivingComponentPossession>> ENTITY_POSSESSION = ATTACHMENT_TYPES.register("possession",
 			() -> AttachmentType.builder(obj -> obj instanceof Entity entity ? new LivingComponentPossession(entity) : null)
 					.serialize(LivingComponentPossession.SERIALIZER)
-					// a possession is a live link to its target; a player cloned from another starts without one
+					// a possession is a live link to its target, not data to copy; LivingComponentPossession.CloneEvents hands
+					// a seal on to the new object of a player the game replaces
 					.copyHandler((possession, holder, provider) -> null)
 					.build());
 	

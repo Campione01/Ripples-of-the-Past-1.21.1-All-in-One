@@ -9,6 +9,7 @@ import rotp.core.JojoModConfig;
 import rotp.core.impl.stands.goldexperience.LifeformBudgetConfig;
 import rotp.core.PacketsRegister;
 import rotp.core.api.creature.CoreOrders;
+import rotp.core.api.history.HistoryPreservation;
 import rotp.core.command.argument.ModCommandArguments;
 import rotp.core.init.ModArmorMaterials;
 import rotp.core.init.ModBlockEntities;
@@ -76,6 +77,8 @@ public class JojoMod {
 		modEventBus.register(this);
 		TimeStopWorldEffects.register();
 		CoreWeaknesses.register();
+		// a possession is a live link to its target: a rewind neither puts it back nor takes it from the player
+		HistoryPreservation.keepPlayerAttachments(resLoc("possession").toString());
 		modContainer.registerConfig(ModConfig.Type.COMMON, JojoModConfig.COMMON_SPEC);
 		modContainer.registerConfig(ModConfig.Type.COMMON, LifeformBudgetConfig.SPEC, LifeformBudgetConfig.FILE_NAME);
 		modContainer.registerConfig(ModConfig.Type.COMMON, HistorySettings.SPEC, HistorySettings.FILE_NAME);
