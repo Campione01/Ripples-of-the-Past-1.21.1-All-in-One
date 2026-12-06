@@ -13,7 +13,8 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 
-// 1.16 ServerPlayerEntityMixin: a possessing player cannot teleport or spectate something else
+// 1.16 ServerPlayerEntityMixin: a possessing player cannot teleport or spectate something else; nor can one who was loaded
+// as possessing while his target has not come back yet
 @Mixin(ServerPlayer.class)
 public abstract class ServerPlayerPossessionMixin {
 
@@ -21,7 +22,7 @@ public abstract class ServerPlayerPossessionMixin {
 	@Inject(method = "teleportTo(Lnet/minecraft/server/level/ServerLevel;DDDFF)V", at = @At("HEAD"), cancellable = true)
 	private void jojo_ripples$possessionCancelTeleport(ServerLevel newLevel, double x, double y, double z,
 			float yaw, float pitch, CallbackInfo ci) {
-		if (LivingComponentPossession.isPossessingSomeone((ServerPlayer) (Object) this)) {
+		if (LivingComponentPossession.isHeldByPossession((ServerPlayer) (Object) this)) {
 			ci.cancel();
 		}
 	}
@@ -29,7 +30,7 @@ public abstract class ServerPlayerPossessionMixin {
 	@Inject(method = "setCamera", at = @At("HEAD"), cancellable = true)
 	private void jojo_ripples$possessionCancelSpectate(@Nullable Entity entityToSpectate, CallbackInfo ci) {
 		ServerPlayer self = (ServerPlayer) (Object) this;
-		if (entityToSpectate != null && entityToSpectate != self && LivingComponentPossession.isPossessingSomeone(self)) {
+		if (entityToSpectate != null && entityToSpectate != self && LivingComponentPossession.isHeldByPossession(self)) {
 			ci.cancel();
 		}
 	}

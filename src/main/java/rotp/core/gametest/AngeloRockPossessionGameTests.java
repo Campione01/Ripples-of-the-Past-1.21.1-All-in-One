@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 import org.apache.logging.log4j.Level;
@@ -13,6 +14,7 @@ import org.apache.logging.log4j.core.LoggerContext;
 import org.apache.logging.log4j.core.appender.AbstractAppender;
 import org.apache.logging.log4j.core.config.Property;
 
+import rotp.core.api.entity.EntityStateRestore;
 import rotp.core.core.JojoMod;
 import rotp.core.impl.stands.crazydiamond.AngeloRockEntity;
 import rotp.core.init.ModDamageTypes;
@@ -26,6 +28,9 @@ import com.mojang.authlib.GameProfile;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.DoubleTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.DamageTypeTags;
@@ -45,6 +50,7 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import net.neoforged.neoforge.registries.NeoForgeRegistries;
 
 /**
  * 1.16 Angelo rock and possession exits: the rock is pickable and only player melee mines it, leaving a rock kills
@@ -385,6 +391,406 @@ public final class AngeloRockPossessionGameTests {
 		}
 	}
 
+	/**
+	 * Q5: a player saved sealed in an Angelo rock is sealed in it again when he is loaded. 1.16 saved the possessed UUID and
+	 * the game mode before it with the player; the port kept neither, so a relogged player came back a free spectator, out of
+	 * his rock and stuck in spectator mode. The rock is looked up by its UUID after the load, a player loaded before his rock
+	 * is held where he was saved until the level has it, and on leaving he gets the game mode saved with the seal.
+	 */
+	@GameTest(template = "empty", timeoutTicks = 40)
+	public static void sealedPlayerIsStillInHisAngeloRockAfterRelog(GameTestHelper helper) {
+		RecordingPlayer sealed = createPlayer(helper, "RockRelogNow", GameType.ADVENTURE);
+		RecordingPlayer waiting = createPlayer(helper, "RockRelogLate", GameType.CREATIVE);
+		AngeloRockEntity rock = createFormedRock(helper, new Vec3(1.5D, 2.0D, 1.5D));
+		AngeloRockEntity lateRock = createFormedRock(helper, new Vec3(3.5D, 2.0D, 1.5D));
+		RecordingPlayer back = null;
+		RecordingPlayer waitingBack = null;
+		AngeloRockEntity rockBack = null;
+		AngeloRockEntity lateRockBack = null;
+		try (LogCapture log = LogCapture.open()) {
+			helper.assertTrue(log.sees("Server log capture probe"),
+					"The test cannot see the server log, so it could not tell a missing line from a silent log");
+			long tick = helper.getLevel().getGameTime();
+
+			// his rock is in the level when he is
+			LivingComponentPossession.setPossessionTarget(sealed, rock, "angelo_rock");
+			possession(sealed).tick();
+			CompoundTag savedPlayer = sealed.saveWithoutId(new CompoundTag());
+			CompoundTag savedRock = rock.saveWithoutId(new CompoundTag());
+			sealed.discard();
+			rock.setRemoved(Entity.RemovalReason.UNLOADED_TO_CHUNK);
+			back = loadPlayer(helper, sealed.getGameProfile(), savedPlayer);
+			enterLevel(helper, back);
+			rockBack = loadBack(helper, savedRock);
+			log.clear();
+			possession(back).tick();
+			helper.assertTrue(LivingComponentPossession.getEntityPossessedBy(back) == rockBack,
+					"A sealed player who logged out and in again is no longer in his Angelo rock");
+			helper.assertTrue(back.isAlive() && back.hurtSources.isEmpty(),
+					"A sealed player was hurt when he came back to his Angelo rock");
+			helper.assertTrue(back.gameMode.getGameModeForPlayer() == GameType.SPECTATOR,
+					"A sealed player who came back to his Angelo rock is not a spectator");
+			helper.assertTrue(LivingComponentPossession.getEntitiesPossessing(rockBack).contains(possession(back)),
+					"The rock does not list the player who came back to it");
+			helper.assertTrue(back.position().distanceToSqr(rockBack.position()) < 1.0E-6D,
+					"A sealed player who came back is not at his rock");
+			String rebound = onlyLine(helper, log, "Angelo rock rebound", back.getUUID());
+			assertFacts(helper, rebound, "possessor=" + back.getUUID(), "rock=none", "newRock=" + rockBack.getId(),
+					"rockUuid=" + rockBack.getUUID(), "waited=0", "tick=" + tick);
+
+			// what he gets back is the game mode saved with the seal, not the spectator mode of the player save
+			ClAngeloRockButtonPacket.handleOnServer(back, ClAngeloRockButtonPacket.respawn());
+			helper.assertTrue(!LivingComponentPossession.isPossessingSomeone(back),
+					"The Respawn button kept the player who came back in his rock");
+			assertSingleRockKill(helper, back, ModDamageTypes.ROCK_RESPAWN, "rockRespawn", GameType.ADVENTURE);
+
+			// he is there before his rock: held where he was saved, and the level has the rock three ticks later
+			LivingComponentPossession.setPossessionTarget(waiting, lateRock, "angelo_rock");
+			possession(waiting).tick();
+			CompoundTag savedWaiting = waiting.saveWithoutId(new CompoundTag());
+			CompoundTag savedLateRock = lateRock.saveWithoutId(new CompoundTag());
+			waiting.discard();
+			lateRock.setRemoved(Entity.RemovalReason.UNLOADED_TO_CHUNK);
+			waitingBack = loadPlayer(helper, waiting.getGameProfile(), savedWaiting);
+			// a server that forces its own game mode on login
+			waitingBack.setGameMode(GameType.SURVIVAL);
+			enterLevel(helper, waitingBack);
+			Vec3 savedAt = waitingBack.position();
+			log.clear();
+			for (int miss = 1; miss <= 3; miss++) {
+				if (miss == 2) {
+					waitingBack.setPos(savedAt.add(6.0D, 0.0D, 0.0D));
+					int stopRidingBefore = waitingBack.stopRidingCalls;
+					waitingBack.teleportTo(helper.getLevel(), savedAt.x + 9.0D, savedAt.y, savedAt.z, 0.0F, 0.0F);
+					helper.assertTrue(waitingBack.stopRidingCalls == stopRidingBefore,
+							"Spectator teleport ran for a player loaded as sealed while his rock was not in the level yet");
+				}
+				possession(waitingBack).tick();
+				helper.assertTrue(waitingBack.isAlive() && waitingBack.hurtSources.isEmpty(),
+						"A player loaded as sealed was hurt while his rock was not in the level yet (miss " + miss + ")");
+			}
+			helper.assertTrue(waitingBack.gameMode.getGameModeForPlayer() == GameType.SPECTATOR,
+					"A player loaded as sealed was left in " + waitingBack.gameMode.getGameModeForPlayer()
+					+ " while his rock was not in the level yet");
+			helper.assertTrue(waitingBack.position().distanceToSqr(savedAt) < 1.0E-6D,
+					"A player loaded as sealed moved away from where he was saved while his rock was not in the level yet");
+			String awaited = onlyLine(helper, log, "Possession target awaited after load", waitingBack.getUUID());
+			assertFacts(helper, awaited, "player=" + waitingBack.getUUID(), "target=" + lateRock.getUUID(), "type=angelo_rock",
+					"preGameMode=creative", "tick=" + tick);
+			helper.assertTrue(log.linesStarting("Angelo rock release", waitingBack.getUUID()).isEmpty(),
+					"A rock that was only not in the level yet wrote a release line");
+			lateRockBack = loadBack(helper, savedLateRock);
+			possession(waitingBack).tick();
+			helper.assertTrue(LivingComponentPossession.getEntityPossessedBy(waitingBack) == lateRockBack
+					&& waitingBack.hurtSources.isEmpty(),
+					"A rock that appeared three ticks after its player was loaded was not taken back");
+			String lateRebound = onlyLine(helper, log, "Angelo rock rebound", waitingBack.getUUID());
+			assertFacts(helper, lateRebound, "rock=none", "newRock=" + lateRockBack.getId(), "waited=3", "tick=" + tick);
+			ClAngeloRockButtonPacket.handleOnServer(waitingBack, ClAngeloRockButtonPacket.respawn());
+			assertSingleRockKill(helper, waitingBack, ModDamageTypes.ROCK_RESPAWN, "rockRespawn", GameType.CREATIVE);
+			helper.succeed();
+		}
+		finally {
+			if (lateRockBack != null) {
+				lateRockBack.discard();
+			}
+			if (rockBack != null) {
+				rockBack.discard();
+			}
+			if (waitingBack != null) {
+				waitingBack.discard();
+			}
+			if (back != null) {
+				back.discard();
+			}
+			lateRock.discard();
+			rock.discard();
+			waiting.discard();
+			sealed.discard();
+		}
+	}
+
+	/**
+	 * Q5: a player loaded as sealed whose rock does not come is dealt with as one whose rock vanished in the session. Where the
+	 * level has read the entities of his chunk and his rock is in none of them, he is broken as rockBroken after the grace;
+	 * where his rock's chunk never comes, he is let out alive after the wait. Either way he gets the game mode saved with the
+	 * seal and not the spectator mode of the player save.
+	 */
+	@GameTest(template = "empty", timeoutTicks = 40)
+	public static void reloggedPlayerWhoseAngeloRockIsGoneIsBrokenOrLetOut(GameTestHelper helper) {
+		RecordingPlayer gone = createPlayer(helper, "RockRelogGone", GameType.ADVENTURE);
+		RecordingPlayer stranded = createPlayer(helper, "RockRelogStranded", GameType.CREATIVE);
+		AngeloRockEntity goneRock = createFormedRock(helper, new Vec3(1.5D, 2.0D, 1.5D));
+		AngeloRockEntity strandedRock = createFormedRock(helper, new Vec3(3.5D, 2.0D, 1.5D));
+		RecordingPlayer goneBack = null;
+		RecordingPlayer strandedBack = null;
+		try (LogCapture log = LogCapture.open()) {
+			helper.assertTrue(log.sees("Server log capture probe"),
+					"The test cannot see the server log, so it could not tell a missing line from a silent log");
+
+			// the rock was broken while the player was offline: the level has his chunk and no rock in it
+			LivingComponentPossession.setPossessionTarget(gone, goneRock, "angelo_rock");
+			possession(gone).tick();
+			CompoundTag savedGone = gone.saveWithoutId(new CompoundTag());
+			gone.discard();
+			goneRock.discard();
+			goneBack = loadPlayer(helper, gone.getGameProfile(), savedGone);
+			enterLevel(helper, goneBack);
+			log.clear();
+			int held = 0;
+			while (held < 60) {
+				possession(goneBack).tick();
+				if (!goneBack.hurtSources.isEmpty()) {
+					break;
+				}
+				held++;
+			}
+			helper.assertTrue(!goneBack.hurtSources.isEmpty(),
+					"A player loaded as sealed whose rock is in no entity the level has read was not broken in " + held + " ticks");
+			helper.assertTrue(held >= 5,
+					"A player loaded as sealed was broken after " + held + " ticks without his rock, before the level could show it");
+			assertSingleRockKill(helper, goneBack, ModDamageTypes.ROCK_BROKEN, "rockBroken", GameType.ADVENTURE);
+			helper.assertTrue(goneBack.gameMode.getGameModeForPlayer() == GameType.ADVENTURE,
+					"The player broken as his rock was gone was left in " + goneBack.gameMode.getGameModeForPlayer());
+			String goneRelease = onlyLine(helper, log, "Angelo rock release", goneBack.getUUID());
+			assertFacts(helper, goneRelease, "player=" + goneBack.getUUID(), "rock=none", "rockUuid=" + goneRock.getUUID(),
+					"death=" + ModDamageTypes.ROCK_BROKEN.location(), "waited=" + held);
+
+			// the rock's chunk is not in the level, and the player is not in it either: waited for, then let out alive
+			LivingComponentPossession.setPossessionTarget(stranded, strandedRock, "angelo_rock");
+			possession(stranded).tick();
+			CompoundTag savedStranded = stranded.saveWithoutId(new CompoundTag());
+			stranded.discard();
+			strandedRock.discard();
+			moveSavedPlayer(savedStranded, 2_000_000.5D, 80.0D, 2_000_000.5D);
+			strandedBack = loadPlayer(helper, stranded.getGameProfile(), savedStranded);
+			log.clear();
+			int waited = 0;
+			while (waited < 1000) {
+				possession(strandedBack).tick();
+				if (strandedBack.gameMode.getGameModeForPlayer() != GameType.SPECTATOR) {
+					break;
+				}
+				waited++;
+			}
+			helper.assertTrue(waited >= 100,
+					"A player loaded as sealed was let out after " + waited + " ticks, though his rock's chunk is not in the level");
+			helper.assertTrue(strandedBack.gameMode.getGameModeForPlayer() == GameType.CREATIVE,
+					"A player loaded as sealed was left in " + strandedBack.gameMode.getGameModeForPlayer() + " after "
+					+ waited + " ticks for a rock that never came");
+			helper.assertTrue(strandedBack.isAlive() && strandedBack.hurtSources.isEmpty(),
+					"A rock that never came back killed the player who was loaded as sealed in it");
+			String strandedRelease = onlyLine(helper, log, "Angelo rock release", strandedBack.getUUID());
+			assertFacts(helper, strandedRelease, "rock=none", "rockUuid=" + strandedRock.getUUID(), "playerAlive=true",
+					"death=none", "waited=" + waited);
+			helper.succeed();
+		}
+		finally {
+			if (strandedBack != null) {
+				strandedBack.discard();
+			}
+			if (goneBack != null) {
+				goneBack.discard();
+			}
+			strandedRock.discard();
+			goneRock.discard();
+			stranded.discard();
+			gone.discard();
+		}
+	}
+
+	/**
+	 * Q5: a Pillar Man hiding in a mob was as free after a relog as a sealed player. His host is looked up by its UUID, the
+	 * hide goes on until a new Shift press, and a host that is gone lets him out alive, in the game mode he had before he hid.
+	 */
+	@GameTest(template = "empty", timeoutTicks = 40)
+	public static void reloggedPillarmanHiderIsStillInHisHost(GameTestHelper helper) {
+		RecordingPlayer hider = createPlayer(helper, "HideRelog", GameType.CREATIVE);
+		RecordingPlayer orphan = createPlayer(helper, "HideRelogOrphan", GameType.ADVENTURE);
+		Pig host = helper.spawn(EntityType.PIG, new Vec3(1.5D, 2.0D, 1.5D));
+		Pig lostHost = helper.spawn(EntityType.PIG, new Vec3(3.5D, 2.0D, 1.5D));
+		host.setNoAi(true);
+		lostHost.setNoAi(true);
+		RecordingPlayer hiderBack = null;
+		RecordingPlayer orphanBack = null;
+		Pig hostBack = null;
+		try {
+			LivingComponentPossession.setPossessionTarget(hider, host, LivingComponentPossession.PILLARMAN_HIDE_IN_ENTITY);
+			possession(hider).tick();
+			CompoundTag savedHider = hider.saveWithoutId(new CompoundTag());
+			CompoundTag savedHost = host.saveWithoutId(new CompoundTag());
+			hider.discard();
+			host.setRemoved(Entity.RemovalReason.UNLOADED_TO_CHUNK);
+			hiderBack = loadPlayer(helper, hider.getGameProfile(), savedHider);
+			enterLevel(helper, hiderBack);
+			hostBack = loadPigBack(helper, savedHost);
+			possession(hiderBack).tick();
+			helper.assertTrue(LivingComponentPossession.getEntityPossessedBy(hiderBack) == hostBack,
+					"A Pillar Man hider who logged out and in again is no longer in his host");
+			helper.assertTrue(LivingComponentPossession.PILLARMAN_HIDE_IN_ENTITY.equals(possession(hiderBack).possessionType),
+					"The hide that was loaded back is not a Pillar Man hide any more");
+			possession(hiderBack).tick();
+			helper.assertTrue(LivingComponentPossession.getEntityPossessedBy(hiderBack) == hostBack,
+					"A Pillar Man who came back left his host without pressing Shift");
+			hiderBack.setShiftKeyDown(true);
+			possession(hiderBack).tick();
+			helper.assertTrue(!LivingComponentPossession.isPossessingSomeone(hiderBack),
+					"A new Shift press did not take a Pillar Man who came back out of his host");
+			helper.assertTrue(hiderBack.gameMode.getGameModeForPlayer() == GameType.CREATIVE && hiderBack.hurtSources.isEmpty(),
+					"A Pillar Man who came back and left his host did not get his game mode back unhurt");
+
+			// the host is gone: he is let out alive once the level has shown it is not there
+			LivingComponentPossession.setPossessionTarget(orphan, lostHost, LivingComponentPossession.PILLARMAN_HIDE_IN_ENTITY);
+			possession(orphan).tick();
+			CompoundTag savedOrphan = orphan.saveWithoutId(new CompoundTag());
+			orphan.discard();
+			lostHost.discard();
+			orphanBack = loadPlayer(helper, orphan.getGameProfile(), savedOrphan);
+			enterLevel(helper, orphanBack);
+			int held = 0;
+			while (held < 60) {
+				possession(orphanBack).tick();
+				if (orphanBack.gameMode.getGameModeForPlayer() != GameType.SPECTATOR) {
+					break;
+				}
+				held++;
+			}
+			helper.assertTrue(orphanBack.gameMode.getGameModeForPlayer() == GameType.ADVENTURE,
+					"A Pillar Man whose host is gone was left in " + orphanBack.gameMode.getGameModeForPlayer() + " after "
+					+ held + " ticks");
+			helper.assertTrue(held >= 5,
+					"A Pillar Man was let out after " + held + " ticks without his host, before the level could show it");
+			helper.assertTrue(orphanBack.isAlive() && orphanBack.hurtSources.isEmpty(),
+					"A Pillar Man whose host is gone was hurt when he was let out");
+			helper.succeed();
+		}
+		finally {
+			if (orphanBack != null) {
+				orphanBack.discard();
+			}
+			if (hostBack != null) {
+				hostBack.discard();
+			}
+			if (hiderBack != null) {
+				hiderBack.discard();
+			}
+			lostHost.discard();
+			host.discard();
+			orphan.discard();
+			hider.discard();
+		}
+	}
+
+	/**
+	 * Q5: a save with no possession in it, or with a damaged one, loads a free player and writes no error, as every save did
+	 * before possessions were saved.
+	 */
+	@GameTest(template = "empty", timeoutTicks = 40)
+	public static void playerSavedWithoutAValidPossessionLoadsAsBefore(GameTestHelper helper) {
+		RecordingPlayer sealed = createPlayer(helper, "RockOldSave", GameType.SURVIVAL);
+		AngeloRockEntity rock = createFormedRock(helper, new Vec3(1.5D, 2.0D, 1.5D));
+		RecordingPlayer loaded = null;
+		try (LogCapture log = LogCapture.open()) {
+			helper.assertTrue(log.sees("Server log capture probe"),
+					"The test cannot see the server log, so it could not tell a missing line from a silent log");
+			LivingComponentPossession.setPossessionTarget(sealed, rock, "angelo_rock");
+			possession(sealed).tick();
+			CompoundTag saved = sealed.saveWithoutId(new CompoundTag());
+			sealed.discard();
+			String key = NeoForgeRegistries.ATTACHMENT_TYPES.getKey(ModDataAttachmentTypes.ENTITY_POSSESSION.get()).toString();
+
+			CompoundTag oldSave = saved.copy();
+			attachmentsOf(oldSave).remove(key);
+			CompoundTag emptyEntry = saved.copy();
+			attachmentsOf(emptyEntry).put(key, new CompoundTag());
+			CompoundTag targetOnly = saved.copy();
+			CompoundTag entry = new CompoundTag();
+			entry.putUUID("Possessed", rock.getUUID());
+			attachmentsOf(targetOnly).put(key, entry);
+			CompoundTag unknownMode = saved.copy();
+			CompoundTag entryWithMode = entry.copy();
+			entryWithMode.putString("PossessPrevMode", "no_such_mode");
+			attachmentsOf(unknownMode).put(key, entryWithMode);
+
+			List<String> names = List.of("A save from before possessions were saved", "An empty possession entry",
+					"A possession entry with a target and no game mode", "A possession entry with an unknown game mode");
+			List<CompoundTag> saves = List.of(oldSave, emptyEntry, targetOnly, unknownMode);
+			for (int i = 0; i < saves.size(); i++) {
+				loaded = loadPlayer(helper, sealed.getGameProfile(), saves.get(i));
+				enterLevel(helper, loaded);
+				for (int t = 0; t < 30; t++) {
+					possession(loaded).tick();
+				}
+				helper.assertTrue(LivingComponentPossession.getEntityPossessedBy(loaded) == null,
+						names.get(i) + " put the player it loaded into a possession");
+				helper.assertTrue(loaded.isAlive() && loaded.hurtSources.isEmpty()
+						&& loaded.gameMode.getGameModeForPlayer() == GameType.SPECTATOR,
+						names.get(i) + " changed the player it loaded");
+				loaded.discard();
+				loaded = null;
+			}
+			helper.assertTrue(!log.anyLineStarting("Failed to deserialize data attachment"),
+					"Loading a save without a valid possession wrote a deserialization error to the server log");
+			helper.succeed();
+		}
+		finally {
+			if (loaded != null) {
+				loaded.discard();
+			}
+			rock.discard();
+			sealed.discard();
+		}
+	}
+
+	/**
+	 * Q5: a possession is saved with its player, but a load onto a player who is in the level already (his snapshot put
+	 * back, as Return to Zero does) neither puts a free player into the possession the snapshot was taken in nor changes
+	 * the one a hidden player is in: it is a live link to its target, not state to put back.
+	 */
+	@GameTest(template = "empty", timeoutTicks = 40)
+	public static void restoringASnapshotLeavesTheLivePossessionAlone(GameTestHelper helper) {
+		RecordingPlayer hider = createPlayer(helper, "RestoreHider", GameType.CREATIVE);
+		Pig host = helper.spawn(EntityType.PIG, new Vec3(1.5D, 2.0D, 1.5D));
+		Pig otherHost = helper.spawn(EntityType.PIG, new Vec3(3.5D, 2.0D, 1.5D));
+		host.setNoAi(true);
+		otherHost.setNoAi(true);
+		try {
+			LivingComponentPossession.setPossessionTarget(hider, host, LivingComponentPossession.PILLARMAN_HIDE_IN_ENTITY);
+			possession(hider).tick();
+			EntityStateRestore.Snapshot whileHidden = EntityStateRestore.capture(hider);
+
+			// he is free when the snapshot taken while he hid is put back
+			LivingComponentPossession.setPossessionTarget(hider, null, null);
+			EntityStateRestore.restore(hider, whileHidden);
+			for (int t = 0; t < 30; t++) {
+				possession(hider).tick();
+			}
+			Set<LivingComponentPossession> inHost = LivingComponentPossession.getEntitiesPossessing(host);
+			helper.assertTrue(!LivingComponentPossession.isHeldByPossession(hider) && (inHost == null || inHost.isEmpty()),
+					"Putting back a snapshot taken while a player hid put the free player into the hide again");
+			helper.assertTrue(hider.gameMode.getGameModeForPlayer() == GameType.CREATIVE && hider.isAlive()
+					&& hider.hurtSources.isEmpty(), "Putting back a snapshot changed the game mode or the health of a free player");
+
+			// he hides in another host when it is put back
+			LivingComponentPossession.setPossessionTarget(hider, otherHost, LivingComponentPossession.PILLARMAN_HIDE_IN_ENTITY);
+			possession(hider).tick();
+			LivingComponentPossession before = possession(hider);
+			EntityStateRestore.restore(hider, whileHidden);
+			possession(hider).tick();
+			helper.assertTrue(possession(hider) == before && LivingComponentPossession.getEntityPossessedBy(hider) == otherHost,
+					"Putting back a snapshot took a hidden player out of his host or into another one");
+			Set<LivingComponentPossession> inOtherHost = LivingComponentPossession.getEntitiesPossessing(otherHost);
+			helper.assertTrue(inOtherHost != null && inOtherHost.size() == 1 && inOtherHost.contains(before),
+					"The host does not list the hidden player exactly once after a snapshot was put back");
+			helper.succeed();
+		}
+		finally {
+			otherHost.discard();
+			host.discard();
+			hider.discard();
+		}
+	}
+
 	@GameTest(template = "empty", timeoutTicks = 40)
 	public static void pillarmanHideLeavesOnNewSneakAndBlocksTeleport(GameTestHelper helper) {
 		RecordingPlayer hider = createPlayer(helper, "PillarmanHider", GameType.SURVIVAL);
@@ -491,6 +897,11 @@ public final class AngeloRockPossessionGameTests {
 
 	private static void assertSingleRockKill(GameTestHelper helper, RecordingPlayer player,
 			ResourceKey<DamageType> expected, String msgId) {
+		assertSingleRockKill(helper, player, expected, msgId, GameType.SURVIVAL);
+	}
+
+	private static void assertSingleRockKill(GameTestHelper helper, RecordingPlayer player,
+			ResourceKey<DamageType> expected, String msgId, GameType restoredGameMode) {
 		helper.assertTrue(player.hurtSources.size() == 1, "Expected one rock kill, got " + player.hurtSources.size());
 		DamageSource source = player.hurtSources.get(0);
 		helper.assertTrue(source.typeHolder().is(expected), "Rock kill used " + source.typeHolder().getRegisteredName());
@@ -499,8 +910,8 @@ public final class AngeloRockPossessionGameTests {
 				"Rock kill does not bypass armor and invulnerability");
 		helper.assertTrue(player.hurtAmounts.get(0) == Float.MAX_VALUE, "Rock kill was not lethal");
 		helper.assertTrue(player.invulnerableAtHurt.get(0) == 0, "Invulnerability ticks were not cleared before the rock kill");
-		helper.assertTrue(player.gameModeAtHurt.get(0) == GameType.SURVIVAL,
-				"Rock kill hit the player in " + player.gameModeAtHurt.get(0) + ", not the restored game mode");
+		helper.assertTrue(player.gameModeAtHurt.get(0) == restoredGameMode,
+				"Rock kill hit the player in " + player.gameModeAtHurt.get(0) + ", not the restored " + restoredGameMode);
 	}
 
 	private static LivingComponentPossession possession(RecordingPlayer player) {
@@ -534,6 +945,41 @@ public final class AngeloRockPossessionGameTests {
 		rock.load(saved);
 		helper.assertTrue(helper.getLevel().addFreshEntity(rock), "Could not load the Angelo rock back");
 		return rock;
+	}
+
+	private static Pig loadPigBack(GameTestHelper helper, CompoundTag saved) {
+		Pig pig = EntityType.PIG.create(helper.getLevel());
+		helper.assertTrue(pig != null, "Could not create the host to load back");
+		pig.load(saved);
+		helper.assertTrue(helper.getLevel().addFreshEntity(pig), "Could not load the host back");
+		return pig;
+	}
+
+	// the player as a login reads him from his save: the same profile, his saved data and his saved game mode
+	private static RecordingPlayer loadPlayer(GameTestHelper helper, GameProfile profile, CompoundTag saved) {
+		RecordingPlayer player = new RecordingPlayer(helper.getLevel(), profile);
+		player.load(saved);
+		player.loadGameTypes(saved);
+		return player;
+	}
+
+	private static void enterLevel(GameTestHelper helper, RecordingPlayer player) {
+		helper.assertTrue(helper.getLevel().addFreshEntity(player), "Could not add the player who was loaded");
+	}
+
+	private static void moveSavedPlayer(CompoundTag saved, double x, double y, double z) {
+		ListTag pos = new ListTag();
+		pos.add(DoubleTag.valueOf(x));
+		pos.add(DoubleTag.valueOf(y));
+		pos.add(DoubleTag.valueOf(z));
+		saved.put("Pos", pos);
+	}
+
+	private static CompoundTag attachmentsOf(CompoundTag savedEntity) {
+		if (!savedEntity.contains("neoforge:attachments", Tag.TAG_COMPOUND)) {
+			savedEntity.put("neoforge:attachments", new CompoundTag());
+		}
+		return savedEntity.getCompound("neoforge:attachments");
 	}
 
 	private static String onlyLine(GameTestHelper helper, LogCapture log, String start, UUID entity) {
@@ -586,6 +1032,12 @@ public final class AngeloRockPossessionGameTests {
 			}
 		}
 
+		boolean anyLineStarting(String start) {
+			synchronized (lines) {
+				return lines.stream().anyMatch(line -> line.startsWith(start));
+			}
+		}
+
 		@Override
 		public void close() {
 			context.getConfiguration().getRootLogger().removeAppender(appender.getName());
@@ -613,7 +1065,11 @@ public final class AngeloRockPossessionGameTests {
 		int stopRidingCalls;
 
 		RecordingPlayer(ServerLevel level, String name) {
-			super(level, new GameProfile(UUID.randomUUID(), name));
+			this(level, new GameProfile(UUID.randomUUID(), name));
+		}
+
+		RecordingPlayer(ServerLevel level, GameProfile profile) {
+			super(level, profile);
 		}
 
 		@Override

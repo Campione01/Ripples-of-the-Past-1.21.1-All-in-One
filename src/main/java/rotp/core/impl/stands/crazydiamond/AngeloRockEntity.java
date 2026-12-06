@@ -244,7 +244,7 @@ public class AngeloRockEntity extends Entity implements IEntityWithComplexSpawn 
 					if (target instanceof ServerPlayer player) {
 						// 1.16 cleared every effect before the player entered the rock
 						player.removeAllEffects();
-						LivingComponentPossession.setPossessionTarget(player, this, "angelo_rock");
+						LivingComponentPossession.setPossessionTarget(player, this, LivingComponentPossession.ANGELO_ROCK);
 					}
 					else if (target != null) {
 						target.discard();

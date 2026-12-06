@@ -3,6 +3,7 @@ package rotp.core.subsystems.entity_possessionv2;
 import java.util.HashSet;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 
 import javax.annotation.Nullable;
 
@@ -24,6 +25,9 @@ import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.timestop.TimeStopState;
 import rotp.core.util.functions.DamageUtil;
 
+import net.minecraft.core.HolderLookup;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.network.protocol.game.ClientboundSetCameraPacket;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
@@ -34,21 +38,57 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.attachment.AttachmentType;
+import net.neoforged.neoforge.attachment.IAttachmentHolder;
+import net.neoforged.neoforge.attachment.IAttachmentSerializer;
 import net.neoforged.neoforge.entity.PartEntity;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 public class LivingComponentPossession implements TickingEntityData, SynchronizableEntityData {
 	public static final String PILLARMAN_HIDE_IN_ENTITY = "pillarman_hide_in_entity";
+	public static final String ANGELO_ROCK = "angelo_rock";
 	// A rock that was only unloaded may be loaded back within this many ticks (a chunk's entities are read after the chunk);
 	// past that the player is let out rather than kept in a rock that is nowhere.
 	private static final int ROCK_RELOAD_WAIT_TICKS = 200;
 	// 1.16 broke the player as soon as the rock's UUID found nothing; here its chunk must also have shown nothing this long.
 	private static final int ROCK_ABSENT_GRACE_TICKS = 10;
+	// 1.16 PlayerEntityMixin saved the possessed UUID and the game mode before it, and the context of the possession
+	private static final String TAG_POSSESSED = "Possessed";
+	private static final String TAG_PREV_GAME_MODE = "PossessPrevMode";
+	private static final String TAG_TYPE = "PossessType";
+
+	/**
+	 * A player saved while possessing is saved with the UUID of what holds him and loads waiting for it. Nothing else is
+	 * saved; a player cloned from another starts without a possession, as before it was saved. A load onto an entity that
+	 * is in a level already (a snapshot put back, a rewind) leaves its possession as it is: it is a live link to its target,
+	 * not state to put back, and a second instance would leave the first one in the target's list.
+	 */
+	public static final IAttachmentSerializer<CompoundTag, LivingComponentPossession> SERIALIZER = new IAttachmentSerializer<>() {
+		@Override
+		public LivingComponentPossession read(IAttachmentHolder holder, CompoundTag tag, HolderLookup.Provider provider) {
+			if (!(holder instanceof Entity entity)) {
+				throw new IllegalArgumentException("A possession belongs to an entity, not " + holder);
+			}
+			if (entity.isAddedToLevel()) {
+				LivingComponentPossession live = entity.getExistingDataOrNull(ModDataAttachmentTypes.ENTITY_POSSESSION.get());
+				return live != null ? live : new LivingComponentPossession(entity);
+			}
+			LivingComponentPossession possession = new LivingComponentPossession(entity);
+			possession.loadPossessed(tag);
+			return possession;
+		}
+
+		@Nullable
+		@Override
+		public CompoundTag write(LivingComponentPossession possession, HolderLookup.Provider provider) {
+			return possession.savePossessed();
+		}
+	};
 
 	private final Entity thisEntity;
 	private Set<LivingComponentPossession> possessingEntities = new HashSet<>();
@@ -64,14 +104,46 @@ public class LivingComponentPossession implements TickingEntityData, Synchroniza
 	private int rockMissingTicks;
 	// server: leave an Angelo rock without dying, because the rock is gone and nothing broke it
 	private boolean spareOnRockRelease;
-	
+	// server: the target of a player who was saved possessing, until the level has it again after he is loaded
+	@Nullable private UUID awaitedTarget;
+	// server: where such a player is held while he waits, which is where he was saved
+	@Nullable private Vec3 awaitedAt;
+
 	public LivingComponentPossession(Entity entity) {
 		this.thisEntity = entity;
 		addTicking(entity);
 		addSynchronization(entity);
 	}
-	
-	
+
+	private void loadPossessed(CompoundTag tag) {
+		if (!(thisEntity instanceof ServerPlayer) || !tag.hasUUID(TAG_POSSESSED)) {
+			return;
+		}
+		Optional<GameType> preGameMode = Optional.ofNullable(GameType.byName(tag.getString(TAG_PREV_GAME_MODE), null));
+		if (preGameMode.isEmpty()) {
+			return;
+		}
+		awaitedTarget = tag.getUUID(TAG_POSSESSED);
+		prePossessGameMode = preGameMode;
+		possessionType = tag.contains(TAG_TYPE, Tag.TAG_STRING) ? tag.getString(TAG_TYPE) : null;
+	}
+
+	@Nullable
+	private CompoundTag savePossessed() {
+		UUID target = possessTarget != null ? possessTarget.getUUID() : awaitedTarget;
+		if (target == null || !(thisEntity instanceof ServerPlayer) || prePossessGameMode.isEmpty()) {
+			return null;
+		}
+		CompoundTag tag = new CompoundTag();
+		tag.putUUID(TAG_POSSESSED, target);
+		tag.putString(TAG_PREV_GAME_MODE, prePossessGameMode.get().getName());
+		if (possessionType != null) {
+			tag.putString(TAG_TYPE, possessionType);
+		}
+		return tag;
+	}
+
+
 	@Nullable
 	public static Entity getEntityPossessedBy(Entity possessing) {
 		AttachmentType<LivingComponentPossession> type = ModDataAttachmentTypes.ENTITY_POSSESSION.get();
@@ -83,6 +155,15 @@ public class LivingComponentPossession implements TickingEntityData, Synchroniza
 	
 	public static boolean isPossessingSomeone(Entity entity) {
 		return getEntityPossessedBy(entity) != null;
+	}
+
+	/** Possessing someone, or loaded as saved while possessing and still waiting for the level to have the target again. */
+	public static boolean isHeldByPossession(Entity entity) {
+		AttachmentType<LivingComponentPossession> type = ModDataAttachmentTypes.ENTITY_POSSESSION.get();
+		if (!entity.hasData(type)) return false;
+
+		LivingComponentPossession possession = entity.getData(type);
+		return possession.possessTarget != null || possession.awaitedTarget != null;
 	}
 
 	public static Optional<GameType> getActualGameModeWhilePossessing(Player player) {
@@ -126,6 +207,9 @@ public class LivingComponentPossession implements TickingEntityData, Synchroniza
 					stopPossession();
 				}
 			}
+		}
+		else if (awaitedTarget != null) {
+			tickAwaitedTarget();
 		}
 
 		updatePosition();
@@ -182,7 +266,11 @@ public class LivingComponentPossession implements TickingEntityData, Synchroniza
 			carryOverTo(player, rock, next);
 			return RemovedTarget.HOLD;
 		}
-		Entity.RemovalReason reason = rock.getRemovalReason();
+		return judgeAbsence(level, rock.getRemovalReason(), rock.chunkPosition());
+	}
+
+	// What an absent target means: for a rock removed under its player, and for one a loaded player has not found yet
+	private RemovedTarget judgeAbsence(ServerLevel level, @Nullable Entity.RemovalReason reason, ChunkPos stood) {
 		if (reason == null || reason.shouldDestroy()) {
 			return RemovedTarget.BROKEN;
 		}
@@ -190,7 +278,7 @@ public class LivingComponentPossession implements TickingEntityData, Synchroniza
 		if (reason == Entity.RemovalReason.CHANGED_DIMENSION || rockMissingTicks >= ROCK_RELOAD_WAIT_TICKS) {
 			return RemovedTarget.SPARE;
 		}
-		if (rockMissingTicks >= ROCK_ABSENT_GRACE_TICKS && entitiesLoadedWhereItStood(level, rock)) {
+		if (rockMissingTicks >= ROCK_ABSENT_GRACE_TICKS && entitiesLoadedAt(level, stood)) {
 			return RemovedTarget.BROKEN;
 		}
 		rockMissingTicks++;
@@ -198,8 +286,7 @@ public class LivingComponentPossession implements TickingEntityData, Synchroniza
 	}
 
 	// only non-loading queries: the rock is believed gone where the level has the chunk and has read its entities
-	private static boolean entitiesLoadedWhereItStood(ServerLevel level, Entity rock) {
-		ChunkPos chunk = rock.chunkPosition();
+	private static boolean entitiesLoadedAt(ServerLevel level, ChunkPos chunk) {
 		return level.getChunkSource().hasChunk(chunk.x, chunk.z) && level.areEntitiesLoaded(chunk.toLong());
 	}
 
@@ -207,7 +294,26 @@ public class LivingComponentPossession implements TickingEntityData, Synchroniza
 	// at the rock already and updatePosition keeps him there, so no teleport.
 	private void carryOverTo(ServerPlayer player, AngeloRockEntity gone, AngeloRockEntity next) {
 		AngeloRockExitLog.rebound(player, gone, next, rockMissingTicks);
-		gone.getData(ModDataAttachmentTypes.ENTITY_POSSESSION.get()).possessingEntities.remove(this);
+		moveSealTo(player, gone, next);
+	}
+
+	// A player loaded as saved possessing has his target again: the seal is back as it was saved. What he gets back on
+	// leaving is the game mode saved with it, also where the login forced another one.
+	private void bindAwaitedTarget(ServerPlayer player, Entity target) {
+		if (target instanceof AngeloRockEntity rock) {
+			AngeloRockExitLog.rebound(player, null, rock, rockMissingTicks);
+		}
+		awaitedTarget = null;
+		awaitedAt = null;
+		startServerPlayerPossessionGameMode(player);
+		variationWasDown = StandManualInput.isShiftHeld(player);
+		moveSealTo(player, null, target);
+	}
+
+	private void moveSealTo(ServerPlayer player, @Nullable Entity gone, Entity next) {
+		if (gone != null) {
+			gone.getData(ModDataAttachmentTypes.ENTITY_POSSESSION.get()).possessingEntities.remove(this);
+		}
 		next.getData(ModDataAttachmentTypes.ENTITY_POSSESSION.get()).possessingEntities.add(this);
 		this.possessTarget = next;
 		this.rockMissingTicks = 0;
@@ -215,6 +321,41 @@ public class LivingComponentPossession implements TickingEntityData, Synchroniza
 		PacketDistributor.sendToPlayersTrackingEntityAndSelf(player,
 				new TrPossessEntityPacket(player.getId(), next.getId(), possessionType, prePossessGameMode));
 		player.connection.send(new ClientboundSetCameraPacket(next));
+	}
+
+	// A player is saved with the UUID of what holds him, and the level has it again some ticks after he is loaded (a chunk's
+	// entities are read after the chunk). Until then he is held where he was saved, as a rock removed under its player is
+	// waited for, and what the absence means is the same.
+	private void tickAwaitedTarget() {
+		if (!(thisEntity instanceof ServerPlayer player)) {
+			awaitedTarget = null;
+			return;
+		}
+		if (!player.isAlive()) {
+			stopPossession();
+			return;
+		}
+		if (awaitedAt == null) {
+			awaitedAt = player.position();
+			AngeloRockExitLog.awaited(player, awaitedTarget, possessionType, prePossessGameMode);
+		}
+		if (player.gameMode.getGameModeForPlayer() != GameType.SPECTATOR) {
+			player.setGameMode(GameType.SPECTATOR);
+		}
+		player.absMoveTo(awaitedAt.x, awaitedAt.y, awaitedAt.z, player.getYRot(), player.getXRot());
+		ServerLevel level = player.serverLevel();
+		Entity target = level.getEntity(awaitedTarget);
+		if (target != null && target != player && target.isAlive()) {
+			bindAwaitedTarget(player, target);
+			return;
+		}
+		RemovedTarget verdict = judgeAbsence(level, Entity.RemovalReason.UNLOADED_WITH_PLAYER, player.chunkPosition());
+		if (verdict == RemovedTarget.BROKEN) {
+			stopPossession();
+		}
+		else if (verdict == RemovedTarget.SPARE) {
+			releaseSpared();
+		}
 	}
 
 	private void releaseSpared() {
@@ -300,8 +441,12 @@ public class LivingComponentPossession implements TickingEntityData, Synchroniza
 			return;
 		}
 		Entity prevTarget = this.possessTarget;
+		UUID awaited = this.awaitedTarget;
+		String prevType = this.possessionType;
 		int waitedForRock = this.rockMissingTicks;
 		this.rockMissingTicks = 0;
+		this.awaitedTarget = null;
+		this.awaitedAt = null;
 		if (thisEntity.level().isClientSide()) {
 			this.prePossessGameMode = syncedPrePossessGameMode != null ? syncedPrePossessGameMode : Optional.empty();
 		}
@@ -310,7 +455,7 @@ public class LivingComponentPossession implements TickingEntityData, Synchroniza
 				startServerPlayerPossessionGameMode(serverPlayer);
 				variationWasDown = StandManualInput.isShiftHeld(serverPlayer);
 			}
-			else if (this.possessTarget != null) {
+			else if (this.possessTarget != null || awaited != null) {
 				restoreServerPlayerGameMode(serverPlayer);
 			}
 		}
@@ -364,19 +509,23 @@ public class LivingComponentPossession implements TickingEntityData, Synchroniza
 			if (thisEntity instanceof ServerPlayer serverPlayer) {
 				serverPlayer.connection.send(new ClientboundSetCameraPacket(serverPlayer));
 				if (prevTarget instanceof AngeloRockEntity rock) {
-					releaseFromRock(serverPlayer, rock, waitedForRock);
+					releaseFromRock(serverPlayer, rock.getUUID(), rock, waitedForRock);
+				}
+				else if (awaited != null && ANGELO_ROCK.equals(prevType)) {
+					releaseFromRock(serverPlayer, awaited, null, waitedForRock);
 				}
 			}
 		}
 	}
 
-	// 1.16 PlayerEntityMixin: leaving an Angelo rock kills a still-alive player (game mode already restored)
-	private void releaseFromRock(ServerPlayer player, AngeloRockEntity rock, int waitedTicks) {
+	// 1.16 PlayerEntityMixin: leaving an Angelo rock kills a still-alive player (game mode already restored); the rock
+	// is not known for a player who was loaded as sealed and whose rock never came
+	private void releaseFromRock(ServerPlayer player, UUID rockId, @Nullable AngeloRockEntity rock, int waitedTicks) {
 		ResourceKey<DamageType> death = null;
 		if (!spareOnRockRelease) {
 			death = rockReleaseDeath != null ? rockReleaseDeath : ModDamageTypes.ROCK_BROKEN;
 		}
-		AngeloRockExitLog.released(player, rock, death, waitedTicks);
+		AngeloRockExitLog.released(player, rockId, rock, death, waitedTicks);
 		if (death != null && player.isAlive()) {
 			player.invulnerableTime = 0;
 			player.hurt(DamageUtil.make(player.level(), death), Float.MAX_VALUE);
@@ -418,6 +567,11 @@ public class LivingComponentPossession implements TickingEntityData, Synchroniza
 				PacketDistributor.sendToPlayer(trackingPlayer, new TrPossessEntityPacket(
 						possessor.thisEntity.getId(), thisEntity.getId(), possessor.possessionType,
 						possessor.prePossessGameMode));
+				// a player who logged in possessing may have been bound before his client had this entity,
+				// which then ignored the camera packet
+				if (possessor.thisEntity == trackingPlayer) {
+					trackingPlayer.connection.send(new ClientboundSetCameraPacket(thisEntity));
+				}
 			}
 		}
 	}
@@ -431,7 +585,7 @@ public class LivingComponentPossession implements TickingEntityData, Synchroniza
 		@SubscribeEvent(priority = EventPriority.LOWEST)
 		public static void onPossessorDeath(LivingDeathEvent event) {
 			LivingEntity dead = event.getEntity();
-			if (!dead.level().isClientSide() && getEntityPossessedBy(dead) != null) {
+			if (!dead.level().isClientSide() && isHeldByPossession(dead)) {
 				// a rock possessor is no longer alive here, so releaseFromRock does not hit it again
 				dead.getData(ModDataAttachmentTypes.ENTITY_POSSESSION.get()).stopPossession();
 			}

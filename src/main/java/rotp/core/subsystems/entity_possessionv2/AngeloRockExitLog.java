@@ -1,6 +1,8 @@
 package rotp.core.subsystems.entity_possessionv2;
 
+import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import java.util.stream.Collectors;
 
 import javax.annotation.Nullable;
@@ -13,12 +15,13 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.damagesource.DamageType;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.GameType;
 
 /**
  * Server log lines for how a player came to leave an Angelo rock (UC-D26: a sealed player died as rock_broken in a live
  * session that no test reproduced). One line when the rock a possessor remembers is no longer alive, one when the seal is
- * carried over to the level's other instance of that rock, one whenever a player is released from a rock. They only
- * report; nothing here changes what happens.
+ * carried over to the level's other instance of that rock, one whenever a player is released from a rock, and one when a
+ * player is loaded as sealed and waits for his target. They only report; nothing here changes what happens.
  */
 final class AngeloRockExitLog {
 	private static final int SOURCE_FRAMES = 4;
@@ -39,21 +42,36 @@ final class AngeloRockExitLog {
 				inLevel != null ? inLevel.getId() : "none", inLevel == rock, level.getGameTime());
 	}
 
-	/** The seal moved to {@code next}, the level's instance of the same rock, after {@code waitedTicks} without one. */
-	static void rebound(ServerPlayer possessor, AngeloRockEntity gone, AngeloRockEntity next, int waitedTicks) {
+	/** A player was loaded as sealed in the target with this UUID, which the level does not have yet. */
+	static void awaited(ServerPlayer player, UUID target, @Nullable String type, Optional<GameType> preGameMode) {
 		JojoMod.getLogger().info(
-				"Angelo rock rebound: possessor={} rock={} newRock={} rockUuid={} removal={} formed={} waited={} tick={}",
-				possessor.getUUID(), gone.getId(), next.getId(), next.getUUID(), removalOf(gone), next.isFullyFormed(),
-				waitedTicks, possessor.level().getGameTime());
+				"Possession target awaited after load: player={} target={} type={} preGameMode={} tick={}",
+				player.getUUID(), target, type != null ? type : "none", preGameMode.map(GameType::getName).orElse("none"),
+				player.level().getGameTime());
 	}
 
-	/** A player is released from the rock, to die as {@code death} if he is still alive; no death means he is spared. */
-	static void released(ServerPlayer player, AngeloRockEntity rock, @Nullable ResourceKey<DamageType> death,
-			int waitedTicks) {
+	/**
+	 * The seal moved to {@code next}, the level's instance of the same rock, after {@code waitedTicks} without one.
+	 * {@code gone} is none for a player loaded as sealed, who had no instance of it.
+	 */
+	static void rebound(ServerPlayer possessor, @Nullable AngeloRockEntity gone, AngeloRockEntity next, int waitedTicks) {
+		JojoMod.getLogger().info(
+				"Angelo rock rebound: possessor={} rock={} newRock={} rockUuid={} removal={} formed={} waited={} tick={}",
+				possessor.getUUID(), gone != null ? gone.getId() : "none", next.getId(), next.getUUID(),
+				gone != null ? removalOf(gone) : "none", next.isFullyFormed(), waitedTicks, possessor.level().getGameTime());
+	}
+
+	/**
+	 * A player is released from the rock, to die as {@code death} if he is still alive; no death means he is spared.
+	 * {@code rock} is none for a player loaded as sealed whose rock never came.
+	 */
+	static void released(ServerPlayer player, UUID rockId, @Nullable AngeloRockEntity rock,
+			@Nullable ResourceKey<DamageType> death, int waitedTicks) {
 		JojoMod.getLogger().info(
 				"Angelo rock release: player={} rock={} rockUuid={} rockRemoval={} formed={} playerAlive={} death={} waited={} tick={} source={}",
-				player.getUUID(), rock.getId(), rock.getUUID(), removalOf(rock), rock.isFullyFormed(), player.isAlive(),
-				death != null ? death.location() : "none", waitedTicks, player.level().getGameTime(), callSource());
+				player.getUUID(), rock != null ? rock.getId() : "none", rockId, rock != null ? removalOf(rock) : "none",
+				rock != null ? rock.isFullyFormed() : "unknown", player.isAlive(), death != null ? death.location() : "none",
+				waitedTicks, player.level().getGameTime(), callSource());
 	}
 
 	private static String removalOf(Entity rock) {
