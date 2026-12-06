@@ -16,6 +16,7 @@ import rotp.core.api.stand.StandSlots;
 import rotp.core.core.JojoMod;
 import rotp.core.init.power.ModStands;
 import rotp.core.mechanics.resolve.TrResolvePacket;
+import rotp.core.network.s2c.TrAbilityUsePacket;
 import rotp.core.network.s2c.TrPowerStandInstancePacket;
 import rotp.core.network.s2c.TrSetStandEntityPacket;
 import rotp.core.network.s2c.TrStandAwakeningStagePacket;
@@ -23,6 +24,7 @@ import rotp.core.network.s2c.TrStandSkinPacket;
 import rotp.core.network.s2c.TrStandSlotPacket;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.Ability;
+import rotp.core.powersystem.ability.AbilityId.AbilityInputNetwork;
 import rotp.core.powersystem.ability.controls.InputMethod;
 import rotp.core.powersystem.standpower.StandAwakening.AwakeningStage;
 import rotp.core.powersystem.standpower.StandPower;
@@ -33,6 +35,7 @@ import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.PacketSendListener;
+import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
@@ -153,6 +156,105 @@ public final class StandSlotSyncGameTests {
 		}
 	}
 
+	/**
+	 * UC-D17: a watcher's client is told of a press to replay it, and it must find the ability in the slot the press was made
+	 * in. Slot 0's Stand here has no grab, so read in slot 0 the replay of slot 1's press names an ability its Stand lacks.
+	 */
+	@GameTest(template = "empty", timeoutTicks = 20)
+	public static void pressOfASlotIsReplayedToWatchersInThatSlot(GameTestHelper helper) {
+		Zombie host = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, 2, 2, 2);
+		host.setNoGravity(true);
+		FakePlayer watcher = new FakePlayer(helper.getLevel(), new GameProfile(UUID.randomUUID(), "SlotReplayWatcher"));
+		Recorder recorder = new Recorder(watcher, host);
+		watcher.connection = recorder;
+		ChunkMap.TrackedEntity tracked = helper.getLevel().getChunkSource().chunkMap.entityMap.get(host.getId());
+		FriendlyByteBuf extra = new FriendlyByteBuf(Unpooled.buffer());
+		try {
+			helper.assertTrue(tracked != null, "Fixture: the host is not tracked");
+			tracked.seenBy.add(recorder);
+			StandPower base = PowerClass.STAND.attachGet(host);
+			StandSlotsGameTests.give(helper, base, ModStands.MAGICIANS_RED.get());
+			helper.assertTrue(StandSlots.enable(host, OWNER, 1), "Could not enable the slots");
+			StandPower slot = StandSlots.power(host, 1);
+			StandSlotsGameTests.give(helper, slot, ModStands.STAR_PLATINUM.get());
+			helper.assertTrue(StandSlots.summon(host, 0) && StandSlots.summon(host, 1), "Could not summon the Stands");
+			Ability ofSlot = slot.getMoveset().getAbility("grab");
+			Ability ofBase = base.getMoveset().getAbility("punch");
+			helper.assertTrue(ofSlot != null && base.getMoveset().getAbility("grab") == null && ofBase != null,
+					"Fixture: grab is not Star Platinum's alone, or Magician's Red has no punch");
+
+			recorder.payloads.clear();
+			StandSlots.press(host, 1, ofSlot, extra, InputMethod.CLICK);
+			Replay replay = replayWatchersSee(helper, recorder, host);
+			helper.assertTrue(replay.found() == ofSlot,
+					"The press of slot 1's Stand was replayed to its watchers in slot " + replay.slot() + ", where it found "
+							+ (replay.found() != null ? replay.found().name() + " of another Stand" : replay.failure()));
+
+			// control: a press of the ordinary Stand names slot 0 and is found there
+			recorder.payloads.clear();
+			StandSlots.press(host, 0, ofBase, extra, InputMethod.CLICK);
+			Replay ordinary = replayWatchersSee(helper, recorder, host);
+			helper.assertTrue(ordinary.slot() == 0 && ordinary.found() == ofBase,
+					"control: the press of slot 0's Stand was replayed in slot " + ordinary.slot() + ", found "
+							+ ordinary.found() + " " + ordinary.failure());
+			helper.succeed();
+		}
+		finally {
+			if (tracked != null) {
+				tracked.seenBy.remove(recorder);
+			}
+			extra.release();
+			StandSlots.unsummonAll(host);
+			host.discard();
+		}
+	}
+
+	/**
+	 * What a watcher's client does with the replay it is sent: the packet over the wire, its ability found in the slot it names.
+	 * The client's own handler needs a running client, so this does what it does with the packet, on the server's host.
+	 */
+	private static Replay replayWatchersSee(GameTestHelper helper, Recorder recorder, Zombie host) {
+		List<TrAbilityUsePacket> sent = recorder.payloads.stream().filter(TrAbilityUsePacket.class::isInstance)
+				.map(TrAbilityUsePacket.class::cast).toList();
+		helper.assertTrue(sent.size() == 1, "The press reached its watcher as " + sent.size() + " replay packets: " + sent);
+		RegistryFriendlyByteBuf wire = new RegistryFriendlyByteBuf(Unpooled.buffer(), helper.getLevel().registryAccess());
+		try {
+			TrAbilityUsePacket.Handler codec = new TrAbilityUsePacket.Handler(JojoMod.resLoc("abilityuse"));
+			codec.encode(sent.get(0), wire);
+			TrAbilityUsePacket arrived = codec.decode(wire);
+			int slot = slotNamedBy(arrived);
+			AbilityInputNetwork named = (AbilityInputNetwork) field(arrived, "abilityDecoded");
+			try {
+				Ability found = slot == 0 ? named.getAbility(host, helper.getLevel())
+						: StandSlots.inSlot(host, slot, () -> named.getAbility(host, helper.getLevel()));
+				return new Replay(slot, found, null);
+			}
+			catch (IllegalStateException unresolved) {
+				return new Replay(slot, null, unresolved.getMessage());
+			}
+		}
+		finally {
+			wire.release();
+		}
+	}
+
+	// 0 for a packet that names no slot, which is every replay a press made in a slot sent before it could
+	private static int slotNamedBy(TrAbilityUsePacket packet) {
+		try {
+			Field slot = TrAbilityUsePacket.class.getDeclaredField("slot");
+			slot.setAccessible(true);
+			return slot.getInt(packet);
+		}
+		catch (NoSuchFieldException noSlot) {
+			return 0;
+		}
+		catch (IllegalAccessException e) {
+			throw new IllegalStateException("Could not read the replay packet's slot", e);
+		}
+	}
+
+	private record Replay(int slot, @Nullable Ability found, @Nullable String failure) {}
+
 	// the packets clients apply to the host's ordinary Stand power
 	private static boolean isHostKeyedStandPacket(CustomPacketPayload payload) {
 		return payload instanceof TrPowerStandInstancePacket || payload instanceof TrStaminaPacket
@@ -164,14 +266,14 @@ public final class StandSlotSyncGameTests {
 		return (Optional<?>) field(packet, "standInstance");
 	}
 
-	private static Object field(TrPowerStandInstancePacket packet, String name) {
+	private static Object field(Object packet, String name) {
 		try {
-			Field field = TrPowerStandInstancePacket.class.getDeclaredField(name);
+			Field field = packet.getClass().getDeclaredField(name);
 			field.setAccessible(true);
 			return field.get(packet);
 		}
 		catch (ReflectiveOperationException e) {
-			throw new IllegalStateException("Could not read the Stand instance packet's " + name, e);
+			throw new IllegalStateException("Could not read the " + packet.getClass().getSimpleName() + "'s " + name, e);
 		}
 	}
 
@@ -205,6 +307,7 @@ public final class StandSlotSyncGameTests {
 				case TrStandSkinPacket skin -> skin.userId() == id;
 				case TrStandAwakeningStagePacket stage -> stage.userId() == id;
 				case TrPowerStandInstancePacket instance -> (Integer) field(instance, "entityId") == id;
+				case TrAbilityUsePacket replay -> true;
 				default -> false;
 			};
 		}

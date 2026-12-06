@@ -66,6 +66,18 @@ public final class StandSlotScope {
 		}
 	}
 
+	/** The scope as a try-with-resources, for work that cannot be a lambda; close it on the thread that opened it. */
+	public static Open open(LivingEntity host, StandPower power) {
+		push(host, power);
+		return StandSlotScope::pop;
+	}
+
+	@FunctionalInterface
+	public interface Open extends AutoCloseable {
+		@Override
+		void close();
+	}
+
 	/** Runs the work as code of the Stand entity's slot when it is a Stand of an extra slot, plainly otherwise. */
 	public static void runForEntity(Entity entity, Runnable work) {
 		StandPower power = slotPowerOf(entity);

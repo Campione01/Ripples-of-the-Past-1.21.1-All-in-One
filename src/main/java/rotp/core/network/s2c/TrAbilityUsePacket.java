@@ -5,20 +5,26 @@ import javax.annotation.Nullable;
 import rotp.core.PacketsRegister;
 import rotp.core.api.network.ClientAbilityNetworkDiagnostics;
 import rotp.core.api.network.AbilityNetworkDiagnostics.Stage;
+import rotp.core.api.stand.StandSlots;
 import rotp.core.client.ClientProxy;
 import rotp.core.core.JojoMod;
 import rotp.core.network.ClientNetworkFailureLogLimiter;
 import rotp.core.network.ClientNetworkFailureLogLimiter.Decision;
 import rotp.core.network.NetworkPayloadValidation;
+import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.ability.AbilityId.AbilityInputNetwork;
 import rotp.core.powersystem.ability.controls.InputMethod;
 import rotp.core.powersystem.ability.input.AbilityInput;
 import rotp.core.powersystem.ability.input.AbilityInput.InputEventType;
 import rotp.core.powersystem.ability.input.ActionInputBuffer.BufferingState;
+import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.powersystem.standpower.slots.StandSlotHolder;
+import rotp.core.powersystem.standpower.slots.StandSlotScope;
 import rotp.core.util.functions_network.NetworkUtil;
 
 import io.netty.buffer.Unpooled;
+import io.netty.handler.codec.DecoderException;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
@@ -38,7 +44,13 @@ public class TrAbilityUsePacket implements CustomPacketPayload {
 	private final float timeTookToResolve;
 	private final LivingEntity senderUser;
 	@Nullable private final byte[] extraData;
-	
+	// the extra Stand slot the press was made in (StandSlots), 0 for the entity's ordinary Stand; a release names none
+	private final int slot;
+
+	/**
+	 * A press of the user, as the server made it. Made inside StandSlots#inSlot, it names that slot: a client resolves and
+	 * replays the press in the same slot, where the ability's Stand is.
+	 */
 	public static TrAbilityUsePacket keyPress(
 			int entityId, short key, long inputGeneration,
 			Ability ability, InputMethod inputMethod, float timeTookToResolve, LivingEntity serverUser) {
@@ -48,20 +60,20 @@ public class TrAbilityUsePacket implements CustomPacketPayload {
 		};
 		return new TrAbilityUsePacket(
 				entityId, key, inputGeneration, inputEvent, ability, null,
-				timeTookToResolve, serverUser, null);
+				timeTookToResolve, serverUser, null, slotOfPress(ability, serverUser));
 	}
 	
 	public static TrAbilityUsePacket releaseHold(
 			int entityId, short key, long inputGeneration) {
 		return new TrAbilityUsePacket(
 				entityId, key, inputGeneration, InputEventType.RELEASE, null, null,
-				0, null, null);
+				0, null, null, 0);
 	}
 	
 	private TrAbilityUsePacket(int entityId, short key, long inputGeneration, InputEventType inputType,
 			@Nullable Ability abilityEncode, @Nullable AbilityInputNetwork abilityDecoded, 
 			float timeTookToResolve, @Nullable LivingEntity serverUser,
-			@Nullable byte[] extraData) {
+			@Nullable byte[] extraData, int slot) {
 		this.entityId = entityId;
 		this.key = key;
 		this.inputGeneration = inputGeneration;
@@ -71,6 +83,16 @@ public class TrAbilityUsePacket implements CustomPacketPayload {
 		this.timeTookToResolve = timeTookToResolve;
 		this.senderUser = serverUser;
 		this.extraData = extraData;
+		this.slot = slot;
+	}
+
+	// Only a Stand ability looks its power up through the slot scope; any other class resolves the same in every slot.
+	private static int slotOfPress(@Nullable Ability ability, @Nullable LivingEntity user) {
+		if (ability == null || ability.abilityId.powerClass() != PowerClass.STAND) {
+			return 0;
+		}
+		StandPower scoped = StandSlotScope.powerFor(user);
+		return scoped != null ? StandSlots.slotOf(scoped) : 0;
 	}
 
 	
@@ -97,6 +119,7 @@ public class TrAbilityUsePacket implements CustomPacketPayload {
 							packet.inputGeneration, "ability replay"));
 			buf.writeEnum(packet.inputType);
 			if (packet.inputType != InputEventType.RELEASE) {
+				buf.writeByte(packet.slot);
 				AbilityInputNetwork.encodeInput(buf, packet.senderUser, packet.abilityEncode);
 				buf.writeFloat(packet.timeTookToResolve);
 				if (packet.abilityEncode != null) {
@@ -132,6 +155,7 @@ public class TrAbilityUsePacket implements CustomPacketPayload {
 				case RELEASE -> TrAbilityUsePacket.releaseHold(
 						entityId, key, inputGeneration);
 				default -> {
+					int slot = requireSlot(buf.readByte());
 					AbilityInputNetwork ability = AbilityInputNetwork.decodeInput(buf);
 					float timeTookToResolve = buf.readFloat();
 					
@@ -142,9 +166,16 @@ public class TrAbilityUsePacket implements CustomPacketPayload {
 					yield new TrAbilityUsePacket(
 							entityId, key, inputGeneration,
 							inputType, null, ability,
-							timeTookToResolve, null, extraData);
+							timeTookToResolve, null, extraData, slot);
 				}
 			};
+		}
+
+		private static int requireSlot(int slot) {
+			if (slot < 0 || slot > StandSlotHolder.MAX_EXTRA_SLOTS) {
+				throw new DecoderException("Invalid Stand slot " + slot);
+			}
+			return slot;
 		}
 
 		@Override
@@ -163,28 +194,31 @@ public class TrAbilityUsePacket implements CustomPacketPayload {
 				try {
 					switch (payload.inputType) {
 						case PRESS_CLICK, PRESS_HOLD -> {
-							resolvedAbility = resolveAbility(payload, user);
-							if (resolvedAbility == null) {
-								ClientAbilityNetworkDiagnostics.recordAbility(
-										Stage.CLIENT_REPLAY_REJECTED,
-										user,
-										null,
-										payload.key,
-										payload.inputType.name(),
-										readableBytes(extraInput),
-										"ability_unresolved");
+							// a press made in an extra Stand slot is found and replayed as code of that slot
+							StandPower slotPower = payload.slot > 0
+									? StandSlots.power(user, payload.slot) : null;
+							if (payload.slot > 0 && slotPower == null) {
+								recordUnresolved(payload, user, extraInput);
 								return;
 							}
-							AbilityInput.keyPress(
-									payload.key,
-									payload.inputGeneration,
-									resolvedAbility,
-									user,
-									extraInput,
-									payload.inputType.inputMethod,
-									payload.timeTookToResolve,
-									BufferingState.clickOnly(),
-									null);
+							try (var inSlot = slotPower != null
+									? StandSlotScope.open(user, slotPower) : null) {
+								resolvedAbility = resolveAbility(payload, user);
+								if (resolvedAbility == null) {
+									recordUnresolved(payload, user, extraInput);
+									return;
+								}
+								AbilityInput.keyPress(
+										payload.key,
+										payload.inputGeneration,
+										resolvedAbility,
+										user,
+										extraInput,
+										payload.inputType.inputMethod,
+										payload.timeTookToResolve,
+										BufferingState.clickOnly(),
+										null);
+							}
 							ClientAbilityNetworkDiagnostics.recordAbility(
 									Stage.CLIENT_REPLAY_APPLIED,
 									user,
@@ -286,6 +320,20 @@ public class TrAbilityUsePacket implements CustomPacketPayload {
 		private static int readableBytes(
 				@Nullable RegistryFriendlyByteBuf buffer) {
 			return buffer != null ? buffer.readableBytes() : 0;
+		}
+
+		private static void recordUnresolved(
+				TrAbilityUsePacket payload,
+				LivingEntity user,
+				@Nullable RegistryFriendlyByteBuf extraInput) {
+			ClientAbilityNetworkDiagnostics.recordAbility(
+					Stage.CLIENT_REPLAY_REJECTED,
+					user,
+					null,
+					payload.key,
+					payload.inputType.name(),
+					readableBytes(extraInput),
+					"ability_unresolved");
 		}
 
 		@Nullable
