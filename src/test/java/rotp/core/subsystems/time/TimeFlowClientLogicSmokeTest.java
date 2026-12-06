@@ -201,12 +201,21 @@ public final class TimeFlowClientLogicSmokeTest {
 				&& heard.contains("@Inject(method=\"handleTeleportEntity\",at=@At(\"TAIL\"),require=1)")
 				&& heard.contains("ClientEntityTimeFlow.onTrackerPosition(packet.getId(),true);"),
 				"the entity rates hear of the positions the server's tracker sends");
+		String keeps = "if(ClientEntityTimeFlow.keepPrediction(entity,x,y,z,packet.isOnGround())){"
+				+ "original.call(entity,entity.getX(),entity.getY(),entity.getZ(),yRot,xRot,steps);}"
+				+ "else{original.call(entity,x,y,z,yRot,xRot,steps);}";
 		require(heard.contains("@WrapOperation(method=\"handleMoveEntity\",at=@At(value=\"INVOKE\",ordinal=0,"
-				+ "target=\"Lnet/minecraft/world/entity/Entity;lerpTo(DDDFFI)V\"),require=1)")
-				&& heard.contains("if(ClientEntityTimeFlow.keepPrediction(entity,x,y,z,packet.isOnGround())){"
-						+ "original.call(entity,entity.getX(),entity.getY(),entity.getZ(),yRot,xRot,steps);}"
-						+ "else{original.call(entity,x,y,z,yRot,xRot,steps);}"),
+				+ "target=\"Lnet/minecraft/world/entity/Entity;lerpTo(DDDFFI)V\"),require=1)"
+				+ "privatevoidjojo_ripples$placeRelative(Entityentity,doublex,doubley,doublez,floatyRot,floatxRot,intsteps,"
+				+ "Operation<Void>original,ClientboundMoveEntityPacketpacket){"),
 				"prediction changes just the first relative lerpTo position, after the codec has been updated");
+		require(heard.contains("@WrapOperation(method=\"handleTeleportEntity\",at=@At(value=\"INVOKE\",ordinal=0,"
+				+ "target=\"Lnet/minecraft/world/entity/Entity;lerpTo(DDDFFI)V\"),require=1)"
+				+ "privatevoidjojo_ripples$placeAbsolute(Entityentity,doublex,doubley,doublez,floatyRot,floatxRot,intsteps,"
+				+ "Operation<Void>original,ClientboundTeleportEntityPacketpacket){"),
+				"a position the tracker sends whole, as it does for a quick projectile, is wrapped as a relative one is");
+		require(heard.indexOf(keeps) >= 0 && heard.indexOf(keeps) != heard.lastIndexOf(keeps),
+				"both wraps keep the step the client has taken, or place the tracker's position as before");
 
 		String mixins = compact(resource("jojo_ripples.mixins.json"));
 		for (String mixin : new String[] { "BoatTimeFlowPlaybackMixin", "MinecartTimeFlowPlaybackMixin",

@@ -1,7 +1,13 @@
 package rotp.core.gametest;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 import net.minecraft.Util;
@@ -9,6 +15,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.network.protocol.game.ClientboundMoveEntityPacket;
 import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
 import net.minecraft.network.protocol.game.ClientboundTeleportEntityPacket;
@@ -16,9 +23,14 @@ import net.minecraft.network.protocol.game.VecDeltaCodec;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerEntity;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.projectile.Arrow;
 import net.minecraft.world.entity.projectile.Snowball;
+import net.minecraft.world.entity.projectile.ThrownEgg;
+import net.minecraft.world.entity.projectile.ThrownEnderpearl;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ChunkPos;
@@ -30,11 +42,13 @@ import rotp.core.api.time.TimeFlowFields;
 import rotp.core.api.time.TimeFlowFields.Field;
 import rotp.core.api.time.TimeFlowFields.Scope;
 import rotp.core.core.JojoMod;
+import rotp.core.network.s2c.TrTimeFlowEntityPacket;
 import rotp.core.subsystems.time.LevelTickRateState;
 import rotp.core.subsystems.time.TimeFlowCatchUp;
 import rotp.core.subsystems.time.TimeFlowEntityClock;
 import rotp.core.subsystems.time.TimeFlowEntitySync;
 import rotp.core.subsystems.time.TimeFlowSlowEntry;
+import rotp.core.subsystems.time.TimeFlowVehicleSync;
 
 /**
  * What a client moves by its own ticks stays where the server has it when the server's side of a field changes under
@@ -164,6 +178,92 @@ public final class TimeFlowCrossingGameTests {
 			server.discard();
 			client.discard();
 		}
+	}
+
+	/**
+	 * A client moves a projectile or an item by its own ticks and hears a tick late that the server slows it to a quarter,
+	 * so it has taken a step the server has not. What the tracker then sends is the step before: a relative move off by
+	 * the millimetres its motion, cut off at 1/8000, has drifted, or the whole position from a flight of more than eight
+	 * blocks. Neither may pull the client back, and the client takes the server's next step as the one it took ahead.
+	 * The clients here do with the packets of a real tracker what the packet handlers and ClientEntityTimeFlow do.
+	 */
+	@GameTest(template = "empty", batch = "time_flow_quarter_entry", timeoutTicks = 200)
+	public static void timeFlowQuarterEntryNeverPullsATrackedFlightBack(GameTestHelper helper) {
+		ServerLevel level = helper.getLevel();
+		BlockPos origin = helper.absolutePos(BlockPos.ZERO);
+		ChunkPos chunk = new ChunkPos(origin);
+		Set<Entity> members = Collections.newSetFromMap(new IdentityHashMap<>());
+		List<Flight> flights = new ArrayList<>();
+		for (Plan plan : PLANS) {
+			for (Order order : Order.values()) {
+				// Four launches a tick apart meet the four phases of the quarter rate.
+				for (int launch = 0; launch < 4; launch++) {
+					flights.add(new Flight(plan, order, launch, level, plan.start(chunk, origin.getY() + 40.5D)));
+				}
+			}
+		}
+		FlightWire network = new FlightWire();
+		UUID field = TimeFlowFields.add(level.getServer(), new Field(JojoMod.resLoc("gametest_quarter_entry"),
+				Scope.area(level.dimension(), chunk, 0), 0.25F, members::contains));
+		int[] ticks = { 0 };
+		boolean[] over = { false };
+		Runnable close = () -> {
+			over[0] = true;
+			network.close();
+			TimeFlowFields.remove(level.getServer(), field);
+			flights.forEach(Flight::discard);
+		};
+		helper.onEachTick(() -> {
+			if (over[0]) {
+				return;
+			}
+			try {
+				for (Flight flight : flights) {
+					if (flight.launch == ticks[0]) {
+						flight.begin(members, network);
+					}
+					flight.advance(level.getGameTime());
+				}
+				ticks[0]++;
+			}
+			catch (RuntimeException | Error failure) {
+				close.run();
+				throw failure;
+			}
+		});
+		helper.runAfterDelay(45, () -> {
+			over[0] = true;
+			try {
+				List<String> fixtures = new ArrayList<>();
+				List<String> pulled = new ArrayList<>();
+				List<String> astray = new ArrayList<>();
+				for (Flight flight : flights) {
+					flight.report(fixtures, pulled, astray);
+				}
+				helper.assertTrue(fixtures.isEmpty(), "Fixture: " + fixtures.size() + " of " + flights.size()
+						+ " flights are not what they should be: " + firstOf(fixtures, 6));
+				helper.assertTrue(pulled.isEmpty(), "Entering the quarter-rate field pulled the client back in " + pulled.size()
+						+ " of " + flights.size() + " tracked flights: " + firstOf(pulled, 8));
+				helper.assertTrue(astray.isEmpty(), "At the first server step after the rate the client was not where the server was in "
+						+ astray.size() + " of " + flights.size() + " tracked flights: " + firstOf(astray, 8));
+			}
+			finally {
+				close.run();
+			}
+			helper.succeed();
+		});
+	}
+
+	/** The first flight of each kind in the lines, up to the count: each line starts with the name of its kind. */
+	private static String firstOf(List<String> lines, int count) {
+		List<String> shown = new ArrayList<>();
+		Set<String> kinds = new HashSet<>();
+		for (String line : lines) {
+			if (shown.size() < count && kinds.add(line.substring(0, line.indexOf('/')))) {
+				shown.add(line);
+			}
+		}
+		return String.join("; ", shown);
 	}
 
 	/**
@@ -368,5 +468,418 @@ public final class TimeFlowCrossingGameTests {
 	private static boolean isPlace(Packet<?> packet) {
 		return packet instanceof ClientboundMoveEntityPacket move && move.hasPosition()
 				|| packet instanceof ClientboundTeleportEntityPacket || packet instanceof ClientboundSetEntityMotionPacket;
+	}
+
+	// The game ticks a flight runs on after its rate went out.
+	private static final int HORIZON = 12;
+	// What a position may put a client back by along its flight and still be told from a step.
+	private static final double BACK_TOLERANCE = 0.02D;
+
+	private static final List<Plan> PLANS = List.of(
+			new Plan("item", TimeFlowCrossingGameTests::ingot, 0.32D, 0.98D, 10, false, false),
+			new Plan("slow snowball", TimeFlowCrossingGameTests::snowball, 0.47D, 0.99D, 7, false, false),
+			new Plan("egg", TimeFlowCrossingGameTests::egg, 0.6D, 0.99D, 6, false, false),
+			new Plan("near snowball", TimeFlowCrossingGameTests::snowball, 1.5D, 0.99D, 3, false, false),
+			new Plan("near ender pearl", TimeFlowCrossingGameTests::pearl, 1.5D, 0.99D, 3, false, false),
+			new Plan("slow arrow", TimeFlowCrossingGameTests::arrow, 1.2D, 0.99D, 4, false, false),
+			new Plan("exact slow snowball", TimeFlowCrossingGameTests::snowball, 0.47D, 0.99D, 4, false, true),
+			new Plan("far snowball", TimeFlowCrossingGameTests::snowball, 1.5D, 0.99D, 6, true, false),
+			new Plan("far ender pearl", TimeFlowCrossingGameTests::pearl, 1.5D, 0.99D, 7, true, false),
+			new Plan("full arrow", TimeFlowCrossingGameTests::arrow, 3.0D, 0.99D, 3, true, false),
+			new Plan("far slow arrow", TimeFlowCrossingGameTests::arrow, 1.2D, 0.99D, 8, true, false),
+			new Plan("exact far snowball", TimeFlowCrossingGameTests::snowball, 1.5D, 0.99D, 6, true, true),
+			new Plan("exact full arrow", TimeFlowCrossingGameTests::arrow, 3.0D, 0.99D, 3, true, true));
+
+	private static Entity ingot(ServerLevel level, Vec3 at) {
+		ItemEntity item = new ItemEntity(level, at.x, at.y, at.z, new ItemStack(Items.GOLD_INGOT));
+		item.setUnlimitedLifetime();
+		item.setNeverPickUp();
+		return item;
+	}
+
+	private static Entity snowball(ServerLevel level, Vec3 at) {
+		return new Snowball(level, at.x, at.y, at.z);
+	}
+
+	private static Entity egg(ServerLevel level, Vec3 at) {
+		return new ThrownEgg(level, at.x, at.y, at.z);
+	}
+
+	private static Entity pearl(ServerLevel level, Vec3 at) {
+		ThrownEnderpearl pearl = new ThrownEnderpearl(EntityType.ENDER_PEARL, level);
+		pearl.setPos(at);
+		return pearl;
+	}
+
+	private static Entity arrow(ServerLevel level, Vec3 at) {
+		return new Arrow(level, at.x, at.y, at.z, new ItemStack(Items.ARROW), null);
+	}
+
+	private enum Order {
+		/** A game tick's client tick comes before the packets its server tick sent. */
+		CLIENT_FIRST,
+		/** The packets come before the client tick. */
+		PACKETS_FIRST,
+		/** The rate comes after the client tick, the tracker's position of the next game tick before it. */
+		SPLIT
+	}
+
+	private interface EntityMaker {
+		Entity make(ServerLevel level, Vec3 at);
+	}
+
+	/**
+	 * A kind of flight into the field's chunk from the next one over. The client takes {@code stepsBefore} steps and the
+	 * one after them enters the field. {@code absolute}: the position the tracker sends after the rate is a teleport.
+	 * {@code exact}: the motion is one the client's copy has to the last bit, so that it does not drift.
+	 */
+	private record Plan(String name, EntityMaker maker, double speed, double drag, int stepsBefore, boolean absolute,
+			boolean exact) {
+		private Vec3 heading() {
+			return new Vec3(0.06D, 0.08D, -1.0D).normalize().scale(speed);
+		}
+
+		Vec3 start(ChunkPos chunk, double y) {
+			double along = Math.abs(heading().z);
+			double travel = 0.5D * along * Math.pow(drag, stepsBefore);
+			for (int step = 0; step < stepsBefore; step++) {
+				travel += along * Math.pow(drag, step);
+			}
+			return new Vec3(chunk.getMiddleBlockX() + 0.5D, y, chunk.getMaxBlockZ() + 1.0D + travel);
+		}
+
+		/** The client's copy is cut off at 1/8000: a motion just short of the next 1/8000 puts it furthest off. */
+		Vec3 motion(int launch) {
+			double fraction = exact ? 0.01D : 0.6D + 0.1D * launch;
+			Vec3 heading = heading();
+			return new Vec3(cutOff(heading.x, fraction), cutOff(heading.y, fraction), cutOff(heading.z, fraction));
+		}
+
+		private static double cutOff(double value, double fraction) {
+			return Math.signum(value) * (Math.floor(Math.abs(value) * 8000.0D) + fraction) / 8000.0D;
+		}
+	}
+
+	/** What a flight's tracker or its rate sent in one tracker call. */
+	private record Sent(int call, Packet<?> packet, TrTimeFlowEntityPacket rate) {}
+
+	/** Takes what the time-flow syncs send of the entities of the flights, and passes on the rest. */
+	private static final class FlightWire implements TimeFlowVehicleSync.Transport, AutoCloseable {
+		private final TimeFlowVehicleSync.Transport network;
+		private final Map<Entity, Flight> flights = new IdentityHashMap<>();
+		private boolean closed;
+
+		FlightWire() {
+			network = TimeFlowVehicleSync.swapTransport(this);
+		}
+
+		@Override
+		public void toTrackers(Entity entity, CustomPacketPayload payload) {
+			Flight flight = flights.get(entity);
+			if (flight != null && payload instanceof TrTimeFlowEntityPacket rate) {
+				flight.rateSent(rate);
+			}
+			else {
+				network.toTrackers(entity, payload);
+			}
+		}
+
+		@Override
+		public void toPlayer(ServerPlayer player, CustomPacketPayload payload) {
+			network.toPlayer(player, payload);
+		}
+
+		@Override
+		public void close() {
+			if (!closed) {
+				closed = true;
+				TimeFlowVehicleSync.swapTransport(network);
+			}
+		}
+	}
+
+	/**
+	 * An entity the server ticks and tracks into the field, and the client's copy of it, which takes the tracker's packets
+	 * and the rate as ClientPacketListener and ClientEntityTimeFlow do, in a tick order the test chooses.
+	 */
+	private static final class Flight {
+		private final Plan plan;
+		private final Order order;
+		final int launch;
+		private final ServerLevel level;
+		private final Vec3 at;
+		private final List<Sent> queue = new ArrayList<>();
+		private Entity server;
+		private Entity client;
+		private ServerEntity tracker;
+		private int interval;
+		private long now;
+		// The server: its tracker calls, the one under way, the one the rate went out in and the next, which places it
+		private int calls;
+		private int call;
+		private int rateCall = -1;
+		private int forcedCall = -1;
+		private long rateTime;
+		private boolean stepped;
+		private boolean steppedWithRate;
+		// The client: the time-flow state of the copy, its client tick and the step index of that tick
+		private TimeFlowEntityClock clock;
+		private TimeFlowSlowEntry entry;
+		private long tick;
+		private long lastIndex;
+		private boolean heard;
+		private Vec3 seen;
+		private String forced = "none";
+		private double worst;
+		private String worstAt = "";
+		private boolean periodicHeard;
+		private boolean checked;
+		private boolean auditExempt;
+		private double gap;
+		private double step;
+		private boolean done;
+		private String fault;
+
+		Flight(Plan plan, Order order, int launch, ServerLevel level, Vec3 at) {
+			this.plan = plan;
+			this.order = order;
+			this.launch = launch;
+			this.level = level;
+			this.at = at;
+		}
+
+		void begin(Set<Entity> members, FlightWire network) {
+			Vec3 motion = plan.motion(launch);
+			server = plan.maker().make(level, at);
+			server.setDeltaMovement(motion);
+			client = plan.maker().make(level, at);
+			ClientboundSetEntityMotionPacket told = new ClientboundSetEntityMotionPacket(server.getId(), motion);
+			client.lerpMotion(told.getXa(), told.getYa(), told.getZa());
+			client.syncPacketPositionCodec(at.x, at.y, at.z);
+			interval = server.getType().updateInterval();
+			tracker = new ServerEntity(level, server, interval, server.getType().trackDeltas(),
+					packet -> queue.add(new Sent(call, packet, null)));
+			// Its first call sends the place the client was spawned at.
+			tracker.sendChanges();
+			queue.clear();
+			calls = 1;
+			members.add(server);
+			network.flights.put(server, this);
+		}
+
+		void rateSent(TrTimeFlowEntityPacket packet) {
+			queue.add(new Sent(call, null, packet));
+			if (rateCall < 0 && packet.isPaced()) {
+				rateCall = call;
+				forcedCall = call + 1;
+				rateTime = now;
+			}
+		}
+
+		void advance(long time) {
+			if (server == null || done) {
+				return;
+			}
+			now = time;
+			try {
+				call = calls++;
+				tracker.sendChanges();
+				int ticked = server.tickCount;
+				level.tickNonPassenger(server);
+				stepped = server.tickCount > ticked;
+				if (call == rateCall) {
+					steppedWithRate = stepped;
+				}
+				if (order == Order.PACKETS_FIRST || order == Order.SPLIT && call == forcedCall) {
+					deliver();
+					clientTick();
+				}
+				else {
+					clientTick();
+					deliver();
+				}
+				audit();
+				done = rateCall >= 0 && now - rateTime >= HORIZON || calls > 60;
+			}
+			catch (RuntimeException | AssertionError error) {
+				fault = String.valueOf(error);
+				done = true;
+			}
+		}
+
+		private void clientTick() {
+			tick++;
+			lastIndex = now;
+			if (clock != null) {
+				if (clock.steps(now, tick) <= 0) {
+					return;
+				}
+				clock.stepped(now, tick);
+			}
+			client.setOldPosAndRot();
+			client.tickCount++;
+			client.tick();
+			observe("its own step", false);
+		}
+
+		private void deliver() {
+			for (Sent sent : queue) {
+				if (sent.rate() != null) {
+					hear(sent.rate());
+				}
+				else if (sent.packet() instanceof ClientboundSetEntityMotionPacket speed) {
+					client.lerpMotion(speed.getXa(), speed.getYa(), speed.getZa());
+				}
+				else if (sent.packet() instanceof ClientboundMoveEntityPacket move) {
+					relative(move, sent.call());
+				}
+				else if (sent.packet() instanceof ClientboundTeleportEntityPacket teleport) {
+					absolute(teleport, sent.call());
+				}
+			}
+			queue.clear();
+		}
+
+		/** ClientEntityTimeFlow.onRate. */
+		private void hear(TrTimeFlowEntityPacket packet) {
+			if (!packet.isPaced()) {
+				clock = null;
+				entry = null;
+				return;
+			}
+			if (clock != null && clock.rate() == packet.rate()) {
+				return;
+			}
+			boolean slowingFromNormal = clock == null && !packet.fresh() && packet.rate() < 1.0F;
+			if (clock == null) {
+				clock = new TimeFlowEntityClock(packet.rate(), lastIndex + 1, tick, 0.0F);
+			}
+			else {
+				clock.retime(packet.rate(), lastIndex + 1, tick, 0.0F);
+			}
+			entry = slowingFromNormal && !client.isPassenger() && !client.isVehicle()
+					&& TimeFlowEntitySync.simulatedByClients(client) ? new TimeFlowSlowEntry(client, clock, tick) : null;
+			heard = true;
+			seen = client.position();
+		}
+
+		/** ClientPacketListener.handleMoveEntity with the mixin's placeRelative. */
+		private void relative(ClientboundMoveEntityPacket packet, int sentIn) {
+			if (packet.hasPosition()) {
+				VecDeltaCodec codec = client.getPositionCodec();
+				Vec3 to = codec.decode(packet.getXa(), packet.getYa(), packet.getZa());
+				codec.setBase(to);
+				place(to, packet.isOnGround());
+				client.setOnGround(packet.isOnGround());
+				if (clock != null) {
+					clock.placed();
+				}
+				if (sentIn == forcedCall && forced.equals("none")) {
+					forced = "relative";
+				}
+				observe("a relative position of tracker call " + sentIn, periodic(sentIn));
+			}
+			else {
+				client.setOnGround(packet.isOnGround());
+			}
+		}
+
+		/** ClientPacketListener.handleTeleportEntity with the mixin's placeAbsolute. */
+		private void absolute(ClientboundTeleportEntityPacket packet, int sentIn) {
+			Vec3 to = new Vec3(packet.getX(), packet.getY(), packet.getZ());
+			client.syncPacketPositionCodec(to.x, to.y, to.z);
+			place(to, packet.isOnGround());
+			client.setOnGround(packet.isOnGround());
+			if (clock != null) {
+				if (entry != null) {
+					entry.relocated();
+				}
+				clock.placed();
+			}
+			if (sentIn == forcedCall && forced.equals("none")) {
+				forced = "absolute";
+			}
+			observe("a teleport of tracker call " + sentIn, periodic(sentIn));
+		}
+
+		private void place(Vec3 to, boolean onGround) {
+			boolean kept = clock != null && entry != null && entry.keepPrediction(client, to.x, to.y, to.z, onGround, tick);
+			if (kept) {
+				client.lerpTo(client.getX(), client.getY(), client.getZ(), client.getYRot(), client.getXRot(), 3);
+			}
+			else {
+				client.lerpTo(to.x, to.y, to.z, client.getYRot(), client.getXRot(), 3);
+			}
+		}
+
+		/**
+		 * A tracker's position on its own cadence reaches a client that is a step ahead of it in vanilla too, whenever the
+		 * client ticks first: only what the rate sets going is the crossing's.
+		 */
+		private boolean periodic(int sentIn) {
+			return sentIn != forcedCall && sentIn % interval == 0;
+		}
+
+		private void observe(String what, boolean exempt) {
+			Vec3 shown = client.position();
+			if (heard && exempt) {
+				periodicHeard = true;
+			}
+			if (heard && !exempt) {
+				Vec3 heading = server.getDeltaMovement();
+				double along = heading.lengthSqr() > 1.0E-8D ? shown.subtract(seen).dot(heading.normalize()) : 0.0D;
+				if (along < worst) {
+					worst = along;
+					worstAt = what + " at R" + (now >= rateTime ? "+" : "") + (now - rateTime);
+				}
+			}
+			seen = shown;
+		}
+
+		/** At the server's first step after the rate, and the tracker's position, the client is where the server is. */
+		private void audit() {
+			if (checked || !heard || forcedCall < 0 || call < forcedCall || !(steppedWithRate || stepped)) {
+				return;
+			}
+			checked = true;
+			auditExempt = periodicHeard;
+			Vec3 heading = server.getDeltaMovement();
+			step = heading.length();
+			gap = heading.lengthSqr() > 1.0E-8D ? client.position().subtract(server.position()).dot(heading.normalize()) : 0.0D;
+		}
+
+		void report(List<String> fixtures, List<String> pulled, List<String> astray) {
+			String id = plan.name() + "/" + order + "/+" + launch + (steppedWithRate ? "/B" : "/A");
+			String expected = plan.absolute() ? "absolute" : "relative";
+			if (fault != null) {
+				fixtures.add(id + " failed with " + fault);
+			}
+			else if (!heard || entry == null) {
+				fixtures.add(id + " was not slowed from normal on its client");
+			}
+			else if (!forced.equals(expected)) {
+				fixtures.add(id + " got " + forced + " as its first position after the rate, not " + expected);
+			}
+			else if (!done || !checked) {
+				fixtures.add(id + " did not get to its first step after the rate");
+			}
+			else {
+				if (worst < -BACK_TOLERANCE) {
+					pulled.add(String.format(Locale.ROOT, "%s went back %.3f at %s", id, -worst, worstAt));
+				}
+				if (!auditExempt && Math.abs(gap) > 0.5D * step) {
+					astray.add(String.format(Locale.ROOT, "%s is %.3f from the server (a step is %.3f)", id, gap, step));
+				}
+			}
+		}
+
+		void discard() {
+			if (server != null) {
+				server.discard();
+			}
+			if (client != null) {
+				client.discard();
+			}
+		}
 	}
 }

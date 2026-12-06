@@ -39,6 +39,19 @@ public abstract class ClientPacketListenerTimeFlowEntityMixin {
 		}
 	}
 
+	@WrapOperation(method = "handleTeleportEntity", at = @At(value = "INVOKE", ordinal = 0,
+			target = "Lnet/minecraft/world/entity/Entity;lerpTo(DDDFFI)V"), require = 1)
+	private void jojo_ripples$placeAbsolute(Entity entity, double x, double y, double z, float yRot, float xRot,
+			int steps, Operation<Void> original, ClientboundTeleportEntityPacket packet) {
+		// An entity more than eight blocks from the tracker's last base is sent whole, not relative to it: every quick projectile.
+		if (ClientEntityTimeFlow.keepPrediction(entity, x, y, z, packet.isOnGround())) {
+			original.call(entity, entity.getX(), entity.getY(), entity.getZ(), yRot, xRot, steps);
+		}
+		else {
+			original.call(entity, x, y, z, yRot, xRot, steps);
+		}
+	}
+
 	@Inject(method = "handleMoveEntity", at = @At("TAIL"), require = 1)
 	private void jojo_ripples$noteTrackedMove(ClientboundMoveEntityPacket packet, CallbackInfo ci) {
 		Entity entity = level != null && packet.hasPosition() ? packet.getEntity(level) : null;
