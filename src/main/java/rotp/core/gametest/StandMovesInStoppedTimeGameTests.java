@@ -14,6 +14,8 @@ import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -78,7 +80,7 @@ public final class StandMovesInStoppedTimeGameTests {
 			helper.assertTrue(WorldStateExemptions.isExempt(user.player) && !WorldStateExemptions.isExemptFromAbsoluteStop(user.player)
 							&& WorldStateExemptions.isExemptFromAbsoluteStop(user.stand) && !WorldStateExemptions.isExemptFromAbsoluteStop(other.stand),
 					"Fixture: the exemption is not the user's general one with his Stand's absolute one");
-			scene.putStop(true, -1);
+			scene.putStop(true);
 			scene.assertFrozen(user.player, true, "user of a Stand the absolute stop leaves free");
 			scene.assertFrozen(user.stand, false, "Stand the absolute stop leaves free");
 			scene.assertFrozen(other.player, true, "user of a Stand the absolute stop holds");
@@ -99,7 +101,7 @@ public final class StandMovesInStoppedTimeGameTests {
 			Actor other = scene.actor(false);
 			for (boolean absolute : List.of(false, true)) {
 				String stop = absolute ? "absolute stop" : "ordinary stop";
-				scene.putStop(absolute, -1);
+				scene.putStop(absolute);
 				helper.assertTrue(scene.state.canPlayerSeeAndMove(user.player).equals(new TimeStopState.Awareness(false, false))
 								&& scene.state.shouldFreezePlayerView(user.player),
 						"The held user does not lose sight and get the still frame in an " + stop + " before he controls his Stand: "
@@ -140,7 +142,7 @@ public final class StandMovesInStoppedTimeGameTests {
 			Actor other = scene.actor(false);
 			for (boolean absolute : List.of(false, true)) {
 				String stop = absolute ? "absolute stop" : "ordinary stop";
-				scene.putStop(absolute, -1);
+				scene.putStop(absolute);
 				helper.assertTrue(scene.state.shouldFreeze(user.player) && !scene.state.shouldFreeze(user.stand)
 								&& scene.state.shouldFreeze(other.stand),
 						"Fixture: the " + stop + " does not hold the user and his free Stand's neighbour only");
@@ -161,7 +163,7 @@ public final class StandMovesInStoppedTimeGameTests {
 		try (Scene scene = new Scene(helper)) {
 			Actor user = scene.actor(true);
 			Actor other = scene.actor(false);
-			scene.putStop(false, -1);
+			scene.putStop(false);
 			for (Actor actor : List.of(other, user)) {
 				EntityActionInputState input = actor.player.getData(ModDataAttachmentTypes.ENTITY_ABILITY_INPUT.get());
 				input.inputBuffer.bufferClickInput(actor.power.getAbility("manual_control").getAbilityId());
@@ -186,7 +188,7 @@ public final class StandMovesInStoppedTimeGameTests {
 		try (Scene scene = new Scene(helper)) {
 			Actor user = scene.actor(true);
 			Actor other = scene.actor(false);
-			scene.putStop(false, -1);
+			scene.putStop(false);
 			boolean userFrozen = TimeStopState.shouldFreezeClientPresentation(user.player, user.player, false);
 			boolean standFrozen = TimeStopState.shouldFreezeClientPresentation(user.stand, user.player, false);
 			boolean otherFrozen = TimeStopState.shouldFreezeClientPresentation(other.stand, user.player, false);
@@ -231,6 +233,7 @@ public final class StandMovesInStoppedTimeGameTests {
 		private final Vec3 position;
 		private final List<Actor> actors = new ArrayList<>();
 		private final List<Integer> stops = new ArrayList<>();
+		private final List<LivingEntity> stoppers = new ArrayList<>();
 		private boolean closed;
 
 		private Scene(GameTestHelper helper) {
@@ -266,8 +269,16 @@ public final class StandMovesInStoppedTimeGameTests {
 			return actor;
 		}
 
-		private Instance putStop(boolean absolute, int userId) {
-			return putStop(absolute, NEXT_ID.getAndDecrement(), userId);
+		// A stop nobody holds. An absolute stop ends only with its owner (removeInstance leaves it for the next lifecycle
+		// tick, and the tests that run after this one in this tick would meet it), so it gets an owner that never joins
+		// the level: nobody is bound to it, and it interrupts no stop of another test.
+		private Instance putStop(boolean absolute) {
+			if (!absolute) {
+				return putStop(false, NEXT_ID.getAndDecrement(), -1);
+			}
+			ArmorStand stopper = new ArmorStand(level, position.x, position.y, position.z);
+			stoppers.add(stopper);
+			return putStop(true, stopper.getId(), stopper.getId());
 		}
 
 		private Instance putStop(boolean absolute, int id, int userId) {
@@ -281,11 +292,21 @@ public final class StandMovesInStoppedTimeGameTests {
 		}
 
 		private void endStops() {
+			for (LivingEntity stopper : stoppers) {
+				state.endAbsoluteStopForDepartingOwner(stopper);
+			}
+			stoppers.clear();
+			List<Integer> left = new ArrayList<>();
 			for (int id : stops) {
 				state.removeInstance(id);
 				TimeStopState.removeClientInstance(id);
+				if (state.getInstance(id).isPresent()) {
+					left.add(id);
+				}
 			}
 			stops.clear();
+			helper.assertTrue(left.isEmpty(),
+					"Fixture: the stops " + left + " outlive their test, and the tests that run after it in this tick meet them");
 		}
 
 		private void assertFrozen(Entity entity, boolean expected, String role) {
@@ -313,17 +334,21 @@ public final class StandMovesInStoppedTimeGameTests {
 				return;
 			}
 			closed = true;
-			endStops();
-			for (Actor actor : actors) {
-				if (actor.player.hasData(ModDataAttachmentTypes.CONTROLLER)) {
-					actor.player.getData(ModDataAttachmentTypes.CONTROLLER).stopControlling();
+			try {
+				endStops();
+			}
+			finally {
+				for (Actor actor : actors) {
+					if (actor.player.hasData(ModDataAttachmentTypes.CONTROLLER)) {
+						actor.player.getData(ModDataAttachmentTypes.CONTROLLER).stopControlling();
+					}
+					StandEntityManualControlToggle.off(level, actor.stand, false);
+					if (actor.power.isSummoned()) {
+						actor.power.getPowerType().forceUnsummon(actor.player, actor.power);
+					}
+					actor.stand.discard();
+					actor.player.discard();
 				}
-				StandEntityManualControlToggle.off(level, actor.stand, false);
-				if (actor.power.isSummoned()) {
-					actor.power.getPowerType().forceUnsummon(actor.player, actor.power);
-				}
-				actor.stand.discard();
-				actor.player.discard();
 			}
 		}
 	}
