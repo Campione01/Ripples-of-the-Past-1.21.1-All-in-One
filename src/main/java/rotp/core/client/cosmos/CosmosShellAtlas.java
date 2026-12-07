@@ -5,7 +5,6 @@ import static org.lwjgl.opengl.GL45C.*;
 import java.nio.FloatBuffer;
 import java.util.Random;
 
-import org.lwjgl.opengl.GL;
 import org.lwjgl.system.MemoryStack;
 
 import com.mojang.blaze3d.platform.GlStateManager;
@@ -17,6 +16,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.resources.ResourceManager;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
+import rotp.core.client.cosmos.CosmosGlSupport.Feature;
 
 /**
  * The camera-independent colour atlas a void shell's six faces sample: a flat colour with square stars, filled on the GPU before
@@ -107,7 +107,9 @@ public final class CosmosShellAtlas {
     }
 
     private void create() {
-        if (!GL.getCapabilities().OpenGL45) throw new IllegalStateException("OpenGL 4.5 void atlas unavailable");
+        if (!CosmosGlSupport.supported(Feature.SHELL_ATLAS)) {
+            throw new IllegalStateException("Cosmos void atlas unavailable: " + CosmosGlSupport.reason(Feature.SHELL_ATLAS));
+        }
         atlas = new AtlasTexture();
         int id = atlas.getId();
         glTextureStorage2D(id, 1, GL_RGBA8, WIDTH, HEIGHT);
@@ -220,7 +222,7 @@ public final class CosmosShellAtlas {
             glAttachShader(result, fragment);
             glLinkProgram(result);
             linked = glGetProgrami(result, GL_LINK_STATUS) == GL_TRUE;
-            if (!linked) throw new IllegalStateException(glGetProgramInfoLog(result));
+            if (!linked) throw CosmosGlSupport.failed(Feature.SHELL_ATLAS, glGetProgramInfoLog(result));
             return result;
         } finally {
             glDeleteShader(vertex);
@@ -236,7 +238,7 @@ public final class CosmosShellAtlas {
         if (glGetShaderi(shader, GL_COMPILE_STATUS) == GL_TRUE) return shader;
         String log = glGetShaderInfoLog(shader);
         glDeleteShader(shader);
-        throw new IllegalStateException(log);
+        throw CosmosGlSupport.failed(Feature.SHELL_ATLAS, log);
     }
 
     public void close() {

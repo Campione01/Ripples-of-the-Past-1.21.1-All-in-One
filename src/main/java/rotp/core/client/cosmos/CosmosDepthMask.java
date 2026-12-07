@@ -5,7 +5,6 @@ import static org.lwjgl.opengl.GL45C.*;
 import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
 
-import org.lwjgl.opengl.GL;
 import org.lwjgl.system.MemoryStack;
 
 import com.mojang.blaze3d.platform.GlStateManager;
@@ -13,6 +12,7 @@ import com.mojang.blaze3d.systems.RenderSystem;
 
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
+import rotp.core.client.cosmos.CosmosGlSupport.Feature;
 
 /**
  * Where an effect's void shell shows, kept before the shell's depth is moved. A pack takes what lies at the far plane for its sky,
@@ -230,16 +230,18 @@ public final class CosmosDepthMask {
             glNamedFramebufferReadBuffer(framebuffer, GL_NONE);
         }
         if (program != 0) return;
-        int vertex = compile(GL_VERTEX_SHADER, VERTEX);
+        int vertex = compile(Feature.DEPTH_MASK, GL_VERTEX_SHADER, VERTEX);
         int fragment = 0;
         int candidate = 0;
         try {
-            fragment = compile(GL_FRAGMENT_SHADER, fragment());
+            fragment = compile(Feature.DEPTH_MASK, GL_FRAGMENT_SHADER, fragment());
             candidate = glCreateProgram();
             glAttachShader(candidate, vertex);
             glAttachShader(candidate, fragment);
             glLinkProgram(candidate);
-            if (glGetProgrami(candidate, GL_LINK_STATUS) != GL_TRUE) throw new IllegalStateException(glGetProgramInfoLog(candidate));
+            if (glGetProgrami(candidate, GL_LINK_STATUS) != GL_TRUE) {
+                throw CosmosGlSupport.failed(Feature.DEPTH_MASK, glGetProgramInfoLog(candidate));
+            }
             vao = glCreateVertexArrays();
             program = candidate;
         } finally {
@@ -249,14 +251,14 @@ public final class CosmosDepthMask {
         }
     }
 
-    private static int compile(int type, String source) {
+    private static int compile(Feature feature, int type, String source) {
         int shader = glCreateShader(type);
         glShaderSource(shader, source);
         glCompileShader(shader);
         if (glGetShaderi(shader, GL_COMPILE_STATUS) == GL_TRUE) return shader;
         String message = glGetShaderInfoLog(shader);
         glDeleteShader(shader);
-        throw new IllegalStateException(message);
+        throw CosmosGlSupport.failed(feature, message);
     }
 
     private void draw(int x, int y, int width, int height, float replacement, IntBuffer viewport, MemoryStack stack) {
@@ -318,6 +320,9 @@ public final class CosmosDepthMask {
      * at {@code replacement}, and the other texels that changed. Synchronous; returns the five counts.
      */
     public int[] measure(int depth, int x, int y, int width, int height, float replacement, boolean rewriting, MemoryStack stack) {
+        if (!CosmosGlSupport.supported(Feature.DEPTH_READBACK)) {
+            throw new IllegalStateException("Void depth GPU readback unavailable: " + CosmosGlSupport.reason(Feature.DEPTH_READBACK));
+        }
         ensureReadbackResources();
         IntBuffer counts = stack.callocInt(READBACK_COUNTERS);
         glNamedBufferSubData(readbackBuffer, 0, counts);
@@ -371,13 +376,15 @@ public final class CosmosDepthMask {
 
     private void ensureReadbackResources() {
         if (readbackProgram != 0) return;
-        int shader = compile(GL_COMPUTE_SHADER, readback());
+        int shader = compile(Feature.DEPTH_READBACK, GL_COMPUTE_SHADER, readback());
         int candidate = 0, buffer = 0;
         try {
             candidate = glCreateProgram();
             glAttachShader(candidate, shader);
             glLinkProgram(candidate);
-            if (glGetProgrami(candidate, GL_LINK_STATUS) != GL_TRUE) throw new IllegalStateException(glGetProgramInfoLog(candidate));
+            if (glGetProgrami(candidate, GL_LINK_STATUS) != GL_TRUE) {
+                throw CosmosGlSupport.failed(Feature.DEPTH_READBACK, glGetProgramInfoLog(candidate));
+            }
             buffer = glCreateBuffers();
             int bytes = READBACK_COUNTERS * Integer.BYTES;
             glNamedBufferData(buffer, bytes, GL_DYNAMIC_READ);
@@ -393,9 +400,12 @@ public final class CosmosDepthMask {
         }
     }
 
-    /** Whether OpenGL 4.5, which the copy and rewrite need, is there. */
+    /**
+     * Whether the copy and the rewrite can run: OpenGL 4.5, or every extension and entry point they call. False for good once the
+     * driver has refused to compile or link the rewrite's program.
+     */
     public static boolean supported() {
-        return GL.getCapabilities().OpenGL45;
+        return CosmosGlSupport.supported(Feature.DEPTH_MASK);
     }
 
     public void close() {

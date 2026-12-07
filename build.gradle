@@ -1044,6 +1044,16 @@ tasks.register('fixWaveSmokeTest', JavaExec) {
     }
 }
 
+tasks.register('cosmosGlSupportSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks which OpenGL contexts run the cosmos depth mask and void atlas, and that nothing else asks for OpenGL 4.5.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.client.cosmos.CosmosGlSupportSmokeTest'
+    maxHeapSize = '128m'
+    workingDir projectDir
+}
+
 tasks.named('check').configure {
     dependsOn tasks.named('ironSpellReturnContractTest')
     dependsOn tasks.named('standAfterimageRuleSmokeTest')
@@ -1117,6 +1127,7 @@ tasks.named('check').configure {
     dependsOn tasks.named('playerFormNameTagSmokeTest')
     dependsOn tasks.named('clientViewOwnershipSmokeTest')
     dependsOn tasks.named('fixWaveSmokeTest')
+    dependsOn tasks.named('cosmosGlSupportSmokeTest')
 }
 
 // IDEA no longer automatically downloads sources/javadoc jars for dependencies, so we need to explicitly enable the behavior.
