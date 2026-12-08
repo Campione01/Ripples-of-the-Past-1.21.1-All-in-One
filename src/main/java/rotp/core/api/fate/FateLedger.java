@@ -41,6 +41,11 @@ import net.minecraft.world.entity.LivingEntity;
  * <li>A node of a subject who is exempt, who died for real since the landing or who does not exist in this loop is
  * void. A node of a subject frozen in a time stop comes due at his release; one of an offline player at his login,
  * while the span lasts.</li>
+ * <li>A node counts as brought about only if its result holds afterwards. A death that an answer avoided
+ * ({@link rotp.core.subsystems.fate.FateDamageSource#avoid()}), an effect that a rule of another mod turned down (the
+ * subject does not carry it at the recorded strength or more) and a removal that a listener cancelled did not happen: no
+ * cause is shown for them, the open recordings do not take them, and the session counts them as void. An effect he
+ * carries already at that strength or more, or one to be lost that he does not carry, did.</li>
  * <li>A node never deals damage anybody could answer with a rewind: a fated death is dealt by {@link #FATE_DAMAGE},
  * and an injury sets the health directly.</li>
  * <li>The players who remember ({@link ApplyRequest#rememberedBy}) are shown a gold phantom of each fated death and

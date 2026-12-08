@@ -64,7 +64,8 @@ final class FateApplier {
 	/**
 	 * What came of bringing a node about.
 	 *
-	 * @param happened whether the node happened: a death an answer avoided did not, and nothing of it is shown or recorded
+	 * @param happened whether the node happened: a death an answer avoided, an effect that a rule turned down and a removal
+	 *                 that was cancelled did not, and nothing of them is shown or recorded
 	 * @param outcome  the creature a conversion made, which takes the place of the recorded outcome; null for any other node
 	 */
 	record Brought(boolean happened, @Nullable Mob outcome) {
@@ -174,12 +175,22 @@ final class FateApplier {
 				Entity giver = node.cause().attacker() != null ? find(subject, node.cause()) : null;
 				subject.addEffect(new MobEffectInstance(effect, payload.getInt("Duration"), payload.getInt("Amplifier"),
 						payload.getBoolean("Ambient"), payload.getBoolean("Visible"), payload.getBoolean("ShowIcon")), giver);
+				// the result is what he carries now: a rule of another mod can turn the effect down (no harmful effect attaches
+				// while he erases time), and one he carries already at that strength or more needs no putting on
+				MobEffectInstance carried = subject.getEffect(effect);
+				if (carried == null || carried.getAmplifier() < payload.getInt("Amplifier")) {
+					return Brought.AVOIDED;
+				}
 			}
 		}
 		else if (kind.equals(FateKinds.EFFECT_LOST)) {
 			Holder<MobEffect> effect = effect(payload);
 			if (effect != null) {
 				subject.removeEffect(effect);
+				// a cancelled removal left it on him; one he did not carry has nothing to leave
+				if (subject.hasEffect(effect)) {
+					return Brought.AVOIDED;
+				}
 			}
 		}
 		else if (kind.equals(FateKinds.STAND_CHANGE)) {
