@@ -436,7 +436,7 @@ public final class FateRuntime {
 		}
 	}
 
-	/** A node came due: it is part of what this loop records, as itself. */
+	/** A node came due and happened: it is part of what this loop records, as itself. One that did not happen is not. */
 	void reapplied(@Nullable LivingEntity subject, FateNode node) {
 		if ((subject == null || subject instanceof ServerPlayer) && excludesPlayerModData(node)) {
 			return;

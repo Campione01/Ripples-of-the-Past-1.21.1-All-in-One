@@ -43,6 +43,9 @@ public final class FateDamageSource extends DamageSource {
 	 * Declares the hit avoided: its subject is out of its reach for the moment (a Time Erase has taken him out of the
 	 * world) and nothing is forced on him. Call it from the damage event together with the cancel; a hit that was only
 	 * cancelled still kills him, as a recorded result does. Server thread only.
+	 *
+	 * <p>A death that was avoided did not happen: no cause visual is shown for it, the session counts its node as void, and
+	 * the open recordings do not take it as a death of this loop, so no later ledger fates it a second time.</p>
 	 */
 	public void avoid() {
 		avoided = true;

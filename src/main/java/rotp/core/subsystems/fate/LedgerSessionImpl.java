@@ -352,11 +352,12 @@ final class LedgerSessionImpl implements LedgerSession {
 				// a place that holds another kind of block now does not take it
 				return subject instanceof ServerPlayer player && FateApplier.bringAboutBlockUse(runtime, player, node);
 			}
-			Mob outcome = FateApplier.bringAbout(runtime, subject, node);
+			FateApplier.Brought brought = FateApplier.bringAbout(runtime, subject, node);
+			Mob outcome = brought.outcome();
 			if (outcome != null && node.kind().equals(FateKinds.CONVERSION) && node.payload().hasUUID("Outcome")) {
 				converted.put(node.payload().getUUID("Outcome"), outcome.getUUID());
 			}
-			return true;
+			return brought.happened();
 		}
 		catch (RuntimeException exception) {
 			LOGGER.error("Fate ledger: the node {} of {} could not be brought about", node.kind(), node.subject(), exception);

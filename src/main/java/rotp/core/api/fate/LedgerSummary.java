@@ -5,8 +5,8 @@ package rotp.core.api.fate;
  *
  * @param nodes   the nodes of its ledger
  * @param applied nodes that came due and were brought about
- * @param voided  nodes that will not come due: their subject was not there, died earlier, was exempt, or the session
- *                was ended
+ * @param voided  nodes that did not or will not happen: their subject was not there, died earlier, was exempt, or the
+ *                session was ended; also a death that an answer avoided ({@code FateDamageSource#avoid})
  * @param waiting nodes that are due and wait for their subject: he is offline, or frozen in a time stop
  * @param pending nodes whose moment has not come yet
  * @param shown   phantoms sent to the ones who remember

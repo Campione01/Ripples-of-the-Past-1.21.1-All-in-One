@@ -55,7 +55,8 @@ public final class FateLedger {
 	/**
 	 * The damage type of a fated death. An ability that answers deaths or hits must let it pass: see {@link #isFate}. The one
 	 * answer it may give is an avoidance: a holder who is out of the world for the moment (a Time Erase) cancels the hit and
-	 * calls {@link rotp.core.subsystems.fate.FateDamageSource#avoid()} on its source, and is then not killed anyway.
+	 * calls {@link rotp.core.subsystems.fate.FateDamageSource#avoid()} on its source, and is then not killed anyway; that
+	 * death did not happen, so it is neither shown nor recorded into the open recordings.
 	 */
 	public static final ResourceKey<DamageType> FATE_DAMAGE = ResourceKey.create(Registries.DAMAGE_TYPE,
 			ResourceLocation.fromNamespaceAndPath("jojo_ripples", "fate"));

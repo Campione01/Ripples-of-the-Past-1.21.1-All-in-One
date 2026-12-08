@@ -62,38 +62,53 @@ final class FateApplier {
 	private FateApplier() {}
 
 	/**
-	 * @return the creature a conversion made, which takes the place of the recorded outcome; null for any other node
+	 * What came of bringing a node about.
+	 *
+	 * @param happened whether the node happened: a death an answer avoided did not, and nothing of it is shown or recorded
+	 * @param outcome  the creature a conversion made, which takes the place of the recorded outcome; null for any other node
 	 */
-	@Nullable
-	static Mob bringAbout(FateRuntime runtime, LivingEntity subject, FateNode node) {
+	record Brought(boolean happened, @Nullable Mob outcome) {
+		static final Brought HAPPENED = new Brought(true, null);
+		static final Brought AVOIDED = new Brought(false, null);
+	}
+
+	/** A node that happened shows its cause and is recorded again into the open recordings; one that did not is neither. */
+	static Brought bringAbout(FateRuntime runtime, LivingEntity subject, FateNode node) {
 		ServerPlayer player = subject instanceof ServerPlayer serverPlayer ? serverPlayer : null;
 		CompoundTag before = player != null ? runtime.attachmentSnapshot(player) : null;
 		boolean outer = FateRuntime.applying;
 		FateRuntime.applying = true;
-		Mob outcome = null;
+		Brought brought;
 		try {
-			outcome = apply(subject, node);
-			FateCause cause = node.cause();
-			ResourceLocation key = cause.visualKey();
-			CauseVisual visual = key != null ? FateRuntime.VISUALS.get(key) : null;
-			if (visual != null) {
-				visual.show(subject, node);
+			brought = apply(subject, node);
+			if (brought.happened()) {
+				FateCause cause = node.cause();
+				ResourceLocation key = cause.visualKey();
+				CauseVisual visual = key != null ? FateRuntime.VISUALS.get(key) : null;
+				if (visual != null) {
+					visual.show(subject, node);
+				}
 			}
 		}
 		finally {
 			FateRuntime.applying = outer;
 		}
+		// for a death an answer avoided too: what the answer changed in his data meanwhile is no change of his own
 		if (player != null) {
 			runtime.rebase(player, before);
 		}
+		if (!brought.happened()) {
+			return brought;
+		}
 		// recorded as what happened this time: to this creature, and into the creature the conversion made now
 		CompoundTag payload = node.payload();
+		Mob outcome = brought.outcome();
 		if (outcome != null) {
 			payload = payload.copy();
 			payload.putUUID("Outcome", outcome.getUUID());
 		}
 		runtime.reapplied(subject, new FateNode(node.kind(), subject.getUUID(), node.offset(), payload, node.cause(), node.clip()));
-		return outcome;
+		return brought;
 	}
 
 	/**
@@ -138,14 +153,13 @@ final class FateApplier {
 		return true;
 	}
 
-	@Nullable
-	private static Mob apply(LivingEntity subject, FateNode node) {
+	private static Brought apply(LivingEntity subject, FateNode node) {
 		ResourceLocation kind = node.kind();
 		CompoundTag payload = node.payload();
 		if (kind.equals(FateKinds.DEATH)) {
-			kill(subject, node);
+			return kill(subject, node) ? Brought.HAPPENED : Brought.AVOIDED;
 		}
-		else if (kind.equals(FateKinds.INJURY)) {
+		if (kind.equals(FateKinds.INJURY)) {
 			injure(subject, node);
 		}
 		else if (kind.equals(FateKinds.HELP)) {
@@ -184,7 +198,8 @@ final class FateApplier {
 			}
 		}
 		else if (kind.equals(FateKinds.CONVERSION)) {
-			return convert(subject, payload);
+			Mob made = convert(subject, payload);
+			return made != null ? new Brought(true, made) : Brought.HAPPENED;
 		}
 		else if (kind.equals(FateKinds.MOD_DATA)) {
 			modData(subject, node);
@@ -204,16 +219,17 @@ final class FateApplier {
 			NodeHandler handler = FateRuntime.KINDS.get(kind);
 			if (handler == null) {
 				LOGGER.warn("Fate ledger: no handler is registered for the node kind {}; its node is dropped", kind);
-				return null;
+				return Brought.HAPPENED;
 			}
 			handler.apply(subject, node);
 		}
-		return null;
+		return Brought.HAPPENED;
 	}
 
 	// ---- death and injury
 
-	private static void kill(LivingEntity subject, FateNode node) {
+	/** @return false when an answer avoided the death: nothing was forced on its subject */
+	private static boolean kill(LivingEntity subject, FateNode node) {
 		ServerLevel level = (ServerLevel) subject.level();
 		Holder<DamageType> type = level.registryAccess().registryOrThrow(Registries.DAMAGE_TYPE)
 				.getHolderOrThrow(FateLedger.FATE_DAMAGE);
@@ -221,7 +237,7 @@ final class FateApplier {
 		subject.hurt(source, Float.MAX_VALUE);
 		if (source.avoided()) {
 			// an answer took him out of reach and cancelled the hit: a death nobody dealt is not forced on him
-			return;
+			return false;
 		}
 		// not isAlive(): health a listener left as NaN is neither above nothing nor dead, and the fated death stands
 		if (!subject.isRemoved() && !subject.isDeadOrDying()) {
@@ -232,6 +248,7 @@ final class FateApplier {
 			subject.setHealth(0.0F);
 			subject.die(source);
 		}
+		return true;
 	}
 
 	private static void injure(LivingEntity subject, FateNode node) {
