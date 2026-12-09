@@ -5,6 +5,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 import javax.annotation.Nullable;
 
@@ -23,6 +25,8 @@ public final class StandSummonCommandBlockers {
 	private static final Map<ResourceLocation, StandSummonCommandBlocker> BLOCKERS = new LinkedHashMap<>();
 	// what the blockers are, read without a lock or a copy by the answers asked every tick
 	private static volatile List<Map.Entry<ResourceLocation, StandSummonCommandBlocker>> snapshot = List.of();
+	// the blockers whose failure the answers asked every tick logged already: once each, not every tick of every mob
+	private static final Set<ResourceLocation> FAILED = ConcurrentHashMap.newKeySet();
 
 	private StandSummonCommandBlockers() {}
 
@@ -39,7 +43,8 @@ public final class StandSummonCommandBlockers {
 
 	/**
 	 * Whether a blocker refuses the command, asking none for its message: for an answer wanted every tick, as a mob
-	 * Stand AI's (MobStandAI#maySummon). A blocker that throws refuses nothing, as in {@link #refusal}.
+	 * Stand AI's (MobStandAI#maySummon). A blocker that throws refuses nothing, as in {@link #refusal}; its first failure
+	 * is logged, the later ones are not.
 	 */
 	@ApiStatus.Internal
 	public static boolean isRefused(LivingEntity user, StandPower power, boolean summoning) {
@@ -51,7 +56,10 @@ public final class StandSummonCommandBlockers {
 				}
 			}
 			catch (RuntimeException error) {
-				JojoMod.getLogger().error("Stand summon command blocker {} failed.", entry.getKey(), error);
+				if (FAILED.add(entry.getKey())) {
+					JojoMod.getLogger().error("Stand summon command blocker {} failed; it refuses nothing while it fails, and "
+							+ "its later failures here are not logged.", entry.getKey(), error);
+				}
 			}
 		}
 		return false;

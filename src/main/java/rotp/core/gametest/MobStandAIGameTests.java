@@ -1,11 +1,20 @@
 package rotp.core.gametest;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
+
+import org.apache.logging.log4j.Level;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.core.LogEvent;
+import org.apache.logging.log4j.core.LoggerContext;
+import org.apache.logging.log4j.core.appender.AbstractAppender;
+import org.apache.logging.log4j.core.config.Property;
 
 import rotp.core.api.RotpAddonApi;
 import rotp.core.api.creature.ControlSlot;
@@ -34,6 +43,7 @@ import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.subsystems.creature.CreatureEvents;
 import rotp.core.subsystems.creature.OrderEngine;
 import rotp.core.subsystems.target.ActionTarget;
 
@@ -49,6 +59,8 @@ import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.entity.animal.Cat;
 import net.minecraft.world.entity.animal.Cow;
@@ -60,7 +72,9 @@ import net.minecraft.world.entity.projectile.AbstractArrow;
 import net.minecraft.world.entity.projectile.Arrow;
 import net.minecraft.world.entity.projectile.Snowball;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.scores.PlayerTeam;
 import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
@@ -78,8 +92,19 @@ public final class MobStandAIGameTests {
 	private static final ResourceLocation OTHER_SETTER = JojoMod.resLoc("mob_stand_ai_test_other");
 	private static final Set<UUID> REFUSED_SUMMONS = ConcurrentHashMap.newKeySet();
 	private static final AtomicInteger REFUSAL_MESSAGES = new AtomicInteger();
+	private static final ResourceLocation FAILING_GATE = JojoMod.resLoc("gametest_mob_stand_ai_failing_gate");
+	private static final Set<UUID> FAILING_SUMMONS = ConcurrentHashMap.newKeySet();
+	/** How many ticks of its own a mob's Stand AI asks under a failing summon blocker. */
+	private static final int FAILING_ASKS = 20;
 
 	static {
+		// an add-on's summon blocker that throws, for the mobs of one test only
+		StandSummonCommandBlockers.register(FAILING_GATE, (user, power, summoning) -> {
+			if (FAILING_SUMMONS.contains(user.getUUID())) {
+				throw new IllegalStateException("gametest: a summon blocker that fails");
+			}
+			return false;
+		});
 		// a summon key refused as D4C refuses an unconscious Love Train vessel's; it counts the asks for its message
 		StandSummonCommandBlockers.register(JojoMod.resLoc("gametest_mob_stand_ai_summon_gate"), new StandSummonCommandBlocker() {
 			@Override
@@ -399,6 +424,149 @@ public final class MobStandAIGameTests {
 	}
 
 	/**
+	 * A Stand-only mob's Stand spares the creature of its owner's team mate (a team without friendly fire, PvP on) while
+	 * that player is away, dead on his death screen or logged out, as it does while he is there: the scoreboard knows his
+	 * team by his name. The creature is its FRIEND then too. A team with friendly fire protects no away mate's creature.
+	 */
+	@GameTest(template = "empty", batch = BATCH, timeoutTicks = 60)
+	public static void aStandOnlyMobsStandSparesTheCreaturesOfItsOwnersTeamMateWhileHeIsAway(GameTestHelper helper) {
+		CreatureScene scene = CreatureScene.open(helper, 205);
+		CreatureScene.TestPlayer owner = scene.player("AwayOwner", scene.at(2, 0));
+		StandPower ge = scene.goldExperience(owner, false);
+		CreatureScene.TestPlayer mate = scene.player("AwayMate", scene.at(-4, 0));
+		var wolf = scene.mob(EntityType.WOLF, scene.at(0, 0), false);
+		StandPower power = scene.mobStand(wolf, JojoMod.resLoc("star_platinum"));
+		scene.lifeform(ge, wolf);
+		// HungryZombieEntity.getOwner drops an owner who is not a vampire
+		PowerClass.PLAYER_POWER.attachGet(mate).setPowerType(ModPlayerPowers.VAMPIRISM.get());
+		HungryZombieEntity zombie = scene.mob(ModEntityTypes.HUNGRY_ZOMBIE.get(), scene.at(-2, 0), false);
+		zombie.setOwner(mate);
+		PlayerTeam team = scene.team("away_mate", false, owner, mate);
+		// the server keeps the name of a player who was on (CreatureOwnerNames)
+		CreatureEvents.onLoggedIn(new PlayerEvent.PlayerLoggedInEvent(mate));
+		MobStandAI.setCombat(wolf, SETTER, MobStandAI.Combat.STAND_ONLY);
+		MobStandAI.setTargetOverride(wolf, SETTER, mob -> zombie);
+		scene.onClose(() -> MobStandAI.clear(wolf, SETTER));
+		var server = helper.getLevel().getServer();
+		boolean pvp = server.isPvpAllowed();
+		server.setPvpAllowed(true);
+		scene.onClose(() -> server.setPvpAllowed(pvp));
+		helper.assertTrue(power.getPowerType().summon(wolf, power) && power.getSummonedStandEntity() != null,
+				"CREATURE premise: the wolf's Star Platinum did not come out");
+		StandEntity stand = power.getSummonedStandEntity();
+		helper.runAtTickTime(2, () -> {
+			helper.assertTrue(CreatureBonds.isBondedTo(zombie, mate.getUUID()),
+					"CREATURE premise: the Hungry Zombie is not the mate's");
+			helper.assertTrue(stand.isAimedByMobAI() && stand.getMobAITarget() == zombie,
+					"CREATURE premise: the Stand is not aimed at the Hungry Zombie");
+			List<String> there = spareFaults(helper, wolf, stand, zombie);
+			helper.assertTrue(there.isEmpty(),
+					"CREATURE premise: the Stand may strike the Hungry Zombie of its owner's team mate who is there: " + there);
+			mate.setHealth(0.0F);
+			boolean deadAway = CreatureBonds.ownerEntity(helper.getLevel(), mate.getUUID()) == null;
+			List<String> dead = spareFaults(helper, wolf, stand, zombie);
+			mate.setHealth(mate.getMaxHealth());
+			helper.assertTrue(deadAway, "CREATURE premise: a mate dead on his death screen is still found");
+			mate.discard();
+			helper.assertTrue(CreatureBonds.ownerEntity(helper.getLevel(), mate.getUUID()) == null,
+					"CREATURE premise: a mate who logged out is still found");
+			List<String> loggedOut = spareFaults(helper, wolf, stand, zombie);
+			helper.assertTrue(dead.isEmpty() && loggedOut.isEmpty(),
+					"CREATURE: the Stand may strike the Hungry Zombie of its owner's team mate while he is away (PvP on, no "
+							+ "friendly fire): dead on his death screen " + dead + ", logged out " + loggedOut);
+			team.setAllowFriendlyFire(true);
+			helper.assertTrue(!CreatureBonds.isProtectedCreature(wolf, zombie),
+					"CREATURE: a team with friendly fire protected the Hungry Zombie of an away team mate");
+			helper.succeed();
+		});
+	}
+
+	// what fails in the Stand's sparing of a creature: it must be protected, a friend, no target and unhurt by a blow
+	private static List<String> spareFaults(GameTestHelper helper, Mob mob, StandEntity stand, LivingEntity creature) {
+		List<String> faults = new ArrayList<>();
+		if (!CreatureBonds.isProtectedCreature(mob, creature)) {
+			faults.add("not protected");
+		}
+		Relation relation = CreatureBonds.relation(mob, creature);
+		if (!relation.isFriendly()) {
+			faults.add("relation " + relation);
+		}
+		if (MobStandAI.mayStandStrike(mob, creature)) {
+			faults.add("may be struck");
+		}
+		float health = creature.getHealth();
+		creature.invulnerableTime = 0;
+		if (creature.hurt(helper.getLevel().damageSources().mobAttack(stand), 2.0F) || creature.getHealth() < health) {
+			faults.add("hurt by a blow");
+		}
+		creature.setHealth(health);
+		creature.invulnerableTime = 0;
+		return faults;
+	}
+
+	/**
+	 * A summon blocker that throws refuses nothing and holds no mob (StandSummonCommandBlockers#isRefused): the mob's
+	 * Stand AI, asking on every tick of its own, goes on, Stand Assault still summons, and the server log gets the
+	 * blocker's failure once, not once an ask.
+	 */
+	@GameTest(template = "empty", batch = BATCH, timeoutTicks = 120)
+	public static void aSummonBlockerThatFailsHoldsNoMobAndIsLoggedOnce(GameTestHelper helper) {
+		CreatureScene scene = CreatureScene.open(helper, 206);
+		CreatureScene.TestPlayer owner = scene.player("FailingGateOwner", scene.at(0, 0));
+		StandPower ge = scene.goldExperience(owner, false);
+		var wolf = scene.mob(EntityType.WOLF, scene.at(2, 0), true);
+		StandPower stand = scene.mobStand(wolf, JojoMod.resLoc("crazy_diamond"));
+		scene.lifeform(ge, wolf);
+		Zombie zombie = scene.mob(EntityType.ZOMBIE, scene.at(6, 0), false);
+		LogCapture log = LogCapture.open();
+		scene.onClose(log::close);
+		String failure = "Stand summon command blocker " + FAILING_GATE + " failed";
+		helper.assertTrue(log.sees("gametest: the mob Stand AI log probe " + wolf.getUUID()),
+				"CREATURE premise: the test does not see the server log");
+		// what a Stand AI asks on every tick of its mob's, from within the mob's own AI
+		List<MobStandAI.Think> thoughts = Collections.synchronizedList(new ArrayList<>());
+		wolf.goalSelector.addGoal(0, new Goal() {
+			{
+				setFlags(EnumSet.noneOf(Goal.Flag.class));
+			}
+
+			@Override
+			public boolean canUse() {
+				return FAILING_SUMMONS.contains(wolf.getUUID());
+			}
+
+			@Override
+			public boolean requiresUpdateEveryTick() {
+				return true;
+			}
+
+			@Override
+			public void tick() {
+				if (thoughts.size() < FAILING_ASKS) {
+					thoughts.add(MobStandAI.maySummon(wolf, stand) ? MobStandAI.think(wolf) : MobStandAI.Think.HELD);
+				}
+			}
+		});
+		FAILING_SUMMONS.add(wolf.getUUID());
+		scene.onClose(() -> FAILING_SUMMONS.remove(wolf.getUUID()));
+		helper.runAfterDelay(FAILING_ASKS + 20, () -> {
+			helper.assertTrue(thoughts.size() == FAILING_ASKS && thoughts.stream().allMatch(MobStandAI.Think.PRESS::equals)
+					&& wolf.isAlive() && !wolf.isRemoved(),
+					"CREATURE: under a summon blocker that fails the wolf's Stand AI did not go on asking: " + thoughts.size()
+							+ " of " + FAILING_ASKS + " ticks, " + thoughts);
+			helper.assertTrue(CreatureOrders.issue(owner, wolf, GoldExperienceOrders.STAND_ASSAULT.get(),
+					OrderParam.entity(zombie)).isOrdered(), "CREATURE premise: Stand Assault was not ordered");
+			wolf.tickCount -= wolf.tickCount % 10;
+			OrderEngine.tick(wolf);
+			helper.assertTrue(stand.isSummoned(), "CREATURE: a summon blocker that fails held Stand Assault's summon");
+			long logged = log.count(failure);
+			helper.assertTrue(logged == 1, "CREATURE: a summon blocker that fails was logged " + logged + " times for "
+					+ thoughts.size() + " ticks of a mob's Stand AI, not once");
+			helper.succeed();
+		});
+	}
+
+	/**
 	 * UF4-CG-D07: what a Stand-only mob's Stand shoots passes the players it spares on the way to the Stand AI's target:
 	 * its owner and a player who never fought it are neither hurt nor set on fire by Magician's Red's fireball, which
 	 * burns the husk behind them, nor by a burning arrow shot by a projectile of the Stand's, a hit the core traces back
@@ -476,6 +644,45 @@ public final class MobStandAIGameTests {
 							+ ", burning " + owner.isOnFire() + "/" + visitor.isOnFire());
 			helper.succeed();
 		});
+	}
+
+	/** The messages the server log gets while it is open; taken off again on close. */
+	private static final class LogCapture implements AutoCloseable {
+		private final List<String> lines = Collections.synchronizedList(new ArrayList<>());
+		private final LoggerContext context = (LoggerContext) LogManager.getContext(JojoMod.class.getClassLoader(), false);
+		private final AbstractAppender appender = new AbstractAppender("mob-stand-ai-blocker-capture", null, null, true,
+				Property.EMPTY_ARRAY) {
+			@Override
+			public void append(LogEvent event) {
+				lines.add(event.getMessage().getFormattedMessage());
+			}
+		};
+
+		static LogCapture open() {
+			LogCapture capture = new LogCapture();
+			capture.appender.start();
+			capture.context.getConfiguration().getRootLogger().addAppender(capture.appender, Level.INFO, null);
+			capture.context.updateLoggers();
+			return capture;
+		}
+
+		boolean sees(String probe) {
+			JojoMod.getLogger().info(probe);
+			return lines.contains(probe);
+		}
+
+		long count(String start) {
+			synchronized (lines) {
+				return lines.stream().filter(line -> line.startsWith(start)).count();
+			}
+		}
+
+		@Override
+		public void close() {
+			context.getConfiguration().getRootLogger().removeAppender(appender.getName());
+			appender.stop();
+			context.updateLoggers();
+		}
 	}
 
 	// the yaw that faces the entity from the Stand, as a mob turns to look at it
