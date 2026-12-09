@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import rotp.core.api.RotpAddonApi;
 import rotp.core.api.creature.ControlSlot;
@@ -13,6 +14,7 @@ import rotp.core.api.creature.MobControl;
 import rotp.core.api.creature.MobStandAI;
 import rotp.core.api.creature.OrderParam;
 import rotp.core.api.creature.StandCombatControl;
+import rotp.core.api.stand.StandSummonCommandBlocker;
 import rotp.core.api.stand.StandSummonCommandBlockers;
 import rotp.core.core.JojoMod;
 import rotp.core.impl.stands.goldexperience.GoldExperienceOrders;
@@ -32,6 +34,7 @@ import io.netty.buffer.Unpooled;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.Difficulty;
@@ -64,11 +67,22 @@ public final class MobStandAIGameTests {
 	private static final ResourceLocation SETTER = JojoMod.resLoc("mob_stand_ai_test");
 	private static final ResourceLocation OTHER_SETTER = JojoMod.resLoc("mob_stand_ai_test_other");
 	private static final Set<UUID> REFUSED_SUMMONS = ConcurrentHashMap.newKeySet();
+	private static final AtomicInteger REFUSAL_MESSAGES = new AtomicInteger();
 
 	static {
-		// a summon key refused as D4C refuses an unconscious Love Train vessel's
-		StandSummonCommandBlockers.register(JojoMod.resLoc("gametest_mob_stand_ai_summon_gate"),
-				(user, power, summoning) -> summoning && REFUSED_SUMMONS.contains(user.getUUID()));
+		// a summon key refused as D4C refuses an unconscious Love Train vessel's; it counts the asks for its message
+		StandSummonCommandBlockers.register(JojoMod.resLoc("gametest_mob_stand_ai_summon_gate"), new StandSummonCommandBlocker() {
+			@Override
+			public boolean isBlocked(LivingEntity user, StandPower power, boolean summoning) {
+				return summoning && REFUSED_SUMMONS.contains(user.getUUID());
+			}
+
+			@Override
+			public Component refusalMessage(LivingEntity user, StandPower power, boolean summoning) {
+				REFUSAL_MESSAGES.incrementAndGet();
+				return null;
+			}
+		});
 	}
 
 	private MobStandAIGameTests() {}
@@ -136,9 +150,16 @@ public final class MobStandAIGameTests {
 				"CREATURE premise: a free mob with a Stand may not summon it");
 		REFUSED_SUMMONS.add(wolf.getUUID());
 		try {
+			int asked = REFUSAL_MESSAGES.get();
 			helper.assertTrue(!MobStandAI.maySummon(wolf, stand) && !MobStandAI.canUseStand(wolf)
 					&& MobStandAI.think(wolf) == MobStandAI.Think.HELD,
 					"CREATURE: a mob whose summon is refused was not held");
+			// asked every tick, the gate asks no blocker for the message only a player's refused key shows
+			helper.assertTrue(REFUSAL_MESSAGES.get() == asked,
+					"CREATURE: the mob's summon gate asked a blocker for its message " + (REFUSAL_MESSAGES.get() - asked)
+							+ " times");
+			helper.assertTrue(StandSummonCommandBlockers.refusal(wolf, stand, true) != null && REFUSAL_MESSAGES.get() > asked,
+					"CREATURE premise: the key's refusal did not ask the blocker for its message");
 			MobStandAI.setUse(wolf, SETTER, MobStandAI.Use.DENY);
 			helper.assertTrue(MobStandAI.think(wolf) == MobStandAI.Think.DENIED, "CREATURE: DENY did not come first");
 			MobStandAI.clear(wolf, SETTER);

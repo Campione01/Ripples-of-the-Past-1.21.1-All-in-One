@@ -200,7 +200,7 @@ public final class MobStandAI {
 
 	private static boolean summonAllowed(Mob mob, StandPower power) {
 		return power.canUsePower() && !mob.level().isClientSide()
-				&& StandSummonCommandBlockers.refusal(mob, power, true) == null;
+				&& !StandSummonCommandBlockers.isRefused(mob, power, true);
 	}
 
 	/**

@@ -21,6 +21,8 @@ import net.minecraft.world.entity.LivingEntity;
 /** Owner-keyed, deny-dominant vetoes for users' Stand summon and recall commands. */
 public final class StandSummonCommandBlockers {
 	private static final Map<ResourceLocation, StandSummonCommandBlocker> BLOCKERS = new LinkedHashMap<>();
+	// what the blockers are, read without a lock or a copy by the answers asked every tick
+	private static volatile List<Map.Entry<ResourceLocation, StandSummonCommandBlocker>> snapshot = List.of();
 
 	private StandSummonCommandBlockers() {}
 
@@ -30,6 +32,29 @@ public final class StandSummonCommandBlockers {
 		if (BLOCKERS.putIfAbsent(owner, blocker) != null) {
 			throw new IllegalStateException("Duplicate Stand summon command blocker: " + owner);
 		}
+		List<Map.Entry<ResourceLocation, StandSummonCommandBlocker>> entries = new ArrayList<>();
+		BLOCKERS.forEach((id, each) -> entries.add(Map.entry(id, each)));
+		snapshot = List.copyOf(entries);
+	}
+
+	/**
+	 * Whether a blocker refuses the command, asking none for its message: for an answer wanted every tick, as a mob
+	 * Stand AI's (MobStandAI#maySummon). A blocker that throws refuses nothing, as in {@link #refusal}.
+	 */
+	@ApiStatus.Internal
+	public static boolean isRefused(LivingEntity user, StandPower power, boolean summoning) {
+		Objects.requireNonNull(user, "user");
+		for (var entry : snapshot) {
+			try {
+				if (entry.getValue().isBlocked(user, power, summoning)) {
+					return true;
+				}
+			}
+			catch (RuntimeException error) {
+				JojoMod.getLogger().error("Stand summon command blocker {} failed.", entry.getKey(), error);
+			}
+		}
+		return false;
 	}
 
 	/**
@@ -40,10 +65,6 @@ public final class StandSummonCommandBlockers {
 	@Nullable
 	public static ConditionCheck refusal(LivingEntity user, StandPower power, boolean summoning) {
 		Objects.requireNonNull(user, "user");
-		List<Map.Entry<ResourceLocation, StandSummonCommandBlocker>> snapshot;
-		synchronized (StandSummonCommandBlockers.class) {
-			snapshot = new ArrayList<>(BLOCKERS.entrySet());
-		}
 		boolean blocked = false;
 		for (var entry : snapshot) {
 			StandSummonCommandBlocker blocker = entry.getValue();
