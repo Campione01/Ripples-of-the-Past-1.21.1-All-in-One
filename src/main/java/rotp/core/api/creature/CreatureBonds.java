@@ -275,6 +275,33 @@ public final class CreatureBonds {
 	}
 
 	/**
+	 * Whether {@code other} (a Stand: its user) is a creature of a player the creature's owner may not harm (PvP off,
+	 * his team), as that player himself is its FRIEND; of such a player away, while the server's PvP is off. A creature
+	 * is one by the bond providers (an OwnableEntity, a Hungry Zombie, a Gold Experience lifeform, an add-on's); a
+	 * modded pet no provider answers for has no owner here. False for an unbonded creature, and on a client.
+	 */
+	public static boolean isProtectedCreature(Mob creature, LivingEntity other) {
+		if (!(creature.level() instanceof ServerLevel level)) {
+			return false;
+		}
+		Bond bond = bondOf(creature);
+		LivingEntity otherUser = standUser(other);
+		Bond otherBond = bond != null && otherUser instanceof Mob ? bondOf(otherUser) : null;
+		if (otherBond == null || otherBond.owner().equals(bond.owner())) {
+			return false;
+		}
+		var server = level.getServer();
+		LivingEntity otherOwnerEntity = ownerEntity(level, otherBond.owner());
+		if (!(otherOwnerEntity instanceof Player otherOwner)) {
+			return otherOwnerEntity == null && !server.isPvpAllowed()
+					&& CreatureOwnerNames.nameOf(server, otherBond.owner()) != null;
+		}
+		LivingEntity ownerEntity = ownerEntity(level, bond.owner());
+		return ownerEntity instanceof Player ownerPlayer ? !ownerPlayer.canHarmPlayer(otherOwner)
+				: ownerEntity == null && offlineOwnerCannotHarm(level, bond.owner(), otherOwner);
+	}
+
+	/**
 	 * Entity#isAlliedTo by bond: a bonded creature and its owner (or his Stand) or another creature of his, both ways.
 	 */
 	public static boolean alliedByBond(Entity self, Entity other) {

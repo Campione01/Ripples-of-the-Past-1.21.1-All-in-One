@@ -9,16 +9,22 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import rotp.core.api.RotpAddonApi;
 import rotp.core.api.creature.ControlSlot;
+import rotp.core.api.creature.CreatureBonds;
 import rotp.core.api.creature.CreatureOrders;
 import rotp.core.api.creature.MobControl;
 import rotp.core.api.creature.MobStandAI;
 import rotp.core.api.creature.OrderParam;
+import rotp.core.api.creature.Relation;
 import rotp.core.api.creature.StandCombatControl;
 import rotp.core.api.stand.StandSummonCommandBlocker;
 import rotp.core.api.stand.StandSummonCommandBlockers;
 import rotp.core.core.JojoMod;
+import rotp.core.impl.powers.vampirism.entity.HungryZombieEntity;
 import rotp.core.impl.stands.goldexperience.GoldExperienceOrders;
+import rotp.core.init.ModEntityTypes;
+import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.init.ModStatusEffects;
+import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.ability.controls.InputMethod;
 import rotp.core.powersystem.ability.input.AbilityInput;
@@ -334,6 +340,56 @@ public final class MobStandAIGameTests {
 			helper.assertTrue(afterLoss[0] > 0, "CREATURE premise: the Stand threw no punch as its AI let its target go");
 			helper.assertTrue(afterLoss[1] > 0.0D, "CREATURE: the punch the Stand threw as its AI let its target go turned to "
 					+ "where the wolf faces, " + afterLoss[1] + " toward the husk");
+			helper.succeed();
+		});
+	}
+
+	/**
+	 * A Stand-only mob's Stand spares a creature of a player its owner may not harm (PvP off, a team without friendly
+	 * fire), as it spares that player: another player's Hungry Zombie, a monster that fought its owner, though it is the
+	 * Stand AI's own target. With PvP on it is a monster like any other.
+	 */
+	@GameTest(template = "empty", batch = BATCH, timeoutTicks = 60)
+	public static void aStandOnlyMobsStandSparesTheCreaturesOfAPlayerItsOwnerMayNotHarm(GameTestHelper helper) {
+		CreatureScene scene = CreatureScene.open(helper, 202);
+		CreatureScene.TestPlayer owner = scene.player("SpareOwner", scene.at(2, 0));
+		StandPower ge = scene.goldExperience(owner, false);
+		CreatureScene.TestPlayer stranger = scene.player("SpareStranger", scene.at(-4, 0));
+		var wolf = scene.mob(EntityType.WOLF, scene.at(0, 0), false);
+		StandPower power = scene.mobStand(wolf, JojoMod.resLoc("star_platinum"));
+		scene.lifeform(ge, wolf);
+		// HungryZombieEntity.getOwner drops an owner who is not a vampire
+		PowerClass.PLAYER_POWER.attachGet(stranger).setPowerType(ModPlayerPowers.VAMPIRISM.get());
+		HungryZombieEntity zombie = scene.mob(ModEntityTypes.HUNGRY_ZOMBIE.get(), scene.at(-2, 0), false);
+		zombie.setOwner(stranger);
+		MobStandAI.setCombat(wolf, SETTER, MobStandAI.Combat.STAND_ONLY);
+		MobStandAI.setTargetOverride(wolf, SETTER, mob -> zombie);
+		scene.onClose(() -> MobStandAI.clear(wolf, SETTER));
+		helper.assertTrue(power.getPowerType().summon(wolf, power) && power.getSummonedStandEntity() != null,
+				"CREATURE premise: the wolf's Star Platinum did not come out");
+		StandEntity stand = power.getSummonedStandEntity();
+		helper.runAtTickTime(2, () -> {
+			helper.assertTrue(CreatureBonds.isBondedTo(zombie, stranger.getUUID()),
+					"CREATURE premise: the Hungry Zombie is not the stranger's");
+			helper.assertTrue(stand.isAimedByMobAI() && stand.getMobAITarget() == zombie,
+					"CREATURE premise: the Stand is not aimed at the Hungry Zombie");
+			helper.assertTrue(stand.canAttack(zombie), "CREATURE: with PvP on the Stand spared another player's Hungry Zombie");
+			helper.assertTrue(owner.hurt(scene.mobAttack(zombie), 1.0F),
+					"CREATURE premise: the Hungry Zombie's blow on the wolf's owner did not land");
+			helper.assertTrue(CreatureBonds.relation(wolf, zombie) == Relation.HOSTILE,
+					"CREATURE premise: the Hungry Zombie that fought the owner is not HOSTILE to the wolf");
+			owner.pvp = false;
+			float health = zombie.getHealth();
+			helper.assertTrue(CreatureBonds.isProtectedCreature(wolf, zombie) && !MobStandAI.mayStandStrike(wolf, zombie)
+					&& !stand.canAttack(zombie)
+					&& !zombie.hurt(helper.getLevel().damageSources().mobAttack(stand), 2.0F) && zombie.getHealth() == health,
+					"CREATURE: the Stand may strike the Hungry Zombie of a player its owner may not harm (PvP off), its AI's "
+							+ "target that fought its owner");
+			owner.pvp = true;
+			scene.team("stand_spares", false, owner, stranger);
+			helper.assertTrue(!owner.canHarmPlayer(stranger) && !MobStandAI.mayStandStrike(wolf, zombie)
+					&& !stand.canAttack(zombie),
+					"CREATURE: the Stand may strike the Hungry Zombie of its owner's team mate");
 			helper.succeed();
 		});
 	}
