@@ -2,6 +2,7 @@ package rotp.core.subsystems.time;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 
 import javax.annotation.Nullable;
 
@@ -58,7 +59,7 @@ public final class TimeFlowPlayerActions {
 	}
 
 	/**
-	 * Implemented by Entity: the push of the currents a field player stands in, in vanilla units, held from its base tick
+	 * Implemented by Player: the push of the currents a field player stands in, in vanilla units, held from its base tick
 	 * for its travel. Taking it clears it. The carry is what the last travel's fluid drag left of the horizontal velocity
 	 * against vanilla's: d^(r - 1) for a drag d, 1 after a travel out of a fluid.
 	 */
@@ -318,6 +319,20 @@ public final class TimeFlowPlayerActions {
 		}
 		flight.jojo_ripples$liftFlight(lift);
 		return true;
+	}
+
+	/**
+	 * LocalPlayer.aiStep's velocity with creative flight's climb or descent added (LocalPlayerTimeFlowMotionMixin): at a
+	 * field rate the input is taken up for travel ({@link #liftFlight}), else the velocity is set. Under a turned gravity
+	 * the gravity's wrapper of the same call takes the input up in the player's own frame
+	 * (DirectionalGravityRuntime.setFlightMotion). Whichever of the two runs outside the other sees vanilla's velocity,
+	 * which is the velocity before with the input added to its height, and takes the input up: the inner one is then not
+	 * called. The inner one, called, finds nothing to take up.
+	 */
+	public static void setFlightMotion(Player player, Vec3 motion, Consumer<Vec3> set) {
+		if (!liftFlight(player, motion.y - player.getDeltaMovement().y)) {
+			set.accept(motion);
+		}
 	}
 
 	/** LocalPlayer's sneak down a fluid, scaled as LivingEntity's kick up it: {@link MotionTimeScale#fluidSinkFactor}. */

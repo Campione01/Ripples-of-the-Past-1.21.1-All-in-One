@@ -3,6 +3,7 @@ package rotp.core.subsystems.time;
 import java.util.Arrays;
 import java.util.Iterator;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Stream;
 
@@ -54,9 +55,10 @@ public final class ForeignMotion {
 	private static final double AIR_KEEP = (double) 0.91F;
 	private static final String WRAPPED = "$mixinextras$wrapped";
 	private static final String BRIDGE = "mixinextras$bridge$";
+	private static final String RENAMED = "_$md$";
 	private static final StackWalker WALKER = StackWalker.getInstance(StackWalker.Option.RETAIN_CLASS_REFERENCE);
-	private static final ThreadLocal<Context> CONTEXT = ThreadLocal.withInitial(Context::new);
 	private static final Map<String, Boolean> AWARE_MODS = new ConcurrentHashMap<>();
+	private static long stackWalks;
 	private static final ClassValue<Boolean> AWARE_CLASSES = new ClassValue<>() {
 		@Override
 		protected Boolean computeValue(Class<?> type) {
@@ -70,6 +72,16 @@ public final class ForeignMotion {
 	/** Implemented by Player. */
 	public interface Tracked {
 		State jojo_ripples$foreignMotion();
+	}
+
+	/**
+	 * Implemented by Level: the entity whose tick (Level.guardEntityTick) runs in it, null for none, and whether its block
+	 * entities tick. Each level ticks on its own thread.
+	 */
+	public interface TickContext {
+		Entity jojo_ripples$tickingEntity();
+
+		boolean jojo_ripples$tickingBlockEntities();
 	}
 
 	/** A write of one axis group, horizontal or vertical: its tick, the value written, and what it added to the velocity. */
@@ -114,7 +126,7 @@ public final class ForeignMotion {
 	 * what they do every tick, held for the tick's travel.
 	 */
 	public static final class State {
-		// Not known before the player's first tick.
+		// Not known before the player's first tick or write: nothing to convert then.
 		private float rate = Float.NaN;
 		private long tick;
 		private int travelDepth;
@@ -141,9 +153,28 @@ public final class ForeignMotion {
 		private boolean holdsSetY;
 		private double setY;
 		private double lift;
+		// The kept vertical velocity another mod last read in vanilla's units, the tick it did and where it read it.
+		private long handedTick = Long.MIN_VALUE;
+		private double handedFrom;
+		private Class<?> handedClass;
+		private String handedMethod;
+		// Where the call the rules last found another mod's was made.
+		private Class<?> callerClass;
+		private String callerMethod;
 
 		public State() {
 			Arrays.fill(seen, Long.MIN_VALUE);
+		}
+
+		// Whether another mod read this kept vertical velocity in vanilla's units in this tick: a value then written as
+		// it is kept may be one worked out of what it read.
+		private boolean handedOut(double kept) {
+			return handedTick == tick && !changed(kept, handedFrom);
+		}
+
+		// Whether the call last found another mod's was made where the kept vertical velocity was read.
+		private boolean callerRead() {
+			return callerClass == handedClass && Objects.equals(callerMethod, handedMethod);
 		}
 
 		// Whether the tick before had this kind too: then the mod does it every tick, not once.
@@ -251,11 +282,6 @@ public final class ForeignMotion {
 		}
 	}
 
-	private static final class Context {
-		private Entity ticking;
-		private int blockEntities;
-	}
-
 	/** Player.tick's start: the rate the tick's movement runs at. */
 	public static void beginTick(Player player) {
 		State state = ((Tracked) player).jojo_ripples$foreignMotion();
@@ -303,40 +329,49 @@ public final class ForeignMotion {
 				beforeDrag * MotionTimeScale.AIR_DRAG), motion.z);
 	}
 
-	/** Level.guardEntityTick: returns the entity ticking before, for {@link #exitEntityTick}. */
-	public static Entity enterEntityTick(Entity entity) {
-		Context context = CONTEXT.get();
-		Entity previous = context.ticking;
-		context.ticking = entity;
-		return previous;
-	}
-
-	public static void exitEntityTick(Entity previous) {
-		CONTEXT.get().ticking = previous;
-	}
-
-	public static void enterBlockEntities() {
-		CONTEXT.get().blockEntities++;
-	}
-
-	public static void exitBlockEntities() {
-		CONTEXT.get().blockEntities--;
-	}
-
 	/** Entity.getDeltaMovement's value as another mod reads it. */
 	public static Vec3 read(Entity entity, Vec3 value) {
-		if (value.y == 0.0 || foreign(entity, "getDeltaMovement") == null) {
+		if (value.y == 0.0 || !(entity instanceof Player)) {
 			return value;
 		}
-		return new Vec3(value.x, TimeFlowPlayerActions.verticalInVanillaUnits((LivingEntity) entity, value.y), value.z);
-	}
-
-	/** Entity.setDeltaMovement's value as another mod writes it, over the velocity it replaces. */
-	public static Vec3 set(Entity entity, Vec3 current, Vec3 value) {
-		State state = foreign(entity, "setDeltaMovement");
+		State state = foreign(entity, "getDeltaMovement", false);
 		if (state == null) {
 			return value;
 		}
+		double y = TimeFlowPlayerActions.verticalInVanillaUnits((LivingEntity) entity, value.y);
+		if (changed(y, value.y)) {
+			state.handedTick = state.tick;
+			state.handedFrom = value.y;
+			state.handedClass = state.callerClass;
+			state.handedMethod = state.callerMethod;
+		}
+		return new Vec3(value.x, y, value.z);
+	}
+
+	/**
+	 * Entity.setDeltaMovement's value as another mod writes it, over the velocity it replaces. An axis written as it is
+	 * kept, or as another mod reads it, keeps the field's own: a mixin handler of another mod may write back what
+	 * vanilla's own code read for it, which is the kept value, not vanilla's units. Where another mod read the kept
+	 * vertical velocity in this tick, the same method writing it as it is kept is taken as having worked it out of what
+	 * it read: braked to half at half the rate, a fall is written as it is kept.
+	 */
+	public static Vec3 set(Entity entity, Vec3 current, Vec3 value) {
+		// Player first: against an interface an entity lacks, a type check runs through all of the entity's.
+		if (!(entity instanceof Player player)) {
+			return value;
+		}
+		Tracked tracked = (Tracked) player;
+		boolean sameY = !changed(value.y, current.y);
+		// Whose a value read in vanilla's units and written as it is kept is, only the stack tells.
+		boolean handed = sameY && tracked.jojo_ripples$foreignMotion().handedOut(current.y);
+		if (sameY && !handed && !changed(value.x, current.x) && !changed(value.z, current.z)) {
+			return value;
+		}
+		State state = foreign(entity, "setDeltaMovement", true);
+		if (state == null) {
+			return value;
+		}
+		boolean keptY = sameY && !(handed && state.callerRead());
 		LivingEntity living = (LivingEntity) entity;
 		double x = value.x;
 		double z = value.z;
@@ -357,9 +392,9 @@ public final class ForeignMotion {
 			}
 		}
 		double y = current.y;
-		double read = TimeFlowPlayerActions.verticalInVanillaUnits(living, current.y);
+		double read = keptY ? current.y : TimeFlowPlayerActions.verticalInVanillaUnits(living, current.y);
 		// A value read and written back unchanged keeps the field's own, which the round trip could round.
-		if (changed(value.y, read)) {
+		if (!keptY && changed(value.y, read)) {
 			Write write = state.vertical;
 			write.note(state.tick, value.y, 0.0, value.y - read, 0.0);
 			if (!state.sustained(SET_VERTICAL)) {
@@ -377,38 +412,43 @@ public final class ForeignMotion {
 	}
 
 	/**
-	 * The velocity a push, addDeltaMovement or moveRelative from another mod leaves, or null when the push is not another
-	 * mod's.
+	 * The velocity a push, addDeltaMovement or moveRelative leaves: {@code added}, the velocity {@code base} with the push
+	 * (x, y, z) added, when the push is not another mod's.
 	 */
-	public static Vec3 add(Entity entity, Vec3 base, Vec3 delta, String method) {
-		State state = foreign(entity, method);
+	public static Vec3 add(Entity entity, Vec3 added, Vec3 base, double x, double y, double z, String method) {
+		if (!(entity instanceof Player)) {
+			return added;
+		}
+		State state = foreign(entity, method, true);
 		if (state == null) {
-			return null;
+			return added;
 		}
 		LivingEntity living = (LivingEntity) entity;
-		Vec3 push = new Vec3(delta.x, 0.0, delta.z);
-		if (delta.x != 0.0 || delta.z != 0.0) {
+		double pushX = x;
+		double pushZ = z;
+		if (x != 0.0 || z != 0.0) {
 			if (state.sustained(ADD_HORIZONTAL)) {
-				push = state.sustainedPush(living, delta.x, delta.z);
+				Vec3 push = state.sustainedPush(living, x, z);
+				pushX = push.x;
+				pushZ = push.z;
 			}
 			else {
-				state.firstPush(delta.x, delta.z);
+				state.firstPush(x, z);
 			}
 		}
-		double y = 0.0;
-		if (delta.y != 0.0) {
-			y = state.sustained(ADD_VERTICAL) ? state.sustainedLift(living, delta.y)
-					: state.firstLift(living, base.y, delta.y);
+		double lift = 0.0;
+		if (y != 0.0) {
+			lift = state.sustained(ADD_VERTICAL) ? state.sustainedLift(living, y) : state.firstLift(living, base.y, y);
 		}
-		return base.add(push.x, y, push.z);
+		return base.add(pushX, lift, pushZ);
 	}
 
 	/** Entity.move from another mod outside travel: once as it is, every tick r times as far. */
 	public static Vec3 move(Entity entity, MoverType type, Vec3 movement) {
-		if (type != MoverType.SELF && type != MoverType.PLAYER) {
+		if (type != MoverType.SELF && type != MoverType.PLAYER || !(entity instanceof Player)) {
 			return movement;
 		}
-		State state = foreign(entity, "move");
+		State state = foreign(entity, "move", true);
 		return state != null && state.sustained(MOVE) ? movement.scale(state.rate) : movement;
 	}
 
@@ -499,27 +539,52 @@ public final class ForeignMotion {
 		return Math.abs(value - current) > 1.0E-9 * Math.max(1.0, Math.abs(current));
 	}
 
-	// The player's state when the call is another mod's, made in this context, to be put on the film; else null.
-	private static State foreign(Entity entity, String method) {
-		if (!(entity instanceof Tracked tracked)) {
+	/**
+	 * The player's state when the call is another mod's, made in this context, to be put on the film; else null. A write
+	 * takes the rate as it is now: a field that began or ended since the player's tick began counts at once. A read takes
+	 * the tick's, or the last write's: before the player's first tick only a write can have moved it.
+	 */
+	private static State foreign(Entity entity, String method, boolean write) {
+		if (!(entity instanceof Player player)) {
 			return null;
 		}
+		Tracked tracked = (Tracked) player;
 		State state = tracked.jojo_ripples$foreignMotion();
-		if (Float.isNaN(state.rate)) {
+		if (state.travelDepth > 0) {
+			return null;
+		}
+		if (write) {
 			state.rate = TimeFlowPlayerActions.motionRate((LivingEntity) entity);
 		}
-		if (state.rate == 1.0F || !(state.rate > 0.0F) || state.travelDepth > 0
-				|| !entity.isControlledByLocalInstance()) {
+		if (state.rate == 1.0F || !(state.rate > 0.0F) || !entity.isControlledByLocalInstance()) {
 			return null;
 		}
-		Context context = CONTEXT.get();
-		if (context.blockEntities > 0 || context.ticking != null && context.ticking != entity) {
+		if (entity.level() instanceof TickContext context && (context.jojo_ripples$tickingBlockEntities()
+				|| context.jojo_ripples$tickingEntity() != null && context.jojo_ripples$tickingEntity() != entity)) {
 			return null;
 		}
-		return WALKER.walk(frames -> foreignCaller(frames, method)) ? state : null;
+		stackWalks++;
+		StackWalker.StackFrame caller = WALKER.walk(frames -> callerFrame(frames, method));
+		if (caller == null || !foreignFrame(caller.getDeclaringClass(), caller.getMethodName())) {
+			return null;
+		}
+		state.callerClass = caller.getDeclaringClass();
+		state.callerMethod = caller.getMethodName();
+		return state;
+	}
+
+	/** How many stacks the rules have walked: none for a player at vanilla's rate. */
+	public static long stackWalks() {
+		return stackWalks;
 	}
 
 	static boolean foreignCaller(Stream<StackWalker.StackFrame> frames, String method) {
+		StackWalker.StackFrame caller = callerFrame(frames, method);
+		return caller != null && foreignFrame(caller.getDeclaringClass(), caller.getMethodName());
+	}
+
+	// The first frame past the method called and past what only hands the call on: the caller to judge.
+	private static StackWalker.StackFrame callerFrame(Stream<StackWalker.StackFrame> frames, String method) {
 		boolean reached = false;
 		// The frame before came through a MixinExtras Operation: a wrapping handler under it only hands the call on.
 		boolean handedOn = false;
@@ -550,9 +615,9 @@ public final class ForeignMotion {
 				handedOn = false;
 				continue;
 			}
-			return foreignFrame(type, name);
+			return frame;
 		}
-		return false;
+		return null;
 	}
 
 	private static boolean foreignFrame(Class<?> type, String name) {
@@ -567,30 +632,71 @@ public final class ForeignMotion {
 		return !AWARE_CLASSES.get(type);
 	}
 
-	// The mod of a mixin method merged into a vanilla class: kind$abc123$modid$name, or a unique modid$name.
-	private static String handlerMod(String name) {
+	/**
+	 * The mod of a mixin method merged into a vanilla class, as Mixin names it: a handler, kind$uid$modid$name, whose uid
+	 * is the mixin's letters (three or more) and the method's hex digits (three or more); a method of the mixin's own
+	 * given a unique name, a lambda among them, md&lt;session&gt;$modid$name$&lt;index&gt;, or with its prefix kept,
+	 * name$modid_$md$&lt;session&gt;$&lt;index&gt;; or a unique modid$name. NeoForge registers each mixin config with
+	 * its mod's id, which Mixin writes whole.
+	 */
+	static String handlerMod(String name) {
 		int first = name.indexOf('$');
 		if (first <= 0) {
 			return null;
 		}
 		int second = name.indexOf('$', first + 1);
-		if (second == first + 7 && handlerId(name, first + 1)) {
+		// A lambda's session can be all letters, as a handler's kind is, and its mod's id can read as a uid.
+		if (first == 8 && name.startsWith("md") && hex(name, 2, first)) {
+			return second > first + 1 ? name.substring(first + 1, second) : null;
+		}
+		if (second > 0 && letters(name, 0, first) && handlerUid(name, first + 1, second)) {
 			int third = name.indexOf('$', second + 1);
 			return third > second + 1 ? name.substring(second + 1, third) : null;
+		}
+		int renamed = name.indexOf(RENAMED);
+		if (renamed > 0) {
+			int mod = name.lastIndexOf('$', renamed - 1);
+			return mod >= 0 && mod < renamed - 1 ? name.substring(mod + 1, renamed) : null;
 		}
 		String head = name.substring(0, first);
 		ModList mods = ModList.get();
 		return mods != null && mods.isLoaded(head) ? head : null;
 	}
 
-	private static boolean handlerId(String name, int start) {
-		for (int i = 0; i < 6; i++) {
-			char c = name.charAt(start + i);
-			if (i < 3 ? c < 'a' || c > 'z' : c < '0' || c > '9') {
+	private static boolean letters(String name, int from, int to) {
+		for (int i = from; i < to; i++) {
+			char c = name.charAt(i);
+			if (!(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z')) {
 				return false;
 			}
 		}
 		return true;
+	}
+
+	private static boolean hex(String name, int from, int to) {
+		for (int i = from; i < to; i++) {
+			if (!hexDigit(name.charAt(i))) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	private static boolean hexDigit(char c) {
+		return c >= '0' && c <= '9' || c >= 'a' && c <= 'f';
+	}
+
+	// Some split of the segment gives three or more lower-case letters, then three or more hex digits.
+	private static boolean handlerUid(String name, int from, int to) {
+		int lettersEnd = from;
+		while (lettersEnd < to && name.charAt(lettersEnd) >= 'a' && name.charAt(lettersEnd) <= 'z') {
+			lettersEnd++;
+		}
+		int hexStart = to;
+		while (hexStart > from && hexDigit(name.charAt(hexStart - 1))) {
+			hexStart--;
+		}
+		return Math.max(from + 3, hexStart) <= Math.min(lettersEnd, to - 3);
 	}
 
 	private static boolean awareMod(String mod) {

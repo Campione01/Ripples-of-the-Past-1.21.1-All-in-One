@@ -72,8 +72,8 @@ public abstract class LivingEntityFluidTimeMixin implements MotionFilmStep.Holde
 	@WrapMethod(method = "travel")
 	private void jojo_ripples$mediumMotionUnits(Vec3 input, Operation<Void> original) {
 		LivingEntity self = (LivingEntity) (Object) this;
-		if (self instanceof TimeFlowPlayerActions.FluidCurrent held) {
-			held.jojo_ripples$setFluidCarry(1.0);
+		if (self instanceof Player player) {
+			((TimeFlowPlayerActions.FluidCurrent) player).jojo_ripples$setFluidCarry(1.0);
 		}
 		float rate = TimeFlowPlayerActions.motionRate(self);
 		if (rate == 1.0F || !self.isControlledByLocalInstance()) {
@@ -228,8 +228,10 @@ public abstract class LivingEntityFluidTimeMixin implements MotionFilmStep.Holde
 			target = "Lnet/minecraft/world/entity/LivingEntity;getGravity()D"), require = 1)
 	private double jojo_ripples$gravityOfTheFilmStep(double gravity) {
 		LivingEntity self = (LivingEntity) (Object) this;
-		if (jojo_ripples$filmStep == 0.0F && !MotionTimeScale.usesFluidTravel(self, isAffectedByFluids())) {
-			return gravity - ForeignMotion.heldLift(self);
+		if (jojo_ripples$filmStep == 0.0F) {
+			// The held lift first: only a field player has one, and the fluid lookup is not free.
+			double lift = ForeignMotion.heldLift(self);
+			return lift != 0.0 && !MotionTimeScale.usesFluidTravel(self, isAffectedByFluids()) ? gravity - lift : gravity;
 		}
 		return gravity * MotionFilmStep.gravityScale(self);
 	}
@@ -487,14 +489,15 @@ public abstract class LivingEntityFluidTimeMixin implements MotionFilmStep.Holde
 	}
 
 	/**
-	 * A field player's current, held from its base tick (EntityTimeFlowCurrentMixin), goes with the push of its own
+	 * A field player's current, held from its base tick (PlayerTimeFlowCurrentMixin), goes with the push of its own
 	 * stroke: r vanilla ticks of it, raised by the fluid's {@link MotionTimeScale#pushFactor} as the stroke is.
 	 */
 	private static void jojo_ripples$pushOfTheCurrent(LivingEntity entity, double horizontalDrag, double verticalDrag,
 			float dragRate) {
-		if (!(entity instanceof TimeFlowPlayerActions.FluidCurrent held)) {
+		if (!(entity instanceof Player player)) {
 			return;
 		}
+		TimeFlowPlayerActions.FluidCurrent held = (TimeFlowPlayerActions.FluidCurrent) player;
 		held.jojo_ripples$setFluidCarry(MotionTimeScale.drag(horizontalDrag, dragRate) / horizontalDrag);
 		Vec3 current = held.jojo_ripples$takeFluidCurrent();
 		if (current.equals(Vec3.ZERO)) {

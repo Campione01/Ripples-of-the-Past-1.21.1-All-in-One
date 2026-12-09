@@ -34,7 +34,10 @@ public abstract class PlayerTimeFlowFlightMixin implements TimeFlowPlayerActions
 		float rate = TimeFlowPlayerActions.motionRate(self);
 		if (rate == 1.0F || !self.getAbilities().flying || self.isPassenger() || !self.isControlledByLocalInstance()) {
 			if (lift != 0.0) {
-				self.setDeltaMovement(self.getDeltaMovement().add(0.0, lift, 0.0));
+				// Along the player's own up, as the input was taken.
+				try (var frame = DirectionalGravityRuntime.enterLocalFrame(self)) {
+					self.setDeltaMovement(self.getDeltaMovement().add(0.0, lift, 0.0));
+				}
 			}
 			original.call(input);
 			return;

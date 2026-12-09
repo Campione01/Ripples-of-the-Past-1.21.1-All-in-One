@@ -1,8 +1,11 @@
 package rotp.core.subsystems.directional_gravity;
 
+import java.util.function.Consumer;
+
 import rotp.core.api.gravity.DirectionalGravityApi;
 import rotp.core.api.gravity.DirectionalGravityTransforms;
 import rotp.core.core.JojoMod;
+import rotp.core.subsystems.time.TimeFlowPlayerActions;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -88,6 +91,26 @@ public final class DirectionalGravityRuntime {
 			projectile.setPos(shooter.getEyePosition().subtract(
 					DirectionalGravityTransforms.toWorld(direction, new Vec3(0.0, 0.1, 0.0))));
 		}
+	}
+
+	/**
+	 * LocalPlayer.aiStep's velocity with creative flight's climb or descent added along the world's up
+	 * (LocalPlayerDirectionalGravityMixin): under a turned gravity the input goes along the player's own up. At a field
+	 * rate travel takes it up in that frame instead ({@link TimeFlowPlayerActions#liftFlight}).
+	 */
+	public static void setFlightMotion(Player player, Vec3 vanillaMovement, Consumer<Vec3> set) {
+		Direction direction = DirectionalGravityApi.getEffectiveDirection(player);
+		if (direction == Direction.DOWN) {
+			set.accept(vanillaMovement);
+			return;
+		}
+		Vec3 before = player.getDeltaMovement();
+		double verticalInput = vanillaMovement.y - before.y;
+		if (TimeFlowPlayerActions.liftFlight(player, verticalInput)) {
+			return;
+		}
+		Vec3 local = DirectionalGravityTransforms.toLocal(direction, before).add(0.0, verticalInput, 0.0);
+		set.accept(DirectionalGravityTransforms.toWorld(direction, local));
 	}
 
 	/**

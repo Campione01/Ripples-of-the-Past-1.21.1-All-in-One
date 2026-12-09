@@ -5,9 +5,8 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.ModifyVariable;
 
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
-import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
 
 import net.minecraft.world.entity.Entity;
@@ -16,7 +15,10 @@ import net.minecraft.world.phys.Vec3;
 
 import rotp.core.subsystems.time.ForeignMotion;
 
-/** Another mod's reads, writes, pushes and moves of a field player, put on the film: {@link ForeignMotion}. */
+/**
+ * Another mod's reads, writes, pushes and moves of a field player, put on the film: {@link ForeignMotion}. A push is
+ * taken from the sum vanilla made, so that an entity that is no player costs no more than a type check.
+ */
 @Mixin(Entity.class)
 public abstract class EntityForeignMotionMixin {
 	@Shadow private Vec3 deltaMovement;
@@ -31,27 +33,27 @@ public abstract class EntityForeignMotionMixin {
 		return ForeignMotion.set((Entity) (Object) this, deltaMovement, value);
 	}
 
-	@WrapOperation(method = "push(DDD)V", at = @At(value = "INVOKE",
+	@ModifyExpressionValue(method = "push(DDD)V", at = @At(value = "INVOKE",
 			target = "Lnet/minecraft/world/phys/Vec3;add(DDD)Lnet/minecraft/world/phys/Vec3;"), require = 1)
-	private Vec3 jojo_ripples$foreignPush(Vec3 base, double x, double y, double z, Operation<Vec3> original) {
-		Vec3 added = ForeignMotion.add((Entity) (Object) this, base, new Vec3(x, y, z), "push");
-		return added != null ? added : original.call(base, x, y, z);
+	private Vec3 jojo_ripples$foreignPush(Vec3 added, @Local(argsOnly = true, ordinal = 0) double x,
+			@Local(argsOnly = true, ordinal = 1) double y, @Local(argsOnly = true, ordinal = 2) double z) {
+		return ForeignMotion.add((Entity) (Object) this, added, deltaMovement, x, y, z, "push");
 	}
 
-	@WrapOperation(method = "addDeltaMovement", at = @At(value = "INVOKE",
+	@ModifyExpressionValue(method = "addDeltaMovement", at = @At(value = "INVOKE",
 			target = "Lnet/minecraft/world/phys/Vec3;add(Lnet/minecraft/world/phys/Vec3;)Lnet/minecraft/world/phys/Vec3;"),
 			require = 1)
-	private Vec3 jojo_ripples$foreignAdd(Vec3 base, Vec3 delta, Operation<Vec3> original) {
-		Vec3 added = ForeignMotion.add((Entity) (Object) this, base, delta, "addDeltaMovement");
-		return added != null ? added : original.call(base, delta);
+	private Vec3 jojo_ripples$foreignAdd(Vec3 added, @Local(argsOnly = true) Vec3 delta) {
+		return ForeignMotion.add((Entity) (Object) this, added, deltaMovement, delta.x, delta.y, delta.z,
+				"addDeltaMovement");
 	}
 
-	@WrapOperation(method = "moveRelative", at = @At(value = "INVOKE",
+	// The input vector moveRelative turned into the world: its second Vec3, after the argument.
+	@ModifyExpressionValue(method = "moveRelative", at = @At(value = "INVOKE",
 			target = "Lnet/minecraft/world/phys/Vec3;add(Lnet/minecraft/world/phys/Vec3;)Lnet/minecraft/world/phys/Vec3;"),
 			require = 1)
-	private Vec3 jojo_ripples$foreignInput(Vec3 base, Vec3 delta, Operation<Vec3> original) {
-		Vec3 added = ForeignMotion.add((Entity) (Object) this, base, delta, "moveRelative");
-		return added != null ? added : original.call(base, delta);
+	private Vec3 jojo_ripples$foreignInput(Vec3 added, @Local(ordinal = 1) Vec3 delta) {
+		return ForeignMotion.add((Entity) (Object) this, added, deltaMovement, delta.x, delta.y, delta.z, "moveRelative");
 	}
 
 	@ModifyVariable(method = "move", at = @At("HEAD"), argsOnly = true)

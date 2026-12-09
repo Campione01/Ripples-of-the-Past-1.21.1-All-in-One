@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Locale;
 
 import io.netty.buffer.Unpooled;
+import net.minecraft.core.Direction;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -12,6 +13,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.network.protocol.game.ClientboundExplodePacket;
 import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
 import net.minecraft.resources.ResourceLocation;
@@ -38,9 +40,13 @@ import net.neoforged.neoforge.fluids.FluidType;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
+import rotp.core.api.gravity.DirectionalGravityApi;
+import rotp.core.api.gravity.DirectionalGravityTransforms;
 import rotp.core.core.JojoMod;
 import rotp.core.customobjects.explosion.CustomExplosion;
 import rotp.core.gametest.TimeFlowSyncedBodies.Arena;
+import rotp.core.network.s2c.EntitySyncMotionBypassingPacket;
+import rotp.core.subsystems.directional_gravity.DirectionalGravityRuntime;
 import rotp.core.subsystems.time.TimeFlowPlayerActions;
 
 /**
@@ -62,6 +68,9 @@ public final class TimeFlowMovementModesGameTests {
 	private static final double PACKET = 0.002;
 	private static final Vec3 TWIN = new Vec3(0.0, 0.0, 14.0);
 	private static final int ROCKET_LIFETIME = 1_000;
+	// Made in Heaven's top speed: a knock-up there passes what vanilla's motion packet holds.
+	private static final float FAST = 20.0F;
+	private static final ResourceLocation FLIGHT_GRAVITY = JojoMod.resLoc("time_flow_flight_gravity");
 
 	private TimeFlowMovementModesGameTests() {}
 
@@ -197,6 +206,29 @@ public final class TimeFlowMovementModesGameTests {
 		}
 	}
 
+	/**
+	 * Under a turned gravity creative flight climbs along the player's own up, at each rate as vanilla's does under the
+	 * same gravity, whichever of the two wrappers of LocalPlayer.aiStep's call runs outside the other.
+	 */
+	@GameTest(template = "empty", batch = BATCH, timeoutTicks = 200)
+	public static void timeFlowCreativeFlightUnderATurnedGravityFollowsTheFilm(GameTestHelper helper) {
+		try (Arena arena = new Arena(helper)) {
+			Vec3 high = arena.start().add(0.0, 40.0, 0.0);
+			List<String> faults = new ArrayList<>();
+			for (Direction gravity : new Direction[] { Direction.UP, Direction.EAST }) {
+				for (boolean gravityOutside : new boolean[] { true, false }) {
+					Run vanilla = assertCourse(helper, new Course("climbing in flight under gravity " + gravity + ", its wrapper "
+							+ (gravityOutside ? "outside" : "inside"), high).place(flyingUnder(gravity))
+							.steer((body, tick) -> flightInput(body, 1, gravityOutside)).film(0.01, 0.01), faults);
+					Vec3 up = DirectionalGravityTransforms.toWorld(gravity, new Vec3(0.0, 1.0, 0.0));
+					helper.assertTrue(vanilla.film()[16].dot(up) > 1.0, "Fixture: under gravity " + gravity
+							+ " vanilla's flight did not climb along the player's up: " + vanilla.film()[16]);
+				}
+			}
+			report(helper, faults);
+		}
+	}
+
 	@GameTest(template = "empty", batch = BATCH, timeoutTicks = 200)
 	public static void timeFlowElytraGlideFollowsTheFilm(GameTestHelper helper) {
 		try (Arena arena = new Arena(helper)) {
@@ -278,6 +310,71 @@ public final class TimeFlowMovementModesGameTests {
 			}).parity(PACKET).film(0.01, Double.NaN).apex(0.015), faults);
 			assertLanding(helper, new Course("jumping", arena.start()).ticks(24).settled().untilLanding()
 					.steer((body, tick) -> body.setJumping(tick == 0.0F)).film(0.01, Double.NaN).apex(0.015), faults);
+			report(helper, faults);
+		}
+	}
+
+	/**
+	 * At 20 times a fall kept in world units passes the 3.9 blocks a tick vanilla's motion packet holds. Knocked back in
+	 * the air, the client takes the velocity whole, as the server's player has it, from the entity tracker's packet and
+	 * from one sent straight to the player, as an attack or a mace sends it.
+	 */
+	@GameTest(template = "empty", batch = BATCH, timeoutTicks = 100)
+	public static void timeFlowFastFallKnockedBackReachesTheClientWhole(GameTestHelper helper) {
+		try (Arena arena = new Arena(helper)) {
+			arena.floor();
+			List<String> faults = new ArrayList<>();
+			for (boolean tracked : new boolean[] { true, false }) {
+				try (TimeFlowSyncedBodies bodies = new TimeFlowSyncedBodies(helper, arena.start())) {
+					bodies.setRate(FAST);
+					TimeFlowPlayerActions.updateMotionAttributes(bodies.server, TimeFlowPlayerActions.motionRate(bodies.server));
+					bodies.deliver(bodies.drain());
+					stand(bodies.server, arena.start(), FAST);
+					stand(bodies.twin, arena.start().add(TWIN), FAST);
+					for (int tick = 0; tick < 2; tick++) {
+						tick(bodies);
+					}
+					// Falling as from 20 vanilla ticks of a fall: off the ground a knockback keeps the vertical velocity.
+					for (Player body : List.of(bodies.server, bodies.twin)) {
+						body.setOnGround(false);
+						body.setDeltaMovement(0.0, -8.0, 0.0);
+					}
+					bodies.server.knockback(0.4, 0.0, -1.0);
+					Vec3 knocked = bodies.server.getDeltaMovement();
+					helper.assertTrue(knocked.y < -3.9, "Fixture: the fall at x" + FAST + " is within the packet: " + knocked);
+					String path = tracked ? "the entity tracker" : "a packet of its own";
+					if (tracked) {
+						bodies.server.hurtMarked = true;
+						deliverTrackedMotion(helper, bodies);
+					}
+					else {
+						// Another entity's velocity sent to the player is that entity's alone.
+						bodies.server.connection.send(new ClientboundSetEntityMotionPacket(bodies.twin.getId(), knocked));
+						if (bodies.drain().stream().anyMatch(packet -> packet instanceof ClientboundCustomPayloadPacket)) {
+							faults.add("another entity's velocity sent the player its own whole");
+						}
+						bodies.server.connection.send(new ClientboundSetEntityMotionPacket(bodies.server));
+						deliverMotion(helper, bodies, bodies.drain());
+					}
+					Vec3 taken = bodies.twin.getDeltaMovement();
+					JojoMod.LOGGER.info(String.format(Locale.ROOT, "[movement-modes] a fall knocked back at x%s through %s: "
+							+ "server %s, client %s", FAST, path, knocked, taken));
+					if (taken.distanceTo(knocked) > EXACT) {
+						faults.add("through " + path + " the client took " + taken + " of the server's " + knocked);
+					}
+				}
+			}
+			// Outside a field vanilla's packet stands as it is.
+			try (TimeFlowSyncedBodies bodies = new TimeFlowSyncedBodies(helper, arena.start())) {
+				bodies.server.setDeltaMovement(0.0, 5.0, 0.0);
+				bodies.server.connection.send(new ClientboundSetEntityMotionPacket(bodies.server));
+				for (Packet<?> packet : bodies.drain()) {
+					if (packet instanceof ClientboundCustomPayloadPacket custom
+							&& custom.payload() instanceof EntitySyncMotionBypassingPacket) {
+						faults.add("outside a field the player was sent its velocity whole");
+					}
+				}
+			}
 			report(helper, faults);
 		}
 	}
@@ -605,10 +702,32 @@ public final class TimeFlowMovementModesGameTests {
 
 	// LocalPlayer.aiStep's climb or descent input in creative flight, as its mixin hands it on
 	private static void flightInput(Player body, int direction) {
-		double lift = (float) direction * body.getAbilities().getFlyingSpeed() * 3.0F;
-		if (!TimeFlowPlayerActions.liftFlight(body, lift)) {
-			body.setDeltaMovement(body.getDeltaMovement().add(0.0, lift, 0.0));
+		TimeFlowPlayerActions.setFlightMotion(body, flightMotion(body, direction), body::setDeltaMovement);
+	}
+
+	// The same under a turned gravity, through both wrappers of the call, the gravity's outside or inside the other's
+	private static void flightInput(Player body, int direction, boolean gravityOutside) {
+		Vec3 vanilla = flightMotion(body, direction);
+		if (gravityOutside) {
+			DirectionalGravityRuntime.setFlightMotion(body, vanilla,
+					motion -> TimeFlowPlayerActions.setFlightMotion(body, motion, body::setDeltaMovement));
 		}
+		else {
+			TimeFlowPlayerActions.setFlightMotion(body, vanilla,
+					motion -> DirectionalGravityRuntime.setFlightMotion(body, motion, body::setDeltaMovement));
+		}
+	}
+
+	// The velocity LocalPlayer.aiStep sets: the input added along the world's up
+	private static Vec3 flightMotion(Player body, int direction) {
+		return body.getDeltaMovement().add(0.0, (float) direction * body.getAbilities().getFlyingSpeed() * 3.0F, 0.0);
+	}
+
+	private static Place flyingUnder(Direction gravity) {
+		return (body, origin, rate) -> {
+			flying(body, origin, rate);
+			DirectionalGravityApi.bind(body, FLIGHT_GRAVITY, turned -> gravity);
+		};
 	}
 
 	private static FireworkRocketEntity rocket(Player body) {
@@ -645,10 +764,15 @@ public final class TimeFlowMovementModesGameTests {
 		}
 	}
 
-	private static void deliverTrackedMotion(GameTestHelper helper, TimeFlowSyncedBodies bodies) {
+	static void deliverTrackedMotion(GameTestHelper helper, TimeFlowSyncedBodies bodies) {
 		new ServerEntity(bodies.level, bodies.server, 1, true, packet -> {}).sendChanges();
-		List<Packet<?>> packets = bodies.drain();
+		deliverMotion(helper, bodies, bodies.drain());
+	}
+
+	// The player's own velocity packets as its client takes them, in their order: vanilla's, then the whole one
+	private static void deliverMotion(GameTestHelper helper, TimeFlowSyncedBodies bodies, List<Packet<?>> packets) {
 		bodies.deliver(packets);
+		boolean motionSent = false;
 		for (Packet<?> packet : packets) {
 			if (packet instanceof ClientboundSetEntityMotionPacket motion && motion.getId() == bodies.server.getId()) {
 				FriendlyByteBuf wire = new FriendlyByteBuf(Unpooled.buffer());
@@ -656,14 +780,28 @@ public final class TimeFlowMovementModesGameTests {
 					ClientboundSetEntityMotionPacket.STREAM_CODEC.encode(wire, motion);
 					ClientboundSetEntityMotionPacket received = ClientboundSetEntityMotionPacket.STREAM_CODEC.decode(wire);
 					bodies.twin.lerpMotion(received.getXa(), received.getYa(), received.getZa());
-					return;
+					motionSent = true;
+				}
+				finally {
+					wire.release();
+				}
+			}
+			else if (packet instanceof ClientboundCustomPayloadPacket custom
+					&& custom.payload() instanceof EntitySyncMotionBypassingPacket whole
+					&& whole.entityId() == bodies.server.getId()) {
+				RegistryFriendlyByteBuf wire = new RegistryFriendlyByteBuf(Unpooled.buffer(), bodies.level.registryAccess());
+				try {
+					EntitySyncMotionBypassingPacket.Handler.STREAM_CODEC.encode(wire, whole);
+					Vec3 received = EntitySyncMotionBypassingPacket.Handler.STREAM_CODEC.decode(wire).deltaMovement();
+					// EntitySyncMotionBypassingPacket.Handler, as the client applies it
+					bodies.twin.lerpMotion(received.x, received.y, received.z);
 				}
 				finally {
 					wire.release();
 				}
 			}
 		}
-		helper.fail("Fixture: the entity tracker did not send the player its own velocity");
+		helper.assertTrue(motionSent, "Fixture: the server did not send the player its own velocity");
 	}
 
 	// Below and behind the eyes, so the push lifts as well as throws, down the corridor.

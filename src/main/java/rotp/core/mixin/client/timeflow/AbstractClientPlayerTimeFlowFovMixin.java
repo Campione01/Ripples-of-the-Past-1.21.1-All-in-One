@@ -12,13 +12,19 @@ import rotp.core.subsystems.time.TimeFlowPlayerActions;
 
 @Mixin(AbstractClientPlayer.class)
 public abstract class AbstractClientPlayerTimeFlowFovMixin {
-	// A field's clock is no sprint: the view widens with the player's own speed, as at rate 1.
+	// A field's clock is no sprint: the view widens with the player's own speed, as at rate 1. Only the field's share
+	// comes off the speed handed on, which another mod may have changed: action-expansion takes its hand-holding out.
 	@ModifyExpressionValue(method = "getFieldOfViewModifier", at = @At(value = "INVOKE",
 			target = "Lnet/minecraft/client/player/AbstractClientPlayer;getAttributeValue(Lnet/minecraft/core/Holder;)D"),
 			require = 1)
 	private double jojo_ripples$speedWithoutField(double speed) {
 		AbstractClientPlayer player = (AbstractClientPlayer) (Object) this;
-		return TimeFlowPlayerActions.appliedMovementMultiplier(player) == 1.0F ? speed
-				: TimeFlowPlayerActions.attributeValueWithoutField(player, Attributes.MOVEMENT_SPEED);
+		if (TimeFlowPlayerActions.appliedMovementMultiplier(player) == 1.0F) {
+			return speed;
+		}
+		double full = player.getAttributeValue(Attributes.MOVEMENT_SPEED);
+		return full > 0.0
+				? speed * TimeFlowPlayerActions.attributeValueWithoutField(player, Attributes.MOVEMENT_SPEED) / full
+				: speed;
 	}
 }

@@ -12,7 +12,6 @@ import java.util.stream.Stream;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.mojang.authlib.GameProfile;
 
-import foreignmotion.SimulatedMover;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -36,6 +35,7 @@ import net.neoforged.neoforgespi.language.IModFileInfo;
 import net.neoforged.neoforgespi.language.IModInfo;
 
 import rotp.core.core.JojoMod;
+import rotp.core.gametest.SimulatedMover;
 
 /**
  * How {@link ForeignMotion} tells another mod's motion of a player from the core's and vanilla's: the caller it finds
@@ -112,7 +112,7 @@ public final class ForeignMotionGameTests {
 		Frame core = new Frame(ForeignMotion.class, "set");
 		Frame ownHandler = new Frame(Entity.class, "modify$zza000$jojo_ripples$foreignWrite");
 		Frame target = new Frame(Entity.class, SET);
-		Frame mover = new Frame(SimulatedMover.class, "dash");
+		Frame mover = new Frame(SimulatedMover.foreignClass(), "dash");
 		Frame knockback = new Frame(LivingEntity.class, "knockback");
 		Frame wrapped = new Frame(Entity.class, SET + "$mixinextras$wrapped$0");
 		Frame bridge = new Frame(LivingEntity.class, "mixinextras$bridge$" + SET + "$3");
@@ -154,6 +154,36 @@ public final class ForeignMotionGameTests {
 		expect(faults, "the push the method wraps", true, "push", core, new Frame(Entity.class, "push$mixinextras$wrapped$2"),
 				new Frame(Entity.class, "mixinextras$bridge$push$5"), operation,
 				new Frame(Entity.class, "wrapMethod$zzh000$othermod$hold"), new Frame(Entity.class, "push"), mover);
+		// Mixin's names: past 4096 mixins the mixin's part of a handler's uid runs to four letters, past the 4095th
+		// handler of a name the method's part to four hex digits, and its hex digits run past 9.
+		expect(faults, "another mod's handler of a mixin past the 4096th", true, SET, core, target,
+				new Frame(LivingEntity.class, "handler$bfje000$othermod$minVelocity"));
+		expect(faults, "another mod's handler with a method uid past 9", true, SET, core, target,
+				new Frame(LivingEntity.class, "wrapOperation$zzb00a$othermod$knockHarder"));
+		expect(faults, "another mod's handler with a method uid past 4095", true, SET, core, target,
+				new Frame(LivingEntity.class, "inject$zzc1000$othermod$launch"));
+		expect(faults, "the core's handler of a mixin past the 4096th", false, SET, core, target,
+				new Frame(LivingEntity.class, "wrapOperation$bfjea0f$jojo_ripples$knockUpAtRate"));
+		expect(faults, "another mod's handler under its whole mod id", true, SET, core, target,
+				new Frame(LivingEntity.class, "inject$zzc000$a_mod_with_a_long_id$launch"));
+		expect(faults, "a mixin handler of no mod", false, SET, core, target,
+				new Frame(LivingEntity.class, "handler$zza000$minVelocity"));
+		expect(faults, "another mod's lambda merged into a vanilla class", true, SET, core, target,
+				new Frame(LivingEntity.class, "md1a2b3c$othermod$lambda$knock$0$1f"));
+		expect(faults, "another mod's lambda of a session of letters", true, SET, core, target,
+				new Frame(LivingEntity.class, "mdabcdef$othermod$lambda$knock$0$1f"));
+		expect(faults, "the core's lambda merged into a vanilla class", false, SET, core, target,
+				new Frame(LivingEntity.class, "md1a2b3c$" + JojoMod.MOD_ID + "$lambda$knock$0$1f"));
+		expect(faults, "another mod's method renamed with its prefix kept", true, SET, core, target,
+				new Frame(LivingEntity.class, "invokeKnock$othermod_$md$1a2b3c$0"));
+		expect(faults, "the core's method renamed with its prefix kept", false, SET, core, target,
+				new Frame(LivingEntity.class, "invokeKnock$" + JojoMod.MOD_ID + "_$md$1a2b3c$0"));
+		// A name that reads two ways: a lambda's session of letters as a handler's kind, a mod id or a method name as a
+		// uid. Only a mod that knows the film tells them apart on a stack, and the core's id never reads as a uid.
+		expectMod(faults, "a lambda of a session of letters, of a mod whose id reads as a uid",
+				"mdabcdef$arcade$lambda$knock$0$1f", "arcade");
+		expectMod(faults, "the core's merged method, its name read as a uid", JojoMod.MOD_ID + "$facade$0",
+				JojoMod.MOD_ID);
 		helper.assertTrue(faults.isEmpty(), "Callers taken wrongly: " + faults);
 		helper.succeed();
 	}
@@ -245,6 +275,13 @@ public final class ForeignMotionGameTests {
 	private static void expect(List<String> faults, String caller, boolean foreign, String method, Frame... frames) {
 		if (ForeignMotion.foreignCaller(Stream.of(frames), method) != foreign) {
 			faults.add(caller + (foreign ? " was not taken for another mod's" : " was taken for another mod's"));
+		}
+	}
+
+	private static void expectMod(List<String> faults, String what, String name, String mod) {
+		String read = ForeignMotion.handlerMod(name);
+		if (!mod.equals(read)) {
+			faults.add(what + " was read as " + read + ", not " + mod);
 		}
 	}
 

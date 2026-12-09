@@ -275,9 +275,17 @@ public final class TimeFlowClientLogicSmokeTest {
 		String own = compact(source("mixin/client/timeflow/LocalPlayerTimeFlowMotionMixin.java"));
 		require(own.contains("@WrapOperation(method=\"aiStep\",at=@At(value=\"INVOKE\",target="
 				+ "\"Lnet/minecraft/client/player/LocalPlayer;setDeltaMovement(Lnet/minecraft/world/phys/Vec3;)V\"),require=1)")
-				&& own.contains("if(!TimeFlowPlayerActions.liftFlight(player,motion.y-player.getDeltaMovement().y)){"
-						+ "original.call(player,motion);}"),
+				&& own.contains("TimeFlowPlayerActions.setFlightMotion(player,motion,set->original.call(player,set));"),
 				"creative flight's climb goes to the film steps of travel");
+		String turned = compact(source("mixin/client/directional_gravity/LocalPlayerDirectionalGravityMixin.java"));
+		require(turned.contains("@WrapOperation(method=\"aiStep\",at=@At(value=\"INVOKE\",target=\"Lnet/minecraft/client/player/\""
+				+ "+\"LocalPlayer;setDeltaMovement\"+\"(Lnet/minecraft/world/phys/Vec3;)V\"))")
+				&& turned.contains("DirectionalGravityRuntime.setFlightMotion(player,vanillaMovement,"
+						+ "motion->original.call(player,motion));"),
+				"under a turned gravity creative flight's climb goes to the film steps along the player's own up");
+		String bypassing = compact(source("network/s2c/EntitySyncMotionBypassingPacket.java"));
+		require(bypassing.contains("Vec3vec=payload.deltaMovement;entity.lerpMotion(vec.x,vec.y,vec.z);"),
+				"the player's own velocity sent whole is taken as it is");
 		require(own.contains("@WrapOperation(method=\"aiStep\",at=@At(value=\"INVOKE\",target="
 				+ "\"Lnet/minecraft/client/player/LocalPlayer;sinkInFluid(Lnet/neoforged/neoforge/fluids/FluidType;)V\"),require=1)")
 				&& own.contains("TimeFlowPlayerActions.sinkInFluid(player,fluid,()->original.call(player,fluid));"),
@@ -286,6 +294,8 @@ public final class TimeFlowClientLogicSmokeTest {
 		require(fov.contains("method=\"getFieldOfViewModifier\"")
 				&& fov.contains("TimeFlowPlayerActions.attributeValueWithoutField(player,Attributes.MOVEMENT_SPEED)"),
 				"the view widens with the player's own speed, not the field's");
+		require(fov.contains("?speed*TimeFlowPlayerActions.attributeValueWithoutField(player,Attributes.MOVEMENT_SPEED)/full"),
+				"only the field's share comes off the speed another mod hands on");
 		String blast = compact(source("mixin/client/timeflow/ClientPacketListenerTimeFlowImpulseMixin.java"));
 		require(blast.contains("@WrapOperation(method=\"handleExplosion\",at=@At(value=\"INVOKE\",target="
 				+ "\"Lnet/minecraft/client/player/LocalPlayer;setDeltaMovement(Lnet/minecraft/world/phys/Vec3;)V\"),require=1)")
@@ -299,9 +309,9 @@ public final class TimeFlowClientLogicSmokeTest {
 		require(foreign.contains("||!entity.isControlledByLocalInstance()){returnnull;}"),
 				"another player's body on a client moves by its packets: no other mod's motion of it goes on the film");
 		String mixins = compact(resource("jojo_ripples.mixins.json"));
-		for (String mixin : new String[] { "LocalPlayerTimeFlowMotionMixin", "AbstractClientPlayerTimeFlowFovMixin",
-				"ClientPacketListenerTimeFlowImpulseMixin" }) {
-			require(mixins.indexOf("\"client.timeflow." + mixin + "\"") > mixins.indexOf("\"client\":["),
+		for (String mixin : new String[] { "timeflow.LocalPlayerTimeFlowMotionMixin", "timeflow.AbstractClientPlayerTimeFlowFovMixin",
+				"timeflow.ClientPacketListenerTimeFlowImpulseMixin", "directional_gravity.LocalPlayerDirectionalGravityMixin" }) {
+			require(mixins.indexOf("\"client." + mixin + "\"") > mixins.indexOf("\"client\":["),
 					mixin + " is a client mixin");
 		}
 	}

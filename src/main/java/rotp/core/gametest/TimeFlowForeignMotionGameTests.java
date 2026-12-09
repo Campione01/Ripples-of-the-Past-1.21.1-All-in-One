@@ -12,7 +12,6 @@ import java.util.Locale;
 import java.util.function.Consumer;
 import java.util.function.DoubleSupplier;
 
-import foreignmotion.SimulatedMover;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -20,6 +19,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
@@ -34,10 +34,11 @@ import rotp.core.gametest.TimeFlowMovementModesGameTests.Run;
 import rotp.core.gametest.TimeFlowSyncedBodies.Arena;
 import rotp.core.subsystems.time.ForeignMotion;
 import rotp.core.subsystems.time.MotionTimeScale;
+import rotp.core.subsystems.time.TimeFlowPlayerActions;
 
 /**
  * Another mod's own movement of a player in a time-flow field at 4, 2, 1/2 and 1/4 times, against vanilla's film:
- * {@link SimulatedMover}, outside the core's packages, sets, pushes and moves the player each tick as such a mod
+ * {@link SimulatedMover}, which the core takes for another mod, sets, pushes and moves the player each tick as such a mod
  * would, from before the player's tick or from PlayerTickEvent.Pre, on the ground, in the air and in a glide. From its
  * second tick on, what it does every tick moves the player as far in each film tick as in vanilla's; the server's
  * player and the client's body move alike.
@@ -72,6 +73,8 @@ public final class TimeFlowForeignMotionGameTests {
 	private static final double VANILLA_REST = -0.08 * MotionTimeScale.AIR_DRAG;
 	private static final Vec3 FALL = new Vec3(0.0, -0.4, 0.0);
 	private static final double READ = 1.0E-9;
+	// Vanilla's tracked motion packet keeps a velocity to 1/8000 of a block a tick.
+	private static final double TRACKED_PACKET = 0.002;
 
 	private TimeFlowForeignMotionGameTests() {}
 
@@ -288,6 +291,16 @@ public final class TimeFlowForeignMotionGameTests {
 				bodies.level.guardEntityTick(ticking -> read[0] = SimulatedMover.verticalSpeed(player), bodies.twin);
 				return read[0];
 			}), FALL.y);
+			expectRead(faults, "after another entity's tick", readFalling(player, () -> SimulatedMover.verticalSpeed(player)),
+					field);
+			expectRead(faults, "in another entity's tick, after its own within it", readFalling(player, () -> {
+				double[] read = { Double.NaN };
+				bodies.level.guardEntityTick(outer -> {
+					bodies.level.guardEntityTick(ticking -> {}, player);
+					read[0] = SimulatedMover.verticalSpeed(player);
+				}, bodies.twin);
+				return read[0];
+			}), FALL.y);
 			expectRead(faults, "in its own travel", readFalling(player, () -> {
 				ForeignMotion.enterTravel(player);
 				try {
@@ -346,8 +359,10 @@ public final class TimeFlowForeignMotionGameTests {
 	}
 
 	/**
-	 * A field that changes its rate moves another mod's move of every tick as far as the rate of each tick it is in. A
-	 * shove from the world, as a shulker box's lid gives, is not the player's own move and keeps its way.
+	 * A field that changes its rate moves another mod's move of every tick as far as the rate of each tick it is in,
+	 * from the first move after the change, before the player's own tick. A shove from the world, as a shulker box's lid
+	 * gives, is not the player's own move and keeps its way. A jetpack's write in the tick a field begins rises as high
+	 * as vanilla's; in the tick it ends, it is the velocity, as vanilla's is.
 	 */
 	@GameTest(template = "empty", batch = BATCH, timeoutTicks = 100)
 	public static void timeFlowForeignMotionRunsAtEachTicksRate(GameTestHelper helper) {
@@ -356,34 +371,226 @@ public final class TimeFlowForeignMotionGameTests {
 			List<String> faults = new ArrayList<>();
 			try (TimeFlowSyncedBodies bodies = new TimeFlowSyncedBodies(helper, arena.start())) {
 				ServerPlayer player = bodies.server;
-				for (float rate : new float[] { 4.0F, 2.0F, 0.5F }) {
+				boolean first = true;
+				for (float rate : new float[] { 4.0F, 2.0F, 0.5F, 1.0F }) {
 					bodies.setRate(rate);
-					double way = Double.NaN;
-					double shoved = Double.NaN;
-					// The first move after the change still runs at the tick before's rate.
 					for (int tick = 0; tick < 4; tick++) {
 						double from = player.getZ();
 						SimulatedMover.zipline(player);
-						way = player.getZ() - from;
+						double way = player.getZ() - from;
 						from = player.getZ();
 						SimulatedMover.shove(player);
-						shoved = player.getZ() - from;
+						double shoved = player.getZ() - from;
 						bodies.tickServer();
 						bodies.drain();
+						// The very first move of the series is an impulse: once as it is.
+						double expected = first ? SimulatedMover.ZIPLINE : SimulatedMover.ZIPLINE * rate;
+						first = false;
+						JojoMod.LOGGER.info(String.format(Locale.ROOT,
+								"[foreign-motion] a zipline at x%s moved %.9f in tick %d, a shove %.9f", rate, way, tick, shoved));
+						if (Math.abs(way - expected) > SAME_WAY) {
+							faults.add("at x" + rate + " the zipline moved " + way + " in tick " + tick + ", expected " + expected);
+						}
+						if (Math.abs(shoved - SimulatedMover.SHOVE) > SAME_WAY) {
+							faults.add("at x" + rate + " the shove moved " + shoved + ", the world's " + SimulatedMover.SHOVE);
+						}
 					}
+				}
+			}
+			try (TimeFlowSyncedBodies bodies = new TimeFlowSyncedBodies(helper, arena.start())) {
+				ServerPlayer player = bodies.server;
+				for (int tick = 0; tick < 2; tick++) {
+					bodies.tickServer();
+					bodies.drain();
+				}
+				bodies.setRate(4.0F);
+				double written = jetpackWrite(player);
+				double expected = TimeFlowPlayerActions.verticalInMotionUnits(player, written);
+				JojoMod.LOGGER.info(String.format(Locale.ROOT,
+						"[foreign-motion] a jetpack as a field begins wrote %.9f, kept %.9f", written, player.getDeltaMovement().y));
+				if (!(Math.abs(player.getDeltaMovement().y - expected) < READ)) {
+					faults.add("as the field began the jetpack's " + written + " was kept as " + player.getDeltaMovement().y
+							+ ", the field's own " + expected);
+				}
+				for (int tick = 0; tick < 4; tick++) {
+					bodies.tickServer();
+					bodies.drain();
+					SimulatedMover.jetpack(player);
+				}
+				bodies.setRate(1.0F);
+				written = jetpackWrite(player);
+				JojoMod.LOGGER.info(String.format(Locale.ROOT,
+						"[foreign-motion] a jetpack as a field ends wrote %.9f, kept %.9f", written, player.getDeltaMovement().y));
+				if (player.getDeltaMovement().y != written) {
+					faults.add("as the field ended the jetpack's " + written + " was kept as " + player.getDeltaMovement().y);
+				}
+			}
+			// A read takes the rate of the player's tick: in the first tick in the field, the field's, with nothing
+			// written to the player before it.
+			try (TimeFlowSyncedBodies bodies = new TimeFlowSyncedBodies(helper, arena.start())) {
+				ServerPlayer player = bodies.server;
+				for (int tick = 0; tick < 2; tick++) {
+					bodies.tickServer();
+					bodies.drain();
+				}
+				bodies.setRate(4.0F);
+				bodies.tickServer();
+				bodies.drain();
+				double kept = player.getDeltaMovement().y;
+				double expected = TimeFlowPlayerActions.verticalInVanillaUnits(player, kept);
+				helper.assertTrue(Math.abs(kept - expected) > RISE, "Fixture: the rest the field's tick left, " + kept
+						+ ", reads as itself");
+				double read = SimulatedMover.verticalSpeed(player);
+				if (!(Math.abs(read - expected) < READ)) {
+					faults.add("in the field's first tick another mod read " + read + " of " + kept + ", expected " + expected);
+				}
+			}
+			report(helper, faults);
+		}
+	}
+
+	// The jetpack's thrust, and what it wrote: what it read raised by its push, up to its cap
+	private static double jetpackWrite(ServerPlayer player) {
+		double read = SimulatedMover.jetpack(player);
+		return Math.min(read + SimulatedMover.JETPACK_PUSH, SimulatedMover.JETPACK_CAP);
+	}
+
+	/**
+	 * A mixin handler of another mod that writes back the velocity vanilla's own code read for it, as Pehkui's least
+	 * speed in aiStep does, writes the velocity as it is kept, not in vanilla's units: it changes nothing. A jump, a fall
+	 * and a knock-up go as they go without it.
+	 */
+	@GameTest(template = "empty", batch = BATCH, timeoutTicks = 200)
+	public static void timeFlowForeignWriteBackOfTheKeptVelocityChangesNothing(GameTestHelper helper) {
+		try (Arena arena = new Arena(helper)) {
+			arena.floor();
+			List<String> faults = new ArrayList<>();
+			for (String course : new String[] { "jumping", "falling", "knocked back off the ground", "jumping while dashing",
+					"falling, read by another mod first", "falling, read first by the mod that writes it back" }) {
+				for (float rate : new float[] { 4.0F, 0.25F }) {
+					double gap = gap(run(helper, keptCourse(arena, course, false), rate),
+							run(helper, keptCourse(arena, course, true), rate));
 					JojoMod.LOGGER.info(String.format(Locale.ROOT,
-							"[foreign-motion] a zipline at x%s moved %.9f a tick, a shove %.9f", rate, way, shoved));
-					if (Math.abs(way - SimulatedMover.ZIPLINE * rate) > SAME_WAY) {
-						faults.add("at x" + rate + " the zipline moved " + way + " a tick, the rate's " + SimulatedMover.ZIPLINE
-								* rate);
-					}
-					if (Math.abs(shoved - SimulatedMover.SHOVE) > SAME_WAY) {
-						faults.add("at x" + rate + " the shove moved " + shoved + ", the world's " + SimulatedMover.SHOVE);
+							"[foreign-motion] %s at x%s with the velocity written back as kept: gap %.9f", course, rate, gap));
+					if (gap > SAME_PUSH) {
+						faults.add(course + " at x" + rate + " with the velocity written back moved " + gap + " off its way");
 					}
 				}
 			}
 			report(helper, faults);
 		}
+	}
+
+	/**
+	 * The course, and with it another mod's handler writing back each tick the velocity as vanilla's code reads it. While
+	 * dashing, the dash sets the horizontal velocity and keeps the vertical one: as it reads it, or as vanilla's code
+	 * read it for a handler, which writes one axis anew and the other as it is kept.
+	 */
+	private static Course keptCourse(Arena arena, String name, boolean writeBack) {
+		TimeFlowMovementModesGameTests.Steer written = (body, tick) -> {
+			if (writeBack) {
+				SimulatedMover.writeBack(body, body.getDeltaMovement());
+			}
+		};
+		return switch (name) {
+			case "jumping while dashing" -> new Course(name, arena.start()).ticks(24).settled().steer((body, tick) -> {
+				if (writeBack) {
+					SimulatedMover.writeBack(body, new Vec3(0.0, body.getDeltaMovement().y, SimulatedMover.DASH));
+				}
+				else {
+					SimulatedMover.dash(body);
+				}
+				body.setJumping(tick == 8.0F);
+			});
+			case "jumping" -> new Course(name, arena.start()).ticks(24).settled().steer((body, tick) -> {
+				body.setJumping(tick == 0.0F);
+				written.steer(body, tick);
+			});
+			case "falling" -> new Course(name, arena.start().add(0.0, 8.0, 0.0)).ticks(32)
+					.place(TimeFlowMovementModesGameTests::floating).steer(written);
+			// One mod reads the fall in vanilla's units, a handler of another writes it back as kept.
+			case "falling, read by another mod first" -> new Course(name, arena.start().add(0.0, 8.0, 0.0)).ticks(32)
+					.place(TimeFlowMovementModesGameTests::floating).steer((body, tick) -> {
+						SimulatedMover.verticalSpeed(body);
+						if (writeBack) {
+							SimulatedMover.writeBackByAnother(body, body.getDeltaMovement());
+						}
+					});
+			// The mod that reads the fall in one method writes it back as kept in another.
+			case "falling, read first by the mod that writes it back" -> new Course(name, arena.start().add(0.0, 8.0, 0.0))
+					.ticks(32).place(TimeFlowMovementModesGameTests::floating).steer((body, tick) -> {
+						SimulatedMover.verticalSpeed(body);
+						if (writeBack) {
+							SimulatedMover.writeBack(body, body.getDeltaMovement());
+						}
+					});
+			default -> new Course(name, arena.start()).ticks(24).settled().start((test, bodies) -> {
+				bodies.server.knockback(0.4, 0.0, -1.0);
+				bodies.server.hurtMarked = true;
+				TimeFlowMovementModesGameTests.deliverTrackedMotion(test, bodies);
+				return () -> {};
+			}).parity(TRACKED_PACKET).steer(written);
+		};
+	}
+
+	/**
+	 * At vanilla's rate the rules walk no stack: whatever another mod and the player's own ticks do to its motion passes
+	 * on the rate alone. In a field they walk it, but not for a write of the velocity as it is.
+	 */
+	@GameTest(template = "empty", batch = BATCH, timeoutTicks = 100)
+	public static void timeFlowForeignMotionAtVanillasRateWalksNoStack(GameTestHelper helper) {
+		try (Arena arena = new Arena(helper)) {
+			arena.floor();
+			try (TimeFlowSyncedBodies bodies = new TimeFlowSyncedBodies(helper, arena.start())) {
+				long atVanilla = stackWalks(bodies, 1.0F);
+				long inAField = stackWalks(bodies, 4.0F);
+				// The reads are this test's own, and still walk a stack in a field: not counted.
+				List<Vec3> kept = List.of(bodies.server.getDeltaMovement(), bodies.twin.getDeltaMovement());
+				long before = ForeignMotion.stackWalks();
+				SimulatedMover.writeBack(bodies.server, kept.get(0));
+				SimulatedMover.writeBack(bodies.twin, kept.get(1));
+				long unchanged = ForeignMotion.stackWalks() - before;
+				JojoMod.LOGGER.info(String.format(Locale.ROOT,
+						"[foreign-motion] stacks walked at x1 %d, at x4 %d, for the velocity written as it is %d", atVanilla,
+						inAField, unchanged));
+				helper.assertTrue(inAField > 0, "Fixture: in a field the moves walked no stack");
+				helper.assertTrue(atVanilla == 0, "At vanilla's rate the moves walked " + atVanilla + " stacks");
+				helper.assertTrue(unchanged == 0, "A write of the velocity as it is walked " + unchanged + " stacks");
+			}
+			helper.succeed();
+		}
+	}
+
+	// The stacks walked while every move of the mover runs on both bodies, with their own ticks, at this rate
+	private static long stackWalks(TimeFlowSyncedBodies bodies, float rate) {
+		bodies.setRate(rate);
+		TimeFlowPlayerActions.updateMotionAttributes(bodies.server, TimeFlowPlayerActions.motionRate(bodies.server));
+		bodies.deliver(bodies.drain());
+		long before = ForeignMotion.stackWalks();
+		for (int tick = 0; tick < 3; tick++) {
+			for (Player body : List.of(bodies.server, bodies.twin)) {
+				SimulatedMover.dash(body);
+				SimulatedMover.thrust(body);
+				SimulatedMover.thrustByWrite(body);
+				SimulatedMover.steer(body);
+				SimulatedMover.verticalSpeed(body);
+				SimulatedMover.hover(body);
+				SimulatedMover.jetpack(body);
+				SimulatedMover.lift(body);
+				SimulatedMover.support(body);
+				SimulatedMover.supportByWrite(body);
+				SimulatedMover.brake(body);
+				SimulatedMover.zipline(body);
+				SimulatedMover.shove(body);
+				SimulatedMover.hold(body);
+				SimulatedMover.doubleJump(body);
+				SimulatedMover.writeBack(body, body.getDeltaMovement().add(0.0, 0.01, 0.0));
+			}
+			bodies.tickServer();
+			bodies.deliver(bodies.drain());
+			bodies.twin.tick();
+		}
+		return ForeignMotion.stackWalks() - before;
 	}
 
 	/**

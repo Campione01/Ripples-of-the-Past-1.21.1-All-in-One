@@ -19,9 +19,7 @@ public abstract class LocalPlayerTimeFlowMotionMixin {
 			target = "Lnet/minecraft/client/player/LocalPlayer;setDeltaMovement(Lnet/minecraft/world/phys/Vec3;)V"),
 			require = 1)
 	private void jojo_ripples$flightLiftAtRate(LocalPlayer player, Vec3 motion, Operation<Void> original) {
-		if (!TimeFlowPlayerActions.liftFlight(player, motion.y - player.getDeltaMovement().y)) {
-			original.call(player, motion);
-		}
+		TimeFlowPlayerActions.setFlightMotion(player, motion, set -> original.call(player, set));
 	}
 
 	// Sneaking down a fluid, as the kick up it is scaled.
