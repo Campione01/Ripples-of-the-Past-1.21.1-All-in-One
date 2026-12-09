@@ -3095,5 +3095,7 @@
   "jojo_ripples.lifeform_points.menu.permanent": "permanent",
   "jojo_ripples.lifeform_points.trait.flying": "Flying",
   "jojo_ripples.lifeform_points.trait.ranged": "Ranged",
-  "jojo_ripples.lifeform_points.trait.explosive": "Explosive"
+  "jojo_ripples.lifeform_points.trait.explosive": "Explosive",
+  "gamerule.jojoAbilitiesBreakBlocks": "Allow JoJo abilities to break blocks",
+  "gamerule.jojoAbilitiesBreakBlocks.description": "Whether Stands and other JoJo abilities can break blocks"
 }
