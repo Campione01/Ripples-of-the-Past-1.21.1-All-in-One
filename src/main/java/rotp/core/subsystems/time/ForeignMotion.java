@@ -331,7 +331,8 @@ public final class ForeignMotion {
 
 	/** Entity.getDeltaMovement's value as another mod reads it. */
 	public static Vec3 read(Entity entity, Vec3 value) {
-		if (value.y == 0.0 || !(entity instanceof Player)) {
+		// The entity first: a velocity read only to be handed on stays untouched, as in vanilla.
+		if (!(entity instanceof Player) || value.y == 0.0) {
 			return value;
 		}
 		State state = foreign(entity, "getDeltaMovement", false);
