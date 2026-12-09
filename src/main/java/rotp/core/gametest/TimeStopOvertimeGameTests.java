@@ -3,6 +3,8 @@ package rotp.core.gametest;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 
 import javax.annotation.Nullable;
@@ -260,7 +262,8 @@ public final class TimeStopOvertimeGameTests {
 
 	// The server buys an owner who pays more time in the tick a stop's time runs out, and the packet that says so comes to a client one
 	// tick after the countdown that client keeps has run out, whatever the delay on the way: the stop was gone from the client for a
-	// tick at every boundary, and the picture began again each time with its colour back.
+	// tick at every boundary, and the picture began again each time with its colour back. The client waits at the boundaries where the
+	// server said the stop will be extended: the last segment, which its owner cannot follow with another, ends as any stop does.
 	@GameTest(template = "empty", batch = GameTestBatches.TIME_STOP)
 	public static void anExtendedStopIsNotMissingFromAClientAtAnyBoundaryUntilTheStopEnds(GameTestHelper helper) {
 		// more boundaries than a client waits ticks for: a wait that an extension did not end would run out
@@ -272,25 +275,75 @@ public final class TimeStopOvertimeGameTests {
 			ClientMirror mirror = new ClientMirror(helper, owner, delay);
 			try {
 				StandPower power = grantTimeStop(helper, owner);
-				start(helper, state, owner, power, CHUNK_TICKS, 0.0F, 0.0F, (user, expiring, prior) -> prior < extensions);
+				start(helper, state, owner, power, CHUNK_TICKS, 0.0F, 0.0F,
+						TimeStopClientProtocol.policy((user, segment, prior) -> prior < extensions));
 				mirror.collect(0);
 				for (int tick = 1; tick <= end + delay + 2; tick++) {
 					state.tickLifecycle();
 					mirror.collect(tick);
 					mirror.clientTick(tick);
-					boolean expected = tick > delay && tick <= end + delay;
+					boolean expected = tick > delay && tick < end + delay;
 					helper.assertTrue(mirror.shown() == expected, "With a delay of " + delay + " ticks the extended stop was "
 							+ (expected ? "missing from the client" : "still shown by the client") + " at its tick " + tick
 							+ ", the stop ending in the server's tick " + end);
 				}
-				helper.assertTrue(state.getInstance(owner.getId()).isEmpty() && mirror.mayExtendWhenRemoved,
-						"The stop did not end as one the client was told it may extend, with a delay of " + delay + " ticks");
+				List<Boolean> said = segmentsSaid(owner);
+				helper.assertTrue(said.size() == extensions + 1 && said.subList(0, extensions).stream().allMatch(may -> may)
+								&& !said.getLast(),
+						"The segments were not said to be extended except the last, with a delay of " + delay + " ticks: " + said);
+				helper.assertTrue(state.getInstance(owner.getId()).isEmpty() && !mirror.mayExtendWhenRemoved,
+						"The stop did not end as the last segment its owner can buy, with a delay of " + delay + " ticks");
 			}
 			finally {
 				state.removeInstance(owner.getId());
 				TimeStopState.bindClientPhysicsLevel(null);
 				owner.discard();
 				owner.channel.finishAndReleaseAll();
+			}
+		}
+		helper.succeed();
+	}
+
+	// A stop whose owner cannot buy time is not one that may be extended, whether its owner has no purchase policy or a policy that
+	// says it would not pay: a client does not keep it past its countdown, and so its picture fades out before the stop's end, as
+	// that of a stop without overtime does, and not after it.
+	@GameTest(template = "empty", batch = GameTestBatches.TIME_STOP)
+	public static void aStopOfAnOwnerWhoCannotBuyTimeEndsForAClientAsAStopWithoutOvertimeDoes(GameTestHelper helper) {
+		final int duration = 30;
+		for (int delay = 0; delay <= 2; delay++) {
+			int ticks = duration + delay + TimeStopClientProtocol.waitLimit() + 5;
+			Replay without = replay(helper, delay, ticks, duration, null);
+			Replay broke = replay(helper, delay, ticks, duration, TimeStopClientProtocol.policy((user, segment, prior) -> false));
+			for (int tick = 1; tick <= without.shown.size(); tick++) {
+				boolean expected = tick > delay && tick < duration + delay;
+				helper.assertTrue(without.shown.get(tick - 1) == expected,
+						"Fixture: a stop without overtime was not shown by the client as expected at its tick " + tick + " with a delay of " + delay);
+			}
+			helper.assertTrue(broke.said.equals(List.of(false)) && without.said.equals(List.of(false)),
+					"A stop whose owner cannot buy time was said to be one that may be extended: " + broke.said + ", without overtime " + without.said);
+			helper.assertTrue(broke.shown.equals(without.shown) && !broke.mayExtendWhenRemoved,
+					"A client kept the stop of an owner who cannot buy time past its countdown, with a delay of " + delay + " ticks: "
+							+ broke.shown + " against " + without.shown);
+		}
+		helper.succeed();
+	}
+
+	// The last segment its owner can buy is not kept past its countdown either: the owner who has bought every segment he can
+	// follows each with one more, and the client waits for them, and the picture of the last fades out as that of any stop does.
+	@GameTest(template = "empty", batch = GameTestBatches.TIME_STOP)
+	public static void theLastSegmentItsOwnerCanBuyEndsForAClientAsAStopWithoutOvertimeDoes(GameTestHelper helper) {
+		final int bought = 2;
+		final int end = CHUNK_TICKS + bought * CHUNK_TICKS;
+		for (int delay = 0; delay <= 2; delay++) {
+			Replay replay = replay(helper, delay, end + delay + TimeStopClientProtocol.waitLimit() + 5, CHUNK_TICKS,
+					TimeStopClientProtocol.policy((user, segment, prior) -> prior < bought));
+			helper.assertTrue(replay.said.equals(List.of(true, true, false)) && !replay.mayExtendWhenRemoved,
+					"The segments of an owner who buys two were not said to be extended except the last: " + replay.said);
+			for (int tick = 1; tick <= replay.shown.size(); tick++) {
+				boolean expected = tick > delay && tick < end + delay;
+				helper.assertTrue(replay.shown.get(tick - 1) == expected, "With a delay of " + delay + " ticks the last segment was "
+						+ (expected ? "missing from the client" : "still shown by the client") + " at its tick " + tick
+						+ ", the stop ending in the server's tick " + end);
 			}
 		}
 		helper.succeed();
@@ -327,8 +380,8 @@ public final class TimeStopOvertimeGameTests {
 		helper.succeed();
 	}
 
-	// What the server says of a stop is what a client acts on: that it may be extended while its owner can buy time, on the first
-	// packet and on each extension, and no longer once it is ended by hand, or removed.
+	// What the server says of a stop is what a client acts on: that it may be extended while its owner can buy the next segment, on the
+	// first packet and on each extension, and no longer once it is ended by hand, or removed.
 	@GameTest(template = "empty", batch = GameTestBatches.TIME_STOP)
 	public static void theServerSaysAStopMayBeExtendedWhileItsOwnerCanBuyTimeAndNoLonger(GameTestHelper helper) {
 		TimeStopState state = new TimeStopState(helper.getLevel());
@@ -341,7 +394,7 @@ public final class TimeStopOvertimeGameTests {
 			state.removeInstance(owner.getId());
 			owner.updates.clear();
 
-			start(helper, state, owner, power, 1, 0.0F, 0.0F, (user, expiring, prior) -> prior < 1);
+			start(helper, state, owner, power, 1, 0.0F, 0.0F, TimeStopClientProtocol.policy((user, segment, prior) -> prior < 2));
 			TrTimeStopInstancePacket opening = onWire(helper, owner.updates.getFirst());
 			helper.assertTrue(owner.updates.size() == 1 && opening.openingVisual() && !opening.absolute()
 							&& TimeStopClientProtocol.mayExtend(opening),
@@ -350,7 +403,7 @@ public final class TimeStopOvertimeGameTests {
 			TrTimeStopInstancePacket extension = onWire(helper, owner.updates.getLast());
 			helper.assertTrue(owner.updates.size() == 2 && !extension.remove() && extension.ticksLeft() == CHUNK_TICKS
 							&& TimeStopClientProtocol.mayExtend(extension),
-					"The packet of an extension did not say the stop may be extended again: " + extension);
+					"The packet of an extension its owner can follow with another did not say the stop may be extended again: " + extension);
 			helper.assertTrue(state.requestManualResume(owner.getId()), "The stop could not be ended by hand");
 			TrTimeStopInstancePacket resumed = onWire(helper, owner.updates.getLast());
 			helper.assertTrue(owner.updates.size() == 3 && resumed.ticksManuallySet() && !TimeStopClientProtocol.mayExtend(resumed),
@@ -380,7 +433,7 @@ public final class TimeStopOvertimeGameTests {
 		ClientMirror mirror = new ClientMirror(helper, owner, delay);
 		try {
 			StandPower power = grantTimeStop(helper, owner);
-			start(helper, state, owner, power, 30, 0.0F, 0.0F, (user, expiring, prior) -> true);
+			start(helper, state, owner, power, 30, 0.0F, 0.0F, TimeStopClientProtocol.policy((user, segment, prior) -> true));
 			mirror.collect(0);
 			int lastShown = resumedAfter + TimeStopState.Instance.TIME_RESUME_FIRST_CLICK_TICKS - 1 + delay;
 			for (int tick = 1; tick <= lastShown + 5; tick++) {
@@ -426,6 +479,155 @@ public final class TimeStopOvertimeGameTests {
 		finally {
 			TimeStopState.removeClientInstance(id);
 			TimeStopState.bindClientPhysicsLevel(null);
+		}
+		helper.succeed();
+	}
+
+	// What the forecast says is for the picture alone: an owner whose forecast says no and who pays is extended, one whose forecast says
+	// yes and who does not pay is not, and the forecast is never taken for the purchase, which would pay for a segment twice.
+	@GameTest(template = "empty", batch = GameTestBatches.TIME_STOP)
+	public static void theForecastOfAPolicyNeverDecidesWhetherItsStopIsExtended(GameTestHelper helper) {
+		TimeStopState state = new TimeStopState(helper.getLevel());
+		RecordingPlayer owner = joinedOwner(helper);
+		AtomicInteger purchases = new AtomicInteger();
+		try {
+			StandPower power = grantTimeStop(helper, owner);
+			start(helper, state, owner, power, 1, 0.0F, 0.0F, TimeStopClientProtocol.policy(
+					(user, segment, prior) -> false, (user, expiring, prior) -> purchases.incrementAndGet() > 0));
+			helper.assertTrue(purchases.get() == 0 && segmentsSaid(owner).equals(List.of(false)),
+					"The forecast of an owner who would pay bought, or said yes: " + segmentsSaid(owner) + " after " + purchases.get());
+			state.tickLifecycle();
+			TimeStopState.Instance extended = state.getInstance(owner.getId()).orElse(null);
+			helper.assertTrue(extended != null && extended.ticksLeft() == CHUNK_TICKS && purchases.get() == 1
+							&& segmentsSaid(owner).equals(List.of(false, false)),
+					"An owner whose forecast said no, and who paid, was not extended once: " + extended + " after " + purchases.get());
+			state.removeInstance(owner.getId());
+			owner.updates.clear();
+
+			start(helper, state, owner, power, 1, 0.0F, 0.0F, TimeStopClientProtocol.policy(
+					(user, segment, prior) -> true, (user, expiring, prior) -> purchases.incrementAndGet() < 0));
+			helper.assertTrue(purchases.get() == 1 && segmentsSaid(owner).equals(List.of(true)),
+					"The forecast of an owner who would not pay bought, or said no: " + segmentsSaid(owner) + " after " + purchases.get());
+			state.tickLifecycle();
+			helper.assertTrue(state.getInstance(owner.getId()).isEmpty() && purchases.get() == 2 && owner.updates.getLast().remove(),
+					"An owner whose forecast said yes, and who did not pay, was extended or was asked to pay more than once: "
+							+ purchases.get());
+		}
+		finally {
+			state.removeInstance(owner.getId());
+			owner.discard();
+			owner.channel.finishAndReleaseAll();
+		}
+		helper.succeed();
+	}
+
+	// A forecast that fails is no reason for a stop not to start or not to be extended: the stop is sent as one that may not be extended.
+	@GameTest(template = "empty", batch = GameTestBatches.TIME_STOP)
+	public static void aForecastThatFailsIsAStopThatMayNotBeExtendedAndNothingMore(GameTestHelper helper) {
+		TimeStopState state = new TimeStopState(helper.getLevel());
+		RecordingPlayer owner = joinedOwner(helper);
+		try {
+			StandPower power = grantTimeStop(helper, owner);
+			start(helper, state, owner, power, 1, 0.0F, 0.0F, TimeStopClientProtocol.policy(
+					(user, segment, prior) -> { throw new IllegalStateException("The forecast of the game test fails"); },
+					(user, expiring, prior) -> prior < 1));
+			helper.assertTrue(state.getInstance(owner.getId()).isPresent() && segmentsSaid(owner).equals(List.of(false)),
+					"A stop whose forecast failed did not start as one that may not be extended: " + segmentsSaid(owner));
+			state.tickLifecycle();
+			TimeStopState.Instance extended = state.getInstance(owner.getId()).orElse(null);
+			helper.assertTrue(extended != null && extended.ticksLeft() == CHUNK_TICKS && segmentsSaid(owner).equals(List.of(false, false)),
+					"A stop whose forecast failed was not extended as its owner paid, or was sent as one that may be: " + extended + " "
+							+ segmentsSaid(owner));
+		}
+		finally {
+			state.removeInstance(owner.getId());
+			owner.discard();
+			owner.channel.finishAndReleaseAll();
+		}
+		helper.succeed();
+	}
+
+	// A policy that only pays, and does not forecast, is sent to the clients as one that may be extended, as every stop of an overtime
+	// owner was before the forecast: the core cannot tell, and the lesser harm is a picture that waits for an extension that does not come.
+	@GameTest(template = "empty", batch = GameTestBatches.TIME_STOP)
+	public static void aPolicyThatDoesNotForecastIsSentAsOneThatMayBeExtended(GameTestHelper helper) {
+		TimeStopState state = new TimeStopState(helper.getLevel());
+		RecordingPlayer owner = joinedOwner(helper);
+		try {
+			StandPower power = grantTimeStop(helper, owner);
+			start(helper, state, owner, power, 1, 0.0F, 0.0F, (user, expiring, prior) -> prior < 1);
+			helper.assertTrue(segmentsSaid(owner).equals(List.of(true)),
+					"A policy that does not forecast was not sent as one that may be extended: " + segmentsSaid(owner));
+			state.tickLifecycle();
+			TimeStopState.Instance extended = state.getInstance(owner.getId()).orElse(null);
+			helper.assertTrue(extended != null && extended.ticksLeft() == CHUNK_TICKS && segmentsSaid(owner).equals(List.of(true, true)),
+					"A policy that does not forecast was not extended as it paid, or was not sent as one that may be extended again: "
+							+ extended + " " + segmentsSaid(owner));
+		}
+		finally {
+			state.removeInstance(owner.getId());
+			owner.discard();
+			owner.channel.finishAndReleaseAll();
+		}
+		helper.succeed();
+	}
+
+	// The forecast is asked again for every packet that sends the stop, with the stop as it is sent and the extensions bought so far,
+	// and a player who joins in the middle of the stop is sent what is so then.
+	@GameTest(template = "empty", batch = GameTestBatches.TIME_STOP)
+	public static void theForecastIsAskedAgainForEveryPacketThatSendsTheStop(GameTestHelper helper) {
+		TimeStopState state = new TimeStopState(helper.getLevel());
+		RecordingPlayer owner = joinedOwner(helper);
+		AtomicBoolean affords = new AtomicBoolean(true);
+		List<List<Integer>> asked = new ArrayList<>();
+		try {
+			StandPower power = grantTimeStop(helper, owner);
+			start(helper, state, owner, power, 1, 0.0F, 0.0F, TimeStopClientProtocol.policy((user, segment, prior) -> {
+				asked.add(List.of(segment.id(), segment.ticksLeft(), prior));
+				return affords.get();
+			}, (user, expiring, prior) -> prior < 3));
+			state.tickLifecycle();
+			affords.set(false);
+			state.resendActiveInstancesToPlayer(owner);
+			affords.set(true);
+			state.resendActiveInstancesToPlayer(owner);
+			int id = owner.getId();
+			helper.assertTrue(asked.equals(List.of(List.of(id, 1, 0), List.of(id, CHUNK_TICKS, 1), List.of(id, CHUNK_TICKS, 1),
+							List.of(id, CHUNK_TICKS, 1))),
+					"The forecast was not asked once for each packet, with the stop as it was sent: " + asked);
+			helper.assertTrue(segmentsSaid(owner).equals(List.of(true, true, false, true)),
+					"A packet did not say what the forecast said when it was sent: " + segmentsSaid(owner));
+		}
+		finally {
+			state.removeInstance(owner.getId());
+			owner.discard();
+			owner.channel.finishAndReleaseAll();
+		}
+		helper.succeed();
+	}
+
+	// What the core knows is part of the forecast: an owner who has lost his Stand cannot buy the next segment, whatever his policy
+	// says, and a stop sent to a player after that is not one that may be extended.
+	@GameTest(template = "empty", batch = GameTestBatches.TIME_STOP)
+	public static void anOwnerWhoHasLostTheStandIsNotSaidToExtendHisStop(GameTestHelper helper) {
+		TimeStopState state = new TimeStopState(helper.getLevel());
+		RecordingPlayer owner = joinedOwner(helper);
+		try {
+			StandPower power = grantTimeStop(helper, owner);
+			start(helper, state, owner, power, 30, 0.0F, 0.0F, TimeStopClientProtocol.policy((user, segment, prior) -> true));
+			helper.assertTrue(segmentsSaid(owner).equals(List.of(true)),
+					"Fixture: a stop whose owner can buy time was not said to be one that may be extended: " + segmentsSaid(owner));
+			helper.assertTrue(StandPowerTransitions.extract(power, JojoMod.resLoc("the_world")).status()
+							== StandPowerTransitions.Status.APPLIED,
+					"Fixture: the Stand could not be taken from the owner");
+			state.resendActiveInstancesToPlayer(owner);
+			helper.assertTrue(segmentsSaid(owner).equals(List.of(true, false)),
+					"A stop whose owner has lost his Stand was said to be one that may be extended: " + segmentsSaid(owner));
+		}
+		finally {
+			state.removeInstance(owner.getId());
+			owner.discard();
+			owner.channel.finishAndReleaseAll();
 		}
 		helper.succeed();
 	}
@@ -489,6 +691,41 @@ public final class TimeStopOvertimeGameTests {
 		MobEffectInstance effect = owner.getEffect(ModStatusEffects.TIME_STOP);
 		helper.assertTrue(effect != null && effect.getDuration() >= active.ticksLeft() && TimeStopState.hasTimeStopMovement(owner),
 				"TIME_STOP effect and movement did not cover the extended segment");
+	}
+
+	// what the server said of the stop in each packet that sets it (not the one that removes it): whether it may be extended
+	private static List<Boolean> segmentsSaid(RecordingPlayer owner) {
+		return owner.updates.stream().filter(packet -> !packet.remove()).map(TimeStopClientProtocol::mayExtend).toList();
+	}
+
+	private record Replay(List<Boolean> shown, List<Boolean> said, boolean mayExtendWhenRemoved) {}
+
+	// One stop from its start to ticks later, as a client sees it: whether it is shown at each client tick, what the server said of it
+	// in each packet that sets it, and whether the client was told it may be extended when it was removed
+	private static Replay replay(GameTestHelper helper, int delay, int ticks, int duration, @Nullable TimeStopOvertimePolicy policy) {
+		TimeStopState state = new TimeStopState(helper.getLevel());
+		RecordingPlayer owner = joinedOwner(helper);
+		ClientMirror mirror = new ClientMirror(helper, owner, delay);
+		List<Boolean> shown = new ArrayList<>();
+		try {
+			StandPower power = grantTimeStop(helper, owner);
+			start(helper, state, owner, power, duration, 0.0F, 0.0F, policy);
+			mirror.collect(0);
+			for (int tick = 1; tick <= ticks; tick++) {
+				state.tickLifecycle();
+				mirror.collect(tick);
+				mirror.clientTick(tick);
+				shown.add(mirror.shown());
+			}
+			return new Replay(shown, segmentsSaid(owner), mirror.mayExtendWhenRemoved);
+		}
+		finally {
+			state.removeInstance(owner.getId());
+			TimeStopState.removeClientInstance(owner.getId());
+			TimeStopState.bindClientPhysicsLevel(null);
+			owner.discard();
+			owner.channel.finishAndReleaseAll();
+		}
 	}
 
 	private static RecordingPlayer joinedOwner(GameTestHelper helper) {

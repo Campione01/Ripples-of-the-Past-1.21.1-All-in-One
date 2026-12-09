@@ -645,7 +645,8 @@ public class TimeStopState {
         ChunkPos playerChunk = new ChunkPos(player.blockPosition());
         for (Instance instance : instances.values()) {
             if (instance.isActive()) {
-                PacketDistributor.sendToPlayer(player, timeStopInstancePacket(instance, instance.covers(playerChunk)));
+                PacketDistributor.sendToPlayer(player,
+                        timeStopInstancePacket(instance, instance.covers(playerChunk), mayExtend(instance)));
             }
         }
     }
@@ -2239,14 +2240,16 @@ public class TimeStopState {
     }
 
     public void syncInstanceToAll(Instance instance) {
+        boolean mayExtend = mayExtend(instance);
         for (var player : level.players()) {
-            PacketDistributor.sendToPlayer(player, timeStopInstancePacket(instance, false));
+            PacketDistributor.sendToPlayer(player, timeStopInstancePacket(instance, false, mayExtend));
         }
     }
 
     private void syncAddedInstanceToAll(Instance instance) {
+        boolean mayExtend = mayExtend(instance);
         for (var player : level.players()) {
-            PacketDistributor.sendToPlayer(player, timeStopInstancePacket(instance, true));
+            PacketDistributor.sendToPlayer(player, timeStopInstancePacket(instance, true, mayExtend));
             sendPlayerAwareness(player);
         }
     }
@@ -2267,7 +2270,7 @@ public class TimeStopState {
         }
     }
 
-    private TrTimeStopInstancePacket timeStopInstancePacket(Instance instance, boolean openingVisual) {
+    private TrTimeStopInstancePacket timeStopInstancePacket(Instance instance, boolean openingVisual, boolean mayExtend) {
         SuspensibleStop stop = suspensions.get(instance.id());
         SegmentPresentation presentation = stop != null && stop.flow.segmentOrdinal() > 1
                 ? SegmentPresentation.SWIFT_STEADY : SegmentPresentation.FULL_OPENING;
@@ -2294,13 +2297,26 @@ public class TimeStopState {
                 presentation,
                 getMovementSegmentToken(instance),
                 instance.absolute(),
-                mayExtend(instance));
+                mayExtend);
     }
 
     // The server extends the stop of an overtime owner in the tick its time runs out, and the packet that does reaches a client one
-    // tick after the countdown the client keeps for the stop has run out: the client is told beforehand that the packet may come.
+    // tick after the countdown the client keeps for the stop has run out: a client is told beforehand that the packet will come, and
+    // keeps the picture of the stop for it. It is told so only for a stop that will be extended: the policy forecasts, now, whether
+    // its owner can buy the next segment. The owner's means can change before the stop runs out; a wrong forecast changes the
+    // picture, and never the purchase (resolveOvertime asks payForExtension alone).
     private boolean mayExtend(Instance instance) {
-        return overtimeStops.containsKey(instance.id()) && !instance.ticksManuallySet();
+        OvertimeStop overtime = overtimeStops.get(instance.id());
+        if (overtime == null || instance.ticksManuallySet() || !canOfferOvertime(instance, overtime)) {
+            return false;
+        }
+        try {
+            return overtime.policy.canPayForExtension(overtime.owner, instance, overtime.priorExtensions);
+        }
+        catch (RuntimeException error) {
+            JojoMod.getLogger().error("Time-stop overtime forecast for {} failed.", instance.standTypeId().orElse(null), error);
+            return false;
+        }
     }
 
     private void syncRemovedInstanceToPlayer(ServerPlayer player, int id) {
