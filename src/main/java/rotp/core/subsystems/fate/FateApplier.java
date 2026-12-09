@@ -91,24 +91,39 @@ final class FateApplier {
 	}
 
 	/**
-	 * A fated death with the injuries of its hit ({@link FateKinds#HIT}). The death comes first, for it is what the subject's
-	 * answers can avoid; and a death avoided is a hit that did not land: none of its injuries is brought about, shown or recorded.
-	 * One that stands brings the injuries about after it (what is left of him has nothing to lower, but they are shown, counted and
-	 * recorded, as the hit was), recorded before it, in the order the hit was recorded.
+	 * A fated death with the rest of its hit ({@link FateKinds#HIT}), its injuries and effects: the nodes of the hit in the order it
+	 * was recorded, the death among them. The death comes first, for it is what the subject's answers can avoid; and a death
+	 * avoided is a hit that did not land: none of the rest is brought about, shown or recorded. A death that stands brings the rest
+	 * about after it, in the order they were recorded (what is left of him has nothing to lower, but they are shown, counted and
+	 * recorded, as the hit was), and is recorded where it was. A part that cannot be brought about is void and the others stand, as
+	 * one node's failure is no other's.
 	 */
-	static HitBrought bringAboutHit(FateRuntime runtime, LivingEntity subject, FateNode death, List<FateNode> injuries) {
+	static HitBrought bringAboutHit(FateRuntime runtime, LivingEntity subject, FateNode death, List<FateNode> hit) {
 		Brought brought = bring(runtime, subject, death);
 		if (!brought.happened()) {
-			return new HitBrought(0, 1 + injuries.size());
+			return new HitBrought(0, hit.size());
 		}
-		int happened = 1;
-		for (FateNode injury : injuries) {
-			if (bringAbout(runtime, subject, injury).happened()) {
+		int happened = 0;
+		for (FateNode part : hit) {
+			if (part == death) {
+				record(runtime, subject, death, brought);
+				happened++;
+			}
+			else if (bringPart(runtime, subject, part)) {
 				happened++;
 			}
 		}
-		record(runtime, subject, death, brought);
-		return new HitBrought(happened, 1 + injuries.size() - happened);
+		return new HitBrought(happened, hit.size() - happened);
+	}
+
+	private static boolean bringPart(FateRuntime runtime, LivingEntity subject, FateNode part) {
+		try {
+			return bringAbout(runtime, subject, part).happened();
+		}
+		catch (RuntimeException exception) {
+			LOGGER.error("Fate ledger: the node {} of {} could not be brought about", part.kind(), part.subject(), exception);
+			return false;
+		}
 	}
 
 	// brought about and shown, not yet recorded

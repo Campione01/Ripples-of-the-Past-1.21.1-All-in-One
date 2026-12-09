@@ -17,11 +17,15 @@ import rotp.core.api.fate.LedgerSession;
 import rotp.core.core.JojoMod;
 import rotp.core.subsystems.fate.FateDamageSource;
 
+import net.minecraft.core.Holder;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.effect.MobEffect;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.animal.Pig;
@@ -37,11 +41,11 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
  * One attack that an add-on deals in several hurts and declares with {@link FateLedger#attackInstance()} (Bites the Dust's
- * blast: an explosion that injures, then a killing part) is recorded as an injury and a death that are one hit, marked with
- * {@link FateKinds#HIT}. When that death comes due and an answer avoids it ({@link FateDamageSource#avoid()}), the hit did not
- * land: its injuries are void with it, so nothing of the hit is left on the subject, shown, or recorded for the next loop to
- * fate again. An injury that is not of the hit (one that comes alone, at another tick, of another attack or of none that was
- * declared) is brought about as before.
+ * blast: an explosion that injures, then a killing part) is recorded as a death and the injuries and effects that came with it,
+ * which are one hit, marked with {@link FateKinds#HIT}. When that death comes due and an answer avoids it
+ * ({@link FateDamageSource#avoid()}), the hit did not land: its injuries and effects are void with it, so nothing of the hit is
+ * left on the subject, shown, or recorded for the next loop to fate again. An injury or an effect that is not of the hit (one
+ * that comes alone, at another tick, of another attack or of none that was declared) is brought about as before.
  */
 @GameTestHolder(JojoMod.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -51,11 +55,15 @@ public final class FateSameHitGameTests {
 	private static final float MAX = 20.0F;
 	private static final ResourceLocation PICTURE = JojoMod.resLoc("gametest_hit_picture");
 	private static final ResourceLocation OVER = JojoMod.resLoc("gametest_hit_over");
+	private static final ResourceLocation BROKEN = JojoMod.resLoc("gametest_hit_broken");
 	/** Who the test's cause visual was shown for, in order. */
 	private static final List<UUID> SHOWN = new ArrayList<>();
 
 	static {
 		FateLedger.registerCauseVisual(PICTURE, (subject, node) -> SHOWN.add(subject.getUUID()));
+		FateLedger.registerCauseVisual(BROKEN, (subject, node) -> {
+			throw new IllegalStateException("A cause visual that fails, for a part of a hit that cannot be brought about");
+		});
 	}
 
 	private FateSameHitGameTests() {}
@@ -66,70 +74,40 @@ public final class FateSameHitGameTests {
 	// the same player, whose answer avoids the killing part, and the loop that comes after it is made of what this one recorded.
 	@GameTest(template = "empty", timeoutTicks = 100, batch = BATCH + "recorded")
 	public static void anInjuryOfTheAttackOfAnAvoidedFatedDeathIsAvoidedWithItAndTheNextLoopFatesNeither(GameTestHelper helper) {
-		FateAttackEvadedGameTests.Scene scene = new FateAttackEvadedGameTests.Scene(helper);
-		calm(scene);
-		Zombie attacker = scene.mob(EntityType.ZOMBIE, 4.5, 2.5);
-		List<LivingEntity> asked = answer(scene, 1, scene.victim);
-		LedgerRecording first = record(scene, "recorded_first");
-		LedgerRecording[] second = new LedgerRecording[1];
-		LedgerSession[] sessions = new LedgerSession[2];
-		Ledger[] ledgers = new Ledger[2];
-		helper.runAfterDelay(ARMED, () -> {
-			blast(scene, attacker, scene.victim);
-			float injured = scene.victim.getHealth();
-			helper.assertTrue(injured < MAX && injured > 1.0F, "Fixture: the explosion part of the blast injured him: " + injured);
-			// the rewind: he is whole again, and what befell him is the ledger; the loop after it records what it brings about
-			scene.victim.setHealth(MAX);
-			ledgers[0] = first.cut();
-			first.close();
-			helper.assertTrue(harm(ledgers[0], scene.victim.getUUID()).size() == 2,
-					"Fixture: the blast was recorded as an injury and a death: " + ledgers[0].nodes());
-			second[0] = record(scene, "recorded_second");
-			SHOWN.clear();
-			sessions[0] = apply(scene, ledgers[0]);
-		});
-		helper.runAfterDelay(25, () -> {
-			helper.assertTrue(asked.size() == 1, "Fixture: the fated death reached the answer once: " + asked);
-			helper.assertTrue(scene.victim.isAlive() && scene.victim.getHealth() == MAX,
-					"The injury of the hit whose fated death an answer avoided was brought about: health " + scene.victim.getHealth());
-			helper.assertTrue(!sessions[0].running() && sessions[0].summary().applied() == 0 && sessions[0].summary().voided() == 2,
-					"The injury and the death of the avoided hit were not both counted as void: " + sessions[0].summary());
-			helper.assertTrue(shownFor(scene.victim.getUUID()) == 0, "The cause of an avoided hit was shown: " + SHOWN);
-			ledgers[1] = second[0].cut();
-			helper.assertTrue(harm(ledgers[1], scene.victim.getUUID()).isEmpty(),
-					"What the loop recorded holds a part of the hit that did not land, to be fated again: " + harm(ledgers[1], scene.victim.getUUID()));
-			sessions[1] = apply(scene, ledgers[1]);
-		});
-		helper.runAfterDelay(45, () -> {
-			helper.assertTrue(asked.size() == 1, "The next loop asked his answer again for the hit: " + asked);
-			helper.assertTrue(scene.victim.isAlive() && scene.victim.getHealth() == MAX,
-					"The hit came again in the next loop: health " + scene.victim.getHealth());
-			helper.assertTrue(sessions[1].ledger().nodes().stream().noneMatch(node -> scene.victim.getUUID().equals(node.subject())
-					&& (node.kind().equals(FateKinds.INJURY) || node.kind().equals(FateKinds.DEATH))),
-					"The next loop fates a part of the hit again: " + sessions[1].ledger().nodes());
-			scene.finish();
-		});
+		wholePath(helper, false);
+	}
+
+	// The same, with an effect that the blast left on him (a totem's, say): it is a part of the hit too.
+	@GameTest(template = "empty", timeoutTicks = 100, batch = BATCH + "recorded_effect")
+	public static void anEffectOfTheAttackOfAnAvoidedFatedDeathIsAvoidedWithItAndTheNextLoopFatesNeither(GameTestHelper helper) {
+		wholePath(helper, true);
 	}
 
 	// ---- the recording
 
+	// What a declared attack records of one subject, its death, its injuries and the effects it puts on him or takes from him, carries
+	// its key; nothing else does, nor does what no declared attack recorded.
 	@GameTest(template = "empty", timeoutTicks = 80, batch = BATCH + "keys")
-	public static void theInjuryAndDeathOfADeclaredAttackAreRecordedWithItsKeyAndNoOtherNodeIs(GameTestHelper helper) {
+	public static void thePartsOfADeclaredAttackAreRecordedWithItsKeyAndNoOtherNodeIs(GameTestHelper helper) {
 		FateAttackEvadedGameTests.Scene scene = new FateAttackEvadedGameTests.Scene(helper);
 		calm(scene);
+		UUID victim = scene.victim.getUUID();
 		Zombie attacker = scene.mob(EntityType.ZOMBIE, 4.5, 2.5);
 		LedgerRecording recording = record(scene, "keys");
 		helper.runAfterDelay(2, () -> hurt(scene, attacker, 2.0F));
-		helper.runAfterDelay(16, () -> blast(scene, attacker, scene.victim));
+		helper.runAfterDelay(8, () -> scene.victim.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 600)));
+		helper.runAfterDelay(16, () -> blast(scene, attacker, scene.victim, false));
 		helper.runAfterDelay(30, () -> {
 			try (FateLedger.AttackScope attack = FateLedger.attackInstance()) {
 				hurt(scene, attacker, 2.0F);
-				FateLedger.node(scene.level.getServer(), FateKinds.EFFECT_GAINED, scene.victim.getUUID(), glowing(), picture());
+				scene.victim.addEffect(new MobEffectInstance(MobEffects.GLOWING, 400));
+				scene.victim.removeEffect(MobEffects.MOVEMENT_SLOWDOWN);
+				FateLedger.node(scene.level.getServer(), FateKinds.HELP, victim, help(), picture());
 			}
 		});
 		helper.runAfterDelay(34, () -> {
 			Ledger recorded = recording.cut();
-			List<FateNode> harm = harm(recorded, scene.victim.getUUID());
+			List<FateNode> harm = harm(recorded, victim);
 			helper.assertTrue(harm.size() == 4, "Fixture: an injury of no declared attack, the blast's injury and death, and an injury of a "
 					+ "second attack were recorded: " + harm);
 			FateNode alone = harm.get(0);
@@ -144,9 +122,19 @@ public final class FateSameHitGameTests {
 			helper.assertTrue(later.payload().contains(FateKinds.HIT)
 					&& later.payload().getLong(FateKinds.HIT) != explosion.payload().getLong(FateKinds.HIT),
 					"The injury of a second attack carries the key of the first, or none: " + later.payload());
-			List<FateNode> effects = recorded.nodes().stream().filter(node -> node.kind().equals(FateKinds.EFFECT_GAINED)).toList();
-			helper.assertTrue(effects.size() == 1 && !effects.get(0).payload().contains(FateKinds.HIT),
-					"A node that is neither an injury nor a death carries the key of the attack it was recorded in: " + effects);
+			List<FateNode> effects = effects(recorded, victim);
+			helper.assertTrue(effects.size() == 3 && effects.get(0).kind().equals(FateKinds.EFFECT_GAINED)
+					&& effects.get(1).kind().equals(FateKinds.EFFECT_GAINED) && effects.get(2).kind().equals(FateKinds.EFFECT_LOST),
+					"Fixture: an effect put on him outside any declared attack, and one put on him and one taken from him in the second: " + effects);
+			helper.assertTrue(!effects.get(0).payload().contains(FateKinds.HIT),
+					"An effect of no declared attack carries a key: " + effects.get(0).payload());
+			helper.assertTrue(effects.get(1).payload().contains(FateKinds.HIT) && effects.get(2).payload().contains(FateKinds.HIT)
+					&& effects.get(1).payload().getLong(FateKinds.HIT) == later.payload().getLong(FateKinds.HIT)
+					&& effects.get(2).payload().getLong(FateKinds.HIT) == later.payload().getLong(FateKinds.HIT),
+					"The effect that a declared attack put on him and the one it took from him do not carry its key: " + effects);
+			List<FateNode> help = recorded.nodes().stream().filter(node -> node.kind().equals(FateKinds.HELP)).toList();
+			helper.assertTrue(help.size() == 1 && !help.get(0).payload().contains(FateKinds.HIT),
+					"A node that is no part of a hit carries the key of the attack it was recorded in: " + help);
 			scene.finish();
 		});
 	}
@@ -203,6 +191,38 @@ public final class FateSameHitGameTests {
 					"The injury of the other hit was not left as it was: " + injuries.get(0).payload());
 			helper.assertTrue(Math.abs(injuries.get(1).payload().getFloat("Lost") - (lost[1] + lost[2])) < 1.0E-4F,
 					"The two hurts of the declared attack were not one injury of it: " + injuries.get(1).payload());
+			scene.finish();
+		});
+	}
+
+	// The same for an effect: one that a hit puts on him is not merged into the same effect of another hit, which the recording would
+	// do with two of them a few ticks apart; the two puttings on of one declared attack are one effect of it, the later strength standing.
+	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "merge_effect")
+	public static void anEffectOfADeclaredAttackIsNotMergedIntoTheEffectOfAnotherHit(GameTestHelper helper) {
+		FateAttackEvadedGameTests.Scene scene = new FateAttackEvadedGameTests.Scene(helper);
+		calm(scene);
+		LedgerRecording recording = record(scene, "merge_effect");
+		helper.runAfterDelay(2, () -> scene.victim.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 600, 0)));
+		helper.runAfterDelay(5, () -> {
+			try (FateLedger.AttackScope attack = FateLedger.attackInstance()) {
+				scene.victim.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 600, 1));
+				scene.victim.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 600, 2));
+			}
+		});
+		helper.runAfterDelay(8, () -> {
+			try (FateLedger.AttackScope attack = FateLedger.attackInstance()) {
+				scene.victim.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 600, 3));
+			}
+		});
+		helper.runAfterDelay(12, () -> {
+			List<FateNode> effects = effects(recording.cut(), scene.victim.getUUID());
+			helper.assertTrue(effects.size() == 3 && !effects.get(0).payload().contains(FateKinds.HIT)
+					&& effects.get(1).payload().contains(FateKinds.HIT) && effects.get(2).payload().contains(FateKinds.HIT)
+					&& effects.get(1).payload().getLong(FateKinds.HIT) != effects.get(2).payload().getLong(FateKinds.HIT),
+					"The effect of a declared attack was merged into the one of another hit, or not left whole: " + effects);
+			helper.assertTrue(effects.get(0).payload().getInt("Amplifier") == 0 && effects.get(1).payload().getInt("Amplifier") == 2
+					&& effects.get(2).payload().getInt("Amplifier") == 3,
+					"The effects were not left as they were, the later strength of one attack standing: " + effects);
 			scene.finish();
 		});
 	}
@@ -283,6 +303,148 @@ public final class FateSameHitGameTests {
 					"An injury listed after the avoided death of its hit lowered his health: " + scene.victim.getHealth());
 			helper.assertTrue(!session.running() && session.summary().applied() == 0 && session.summary().voided() == 2,
 					"The avoided hit was not counted as void whole: " + session.summary());
+			scene.finish();
+		});
+	}
+
+	// A hit has one verdict, its first death's: a second death with the key is a part of the hit, not another hit that an answer is
+	// asked about again; an answer that has nothing left for it would let the hit land after all.
+	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "two_deaths")
+	public static void aSecondDeathOfTheHitIsAvoidedWithTheFirstAndIsNotAskedAbout(GameTestHelper helper) {
+		FateAttackEvadedGameTests.Scene scene = new FateAttackEvadedGameTests.Scene(helper);
+		calm(scene);
+		UUID victim = scene.victim.getUUID();
+		List<LivingEntity> asked = answer(scene, 1, scene.victim);
+		LedgerSession session = apply(scene, ledger()
+				.node(FateKinds.INJURY, victim, ARMED, injury(8.0F, MAX, 1L), picture())
+				.node(FateKinds.DEATH, victim, ARMED, death(1L), picture())
+				.node(FateKinds.DEATH, victim, ARMED, death(1L), picture())
+				.build());
+		helper.runAfterDelay(15, () -> {
+			helper.assertTrue(asked.size() == 1, "The second death of the avoided hit was asked about on its own: " + asked);
+			helper.assertTrue(scene.victim.isAlive() && scene.victim.getHealth() == MAX,
+					"The second death of the avoided hit, or its injury, landed: " + scene.victim.getHealth());
+			helper.assertTrue(!session.running() && session.summary().applied() == 0 && session.summary().voided() == 3,
+					"The three nodes of the avoided hit were not counted as void: " + session.summary());
+			scene.finish();
+		});
+	}
+
+	// The control for the effects: the death of the hit stands, so its effects come too, after it, and are recorded as what happened in
+	// the order the hit was recorded, the death where it was, with the key that keeps them one hit in the next loop.
+	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "stands_effect")
+	public static void theEffectsOfAHitWhoseFatedDeathStandsAreBroughtAboutAndRecordedWithItInTheOrderTheyWere(GameTestHelper helper) {
+		FateAttackEvadedGameTests.Scene scene = new FateAttackEvadedGameTests.Scene(helper);
+		calm(scene);
+		SHOWN.clear();
+		UUID victim = scene.victim.getUUID();
+		scene.victim.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 600));
+		LedgerRecording recording = record(scene, "stands_effect");
+		LedgerSession session = apply(scene, ledger()
+				.node(FateKinds.EFFECT_GAINED, victim, ARMED, effect(MobEffects.GLOWING, 1L), picture())
+				.node(FateKinds.DEATH, victim, ARMED, death(1L), picture())
+				.node(FateKinds.EFFECT_GAINED, victim, ARMED, effect(MobEffects.WEAKNESS, 1L), picture())
+				.node(FateKinds.EFFECT_LOST, victim, ARMED, lost(MobEffects.MOVEMENT_SLOWDOWN, 1L), picture())
+				.build());
+		helper.runAfterDelay(15, () -> {
+			helper.assertTrue(scene.victim.isDeadOrDying(), "Fixture: the fated death stood");
+			helper.assertTrue(!session.running() && session.summary().applied() == 4 && session.summary().voided() == 0,
+					"The death that stood and the effects of its hit were not all counted as brought about: " + session.summary());
+			List<FateNode> recorded = hitNodes(recording.cut(), victim);
+			helper.assertTrue(recorded.size() == 4 && recorded.get(0).kind().equals(FateKinds.EFFECT_GAINED)
+					&& recorded.get(0).payload().getString("Effect").equals(id(MobEffects.GLOWING))
+					&& recorded.get(1).kind().equals(FateKinds.DEATH) && recorded.get(2).kind().equals(FateKinds.EFFECT_GAINED)
+					&& recorded.get(2).payload().getString("Effect").equals(id(MobEffects.WEAKNESS))
+					&& recorded.get(3).kind().equals(FateKinds.EFFECT_LOST)
+					&& recorded.get(3).payload().getString("Effect").equals(id(MobEffects.MOVEMENT_SLOWDOWN)),
+					"The hit that stood was not recorded again in the order it was recorded, the death where it was: " + recorded);
+			helper.assertTrue(recorded.stream().allMatch(node -> node.payload().getLong(FateKinds.HIT) == 1L),
+					"The hit that stood lost the key that keeps its parts one hit: " + recorded);
+			helper.assertTrue(shownFor(victim) == 4, "The cause of the hit that stood was not shown for all of its parts: " + SHOWN);
+			scene.finish();
+		});
+	}
+
+	// A part of a hit that cannot be brought about is void, and the death and the rest of the hit still come and are recorded as they
+	// were: one node's failure is no other's, and a death that stood and was not recorded would be fated again by the next loop.
+	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "failing_part")
+	public static void aPartOfTheHitThatCannotBeBroughtAboutIsVoidAndTheRestOfTheHitStillComes(GameTestHelper helper) {
+		FateAttackEvadedGameTests.Scene scene = new FateAttackEvadedGameTests.Scene(helper);
+		calm(scene);
+		SHOWN.clear();
+		UUID victim = scene.victim.getUUID();
+		LedgerRecording recording = record(scene, "failing_part");
+		LedgerSession session = apply(scene, ledger()
+				.node(FateKinds.EFFECT_GAINED, victim, ARMED, effect(MobEffects.WEAKNESS, 1L), FateCause.ofAbility(BROKEN))
+				.node(FateKinds.DEATH, victim, ARMED, death(1L), picture())
+				.node(FateKinds.EFFECT_GAINED, victim, ARMED, effect(MobEffects.GLOWING, 1L), picture())
+				.build());
+		helper.runAfterDelay(15, () -> {
+			helper.assertTrue(scene.victim.isDeadOrDying(), "Fixture: the fated death stood");
+			helper.assertTrue(!session.running() && session.summary().applied() == 2 && session.summary().voided() == 1,
+					"The part that could not be brought about was not the only one counted as void: " + session.summary());
+			List<FateNode> recorded = hitNodes(recording.cut(), victim);
+			helper.assertTrue(recorded.size() == 2 && recorded.get(0).kind().equals(FateKinds.DEATH)
+					&& recorded.get(1).kind().equals(FateKinds.EFFECT_GAINED)
+					&& recorded.get(1).payload().getString("Effect").equals(id(MobEffects.GLOWING)),
+					"The death and the part that came were not recorded as they were: " + recorded);
+			helper.assertTrue(shownFor(victim) == 2, "The cause was not shown for the death and the part that came: " + SHOWN);
+			scene.finish();
+		});
+	}
+
+	// An effect of the hit goes with its death: the one that was to be put on him is not, the one that was to be taken from him stays,
+	// and neither is shown or recorded; nor is its injury, whichever kind comes first. What is no part of the hit comes as it was: an
+	// effect of another attack, of none that was declared, at another tick, of another subject, and an effect lost as well.
+	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "avoided_effect")
+	public static void everyEffectOfTheHitIsAvoidedWithItsDeathAndOnlyTheirs(GameTestHelper helper) {
+		FateAttackEvadedGameTests.Scene scene = new FateAttackEvadedGameTests.Scene(helper);
+		calm(scene);
+		SHOWN.clear();
+		UUID victim = scene.victim.getUUID();
+		Pig pig = scene.mob(EntityType.PIG, 2.5, 2.5);
+		scene.victim.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 600));
+		scene.victim.addEffect(new MobEffectInstance(MobEffects.FIRE_RESISTANCE, 600));
+		List<LivingEntity> asked = answer(scene, Integer.MAX_VALUE, scene.victim);
+		LedgerRecording recording = record(scene, "avoided_effect");
+		LedgerSession session = apply(scene, ledger()
+				.node(FateKinds.EFFECT_GAINED, victim, ARMED, effect(MobEffects.GLOWING, 1L), picture())
+				.node(FateKinds.EFFECT_LOST, victim, ARMED, lost(MobEffects.MOVEMENT_SLOWDOWN, 1L), picture())
+				.node(FateKinds.INJURY, victim, ARMED, injury(14.0F, MAX, 1L), picture())
+				.node(FateKinds.EFFECT_GAINED, victim, ARMED, effect(MobEffects.WEAKNESS, 2L), picture())
+				.node(FateKinds.EFFECT_LOST, victim, ARMED, lost(MobEffects.FIRE_RESISTANCE, 2L), picture())
+				.node(FateKinds.EFFECT_GAINED, victim, ARMED, effect(MobEffects.DIG_SPEED, 0L), picture())
+				.node(FateKinds.EFFECT_GAINED, pig.getUUID(), ARMED, effect(MobEffects.WATER_BREATHING, 1L), picture())
+				.node(FateKinds.DEATH, victim, ARMED, death(1L), picture())
+				.node(FateKinds.EFFECT_GAINED, victim, ARMED + 4, effect(MobEffects.NIGHT_VISION, 1L), picture())
+				.length(40)
+				.build());
+		helper.runAfterDelay(20, () -> {
+			helper.assertTrue(asked.size() == 1, "Fixture: the fated death reached the answer once: " + asked);
+			helper.assertTrue(scene.victim.isAlive() && scene.victim.getHealth() == MAX,
+					"The injury of the hit whose fated death an answer avoided was brought about: " + scene.victim.getHealth());
+			helper.assertTrue(!scene.victim.hasEffect(MobEffects.GLOWING),
+					"The effect of the hit whose fated death an answer avoided was put on him: " + scene.victim.getActiveEffects());
+			helper.assertTrue(scene.victim.hasEffect(MobEffects.MOVEMENT_SLOWDOWN),
+					"The effect that the hit whose fated death an answer avoided was to take from him was taken: " + scene.victim.getActiveEffects());
+			helper.assertTrue(scene.victim.hasEffect(MobEffects.WEAKNESS),
+					"An effect of another attack did not come when the death of the first was avoided: " + scene.victim.getActiveEffects());
+			helper.assertTrue(!scene.victim.hasEffect(MobEffects.FIRE_RESISTANCE),
+					"An effect of another attack that was to be taken from him was not: " + scene.victim.getActiveEffects());
+			helper.assertTrue(scene.victim.hasEffect(MobEffects.DIG_SPEED),
+					"An effect with no key did not come when the death at its tick was avoided: " + scene.victim.getActiveEffects());
+			helper.assertTrue(scene.victim.hasEffect(MobEffects.NIGHT_VISION),
+					"An effect of the key of an avoided death, at another tick, was avoided with it: " + scene.victim.getActiveEffects());
+			helper.assertTrue(pig.hasEffect(MobEffects.WATER_BREATHING),
+					"The effect of another subject, of the same attack, was avoided with the first one's death: " + pig.getActiveEffects());
+			helper.assertTrue(!session.running() && session.summary().applied() == 5 && session.summary().voided() == 4,
+					"The nodes of the avoided hit were not counted as void, the others as brought about: " + session.summary());
+			List<FateNode> recorded = hitNodes(recording.cut(), victim);
+			List<String> recordedEffects = recorded.stream().map(node -> node.payload().getString("Effect")).toList();
+			helper.assertTrue(recorded.size() == 4 && recordedEffects.containsAll(List.of(id(MobEffects.WEAKNESS),
+					id(MobEffects.FIRE_RESISTANCE), id(MobEffects.DIG_SPEED), id(MobEffects.NIGHT_VISION))),
+					"What was recorded is not the four effects of the victim that came: " + recorded);
+			helper.assertTrue(shownFor(victim) == 4, "The cause was shown for more than the four effects of the victim that came: " + SHOWN);
 			scene.finish();
 		});
 	}
@@ -537,6 +699,58 @@ public final class FateSameHitGameTests {
 		});
 	}
 
+	private static void wholePath(GameTestHelper helper, boolean effect) {
+		FateAttackEvadedGameTests.Scene scene = new FateAttackEvadedGameTests.Scene(helper);
+		calm(scene);
+		UUID victim = scene.victim.getUUID();
+		int parts = effect ? 3 : 2;
+		Zombie attacker = scene.mob(EntityType.ZOMBIE, 4.5, 2.5);
+		List<LivingEntity> asked = answer(scene, 1, scene.victim);
+		LedgerRecording first = record(scene, effect ? "effect_first" : "recorded_first");
+		LedgerRecording[] second = new LedgerRecording[1];
+		LedgerSession[] sessions = new LedgerSession[2];
+		Ledger[] ledgers = new Ledger[2];
+		helper.runAfterDelay(ARMED, () -> {
+			blast(scene, attacker, scene.victim, effect);
+			float injured = scene.victim.getHealth();
+			helper.assertTrue(injured < MAX && injured > 1.0F, "Fixture: the explosion part of the blast injured him: " + injured);
+			helper.assertTrue(!effect || scene.victim.hasEffect(MobEffects.GLOWING), "Fixture: the blast left an effect on him");
+			// the rewind: he is whole again, and what befell him is the ledger; the loop after it records what it brings about
+			scene.victim.setHealth(MAX);
+			ledgers[0] = first.cut();
+			first.close();
+			scene.victim.removeAllEffects();
+			helper.assertTrue(hitNodes(ledgers[0], victim).size() == parts,
+					"Fixture: the blast was recorded as its injury, its death" + (effect ? " and its effect" : "") + ": " + ledgers[0].nodes());
+			second[0] = record(scene, effect ? "effect_second" : "recorded_second");
+			SHOWN.clear();
+			sessions[0] = apply(scene, ledgers[0]);
+		});
+		helper.runAfterDelay(25, () -> {
+			helper.assertTrue(asked.size() == 1, "Fixture: the fated death reached the answer once: " + asked);
+			helper.assertTrue(scene.victim.isAlive() && scene.victim.getHealth() == MAX,
+					"The injury of the hit whose fated death an answer avoided was brought about: health " + scene.victim.getHealth());
+			helper.assertTrue(!scene.victim.hasEffect(MobEffects.GLOWING),
+					"The effect of the hit whose fated death an answer avoided was put on him: " + scene.victim.getActiveEffects());
+			helper.assertTrue(!sessions[0].running() && sessions[0].summary().applied() == 0 && sessions[0].summary().voided() == parts,
+					(effect ? "The injury, the effect and the death of the avoided hit were not all counted as void: "
+							: "The injury and the death of the avoided hit were not both counted as void: ") + sessions[0].summary());
+			helper.assertTrue(shownFor(victim) == 0, "The cause of an avoided hit was shown: " + SHOWN);
+			ledgers[1] = second[0].cut();
+			helper.assertTrue(hitNodes(ledgers[1], victim).isEmpty(),
+					"What the loop recorded holds a part of the hit that did not land, to be fated again: " + hitNodes(ledgers[1], victim));
+			sessions[1] = apply(scene, ledgers[1]);
+		});
+		helper.runAfterDelay(45, () -> {
+			helper.assertTrue(asked.size() == 1, "The next loop asked his answer again for the hit: " + asked);
+			helper.assertTrue(scene.victim.isAlive() && scene.victim.getHealth() == MAX && !scene.victim.hasEffect(MobEffects.GLOWING),
+					"The hit came again in the next loop: health " + scene.victim.getHealth() + ", " + scene.victim.getActiveEffects());
+			helper.assertTrue(hitNodes(sessions[1].ledger(), victim).isEmpty(),
+					"The next loop fates a part of the hit again: " + sessions[1].ledger().nodes());
+			scene.finish();
+		});
+	}
+
 	// ---- fixtures
 
 	private static FateCause picture() {
@@ -559,14 +773,31 @@ public final class FateSameHitGameTests {
 		return pig;
 	}
 
-	private static CompoundTag glowing() {
+	private static String id(Holder<MobEffect> which) {
+		return which.unwrapKey().orElseThrow().location().toString();
+	}
+
+	private static CompoundTag effect(Holder<MobEffect> which, long hit) {
 		CompoundTag effect = new CompoundTag();
-		effect.putString("Effect", "minecraft:glowing");
+		effect.putString("Effect", id(which));
 		effect.putInt("Amplifier", 0);
 		effect.putInt("Duration", 400);
 		effect.putBoolean("Visible", true);
 		effect.putBoolean("ShowIcon", true);
-		return effect;
+		return withKey(effect, hit);
+	}
+
+	private static CompoundTag lost(Holder<MobEffect> which, long hit) {
+		CompoundTag effect = new CompoundTag();
+		effect.putString("Effect", id(which));
+		return withKey(effect, hit);
+	}
+
+	private static CompoundTag help() {
+		CompoundTag payload = new CompoundTag();
+		payload.putFloat("HealthAfter", MAX);
+		payload.putFloat("MaxHealth", MAX);
+		return payload;
 	}
 
 	private static CompoundTag injury(float healthAfter, float max, long hit) {
@@ -604,6 +835,21 @@ public final class FateSameHitGameTests {
 				&& (node.kind().equals(FateKinds.INJURY) || node.kind().equals(FateKinds.DEATH))).toList();
 	}
 
+	// his deaths, injuries and effects in the order of the ledger
+	private static List<FateNode> hitNodes(Ledger ledger, UUID subject) {
+		return ledger.nodes().stream().filter(node -> subject.equals(node.subject())
+				&& (node.kind().equals(FateKinds.INJURY) || node.kind().equals(FateKinds.DEATH) || isEffect(node))).toList();
+	}
+
+	// the effects he gained and lost in the order of the ledger
+	private static List<FateNode> effects(Ledger ledger, UUID subject) {
+		return ledger.nodes().stream().filter(node -> subject.equals(node.subject()) && isEffect(node)).toList();
+	}
+
+	private static boolean isEffect(FateNode node) {
+		return node.kind().equals(FateKinds.EFFECT_GAINED) || node.kind().equals(FateKinds.EFFECT_LOST);
+	}
+
 	private static LedgerRecording record(FateAttackEvadedGameTests.Scene scene, String name) {
 		LedgerRecording recording = FateLedger.record(scene.level.getServer(),
 				new LedgerRequest(JojoMod.resLoc("gametest_fate_" + name), null, null)).orElseThrow();
@@ -628,13 +874,16 @@ public final class FateSameHitGameTests {
 	/**
 	 * Bites the Dust's blast on its target, as the add-on deals it: the explosion part is dealt and injures; the killing part is
 	 * held, and its death is written into the ledger by hand (the hooks never see a death that was held); both inside one attack
-	 * the add-on declared.
+	 * the add-on declared. With {@code effect}, the blast also leaves an effect on its target, as a totem it uses up would.
 	 */
-	private static void blast(FateAttackEvadedGameTests.Scene scene, LivingEntity attacker, LivingEntity target) {
+	private static void blast(FateAttackEvadedGameTests.Scene scene, LivingEntity attacker, LivingEntity target, boolean effect) {
 		try (FateLedger.AttackScope attack = FateLedger.attackInstance()) {
 			DamageSource source = scene.level.damageSources().mobAttack(attacker);
 			target.invulnerableTime = 0;
 			target.hurt(source, 8.0F);
+			if (effect) {
+				target.addEffect(new MobEffectInstance(MobEffects.GLOWING, 400));
+			}
 			FateLedger.node(scene.level.getServer(), FateKinds.DEATH, target.getUUID(), new CompoundTag(), FateCause.of(source, PICTURE));
 		}
 	}

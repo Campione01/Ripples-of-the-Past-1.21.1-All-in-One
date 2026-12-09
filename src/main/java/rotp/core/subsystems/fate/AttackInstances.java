@@ -16,6 +16,7 @@ import rotp.core.api.fate.FateNode;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
@@ -30,8 +31,8 @@ import net.minecraft.world.entity.projectile.Projectile;
  * Bites the Dust blast), a blast while it hurts and pushes, a thrown potion while it breaks, a shot or a cast by its
  * UUID (a lingering cloud by the potion that left it), and otherwise the one damage transaction itself.
  *
- * <p>An attack an add-on declared is also the hit of what it recorded: a death or an injury recorded while it is open carries
- * its number ({@link FateKinds#HIT}), by which the ledger knows them for the parts of one hit.</p>
+ * <p>An attack an add-on declared is also the hit of what it recorded: a death, an injury or an effect recorded while it is open
+ * carries its number ({@link FateKinds#HIT}), by which the ledger knows them for the parts of one hit.</p>
  */
 public final class AttackInstances {
 	private static final ThreadLocal<Deque<Object>> OPEN = ThreadLocal.withInitial(ArrayDeque::new);
@@ -78,14 +79,20 @@ public final class AttackInstances {
 		return 0L;
 	}
 
+	/** The kinds of node a hit is made of: its death, which decides it, and the injuries and effects that came with it. */
+	static boolean partOfHit(ResourceLocation kind) {
+		return kind.equals(FateKinds.DEATH) || kind.equals(FateKinds.INJURY) || kind.equals(FateKinds.EFFECT_GAINED)
+				|| kind.equals(FateKinds.EFFECT_LOST);
+	}
+
 	/**
-	 * A death or an injury recorded while a declared attack is open is a part of that attack's hit: the node that is recorded
-	 * carries its number, {@link FateKinds#HIT}. Any other node, and one that carries a number already, is returned as it is.
+	 * A death, an injury or an effect recorded while a declared attack is open is a part of that attack's hit: the node that is
+	 * recorded carries its number, {@link FateKinds#HIT}. Any other node, and one that carries a number already, is returned as
+	 * it is.
 	 */
 	static FateNode inHit(FateNode node) {
 		long attack = declared();
-		if (attack == 0L || !(node.kind().equals(FateKinds.DEATH) || node.kind().equals(FateKinds.INJURY))
-				|| node.payload().contains(FateKinds.HIT)) {
+		if (attack == 0L || !partOfHit(node.kind()) || node.payload().contains(FateKinds.HIT)) {
 			return node;
 		}
 		CompoundTag payload = node.payload().copy();

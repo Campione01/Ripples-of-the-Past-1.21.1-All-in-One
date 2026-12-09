@@ -41,8 +41,8 @@ import net.minecraft.world.entity.Mob;
  * real since the landing has no nodes left: fate does not kill twice.
  *
  * <p>The nodes of one declared attack ({@link FateKinds#HIT}) that are due together are one hit: its death comes first, and
- * what comes of it decides its injuries. They wait together, are void together, and are brought about together; if an
- * answer avoids the death, the hit did not land, and none of its injuries does.</p>
+ * what comes of it decides its injuries and effects. They wait together, are void together, and are brought about together;
+ * if an answer avoids the death, the hit did not land, and none of its injuries and effects does.</p>
  *
  * <p>A moment sent to those who remember is taken back when its node will not come: at the session's end by a
  * cause, and for a subject who died for real or was taken out of this fate.</p>
@@ -245,20 +245,20 @@ final class LedgerSessionImpl implements LedgerSession {
 			}
 			boolean over = offset > ledger.length();
 			Map<FateNode, List<FateNode>> hits = hitsOf(due);
-			Set<FateNode> injuriesOfHits = Collections.newSetFromMap(new IdentityHashMap<>());
-			hits.values().forEach(injuriesOfHits::addAll);
+			Set<FateNode> bound = Collections.newSetFromMap(new IdentityHashMap<>());
+			hits.forEach((death, hit) -> hit.stream().filter(part -> part != death).forEach(bound::add));
 			Set<UUID> held = new HashSet<>();
 			for (FateNode node : due) {
-				if (injuriesOfHits.contains(node)) {
+				if (bound.contains(node)) {
 					// it comes due with the death of its hit, and as that does
 					continue;
 				}
 				UUID subject = subjectOf(node);
-				List<FateNode> injuries = hits.getOrDefault(node, List.of());
+				List<FateNode> hit = hits.getOrDefault(node, List.of(node));
 				if (subject != null && held.contains(subject)) {
-					waitWith(node, injuries);
+					waitWith(hit);
 				}
-				else if (comeDue(node, subject, over, injuries)) {
+				else if (comeDue(node, subject, over, hit)) {
 					held.add(subject);
 				}
 			}
@@ -274,14 +274,15 @@ final class LedgerSessionImpl implements LedgerSession {
 	private record HitKey(UUID subject, int offset, long attack) {}
 
 	/**
-	 * The injuries of each hit whose death is among the nodes that are due, by that death (the first one if the hit has several):
-	 * what one declared attack recorded of one subject at one offset ({@link FateKinds#HIT}). A lasting node, one that an attack
-	 * settles later (an evasion, a carried death or injury), is no part of a hit.
+	 * The hits among the nodes that are due, each by its death: what one declared attack recorded of one subject at one offset
+	 * ({@link FateKinds#HIT}), its death and the injuries and effects that came with it, in the order they are due. A hit has one
+	 * verdict, the first death's; a second death of its key is a part of it. A death with none of those is no hit. A lasting node,
+	 * one that an attack settles later (an evasion, a carried death or injury), is no part of a hit.
 	 */
 	private Map<FateNode, List<FateNode>> hitsOf(List<FateNode> due) {
 		Map<HitKey, FateNode> deaths = null;
 		for (FateNode node : due) {
-			HitKey key = hitKey(node, FateKinds.DEATH);
+			HitKey key = node.kind().equals(FateKinds.DEATH) ? hitKey(node) : null;
 			if (key != null) {
 				if (deaths == null) {
 					deaths = new HashMap<>();
@@ -294,19 +295,20 @@ final class LedgerSessionImpl implements LedgerSession {
 		}
 		Map<FateNode, List<FateNode>> hits = new IdentityHashMap<>();
 		for (FateNode node : due) {
-			HitKey key = hitKey(node, FateKinds.INJURY);
+			HitKey key = hitKey(node);
 			FateNode death = key != null ? deaths.get(key) : null;
 			if (death != null) {
 				hits.computeIfAbsent(death, ignored -> new ArrayList<>()).add(node);
 			}
 		}
+		hits.values().removeIf(hit -> hit.size() == 1);
 		return hits;
 	}
 
 	@Nullable
-	private HitKey hitKey(FateNode node, ResourceLocation kind) {
+	private HitKey hitKey(FateNode node) {
 		UUID subject = subjectOf(node);
-		if (subject == null || !node.kind().equals(kind) || !node.payload().contains(FateKinds.HIT, Tag.TAG_LONG)
+		if (subject == null || !AttackInstances.partOfHit(node.kind()) || !node.payload().contains(FateKinds.HIT, Tag.TAG_LONG)
 				|| EvasionGuards.takes(node) || CarriedResults.takes(node) || CarriedResults.carriesNothing(node)) {
 			return null;
 		}
@@ -314,11 +316,12 @@ final class LedgerSessionImpl implements LedgerSession {
 	}
 
 	/**
-	 * @param injuries the injuries of the node's hit, when the node is a death that has some: they come due with it
+	 * @param hit the nodes of the node's hit, itself among them (it is the death of the hit when there are more): they come due
+	 *            with it
 	 * @param spanOver the span has passed: who is not there now is not waited for any longer
 	 * @return whether the node waits on for its subject
 	 */
-	private boolean comeDue(FateNode node, @Nullable UUID subject, boolean spanOver, List<FateNode> injuries) {
+	private boolean comeDue(FateNode node, @Nullable UUID subject, boolean spanOver, List<FateNode> hit) {
 		if (subject == null) {
 			if (bringAbout(node, null)) {
 				applied++;
@@ -329,7 +332,7 @@ final class LedgerSessionImpl implements LedgerSession {
 			return false;
 		}
 		if (isExempt(subject)) {
-			voided += 1 + injuries.size();
+			voided += hit.size();
 			return false;
 		}
 		Entity found = runtime.find(subject);
@@ -337,24 +340,24 @@ final class LedgerSessionImpl implements LedgerSession {
 			// offline, or a creature that is not in memory: his node waits while the span lasts. A creature that was
 			// born after the landing is gone with the rewind and never comes
 			if (spanOver) {
-				voided += 1 + injuries.size();
+				voided += hit.size();
 				return false;
 			}
-			return waitWith(node, injuries);
+			return waitWith(hit);
 		}
 		if (living.isDeadOrDying()) {
 			died(subject);
-			voided += 1 + injuries.size();
+			voided += hit.size();
 			return false;
 		}
 		if (TimeStopState.shouldFreezeOnServer(living)) {
 			// held by a time stop: the node comes due at his release, however long the stop
-			return waitWith(node, injuries);
+			return waitWith(hit);
 		}
 		if (living instanceof ServerPlayer player && (player.isCreative() || player.isSpectator())
 				&& (node.kind().equals(FateKinds.DEATH) || node.kind().equals(FateKinds.INJURY))) {
 			// he has stepped out of the game: nothing hurts him there, fate neither
-			voided += 1 + injuries.size();
+			voided += hit.size();
 			return false;
 		}
 		if (CarriedResults.carriesNothing(node)) {
@@ -368,7 +371,7 @@ final class LedgerSessionImpl implements LedgerSession {
 			runtime.arm(this, living, node);
 			return false;
 		}
-		if (injuries.isEmpty()) {
+		if (hit.size() == 1) {
 			if (bringAbout(node, living)) {
 				applied++;
 			}
@@ -377,9 +380,9 @@ final class LedgerSessionImpl implements LedgerSession {
 			}
 		}
 		else {
-			FateApplier.HitBrought hit = bringAboutHit(node, living, injuries);
-			applied += hit.applied();
-			voided += hit.voided();
+			FateApplier.HitBrought brought = bringAboutHit(node, living, hit);
+			applied += brought.applied();
+			voided += brought.voided();
 		}
 		if (living.isDeadOrDying()) {
 			// a death fate brought about is no death the recorders hear (FateRuntime.applying): every running fate is told
@@ -389,10 +392,9 @@ final class LedgerSessionImpl implements LedgerSession {
 		return false;
 	}
 
-	// a death waits with the injuries of its hit, and they come due together again
-	private boolean waitWith(FateNode node, List<FateNode> injuries) {
-		waiting.addAll(injuries);
-		waiting.add(node);
+	// a hit waits whole, in the order it was recorded, and comes due together again
+	private boolean waitWith(List<FateNode> hit) {
+		waiting.addAll(hit);
 		return true;
 	}
 
@@ -411,14 +413,14 @@ final class LedgerSessionImpl implements LedgerSession {
 		return request.voidAtBarrier();
 	}
 
-	// a hit that could not be brought about is void whole, as a node that could not
-	private FateApplier.HitBrought bringAboutHit(FateNode death, LivingEntity subject, List<FateNode> injuries) {
+	// a hit whose death could not be brought about is void whole, as a node that could not
+	private FateApplier.HitBrought bringAboutHit(FateNode death, LivingEntity subject, List<FateNode> hit) {
 		try {
-			return FateApplier.bringAboutHit(runtime, subject, death, injuries);
+			return FateApplier.bringAboutHit(runtime, subject, death, hit);
 		}
 		catch (RuntimeException exception) {
 			LOGGER.error("Fate ledger: the hit of {} could not be brought about", death.subject(), exception);
-			return new FateApplier.HitBrought(0, 1 + injuries.size());
+			return new FateApplier.HitBrought(0, hit.size());
 		}
 	}
 

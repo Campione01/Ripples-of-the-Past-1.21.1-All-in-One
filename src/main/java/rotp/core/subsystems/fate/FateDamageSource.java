@@ -46,7 +46,8 @@ public final class FateDamageSource extends DamageSource {
 	 *
 	 * <p>A death that was avoided did not happen: no cause visual is shown for it, the session counts its node as void, and
 	 * the open recordings do not take it as a death of this loop, so no later ledger fates it a second time. Nor did the hit it
-	 * was a part of ({@code FateKinds#HIT}): the injuries recorded with it by the same declared attack are void with it.</p>
+	 * was a part of ({@code FateKinds#HIT}): the injuries and effects recorded with it by the same declared attack are void with
+	 * it.</p>
 	 */
 	public void avoid() {
 		avoided = true;
