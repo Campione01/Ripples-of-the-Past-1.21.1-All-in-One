@@ -778,7 +778,9 @@ public final class FateSameHitGameTests {
 		calm(scene);
 		UUID victim = scene.victim.getUUID();
 		int parts = effect ? 3 : 2;
-		Zombie attacker = scene.mob(EntityType.ZOMBIE, 4.5, 2.5);
+		// a husk: a zombie burns in the sun, and the injury of its burning is a node of the recording, which follows every creature,
+		// and so one more node for the session to count
+		Zombie attacker = scene.mob(EntityType.HUSK, 4.5, 2.5);
 		List<LivingEntity> asked = answer(scene, 1, scene.victim);
 		LedgerRecording first = record(scene, effect ? "effect_first" : "recorded_first");
 		LedgerRecording[] second = new LedgerRecording[1];
