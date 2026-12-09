@@ -381,9 +381,10 @@ public final class FateRuntime {
 
 	/** A node for every recording that follows the subject. */
 	void record(LivingEntity subject, FateNode node, boolean wantsClip) {
+		FateNode taken = AttackInstances.inHit(node);
 		for (LedgerRecordingImpl open : recordings) {
 			if (open.takes() && open.follows(subject)) {
-				open.add(node, wantsClip ? subject : null);
+				open.add(taken, wantsClip ? subject : null);
 			}
 		}
 	}
@@ -412,7 +413,8 @@ public final class FateRuntime {
 	}
 
 	/** A typed node of an add-on, for a subject that may not be at hand. */
-	public boolean recordTyped(FateNode node) {
+	public boolean recordTyped(FateNode typed) {
+		FateNode node = AttackInstances.inHit(typed);
 		boolean taken = false;
 		Entity subject = find(node.subject());
 		LivingEntity living = subject instanceof LivingEntity found ? found : null;

@@ -46,6 +46,10 @@ import net.minecraft.world.entity.LivingEntity;
  * subject does not carry it at the recorded strength or more) and a removal that a listener cancelled did not happen: no
  * cause is shown for them, the open recordings do not take them, and the session counts them as void. An effect he
  * carries already at that strength or more, or one to be lost that he does not carry, did.</li>
+ * <li>The death and the injuries that one attack declared with {@link #attackInstance()} recorded are one hit
+ * ({@link FateKinds#HIT}), and its death decides it: when an answer avoids the death, the hit did not land, and its injuries
+ * are void with it. An injury that is no part of such a hit (it came alone, at another tick, of another attack, or of none
+ * that was declared) is brought about whatever becomes of a death, for no damage event carries it for an answer to meet.</li>
  * <li>A node never deals damage anybody could answer with a rewind: a fated death is dealt by {@link #FATE_DAMAGE},
  * and an injury sets the health directly.</li>
  * <li>The players who remember ({@link ApplyRequest#rememberedBy}) are shown a gold phantom of each fated death and
@@ -176,6 +180,11 @@ public final class FateLedger {
 	 * awaits one (a dodge evades all of it; a capped injury caps all of it together; a carried death is finalised on its
 	 * first part, and its later parts take nothing more). For an attack an add-on deals in several hurts, such as Bites the
 	 * Dust's blast.
+	 *
+	 * <p>It is also one hit to the ledger: what is recorded of the subjects it reaches while it is open, injuries and deaths
+	 * (a death written by hand with {@link #node} among them), carries its number ({@link FateKinds#HIT}). When the ledger
+	 * comes due and an answer avoids such a death, the injuries of its hit are void with it ({@link
+	 * rotp.core.subsystems.fate.FateDamageSource#avoid()}).</p>
 	 */
 	public static AttackScope attackInstance() {
 		AttackScope scope = new AttackScope();

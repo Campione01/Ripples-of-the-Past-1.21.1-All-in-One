@@ -3,13 +3,19 @@ package rotp.core.subsystems.fate;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicLong;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.fate.FateKinds;
+import rotp.core.api.fate.FateLedger;
+import rotp.core.api.fate.FateNode;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
@@ -23,9 +29,15 @@ import net.minecraft.world.entity.projectile.Projectile;
  * attack has the same key. In order: an attack an add-on declared ({@code FateLedger.attackInstance}, the two parts of a
  * Bites the Dust blast), a blast while it hurts and pushes, a thrown potion while it breaks, a shot or a cast by its
  * UUID (a lingering cloud by the potion that left it), and otherwise the one damage transaction itself.
+ *
+ * <p>An attack an add-on declared is also the hit of what it recorded: a death or an injury recorded while it is open carries
+ * its number ({@link FateKinds#HIT}), by which the ledger knows them for the parts of one hit.</p>
  */
 public final class AttackInstances {
 	private static final ThreadLocal<Deque<Object>> OPEN = ThreadLocal.withInitial(ArrayDeque::new);
+	/** The declared attacks that are open on this thread, by identity, with their numbers. */
+	private static final ThreadLocal<Map<Object, Long>> DECLARED = ThreadLocal.withInitial(IdentityHashMap::new);
+	private static final AtomicLong DECLARED_COUNT = new AtomicLong();
 	/** The cloud a breaking potion left, to the potion: its effects are that shot's. */
 	private static final Map<UUID, UUID> CLOUD_OF = new HashMap<>();
 
@@ -34,16 +46,51 @@ public final class AttackInstances {
 	/** An attack begins on this thread: a declared one, a blast, a breaking potion. */
 	public static void enter(Object attack) {
 		OPEN.get().push(attack);
+		if (attack instanceof FateLedger.AttackScope) {
+			DECLARED.get().put(attack, DECLARED_COUNT.incrementAndGet());
+		}
 	}
 
 	public static void exit(Object attack) {
 		Deque<Object> open = OPEN.get();
 		// what a thrown exception left open is closed with what holds it
 		while (!open.isEmpty()) {
-			if (open.pop() == attack) {
+			Object closed = open.pop();
+			DECLARED.get().remove(closed);
+			if (closed == attack) {
 				return;
 			}
 		}
+	}
+
+	/** The number of the innermost declared attack that is open on this thread; 0 when there is none. */
+	private static long declared() {
+		Map<Object, Long> declared = DECLARED.get();
+		if (declared.isEmpty()) {
+			return 0L;
+		}
+		for (Object open : OPEN.get()) {
+			Long number = declared.get(open);
+			if (number != null) {
+				return number;
+			}
+		}
+		return 0L;
+	}
+
+	/**
+	 * A death or an injury recorded while a declared attack is open is a part of that attack's hit: the node that is recorded
+	 * carries its number, {@link FateKinds#HIT}. Any other node, and one that carries a number already, is returned as it is.
+	 */
+	static FateNode inHit(FateNode node) {
+		long attack = declared();
+		if (attack == 0L || !(node.kind().equals(FateKinds.DEATH) || node.kind().equals(FateKinds.INJURY))
+				|| node.payload().contains(FateKinds.HIT)) {
+			return node;
+		}
+		CompoundTag payload = node.payload().copy();
+		payload.putLong(FateKinds.HIT, attack);
+		return new FateNode(node.kind(), node.subject(), node.offset(), payload, node.cause(), node.clip());
 	}
 
 	@Nullable
@@ -104,12 +151,14 @@ public final class AttackInstances {
 		Deque<Object> open = OPEN.get();
 		if (!open.isEmpty()) {
 			open.clear();
+			DECLARED.get().clear();
 		}
 	}
 
 	static void clear() {
 		CLOUD_OF.clear();
 		OPEN.remove();
+		DECLARED.remove();
 	}
 
 	/** The key of an attack that hurts: the transaction stands for a blow that is nothing else. */

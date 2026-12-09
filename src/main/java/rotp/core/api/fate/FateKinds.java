@@ -75,6 +75,16 @@ public final class FateKinds {
 	public static final String CARRIED_DAMAGE = "CarriedDamage";
 	/** Payload key: the ticks a lasting or carried node waits for its attack, from its tick. */
 	public static final String WINDOW = "Window";
+	/**
+	 * Payload key (a long) of a {@link #DEATH} or {@link #INJURY} node recorded while an attack declared with
+	 * {@link FateLedger#attackInstance()} was open: it names that attack. The nodes of one subject at one offset with the same
+	 * value are the parts of one hit (Bites the Dust's explosion, which injures, and its killing part). When the hit's death
+	 * comes due and an answer avoids it ({@link rotp.core.subsystems.fate.FateDamageSource#avoid()}), the hit did not land: the
+	 * injuries of it are void with the death, not brought about, shown or recorded again. A death that stands brings them
+	 * about after it. A node with no such key is a hit of its own; an injury that comes alone is never avoided. The recorder
+	 * sets it; an add-on that writes the nodes of one hit by hand may set the same value on them.
+	 */
+	public static final String HIT = "Hit";
 
 	private static ResourceLocation kind(String path) {
 		return ResourceLocation.fromNamespaceAndPath("jojo_ripples", "fate/" + path);

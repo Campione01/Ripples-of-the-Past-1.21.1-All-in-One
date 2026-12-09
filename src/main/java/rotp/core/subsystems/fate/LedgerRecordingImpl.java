@@ -182,7 +182,11 @@ final class LedgerRecordingImpl implements LedgerRecording {
 	private static String coalesceKey(FateNode node) {
 		ResourceLocation kind = node.kind();
 		CompoundTag payload = node.payload();
-		if (kind.equals(FateKinds.INJURY) || kind.equals(FateKinds.HELP) || kind.equals(FateKinds.EXPERIENCE_SPENT)) {
+		if (kind.equals(FateKinds.INJURY)) {
+			// the injury of a declared attack is a part of its hit: it stands apart from the injuries of other hits
+			return payload.contains(FateKinds.HIT) ? kind.getPath() + '|' + payload.getLong(FateKinds.HIT) : kind.getPath();
+		}
+		if (kind.equals(FateKinds.HELP) || kind.equals(FateKinds.EXPERIENCE_SPENT)) {
 			return kind.getPath();
 		}
 		if (kind.equals(FateKinds.EFFECT_GAINED) || kind.equals(FateKinds.EFFECT_LOST)) {

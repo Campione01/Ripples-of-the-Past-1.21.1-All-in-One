@@ -73,8 +73,46 @@ final class FateApplier {
 		static final Brought AVOIDED = new Brought(false, null);
 	}
 
+	/**
+	 * What came of bringing a hit about: the nodes of it that happened, and the ones that did not.
+	 *
+	 * @param applied how many of the nodes of the hit happened
+	 * @param voided  how many did not
+	 */
+	record HitBrought(int applied, int voided) {}
+
 	/** A node that happened shows its cause and is recorded again into the open recordings; one that did not is neither. */
 	static Brought bringAbout(FateRuntime runtime, LivingEntity subject, FateNode node) {
+		Brought brought = bring(runtime, subject, node);
+		if (brought.happened()) {
+			record(runtime, subject, node, brought);
+		}
+		return brought;
+	}
+
+	/**
+	 * A fated death with the injuries of its hit ({@link FateKinds#HIT}). The death comes first, for it is what the subject's
+	 * answers can avoid; and a death avoided is a hit that did not land: none of its injuries is brought about, shown or recorded.
+	 * One that stands brings the injuries about after it (what is left of him has nothing to lower, but they are shown, counted and
+	 * recorded, as the hit was), recorded before it, in the order the hit was recorded.
+	 */
+	static HitBrought bringAboutHit(FateRuntime runtime, LivingEntity subject, FateNode death, List<FateNode> injuries) {
+		Brought brought = bring(runtime, subject, death);
+		if (!brought.happened()) {
+			return new HitBrought(0, 1 + injuries.size());
+		}
+		int happened = 1;
+		for (FateNode injury : injuries) {
+			if (bringAbout(runtime, subject, injury).happened()) {
+				happened++;
+			}
+		}
+		record(runtime, subject, death, brought);
+		return new HitBrought(happened, 1 + injuries.size() - happened);
+	}
+
+	// brought about and shown, not yet recorded
+	private static Brought bring(FateRuntime runtime, LivingEntity subject, FateNode node) {
 		ServerPlayer player = subject instanceof ServerPlayer serverPlayer ? serverPlayer : null;
 		CompoundTag before = player != null ? runtime.attachmentSnapshot(player) : null;
 		boolean outer = FateRuntime.applying;
@@ -98,10 +136,11 @@ final class FateApplier {
 		if (player != null) {
 			runtime.rebase(player, before);
 		}
-		if (!brought.happened()) {
-			return brought;
-		}
-		// recorded as what happened this time: to this creature, and into the creature the conversion made now
+		return brought;
+	}
+
+	// recorded as what happened this time: to this creature, and into the creature the conversion made now
+	private static void record(FateRuntime runtime, LivingEntity subject, FateNode node, Brought brought) {
 		CompoundTag payload = node.payload();
 		Mob outcome = brought.outcome();
 		if (outcome != null) {
@@ -109,7 +148,6 @@ final class FateApplier {
 			payload.putUUID("Outcome", outcome.getUUID());
 		}
 		runtime.reapplied(subject, new FateNode(node.kind(), subject.getUUID(), node.offset(), payload, node.cause(), node.clip()));
-		return brought;
 	}
 
 	/**
