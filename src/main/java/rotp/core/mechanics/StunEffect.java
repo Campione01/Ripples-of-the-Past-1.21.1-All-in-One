@@ -53,19 +53,8 @@ public class StunEffect extends ImmobilizeEffect {
 		return entity.isRemoved() && entity.getPersistentData().getBoolean(STUNNED_ON_DISCARD);
 	}
 
-	// a mob whose AI was taken otherwise takes no stun, whose end would give it back; one whose AI this stun took takes
-	// it again before it ends, as D4C gives an unconscious Love Train vessel's, without coming to between the two
 	@Override
 	public boolean isApplicable(LivingEntity entity) {
-		return super.isApplicable(entity) && !(entity instanceof Mob mob && mob.isNoAi() && !hasThis(entity));
-	}
-
-	private boolean hasThis(LivingEntity entity) {
-		for (MobEffectInstance instance : entity.getActiveEffects()) {
-			if (instance.getEffect().value() == this) {
-				return true;
-			}
-		}
-		return false;
+		return super.isApplicable(entity) && !(entity instanceof Mob mob && mob.isNoAi());
 	}
 }

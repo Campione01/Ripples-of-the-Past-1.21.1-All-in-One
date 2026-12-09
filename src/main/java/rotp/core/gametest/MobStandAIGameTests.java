@@ -46,7 +46,6 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.Difficulty;
 import net.minecraft.world.effect.MobEffectInstance;
-import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
@@ -475,56 +474,6 @@ public final class MobStandAIGameTests {
 			helper.assertTrue(wrong.isEmpty() && !owner.isOnFire() && !visitor.isOnFire(),
 					"CREATURE: an arrow shot by what the Stand shot hurt or burnt a player its Stand spares: " + wrong
 							+ ", burning " + owner.isOnFire() + "/" + visitor.isOnFire());
-			helper.succeed();
-		});
-	}
-
-	/**
-	 * UF4-CG-D08 F5: a stun given again before it ends, as D4C gives an unconscious Love Train vessel's every second for
-	 * two, keeps a mob still: its AI never runs between two, as StunEffect once let it, refusing the stun to a mob whose AI
-	 * its own stun took. Once it is no longer given, the mob comes to. A mob whose AI was taken otherwise takes none.
-	 */
-	@GameTest(template = "empty", batch = BATCH, timeoutTicks = 200)
-	public static void aStunGivenAgainBeforeItEndsKeepsAMobStill(GameTestHelper helper) {
-		CreatureScene scene = CreatureScene.open(helper, 204);
-		CreatureScene.TestPlayer player = scene.player("StunTarget", scene.at(4, 0));
-		Zombie zombie = scene.mob(EntityType.ZOMBIE, scene.at(0, 0), true);
-		Pig still = scene.mob(EntityType.PIG, scene.at(-3, 0), false);
-		zombie.setTarget(player);
-		Vec3[] from = {null};
-		float[] headFrom = {0};
-		int[] awake = {0};
-		double[] moved = {0};
-		float[] turned = {0};
-		helper.onEachTick(() -> {
-			long tick = helper.getTick();
-			if (from[0] != null && tick <= 121) {
-				if (!zombie.hasEffect(ModStatusEffects.STUN) || !zombie.isNoAi()) {
-					awake[0]++;
-				}
-				moved[0] = Math.max(moved[0], zombie.position().distanceTo(from[0]));
-				turned[0] = Math.max(turned[0], Math.abs(Mth.wrapDegrees(zombie.getYHeadRot() - headFrom[0])));
-			}
-			// as D4C gives a stage IV body its stun and its slowness: for two seconds, every second
-			if (tick >= 1 && tick <= 101 && tick % 20 == 1) {
-				zombie.addEffect(new MobEffectInstance(ModStatusEffects.STUN, 40, 0, true, false, true));
-				zombie.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 40, 3, true, false, true));
-				if (from[0] == null) {
-					from[0] = zombie.position();
-					headFrom[0] = zombie.getYHeadRot();
-				}
-			}
-		});
-		helper.runAtTickTime(122, () -> {
-			helper.assertTrue(awake[0] == 0 && moved[0] < 1.0E-3D && turned[0] < 0.01F,
-					"CREATURE: a mob stunned again before its stun ended came to for " + awake[0] + " of 120 ticks, moved "
-							+ moved[0] + " blocks and turned its head " + turned[0] + " degrees");
-			helper.assertTrue(!still.addEffect(new MobEffectInstance(ModStatusEffects.STUN, 40)) && still.isNoAi(),
-					"CREATURE: a mob whose AI was taken otherwise took a stun");
-		});
-		helper.runAtTickTime(160, () -> {
-			helper.assertTrue(!zombie.hasEffect(ModStatusEffects.STUN) && !zombie.isNoAi(),
-					"CREATURE premise: the zombie did not come to once its stun was no longer given");
 			helper.succeed();
 		});
 	}
