@@ -4,6 +4,8 @@ import java.util.Map;
 import java.util.WeakHashMap;
 import java.util.function.Consumer;
 
+import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
@@ -117,6 +119,22 @@ public final class ForeignMover implements SimulatedMover.Moves {
 			NeoForge.EVENT_BUS.addListener(PlayerTickEvent.Pre.class, listener);
 		}
 		atTickStart.put(player, move);
+	}
+
+	@Override
+	public void sendMotion(Player player, Vec3 motion) {
+		((ServerPlayer) player).connection.send(new ClientboundSetEntityMotionPacket(player.getId(), motion));
+	}
+
+	@Override
+	public void sendOwnMotion(Player player) {
+		((ServerPlayer) player).connection.send(new ClientboundSetEntityMotionPacket(player));
+	}
+
+	@Override
+	public void sendReadMotion(Player player) {
+		((ServerPlayer) player).connection.send(new ClientboundSetEntityMotionPacket(player.getId(),
+				player.getDeltaMovement()));
 	}
 
 	@Override

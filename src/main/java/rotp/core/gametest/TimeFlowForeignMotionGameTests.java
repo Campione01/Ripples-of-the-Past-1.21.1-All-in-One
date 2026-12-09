@@ -5,6 +5,7 @@ import static rotp.core.gametest.TimeFlowMovementModesGameTests.assertCourse;
 import static rotp.core.gametest.TimeFlowMovementModesGameTests.gliding;
 import static rotp.core.gametest.TimeFlowMovementModesGameTests.report;
 import static rotp.core.gametest.TimeFlowMovementModesGameTests.run;
+import static rotp.core.gametest.TimeFlowMovementModesGameTests.wholeMotions;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -72,6 +73,8 @@ public final class TimeFlowForeignMotionGameTests {
 	// Stopped by a ceiling, vanilla's tick leaves a velocity of a tick's gravity under the air's drag.
 	private static final double VANILLA_REST = -0.08 * MotionTimeScale.AIR_DRAG;
 	private static final Vec3 FALL = new Vec3(0.0, -0.4, 0.0);
+	// Another mod's kick sent as a packet: at a rate not 1 the field keeps it otherwise.
+	private static final Vec3 KICK = new Vec3(0.0, 0.6, 0.0);
 	private static final double READ = 1.0E-9;
 	// Vanilla's tracked motion packet keeps a velocity to 1/8000 of a block a tick.
 	private static final double TRACKED_PACKET = 0.002;
@@ -310,6 +313,23 @@ public final class TimeFlowForeignMotionGameTests {
 					ForeignMotion.exitTravel(player);
 				}
 			}), FALL.y);
+			// Another mod's kick sent as a packet is taken as its write would be; in its own travel too, which its client
+			// is not in when it takes the packet.
+			expectKicks(faults, bodies, "outside any tick", () -> SimulatedMover.sendMotion(player, KICK), 1);
+			expectKicks(faults, bodies, "in its own entity tick", () -> bodies.level.guardEntityTick(
+					ticking -> SimulatedMover.sendMotion(player, KICK), player), 1);
+			expectKicks(faults, bodies, "in another entity's tick", () -> bodies.level.guardEntityTick(
+					ticking -> SimulatedMover.sendMotion(player, KICK), bodies.twin), 0);
+			expectKicks(faults, bodies, "in its own travel", () -> {
+				ForeignMotion.enterTravel(player);
+				try {
+					SimulatedMover.sendMotion(player, KICK);
+				}
+				finally {
+					ForeignMotion.exitTravel(player);
+				}
+			}, 1);
+			bodies.drain();
 			double[] inBlockEntities = { Double.NaN };
 			BlockPos at = helper.absolutePos(BlockPos.ZERO);
 			bodies.level.addBlockEntityTicker(new TickingBlockEntity() {
@@ -319,6 +339,7 @@ public final class TimeFlowForeignMotionGameTests {
 				public void tick() {
 					done = true;
 					inBlockEntities[0] = readFalling(player, () -> SimulatedMover.verticalSpeed(player));
+					SimulatedMover.sendMotion(player, KICK);
 				}
 
 				@Override
@@ -342,6 +363,11 @@ public final class TimeFlowForeignMotionGameTests {
 					helper.assertFalse(Double.isNaN(inBlockEntities[0]),
 							"Fixture: the block entities' tick did not run the probe");
 					expectRead(faults, "in the block entities' tick", inBlockEntities[0], FALL.y);
+					int wholes = wholeMotions(bodies.drain(), player.getId());
+					if (wholes != 0) {
+						faults.add("in the block entities' tick another mod's kick was followed by " + wholes
+								+ " whole velocities, expected 0");
+					}
 					report(helper, faults);
 				}
 				finally {
@@ -556,6 +582,11 @@ public final class TimeFlowForeignMotionGameTests {
 				helper.assertTrue(inAField > 0, "Fixture: in a field the moves walked no stack");
 				helper.assertTrue(atVanilla == 0, "At vanilla's rate the moves walked " + atVanilla + " stacks");
 				helper.assertTrue(unchanged == 0, "A write of the velocity as it is walked " + unchanged + " stacks");
+				// A packet another mod sends of a vector the field keeps as it is: no vertical velocity.
+				before = ForeignMotion.stackWalks();
+				SimulatedMover.sendMotion(bodies.server, new Vec3(0.8, 0.0, 0.0));
+				long level = ForeignMotion.stackWalks() - before;
+				helper.assertTrue(level == 0, "Another mod's packet of no vertical velocity walked " + level + " stacks");
 			}
 			helper.succeed();
 		}
@@ -586,6 +617,7 @@ public final class TimeFlowForeignMotionGameTests {
 				SimulatedMover.doubleJump(body);
 				SimulatedMover.writeBack(body, body.getDeltaMovement().add(0.0, 0.01, 0.0));
 			}
+			SimulatedMover.sendMotion(bodies.server, new Vec3(0.1, 0.6, 0.1));
 			bodies.tickServer();
 			bodies.deliver(bodies.drain());
 			bodies.twin.tick();
@@ -671,6 +703,16 @@ public final class TimeFlowForeignMotionGameTests {
 		player.setOnGround(false);
 		player.setDeltaMovement(FALL);
 		return probe.getAsDouble();
+	}
+
+	private static void expectKicks(List<String> faults, TimeFlowSyncedBodies bodies, String where, Runnable send,
+			int expected) {
+		bodies.drain();
+		send.run();
+		int wholes = wholeMotions(bodies.drain(), bodies.server.getId());
+		if (wholes != expected) {
+			faults.add(where + " another mod's kick was followed by " + wholes + " whole velocities, expected " + expected);
+		}
 	}
 
 	private static void expectRead(List<String> faults, String where, double read, double expected) {

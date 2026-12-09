@@ -78,6 +78,12 @@ public final class SimulatedMover {
 		void atTickStart(Player player, Consumer<Player> move);
 
 		void stopAll();
+
+		void sendMotion(Player player, Vec3 motion);
+
+		void sendOwnMotion(Player player);
+
+		void sendReadMotion(Player player);
 	}
 
 	/** The class the moves run in, as a stack shows it. */
@@ -177,6 +183,24 @@ public final class SimulatedMover {
 
 	public static void stopAll() {
 		MOVES.stopAll();
+	}
+
+	/**
+	 * Sends the player a motion packet of this vector, in vanilla's units, leaving the server's velocity as it was: a
+	 * kick or a dash its client makes, as SlashBlade's kick jump sends it.
+	 */
+	public static void sendMotion(Player player, Vec3 motion) {
+		MOVES.sendMotion(player, motion);
+	}
+
+	/** Sends the player a motion packet built from the player itself. */
+	public static void sendOwnMotion(Player player) {
+		MOVES.sendOwnMotion(player);
+	}
+
+	/** Sends the player a motion packet of the velocity it reads. */
+	public static void sendReadMotion(Player player) {
+		MOVES.sendReadMotion(player);
 	}
 
 	private static Moves standIn(String name) {

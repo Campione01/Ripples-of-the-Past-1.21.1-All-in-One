@@ -18,6 +18,8 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ClientInformation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.network.ServerCommonPacketListenerImpl;
+import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
@@ -154,6 +156,17 @@ public final class ForeignMotionGameTests {
 		expect(faults, "the push the method wraps", true, "push", core, new Frame(Entity.class, "push$mixinextras$wrapped$2"),
 				new Frame(Entity.class, "mixinextras$bridge$push$5"), operation,
 				new Frame(Entity.class, "wrapMethod$zzh000$othermod$hold"), new Frame(Entity.class, "push"), mover);
+		// Who sent a player's connection a packet: the caller of its send, past the core's handler at the send's return.
+		Frame sendHandler = new Frame(ServerCommonPacketListenerImpl.class, "localvar$zza000$jojo_ripples$sendWholeMotion");
+		Frame send = new Frame(ServerCommonPacketListenerImpl.class, "send");
+		expectSender(faults, "another mod's class sending a packet", true, core, sendHandler, send, mover, thread);
+		expectSender(faults, "the core's class sending a packet", false, core, sendHandler, send,
+				new Frame(TimeFlowPlayerActions.class, "updateMotionAttributes"), thread);
+		expectSender(faults, "vanilla sending a packet", false, core, sendHandler, send,
+				new Frame(ServerGamePacketListenerImpl.class, "teleport"));
+		expectSender(faults, "another mod's handler sending from a vanilla class", true, core, sendHandler, send,
+				new Frame(ServerGamePacketListenerImpl.class, "inject$zzc000$othermod$kick"));
+		expectSender(faults, "a stack without the send", false, core, mover, thread);
 		// Mixin's names: past 4096 mixins the mixin's part of a handler's uid runs to four letters, past the 4095th
 		// handler of a name the method's part to four hex digits, and its hex digits run past 9.
 		expect(faults, "another mod's handler of a mixin past the 4096th", true, SET, core, target,
@@ -274,6 +287,12 @@ public final class ForeignMotionGameTests {
 
 	private static void expect(List<String> faults, String caller, boolean foreign, String method, Frame... frames) {
 		if (ForeignMotion.foreignCaller(Stream.of(frames), method) != foreign) {
+			faults.add(caller + (foreign ? " was not taken for another mod's" : " was taken for another mod's"));
+		}
+	}
+
+	private static void expectSender(List<String> faults, String caller, boolean foreign, Frame... frames) {
+		if (ForeignMotion.foreignSender(Stream.of(frames)) != foreign) {
 			faults.add(caller + (foreign ? " was not taken for another mod's" : " was taken for another mod's"));
 		}
 	}

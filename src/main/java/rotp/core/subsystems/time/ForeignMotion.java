@@ -10,6 +10,7 @@ import java.util.stream.Stream;
 import org.jetbrains.annotations.ApiStatus;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.server.network.ServerCommonPacketListenerImpl;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
@@ -560,12 +561,11 @@ public final class ForeignMotion {
 		if (state.rate == 1.0F || !(state.rate > 0.0F) || !entity.isControlledByLocalInstance()) {
 			return null;
 		}
-		if (entity.level() instanceof TickContext context && (context.jojo_ripples$tickingBlockEntities()
-				|| context.jojo_ripples$tickingEntity() != null && context.jojo_ripples$tickingEntity() != entity)) {
+		if (inAnotherTick(entity)) {
 			return null;
 		}
 		stackWalks++;
-		StackWalker.StackFrame caller = WALKER.walk(frames -> callerFrame(frames, method));
+		StackWalker.StackFrame caller = WALKER.walk(frames -> callerFrame(frames, Entity.class, method));
 		if (caller == null || !foreignFrame(caller.getDeclaringClass(), caller.getMethodName())) {
 			return null;
 		}
@@ -574,18 +574,51 @@ public final class ForeignMotion {
 		return state;
 	}
 
+	// In another entity's tick or the block entities': what moves the player there moves it at the world's rate.
+	private static boolean inAnotherTick(Entity entity) {
+		return entity.level() instanceof TickContext context && (context.jojo_ripples$tickingBlockEntities()
+				|| context.jojo_ripples$tickingEntity() != null && context.jojo_ripples$tickingEntity() != entity);
+	}
+
+	/**
+	 * A velocity another mod sets once, in vanilla's units, as the field keeps it: as the first tick of {@link #set}, the
+	 * horizontal as it is, the vertical at the power that rises as high as vanilla's.
+	 */
+	public static Vec3 setOnce(LivingEntity entity, Vec3 vanilla) {
+		return new Vec3(vanilla.x, TimeFlowPlayerActions.verticalInMotionUnits(entity, vanilla.y), vanilla.z);
+	}
+
+	/**
+	 * Whether the motion packet a field player's connection sends it now was sent by another mod, which gives the vector
+	 * in vanilla's units: as for {@link #set}, outside another entity's tick and the block entities', judged by the frame
+	 * that called the connection's send. Inside the player's travel too: its client takes the packet outside travel.
+	 */
+	public static boolean sentByAnotherMod(Player player) {
+		if (inAnotherTick(player)) {
+			return false;
+		}
+		stackWalks++;
+		return WALKER.walk(ForeignMotion::foreignSender);
+	}
+
+	static boolean foreignSender(Stream<StackWalker.StackFrame> frames) {
+		StackWalker.StackFrame caller = callerFrame(frames, ServerCommonPacketListenerImpl.class, "send");
+		return caller != null && foreignFrame(caller.getDeclaringClass(), caller.getMethodName());
+	}
+
 	/** How many stacks the rules have walked: none for a player at vanilla's rate. */
 	public static long stackWalks() {
 		return stackWalks;
 	}
 
 	static boolean foreignCaller(Stream<StackWalker.StackFrame> frames, String method) {
-		StackWalker.StackFrame caller = callerFrame(frames, method);
+		StackWalker.StackFrame caller = callerFrame(frames, Entity.class, method);
 		return caller != null && foreignFrame(caller.getDeclaringClass(), caller.getMethodName());
 	}
 
 	// The first frame past the method called and past what only hands the call on: the caller to judge.
-	private static StackWalker.StackFrame callerFrame(Stream<StackWalker.StackFrame> frames, String method) {
+	private static StackWalker.StackFrame callerFrame(Stream<StackWalker.StackFrame> frames, Class<?> called,
+			String method) {
 		boolean reached = false;
 		// The frame before came through a MixinExtras Operation: a wrapping handler under it only hands the call on.
 		boolean handedOn = false;
@@ -603,7 +636,7 @@ public final class ForeignMotion {
 				continue;
 			}
 			boolean wrapped = name.startsWith(method + WRAPPED);
-			if (Entity.class.isAssignableFrom(type) && (wrapped || name.equals(method))) {
+			if (called.isAssignableFrom(type) && (wrapped || name.equals(method))) {
 				reached = true;
 				handedOn = wrapped;
 				continue;

@@ -70,6 +70,8 @@ public final class TimeFlowMovementModesGameTests {
 	private static final int ROCKET_LIFETIME = 1_000;
 	// Made in Heaven's top speed: a knock-up there passes what vanilla's motion packet holds.
 	private static final float FAST = 20.0F;
+	// The film tick a flight after a packet is followed to: a whole tick at 4 and at 20 times.
+	private static final int FLIGHT = 20;
 	private static final ResourceLocation FLIGHT_GRAVITY = JojoMod.resLoc("time_flow_flight_gravity");
 
 	private TimeFlowMovementModesGameTests() {}
@@ -380,9 +382,9 @@ public final class TimeFlowMovementModesGameTests {
 	}
 
 	/**
-	 * A packet another mod builds with a vector of its own, as a kick or a dash in the air sends it while the fall kept in
-	 * world units passes 3.9, reaches the client as sent. A packet built from the player's velocity reaches it whole, once,
-	 * as the velocity was when the packet was built.
+	 * A packet built with a vector of its own while the fall kept in world units passes 3.9, sent by the core, which knows
+	 * the field, reaches the client as sent (another mod's: {@link #timeFlowForeignMotionPacketKickRisesAsHighAsVanilla}).
+	 * A packet built from the player's velocity reaches it whole, once, as the velocity was when the packet was built.
 	 */
 	@GameTest(template = "empty", batch = BATCH, timeoutTicks = 100)
 	public static void timeFlowForeignMotionPacketWithItsOwnVectorReachesTheClientAsSent(GameTestHelper helper) {
@@ -446,6 +448,119 @@ public final class TimeFlowMovementModesGameTests {
 			}
 			report(helper, faults);
 		}
+	}
+
+	/**
+	 * Another mod's kick or dash in the air, sent as a motion packet of a vector of its own in vanilla's units while the
+	 * server's velocity stays as it was, as SlashBlade sends its kick jump: the client rises as high as vanilla's and
+	 * dashes as far. A velocity another mod read and sends back reaches the client as the server keeps it. The core's own
+	 * packet of a vector, and another mod's packet built from the player, go as they are.
+	 */
+	@GameTest(template = "empty", batch = BATCH, timeoutTicks = 200)
+	public static void timeFlowForeignMotionPacketKickRisesAsHighAsVanilla(GameTestHelper helper) {
+		try (Arena arena = new Arena(helper)) {
+			Vec3 high = arena.start().add(0.0, 40.0, 0.0);
+			List<String> faults = new ArrayList<>();
+			Vec3 kick = new Vec3(0.0, 0.6, 0.0);
+			Vec3 dash = new Vec3(0.8, 0.0, 0.0);
+			Flight vanillaKick = packetFlight(helper, high, 1.0F, kick);
+			Flight vanillaDash = packetFlight(helper, high, 1.0F, dash);
+			helper.assertTrue(vanillaKick.apex() > 2.0, "Fixture: vanilla's kick rose " + vanillaKick.apex());
+			helper.assertTrue(vanillaDash.at().x > 5.0, "Fixture: vanilla's dash went " + vanillaDash.at());
+			for (float rate : new float[] { 4.0F, FAST }) {
+				Flight kicked = packetFlight(helper, high, rate, kick);
+				Flight dashed = packetFlight(helper, high, rate, dash);
+				JojoMod.LOGGER.info(String.format(Locale.ROOT, "[movement-modes] another mod's packet at x%s: a kick rose "
+						+ "%.6f, vanilla's %.6f; a dash went %.6f, vanilla's %.6f", rate, kicked.apex(), vanillaKick.apex(),
+						dashed.at().x, vanillaDash.at().x));
+				if (Math.abs(kicked.apex() - vanillaKick.apex()) > 0.015) {
+					faults.add("another mod's kick at x" + rate + " rose to " + kicked.apex() + ", vanilla's to "
+							+ vanillaKick.apex());
+				}
+				if (Math.abs(dashed.at().x - vanillaDash.at().x) > 0.015) {
+					faults.add("another mod's dash at x" + rate + " went " + dashed.at().x + " by film tick " + FLIGHT
+							+ ", vanilla's " + vanillaDash.at().x);
+				}
+				try (TimeFlowSyncedBodies bodies = fallingBodies(helper, high, rate)) {
+					Vec3 kept = bodies.server.getDeltaMovement();
+					Vec3 read = sendAndTake(helper, bodies, () -> SimulatedMover.sendReadMotion(bodies.server), -1, faults,
+							"at x" + rate + " a velocity another mod read and sent back");
+					if (read.distanceTo(kept) > 1.0E-6) {
+						faults.add("at x" + rate + " the client took " + read + " of a velocity another mod read and "
+								+ "sent back, the server's " + kept);
+					}
+					Vec3 core = sendAndTake(helper, bodies, () -> bodies.server.connection.send(
+							new ClientboundSetEntityMotionPacket(bodies.server.getId(), kick)), 0, faults,
+							"at x" + rate + " the core's kick");
+					if (core.distanceTo(kick) > EXACT) {
+						faults.add("at x" + rate + " the client took " + core + " of the core's kick " + kick);
+					}
+					// Built from the player: the field's own velocity, kept in world units.
+					Vec3 rising = new Vec3(0.0, 0.5, 0.0);
+					bodies.server.setDeltaMovement(rising);
+					Vec3 own = sendAndTake(helper, bodies, () -> SimulatedMover.sendOwnMotion(bodies.server), 0, faults,
+							"at x" + rate + " another mod's packet built from the player");
+					if (own.distanceTo(rising) > EXACT) {
+						faults.add("at x" + rate + " the client took " + own + " of another mod's packet built from the "
+								+ "player's " + rising);
+					}
+				}
+			}
+			report(helper, faults);
+		}
+	}
+
+	/** The client's body after a packet: its highest point and where it was at film tick FLIGHT. */
+	private record Flight(double apex, Vec3 at) {}
+
+	// After another mod's packet of this vector, sent while the bodies fall as from half a block a vanilla tick.
+	private static Flight packetFlight(GameTestHelper helper, Vec3 origin, float rate, Vec3 vector) {
+		try (TimeFlowSyncedBodies bodies = fallingBodies(helper, origin, rate)) {
+			SimulatedMover.sendMotion(bodies.server, vector);
+			deliverMotion(helper, bodies, bodies.drain());
+			Vec3 start = bodies.twin.position();
+			double apex = 0.0;
+			Vec3 at = null;
+			for (int tick = 0; tick * rate < FLIGHT; tick++) {
+				bodies.twin.tick();
+				Vec3 moved = bodies.twin.position().subtract(start);
+				apex = Math.max(apex, moved.y);
+				if ((tick + 1) * rate == FLIGHT) {
+					at = moved;
+				}
+			}
+			helper.assertTrue(at != null && !bodies.twin.onGround(), "Fixture: the flight at x" + rate + " of " + vector
+					+ " did not stay in the air to film tick " + FLIGHT);
+			return new Flight(apex, at);
+		}
+	}
+
+	private static TimeFlowSyncedBodies fallingBodies(GameTestHelper helper, Vec3 origin, float rate) {
+		TimeFlowSyncedBodies bodies = new TimeFlowSyncedBodies(helper, origin);
+		bodies.setRate(rate);
+		TimeFlowPlayerActions.updateMotionAttributes(bodies.server, TimeFlowPlayerActions.motionRate(bodies.server));
+		bodies.deliver(bodies.drain());
+		floating(bodies.server, origin, rate);
+		floating(bodies.twin, origin.add(TWIN), rate);
+		for (Player body : List.of(bodies.server, bodies.twin)) {
+			body.setDeltaMovement(0.0, TimeFlowPlayerActions.verticalInMotionUnits(body, -0.5), 0.0);
+		}
+		return bodies;
+	}
+
+	// What the client's body holds after a packet sent now; wholes < 0: any number of whole velocities sent after it.
+	private static Vec3 sendAndTake(GameTestHelper helper, TimeFlowSyncedBodies bodies, Runnable send, int wholes,
+			List<String> faults, String what) {
+		bodies.deliver(bodies.drain());
+		bodies.twin.setDeltaMovement(Vec3.ZERO);
+		send.run();
+		List<Packet<?>> packets = bodies.drain();
+		int sent = wholeMotions(packets, bodies.server.getId());
+		if (wholes >= 0 && sent != wholes) {
+			faults.add(what + " was followed by " + sent + " whole velocities, not " + wholes);
+		}
+		deliverMotion(helper, bodies, packets);
+		return bodies.twin.getDeltaMovement();
 	}
 
 	@GameTest(template = "empty", batch = BATCH, timeoutTicks = 200)
@@ -839,7 +954,7 @@ public final class TimeFlowMovementModesGameTests {
 	}
 
 	// The player's own velocity packets as its client takes them, in their order: vanilla's, then the whole one
-	private static int wholeMotions(List<Packet<?>> packets, int id) {
+	static int wholeMotions(List<Packet<?>> packets, int id) {
 		int count = 0;
 		for (Packet<?> packet : packets) {
 			if (packet instanceof ClientboundCustomPayloadPacket custom
