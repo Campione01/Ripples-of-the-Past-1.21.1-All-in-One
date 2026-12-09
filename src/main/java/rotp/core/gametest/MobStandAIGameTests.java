@@ -21,6 +21,7 @@ import rotp.core.api.stand.StandSummonCommandBlockers;
 import rotp.core.core.JojoMod;
 import rotp.core.impl.powers.vampirism.entity.HungryZombieEntity;
 import rotp.core.impl.stands.goldexperience.GoldExperienceOrders;
+import rotp.core.impl.stands.magiciansred.MRFireballEntity;
 import rotp.core.init.ModEntityTypes;
 import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.init.ModStatusEffects;
@@ -55,6 +56,9 @@ import net.minecraft.world.entity.animal.Pig;
 import net.minecraft.world.entity.monster.Husk;
 import net.minecraft.world.entity.monster.Zombie;
 import net.minecraft.world.entity.monster.piglin.Piglin;
+import net.minecraft.world.entity.projectile.AbstractArrow;
+import net.minecraft.world.entity.projectile.Arrow;
+import net.minecraft.world.entity.projectile.Snowball;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
@@ -390,6 +394,86 @@ public final class MobStandAIGameTests {
 			helper.assertTrue(!owner.canHarmPlayer(stranger) && !MobStandAI.mayStandStrike(wolf, zombie)
 					&& !stand.canAttack(zombie),
 					"CREATURE: the Stand may strike the Hungry Zombie of its owner's team mate");
+			helper.succeed();
+		});
+	}
+
+	/**
+	 * UF4-CG-D07: what a Stand-only mob's Stand shoots passes the players it spares on the way to the Stand AI's target:
+	 * its owner and a player who never fought it are neither hurt nor set on fire by Magician's Red's fireball, which
+	 * burns the husk behind them, nor by a burning arrow shot by a projectile of the Stand's, a hit the core traces back
+	 * to the Stand; such an arrow still strikes the husk.
+	 */
+	@GameTest(template = "empty", batch = BATCH, timeoutTicks = 120)
+	public static void aStandOnlyMobsStandShootsPastThePlayersItSpares(GameTestHelper helper) {
+		CreatureScene scene = CreatureScene.open(helper, 203);
+		helper.assertTrue(helper.getLevel().getDifficulty() != Difficulty.PEACEFUL,
+				"CREATURE premise: a Peaceful world spares every player");
+		CreatureScene.TestPlayer owner = scene.player("ShotOwner", scene.at(-1, 0));
+		StandPower ge = scene.goldExperience(owner, false);
+		CreatureScene.TestPlayer visitor = scene.player("ShotVisitor", scene.at(1, 0));
+		var wolf = scene.mob(EntityType.WOLF, scene.at(-4, 0), false);
+		StandPower power = scene.mobStand(wolf, JojoMod.resLoc("magicians_red"));
+		scene.lifeform(ge, wolf);
+		Husk husk = scene.mob(EntityType.HUSK, scene.at(4, 0), false);
+		MobStandAI.setCombat(wolf, SETTER, MobStandAI.Combat.STAND_ONLY);
+		MobStandAI.setTargetOverride(wolf, SETTER, mob -> husk);
+		scene.onClose(() -> MobStandAI.clear(wolf, SETTER));
+		helper.assertTrue(power.getPowerType().summon(wolf, power) && power.getSummonedStandEntity() != null,
+				"CREATURE premise: the wolf's Magician's Red did not come out");
+		StandEntity stand = power.getSummonedStandEntity();
+		List<String> wrong = new ArrayList<>();
+		int[] arrowsOnHusk = {0};
+		scene.listen(LivingDamageEvent.Post.class, event -> {
+			if (event.getNewDamage() <= 0) {
+				return;
+			}
+			if (event.getEntity() == owner || event.getEntity() == visitor) {
+				Entity direct = event.getSource().getDirectEntity();
+				wrong.add(event.getEntity().getName().getString() + " " + event.getSource().getMsgId() + " "
+						+ (direct != null ? EntityType.getKey(direct.getType()) : null));
+			}
+			else if (event.getEntity() == husk && event.getSource().getDirectEntity() instanceof AbstractArrow) {
+				arrowsOnHusk[0]++;
+			}
+		});
+		helper.runAtTickTime(3, () -> {
+			helper.assertTrue(stand.isAimedByMobAI() && stand.getMobAITarget() == husk,
+					"CREATURE premise: the Stand is not aimed by its mob's AI at the husk");
+			MRFireballEntity fireball = new MRFireballEntity(stand, helper.getLevel());
+			fireball.setPos(scene.at(-3, 0).add(0.0D, 1.0D, 0.0D));
+			fireball.shoot(1.0D, 0.0D, 0.0D, 0.8F, 0.0F);
+			helper.assertTrue(helper.getLevel().addFreshEntity(fireball), "CREATURE premise: the fireball was not shot");
+		});
+		helper.runAtTickTime(30, () -> {
+			helper.assertTrue(husk.getHealth() < husk.getMaxHealth() || husk.isOnFire(),
+					"CREATURE: Magician's Red's fireball did not pass the players on its way to the husk");
+			helper.assertTrue(wrong.isEmpty() && !owner.isOnFire() && !visitor.isOnFire(),
+					"CREATURE: Magician's Red's fireball hurt or burnt a player its Stand spares: " + wrong + ", burning "
+							+ owner.isOnFire() + "/" + visitor.isOnFire());
+			husk.clearFire();
+			husk.setHealth(husk.getMaxHealth());
+			// a projectile of the Stand's that shoots an arrow of its own
+			Snowball relay = new Snowball(helper.getLevel(), stand);
+			relay.setPos(scene.at(-4, -3).add(0.0D, 3.0D, 0.0D));
+			relay.setNoGravity(true);
+			relay.setDeltaMovement(Vec3.ZERO);
+			helper.assertTrue(helper.getLevel().addFreshEntity(relay), "CREATURE premise: the relay was not added");
+			for (LivingEntity aim : List.of(owner, visitor, husk)) {
+				Arrow arrow = EntityType.ARROW.create(helper.getLevel());
+				helper.assertTrue(arrow != null, "CREATURE premise: no arrow");
+				arrow.setOwner(relay);
+				arrow.setPos(aim.getX(), aim.getY() + 1.0D, aim.getZ() - 2.0D);
+				arrow.igniteForSeconds(100.0F);
+				arrow.shoot(0.0D, 0.0D, 1.0D, 1.5F, 0.0F);
+				helper.assertTrue(helper.getLevel().addFreshEntity(arrow), "CREATURE premise: an arrow was not shot");
+			}
+		});
+		helper.runAtTickTime(60, () -> {
+			helper.assertTrue(arrowsOnHusk[0] > 0, "CREATURE premise: an arrow shot by what the Stand shot missed the husk");
+			helper.assertTrue(wrong.isEmpty() && !owner.isOnFire() && !visitor.isOnFire(),
+					"CREATURE: an arrow shot by what the Stand shot hurt or burnt a player its Stand spares: " + wrong
+							+ ", burning " + owner.isOnFire() + "/" + visitor.isOnFire());
 			helper.succeed();
 		});
 	}
