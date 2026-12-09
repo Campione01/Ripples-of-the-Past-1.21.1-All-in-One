@@ -9,6 +9,7 @@ import javax.annotation.Nullable;
 
 import com.mojang.authlib.GameProfile;
 
+import io.netty.buffer.Unpooled;
 import io.netty.channel.embedded.EmbeddedChannel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
@@ -18,6 +19,7 @@ import net.minecraft.gametest.framework.GameTestListener;
 import net.minecraft.gametest.framework.GameTestRunner;
 import net.minecraft.network.Connection;
 import net.minecraft.network.PacketSendListener;
+import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
@@ -256,6 +258,178 @@ public final class TimeStopOvertimeGameTests {
 		helper.succeed();
 	}
 
+	// The server buys an owner who pays more time in the tick a stop's time runs out, and the packet that says so comes to a client one
+	// tick after the countdown that client keeps has run out, whatever the delay on the way: the stop was gone from the client for a
+	// tick at every boundary, and the picture began again each time with its colour back.
+	@GameTest(template = "empty", batch = GameTestBatches.TIME_STOP)
+	public static void anExtendedStopIsNotMissingFromAClientAtAnyBoundaryUntilTheStopEnds(GameTestHelper helper) {
+		// more boundaries than a client waits ticks for: a wait that an extension did not end would run out
+		final int extensions = TimeStopClientProtocol.waitLimit() + 5;
+		final int end = CHUNK_TICKS + extensions * CHUNK_TICKS;
+		for (int delay = 0; delay <= 2; delay++) {
+			TimeStopState state = new TimeStopState(helper.getLevel());
+			RecordingPlayer owner = joinedOwner(helper);
+			ClientMirror mirror = new ClientMirror(helper, owner, delay);
+			try {
+				StandPower power = grantTimeStop(helper, owner);
+				start(helper, state, owner, power, CHUNK_TICKS, 0.0F, 0.0F, (user, expiring, prior) -> prior < extensions);
+				mirror.collect(0);
+				for (int tick = 1; tick <= end + delay + 2; tick++) {
+					state.tickLifecycle();
+					mirror.collect(tick);
+					mirror.clientTick(tick);
+					boolean expected = tick > delay && tick <= end + delay;
+					helper.assertTrue(mirror.shown() == expected, "With a delay of " + delay + " ticks the extended stop was "
+							+ (expected ? "missing from the client" : "still shown by the client") + " at its tick " + tick
+							+ ", the stop ending in the server's tick " + end);
+				}
+				helper.assertTrue(state.getInstance(owner.getId()).isEmpty() && mirror.mayExtendWhenRemoved,
+						"The stop did not end as one the client was told it may extend, with a delay of " + delay + " ticks");
+			}
+			finally {
+				state.removeInstance(owner.getId());
+				TimeStopState.bindClientPhysicsLevel(null);
+				owner.discard();
+				owner.channel.finishAndReleaseAll();
+			}
+		}
+		helper.succeed();
+	}
+
+	// A stop that may be extended is kept past its countdown only for the ticks a client can wait for the packet that extends or ends
+	// it: a packet that never comes does not hold the picture, a packet that comes starts the wait again, and a stop that cannot be
+	// extended is not held at all.
+	@GameTest(template = "empty", batch = GameTestBatches.TIME_STOP)
+	public static void aClientKeepsAStopThatMayBeExtendedForTheWaitLimitAndNoLonger(GameTestHelper helper) {
+		ServerLevel level = helper.getLevel();
+		ChunkPos chunk = new ChunkPos(helper.absolutePos(new BlockPos(0, 2, 0)));
+		int id = -8_450_001;
+		int limit = TimeStopClientProtocol.waitLimit();
+		try {
+			putClientStop(level, chunk, id, 3, true);
+			assertClientShown(helper, chunk, 2 + limit, "A stop that may be extended was not kept for the whole wait");
+			assertClientGone(helper, chunk, "A stop that may be extended was kept past the wait");
+
+			putClientStop(level, chunk, id, 3, true);
+			assertClientShown(helper, chunk, 2 + 5, "A stop that may be extended was not kept for its wait");
+			putClientStop(level, chunk, id, 3, true);
+			assertClientShown(helper, chunk, 2 + limit, "The wait of a stop that was extended did not begin again");
+			assertClientGone(helper, chunk, "A stop that was extended was kept past its wait");
+
+			putClientStop(level, chunk, id, 3, false);
+			assertClientShown(helper, chunk, 2, "A stop that cannot be extended was gone before its countdown ran out");
+			assertClientGone(helper, chunk, "A stop that cannot be extended was kept past its countdown");
+		}
+		finally {
+			TimeStopState.removeClientInstance(id);
+			TimeStopState.bindClientPhysicsLevel(null);
+		}
+		helper.succeed();
+	}
+
+	// What the server says of a stop is what a client acts on: that it may be extended while its owner can buy time, on the first
+	// packet and on each extension, and no longer once it is ended by hand, or removed.
+	@GameTest(template = "empty", batch = GameTestBatches.TIME_STOP)
+	public static void theServerSaysAStopMayBeExtendedWhileItsOwnerCanBuyTimeAndNoLonger(GameTestHelper helper) {
+		TimeStopState state = new TimeStopState(helper.getLevel());
+		RecordingPlayer owner = joinedOwner(helper);
+		try {
+			StandPower power = grantTimeStop(helper, owner);
+			start(helper, state, owner, power, 5, 0.0F, 0.0F, null);
+			helper.assertTrue(owner.updates.size() == 1 && !TimeStopClientProtocol.mayExtend(owner.updates.getFirst()),
+					"A stop of an owner who buys no time was said to be one that may be extended: " + owner.updates);
+			state.removeInstance(owner.getId());
+			owner.updates.clear();
+
+			start(helper, state, owner, power, 1, 0.0F, 0.0F, (user, expiring, prior) -> prior < 1);
+			TrTimeStopInstancePacket opening = onWire(helper, owner.updates.getFirst());
+			helper.assertTrue(owner.updates.size() == 1 && opening.openingVisual() && !opening.absolute()
+							&& TimeStopClientProtocol.mayExtend(opening),
+					"The first packet of a stop whose owner buys time did not say it may be extended: " + opening);
+			state.tickLifecycle();
+			TrTimeStopInstancePacket extension = onWire(helper, owner.updates.getLast());
+			helper.assertTrue(owner.updates.size() == 2 && !extension.remove() && extension.ticksLeft() == CHUNK_TICKS
+							&& TimeStopClientProtocol.mayExtend(extension),
+					"The packet of an extension did not say the stop may be extended again: " + extension);
+			helper.assertTrue(state.requestManualResume(owner.getId()), "The stop could not be ended by hand");
+			TrTimeStopInstancePacket resumed = onWire(helper, owner.updates.getLast());
+			helper.assertTrue(owner.updates.size() == 3 && resumed.ticksManuallySet() && !TimeStopClientProtocol.mayExtend(resumed),
+					"A stop ended by hand was said to be one that may be extended: " + resumed);
+			for (int tick = 0; tick < TimeStopState.Instance.TIME_RESUME_FIRST_CLICK_TICKS; tick++) {
+				state.tickLifecycle();
+			}
+			TrTimeStopInstancePacket removal = onWire(helper, owner.updates.getLast());
+			helper.assertTrue(removal.remove() && !TimeStopClientProtocol.mayExtend(removal) && state.getInstance(owner.getId()).isEmpty(),
+					"The removal of the stop was not sent as one: " + removal);
+		}
+		finally {
+			state.removeInstance(owner.getId());
+			owner.discard();
+			owner.channel.finishAndReleaseAll();
+		}
+		helper.succeed();
+	}
+
+	// A stop its owner ends by hand is not extended, and a client does not keep it past its own countdown for a packet that cannot come.
+	@GameTest(template = "empty", batch = GameTestBatches.TIME_STOP)
+	public static void aStopEndedByHandIsNotKeptByAClientPastItsOwnCountdown(GameTestHelper helper) {
+		final int delay = 1;
+		final int resumedAfter = 10;
+		TimeStopState state = new TimeStopState(helper.getLevel());
+		RecordingPlayer owner = joinedOwner(helper);
+		ClientMirror mirror = new ClientMirror(helper, owner, delay);
+		try {
+			StandPower power = grantTimeStop(helper, owner);
+			start(helper, state, owner, power, 30, 0.0F, 0.0F, (user, expiring, prior) -> true);
+			mirror.collect(0);
+			int lastShown = resumedAfter + TimeStopState.Instance.TIME_RESUME_FIRST_CLICK_TICKS - 1 + delay;
+			for (int tick = 1; tick <= lastShown + 5; tick++) {
+				state.tickLifecycle();
+				if (tick == resumedAfter) {
+					helper.assertTrue(state.requestManualResume(owner.getId()), "The stop could not be ended by hand");
+				}
+				mirror.collect(tick);
+				mirror.clientTick(tick);
+				boolean expected = tick > delay && tick <= lastShown;
+				helper.assertTrue(mirror.shown() == expected, "The stop ended by hand was "
+						+ (expected ? "missing from the client" : "still shown by the client") + " at its tick " + tick
+						+ ", its countdown there running out at " + lastShown);
+			}
+		}
+		finally {
+			state.removeInstance(owner.getId());
+			TimeStopState.bindClientPhysicsLevel(null);
+			owner.discard();
+			owner.channel.finishAndReleaseAll();
+		}
+		helper.succeed();
+	}
+
+	// A stop sent again with the flag changed (its owner ended it by hand in the opening ticks) is still the segment the client shows:
+	// the client keeps the progress it counted itself, as it does when the flag stays.
+	@GameTest(template = "empty", batch = GameTestBatches.TIME_STOP)
+	public static void aStopSentAgainWithTheFlagChangedKeepsTheProgressTheClientCounted(GameTestHelper helper) {
+		ServerLevel level = helper.getLevel();
+		ChunkPos chunk = new ChunkPos(helper.absolutePos(new BlockPos(0, 2, 0)));
+		int id = -8_450_002;
+		try {
+			putClientStop(level, chunk, id, 30, true);
+			for (int tick = 0; tick < 5; tick++) {
+				TimeStopState.tickClientInstances();
+			}
+			helper.assertTrue(TimeStopState.getClientInstance(id).orElseThrow().ticksPassed() == 5, "The client did not count its ticks");
+			putClientStop(level, chunk, id, 11, false);
+			TimeStopState.Instance kept = TimeStopState.getClientInstance(id).orElseThrow();
+			helper.assertTrue(kept.ticksPassed() == 5 && kept.ticksLeft() == 11,
+					"A stop sent again with its flag changed lost the progress the client had counted: " + kept);
+		}
+		finally {
+			TimeStopState.removeClientInstance(id);
+			TimeStopState.bindClientPhysicsLevel(null);
+		}
+		helper.succeed();
+	}
+
 	private static StandPower grantTimeStop(GameTestHelper helper, Player owner) {
 		StandPower power = PowerClass.STAND.attachGet(owner);
 		var type = JojoRegistries.DEFAULT_STANDS_REG.get(JojoMod.resLoc("the_world"));
@@ -315,6 +489,97 @@ public final class TimeStopOvertimeGameTests {
 		MobEffectInstance effect = owner.getEffect(ModStatusEffects.TIME_STOP);
 		helper.assertTrue(effect != null && effect.getDuration() >= active.ticksLeft() && TimeStopState.hasTimeStopMovement(owner),
 				"TIME_STOP effect and movement did not cover the extended segment");
+	}
+
+	private static RecordingPlayer joinedOwner(GameTestHelper helper) {
+		RecordingPlayer owner = new RecordingPlayer(helper.getLevel());
+		owner.setPos(Vec3.atBottomCenterOf(helper.absolutePos(new BlockPos(0, 2, 0))));
+		owner.setNoGravity(true);
+		owner.noPhysics = true;
+		helper.assertTrue(helper.getLevel().addFreshEntity(owner) && helper.getLevel().players().contains(owner),
+				"Could not track the overtime owner");
+		return owner;
+	}
+
+	private static TrTimeStopInstancePacket onWire(GameTestHelper helper, TrTimeStopInstancePacket sent) {
+		RegistryFriendlyByteBuf buffer = new RegistryFriendlyByteBuf(Unpooled.buffer(), helper.getLevel().registryAccess());
+		try {
+			var codec = TrTimeStopInstancePacket.Handler.STREAM_CODEC;
+			codec.encode(buffer, sent);
+			TrTimeStopInstancePacket decoded = codec.decode(buffer);
+			helper.assertTrue(sent.equals(decoded) && !buffer.isReadable(),
+					"The native instance packet changed on the wire: " + sent + " became " + decoded);
+			return decoded;
+		}
+		finally {
+			buffer.release();
+		}
+	}
+
+	private static void putClientStop(ServerLevel level, ChunkPos chunk, int id, int ticks, boolean mayExtend) {
+		TimeStopState.putClientInstance(level, new TimeStopState.Instance(id, ticks, ticks, chunk, 1, -1, "gametest_client_wait"),
+				TimeStopClientProtocol.segment(mayExtend, 77L));
+	}
+
+	private static void assertClientShown(GameTestHelper helper, ChunkPos chunk, int ticks, String message) {
+		for (int tick = 1; tick <= ticks; tick++) {
+			TimeStopState.tickClientInstances();
+			helper.assertTrue(TimeStopState.getClientDisplayInstance(chunk).isPresent(),
+					message + ", gone at client tick " + tick + " of " + ticks);
+		}
+	}
+
+	private static void assertClientGone(GameTestHelper helper, ChunkPos chunk, String message) {
+		TimeStopState.tickClientInstances();
+		helper.assertTrue(TimeStopState.getClientDisplayInstance(chunk).isEmpty(), message);
+	}
+
+	// A client of one stop: the packets of a server tick come to it one tick after that tick and a delay later, and a client tick
+	// applies the packets that came and then counts the stop down, as the client does (a packet is handled before the tick after it).
+	private static final class ClientMirror {
+		private final GameTestHelper helper;
+		private final RecordingPlayer owner;
+		private final int delay;
+		private final List<TrTimeStopInstancePacket> waiting = new ArrayList<>();
+		private final List<Integer> dueAt = new ArrayList<>();
+		private int collected;
+		private boolean mayExtendWhenRemoved;
+
+		private ClientMirror(GameTestHelper helper, RecordingPlayer owner, int delay) {
+			this.helper = helper;
+			this.owner = owner;
+			this.delay = delay;
+		}
+
+		private void collect(int serverTick) {
+			for (; collected < owner.updates.size(); collected++) {
+				waiting.add(owner.updates.get(collected));
+				dueAt.add(serverTick + 1 + delay);
+			}
+		}
+
+		private void clientTick(int tick) {
+			while (!waiting.isEmpty() && dueAt.getFirst() <= tick) {
+				dueAt.removeFirst();
+				apply(waiting.removeFirst());
+			}
+			TimeStopState.tickClientInstances();
+		}
+
+		private boolean shown() {
+			return TimeStopState.getClientDisplayInstance(owner.chunkPosition()).isPresent();
+		}
+
+		private void apply(TrTimeStopInstancePacket sent) {
+			TrTimeStopInstancePacket packet = onWire(helper, sent);
+			if (packet.remove()) {
+				mayExtendWhenRemoved = TimeStopClientProtocol.mayExtend(TimeStopState.getClientSegment(packet.id()));
+				TimeStopState.removeClientInstance(packet.id());
+			}
+			else {
+				TimeStopState.putClientInstance(helper.getLevel(), packet.toInstance(), TimeStopClientProtocol.segmentOf(packet));
+			}
+		}
 	}
 
 	private static final class RecordingPlayer extends FakePlayer {

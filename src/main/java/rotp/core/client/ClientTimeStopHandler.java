@@ -38,6 +38,7 @@ public final class ClientTimeStopHandler {
 			return;
 		}
 
+		tickEndFade();
 		boolean active = isTimeStoppedAtClientPlayer(mc);
 		Boolean absoluteMove = mc.player != null ? TimeStopState.absoluteClientMovement(mc.player) : null;
 		boolean canMove = absoluteMove != null ? absoluteMove : TimeStopClientAwareness.canMove();
@@ -71,6 +72,13 @@ public final class ClientTimeStopHandler {
 		TimeStopState.tickClientInstances();
 		timeStopTicks++;
 		updateTimeStopTicksLeft();
+	}
+
+	private static void tickEndFade() {
+		ModShaders shaders = ModShaders.getInstance();
+		if (shaders != null && shaders.timeStopShaderManager != null) {
+			shaders.timeStopShaderManager.tickEndFade();
+		}
 	}
 
 	public static void reset() {

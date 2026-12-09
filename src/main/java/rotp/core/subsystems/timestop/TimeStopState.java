@@ -120,6 +120,10 @@ public class TimeStopState {
     private static final Map<Integer, Instance> CLIENT_PHYSICS_INSTANCES = new ConcurrentHashMap<>();
     private static final Map<Integer, List<Long>> CLIENT_MOVEMENT_GRANTS = new ConcurrentHashMap<>();
     private static final Map<Integer, Set<Long>> CLIENT_TARGET_RELEASES = new ConcurrentHashMap<>();
+    // For this many client ticks a stop that may be extended stays shown past its own countdown, waiting for the packet that
+    // extends or ends it; a packet that never comes must not hold the picture for good.
+    public static final int EXTENSION_WAIT_LIMIT_TICKS = 40;
+    private static final Map<Integer, Integer> CLIENT_EXTENSION_WAITS = new ConcurrentHashMap<>();
     @Nullable private static Level clientPhysicsLevel;
     private static final AtomicLong SEGMENT_TOKENS = new AtomicLong();
     public static final double TIME_STOP_SPRINT_FLOAT_START_THRESHOLD = 0.0D;
@@ -2289,7 +2293,14 @@ public class TimeStopState {
                 openingVisual && presentation == SegmentPresentation.FULL_OPENING,
                 presentation,
                 getMovementSegmentToken(instance),
-                instance.absolute());
+                instance.absolute(),
+                mayExtend(instance));
+    }
+
+    // The server extends the stop of an overtime owner in the tick its time runs out, and the packet that does reaches a client one
+    // tick after the countdown the client keeps for the stop has run out: the client is told beforehand that the packet may come.
+    private boolean mayExtend(Instance instance) {
+        return overtimeStops.containsKey(instance.id()) && !instance.ticksManuallySet();
     }
 
     private void syncRemovedInstanceToPlayer(ServerPlayer player, int id) {
@@ -2503,9 +2514,10 @@ public class TimeStopState {
     }
 
     public static void putClientInstance(Instance instance, ClientSegment segment) {
+        CLIENT_EXTENSION_WAITS.remove(instance.id());
         Instance previous = CLIENT_INSTANCES.get(instance.id());
         if (previous != null && previous.isActive() && instance.isActive() && instance.ticksPassed() <= 0
-                && getClientSegment(instance.id()).equals(segment)) {
+                && getClientSegment(instance.id()).sameSegment(segment)) {
             instance = new Instance(
                     instance.id(),
                     instance.ticksLeft(),
@@ -2533,6 +2545,7 @@ public class TimeStopState {
     }
 
     public static void removeClientInstance(int id) {
+        CLIENT_EXTENSION_WAITS.remove(id);
         CLIENT_INSTANCES.remove(id);
         CLIENT_PHYSICS_INSTANCES.remove(id);
         ClientSegment removed = CLIENT_SEGMENTS.remove(id);
@@ -2562,16 +2575,30 @@ public class TimeStopState {
             if (ticked.isActive()) {
                 entry.setValue(ticked);
             }
-            else {
+            else if (!waitsForExtension(entry.getKey())) {
                 iter.remove();
             }
         }
+    }
+
+    // A stop of an overtime owner is extended in the tick its time runs out, and the packet that says so comes to a client one
+    // tick after its own countdown has: the stop is kept as it was until that packet, or the one that ends it, comes.
+    private static boolean waitsForExtension(int id) {
+        if (!getClientSegment(id).mayExtend()) {
+            return false;
+        }
+        if (CLIENT_EXTENSION_WAITS.merge(id, 1, Integer::sum) <= EXTENSION_WAIT_LIMIT_TICKS) {
+            return true;
+        }
+        CLIENT_EXTENSION_WAITS.remove(id);
+        return false;
     }
 
     public static void clearClientInstances() {
         CLIENT_INSTANCES.clear();
         CLIENT_PHYSICS_INSTANCES.clear();
         CLIENT_SEGMENTS.clear();
+        CLIENT_EXTENSION_WAITS.clear();
     }
 
     public ServerLevel level() {
@@ -2887,8 +2914,17 @@ public class TimeStopState {
 
     public enum SegmentPresentation { FULL_OPENING, SWIFT_STEADY, SUSPEND_END }
 
-    public record ClientSegment(SegmentPresentation presentation, long segmentToken) {
+    /** What a client knows of the segment it shows; mayExtend: the server may extend the stop when its time runs out. */
+    public record ClientSegment(SegmentPresentation presentation, long segmentToken, boolean mayExtend) {
         private static final ClientSegment LEGACY = new ClientSegment(SegmentPresentation.FULL_OPENING, 0);
+
+        public ClientSegment(SegmentPresentation presentation, long segmentToken) {
+            this(presentation, segmentToken, false);
+        }
+
+        boolean sameSegment(ClientSegment other) {
+            return presentation == other.presentation && segmentToken == other.segmentToken;
+        }
     }
 
     private static final class SuspensibleStop {

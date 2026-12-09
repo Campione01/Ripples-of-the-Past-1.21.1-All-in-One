@@ -8,6 +8,7 @@ import rotp.core.PacketsRegister;
 import rotp.core.mechanics.resolve.ResolveBoostsPacket;
 import rotp.core.network.s2c.KnockbackResTickPacket;
 import rotp.core.network.s2c.TrAfkMenacingParticlePacket;
+import rotp.core.network.s2c.TrTimeStopInstancePacket;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.entityaction.netcode.TrEntityActionInstancePacket;
 import rotp.core.powersystem.entityaction.netcode.TrEntityActionPhaseTimePacket;
@@ -98,6 +99,12 @@ public final class NetworkProtocolNegotiationSmokeTest {
 				"the phantommoment payload lost its source; recheck the protocol version");
 		check(Integer.parseInt(PacketsRegister.NETWORK_PROTOCOL_VERSION) >= 20,
 				"a phantom moment's id and source and the clientbound phantomwithdraw payload need core protocol v20 or later");
+		// a v29 peer would read a time stop instance one flag short, or one that the server may extend as one it may not
+		check(Arrays.stream(TrTimeStopInstancePacket.class.getRecordComponents())
+				.anyMatch(component -> component.getName().equals("mayExtend")),
+				"the time stop instance packet lost mayExtend; recheck the protocol version");
+		check(Integer.parseInt(PacketsRegister.NETWORK_PROTOCOL_VERSION) >= 30,
+				"the time stop instance packet's mayExtend flag needs core protocol v30 or later");
 
 		var matching = NetworkComponentNegotiator.validateComponent(
 				requiredComponent(PacketsRegister.NETWORK_PROTOCOL_VERSION),
@@ -105,6 +112,13 @@ public final class NetworkProtocolNegotiationSmokeTest {
 				"client");
 		check(matching.isEmpty(),
 				"matching current peers must negotiate the required play payload");
+
+		var noExtendFlag = NetworkComponentNegotiator.validateComponent(
+				requiredComponent(PacketsRegister.NETWORK_PROTOCOL_VERSION),
+				requiredComponent("29"),
+				"client");
+		check(noExtendFlag.isPresent() && !noExtendFlag.get().success(),
+				"a v29 peer must fail before it reads the time stop instance payload with its mayExtend flag");
 
 		var noUndeadSetting = NetworkComponentNegotiator.validateComponent(
 				requiredComponent(PacketsRegister.NETWORK_PROTOCOL_VERSION),
