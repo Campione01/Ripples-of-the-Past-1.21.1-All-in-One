@@ -83,8 +83,10 @@ public final class FateKinds {
 	 * ({@link rotp.core.subsystems.fate.FateDamageSource#avoid()}), the hit did not land: the injuries and effects of it are void
 	 * with the death, not brought about, shown or recorded again. A death that stands brings them about after it, in the order
 	 * they were recorded. The first death of a hit is its verdict; a second death with the key is a part of the hit. A node with
-	 * no such key is a hit of its own; an injury or an effect that comes alone is never avoided with a death. The recorder sets
-	 * it; an add-on that writes the nodes of one hit by hand may set the same value on them.
+	 * no such key is a hit of its own; an injury or an effect that comes alone is never avoided with a death. The whole hit is
+	 * void, its effects with its injuries and death, also when its subject is out of the fate, is dying already or is a player who
+	 * has stepped out of the game (creative or spectator mode). The attack scope gives the number to the nodes recorded while it is
+	 * open, those an add-on writes with {@link FateLedger#node} too: do not fill it by hand.
 	 */
 	public static final String HIT = "Hit";
 

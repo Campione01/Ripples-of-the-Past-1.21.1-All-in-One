@@ -356,7 +356,8 @@ final class LedgerSessionImpl implements LedgerSession {
 		}
 		if (living instanceof ServerPlayer player && (player.isCreative() || player.isSpectator())
 				&& (node.kind().equals(FateKinds.DEATH) || node.kind().equals(FateKinds.INJURY))) {
-			// he has stepped out of the game: nothing hurts him there, fate neither
+			// he has stepped out of the game: nothing hurts him there, fate neither; the whole of a hit goes with its death or injury, the
+			// effects it put on him or took from him too (one that came alone is not of a hit, and comes)
 			voided += hit.size();
 			return false;
 		}

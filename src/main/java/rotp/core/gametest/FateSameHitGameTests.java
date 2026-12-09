@@ -16,6 +16,8 @@ import rotp.core.api.fate.LedgerRequest;
 import rotp.core.api.fate.LedgerSession;
 import rotp.core.core.JojoMod;
 import rotp.core.subsystems.fate.FateDamageSource;
+import rotp.core.subsystems.fate.FateRuntime;
+import rotp.core.subsystems.timestop.TimeStopState;
 
 import net.minecraft.core.Holder;
 import net.minecraft.gametest.framework.GameTest;
@@ -30,6 +32,7 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.animal.Pig;
 import net.minecraft.world.entity.monster.Zombie;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.Event;
@@ -584,7 +587,7 @@ public final class FateSameHitGameTests {
 		});
 	}
 
-	// ---- when the hit cannot come due at once
+	// ---- when the hit cannot come due at once, or cannot be brought about
 
 	// His nodes wait for him while the span lasts; the parts of a hit wait together and come due together, so that what an answer
 	// does to the death is done to the injury as well. An earlier node of his that waits keeps the hit behind it, and the hit's
@@ -697,6 +700,77 @@ public final class FateSameHitGameTests {
 					"Both parts of the hit of a subject who was dying already were not counted as void: " + session.summary());
 			scene.finish();
 		});
+	}
+
+	// The parts of a hit wait for a subject whom a time stop holds as they wait for one who is not there: together, in the order they were
+	// recorded, and they come due together at his release. What an answer does to the death is then done to the injury as well; a hit
+	// that waited only by its death would lose its parts, which are brought about with the death or not at all.
+	@GameTest(template = "empty", timeoutTicks = 100, batch = GameTestBatches.HELD_TIME_STOP_FATE_HIT)
+	public static void aHitOfASubjectWhomATimeStopHoldsWaitsWholeAndComesDueWholeAtHisRelease(GameTestHelper helper) {
+		FateAttackEvadedGameTests.Scene scene = new FateAttackEvadedGameTests.Scene(helper);
+		calm(scene);
+		Pig pig = scene.mob(EntityType.PIG, 2.5, 2.5);
+		UUID id = pig.getUUID();
+		List<LivingEntity> asked = answer(scene, Integer.MAX_VALUE, pig);
+		GameTestTimeStops.Held stop = GameTestTimeStops.hold(helper, new ChunkPos(pig.blockPosition()), 2, 200);
+		LedgerSession session = apply(scene, ledger()
+				.node(FateKinds.INJURY, id, ARMED, injury(5.0F, 10.0F, 1L), picture())
+				.node(FateKinds.DEATH, id, ARMED, death(1L), picture())
+				.length(30)
+				.build());
+		helper.runAfterDelay(ARMED + 6, () -> {
+			helper.assertTrue(TimeStopState.shouldFreezeOnServer(pig), "Fixture: the stop holds the pig");
+			helper.assertTrue(session.running() && session.summary().waiting() == 2 && session.summary().applied() == 0
+							&& session.summary().voided() == 0 && asked.isEmpty() && pig.getHealth() == 10.0F,
+					"The parts of a hit whose subject a time stop holds did not all wait for his release: " + session.summary() + " " + asked);
+			stop.release();
+		});
+		helper.runAfterDelay(ARMED + 10, () -> {
+			helper.assertTrue(asked.size() == 1 && pig.isAlive() && pig.getHealth() == 10.0F,
+					"The hit that waited for the release did not come due once, to be avoided with its death: " + asked.size() + " "
+							+ pig.getHealth());
+			helper.assertTrue(!session.running() && session.summary().applied() == 0 && session.summary().voided() == 2
+							&& session.summary().waiting() == 0,
+					"The hit that waited for the release was not counted as void whole: " + session.summary());
+			scene.finish();
+		});
+	}
+
+	// A death that cannot be brought about, because the answer it meets fails, voids the whole of its hit, and the fate goes on with its
+	// other nodes: nothing of it comes out of the tick that brings it, which a server could not survive. The test ticks the ledger itself,
+	// the one time its nodes are due, so that a failure that came out would be seen here and not as the end of the server.
+	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "failing_death")
+	public static void aHitWhoseDeathCannotBeBroughtAboutIsVoidWholeAndTheFateGoesOn(GameTestHelper helper) {
+		FateAttackEvadedGameTests.Scene scene = new FateAttackEvadedGameTests.Scene(helper);
+		calm(scene);
+		Pig pig = scene.mob(EntityType.PIG, 2.5, 2.5);
+		UUID id = pig.getUUID();
+		listen(scene, LivingIncomingDamageEvent.class, EventPriority.HIGH, event -> {
+			if (event.getSource() instanceof FateDamageSource && event.getEntity() == pig) {
+				throw new IllegalStateException("The answer of the game test fails");
+			}
+		});
+		LedgerSession session = apply(scene, ledger()
+				.node(FateKinds.INJURY, id, 0, injury(5.0F, 10.0F, 1L), picture())
+				.node(FateKinds.DEATH, id, 0, death(1L), picture())
+				.node(FateKinds.INJURY, scene.victim.getUUID(), 0, injury(8.0F, MAX, 0L), picture())
+				.build());
+		FateRuntime runtime = FateRuntime.current();
+		helper.assertTrue(runtime != null, "Fixture: no fate runtime is running");
+		try {
+			runtime.tickEnd();
+		}
+		catch (RuntimeException error) {
+			helper.fail("The hit whose death could not be brought about let its failure out of the tick: " + error);
+		}
+		helper.assertTrue(pig.isAlive() && pig.getHealth() == 10.0F,
+				"A part of the hit came, or the death did, though the death could not be brought about: " + pig.getHealth());
+		helper.assertTrue(scene.victim.getHealth() == 8.0F,
+				"The fate did not go on with the node of another subject after the failing hit: " + scene.victim.getHealth());
+		helper.assertTrue(!session.running() && session.summary().applied() == 1 && session.summary().voided() == 2,
+				"The hit whose death could not be brought about was not counted as void whole, the other node as brought about: "
+						+ session.summary());
+		scene.finish();
 	}
 
 	private static void wholePath(GameTestHelper helper, boolean effect) {
