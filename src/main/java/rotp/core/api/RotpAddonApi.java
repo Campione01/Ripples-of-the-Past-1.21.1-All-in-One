@@ -559,6 +559,20 @@ public final class RotpAddonApi {
 	public static final String FEATURE_MOB_STAND_AI_TARGET_OVERRIDE_V1 =
 			"mob_stand_ai_target_override_v1";
 
+	/**
+	 * MobStandAI#maySummon and #canUseStand judge a mob's summon as a player's summon key is judged (its power, the
+	 * StandSummonCommandBlockers, a stun), and its think answers {@code HELD} while the mob cannot use its Stand.
+	 */
+	public static final String FEATURE_MOB_STAND_AI_SUMMON_GATE_V1 =
+			"mob_stand_ai_summon_gate_v1";
+
+	/**
+	 * The Stands of a Stand-only mob (MobStandAI STAND_ONLY) aim on their own at its Stand AI's target, face it and act
+	 * toward it from the mob (StandEntity#isAimedByMobAI), and strike only what MobStandAI#mayStandStrike allows.
+	 */
+	public static final String FEATURE_MOB_STAND_AI_STAND_ONLY_AIM_V1 =
+			"mob_stand_ai_stand_only_aim_v1";
+
 	/** An add-on's own server-tunable Stand numbers on the settings screen (StandSpecials#register). */
 	public static final String FEATURE_STAND_SPECIALS_ADDON_V1 =
 			"stand_specials_addon_v1";
@@ -713,6 +727,8 @@ public final class RotpAddonApi {
 			FEATURE_LIFEFORM_TIERS_V1,
 			FEATURE_MOB_STAND_AI_V1,
 			FEATURE_MOB_STAND_AI_TARGET_OVERRIDE_V1,
+			FEATURE_MOB_STAND_AI_SUMMON_GATE_V1,
+			FEATURE_MOB_STAND_AI_STAND_ONLY_AIM_V1,
 			FEATURE_STAND_SPECIALS_ADDON_V1,
 			FEATURE_BOSS_LIKE_ENTITIES_V1,
 			FEATURE_STAND_PROGRESSION_V1,

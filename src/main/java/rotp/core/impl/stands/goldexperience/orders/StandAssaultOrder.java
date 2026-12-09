@@ -86,7 +86,7 @@ public final class StandAssaultOrder implements OrderBehaviour {
 
     static void summon(Mob creature) {
         StandPower power = StandPower.get(creature);
-        if (power != null && power.hasPower() && !power.isSummoned()) {
+        if (power != null && !power.isSummoned() && MobStandAI.maySummon(creature, power)) {
             power.getPowerType().summon(creature, power);
         }
     }

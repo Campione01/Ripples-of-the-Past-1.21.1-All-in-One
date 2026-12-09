@@ -6,6 +6,10 @@ import java.util.function.Function;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.stand.StandSummonCommandBlockers;
+import rotp.core.init.ModStatusEffects;
+import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.mobcontrol.MobStandAIState;
 import rotp.core.subsystems.mobcontrol.MobStandAIState.TargetSupplier;
 import rotp.core.subsystems.mobcontrol.StandCombatEngine;
@@ -13,6 +17,7 @@ import rotp.core.subsystems.mobcontrol.StandCombatEngine;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.player.Player;
 
 /**
  * What a mob Stand AI (an add-on's press goal: Stand-Bearing Creatures') asks of the mob at its own think, so that other
@@ -22,11 +27,14 @@ import net.minecraft.world.entity.Mob;
  * <li>{@link #setUse}: whether its Stands may be summoned and pressed at all (DENY over ALLOW over PASS); under DENY
  * the AI puts them away and asks nothing else, a Stand's own tactic of the AI's included;</li>
  * <li>{@link #setCombat}: STAND_ONLY, its Stands fight but the mob itself is never moved or turned
- * (StandCombatControl#engage answers NATIVE and asks for no MOVE or LOOK), so its own AI keeps every choice;</li>
+ * (StandCombatControl#engage answers NATIVE and asks for no MOVE or LOOK), so its own AI keeps every choice; its
+ * Stands aim on their own at its {@link #target}, stand toward it and strike only what {@link #mayStandStrike}
+ * allows;</li>
  * <li>{@link #setTargetSupplier}: whom its Stands fight, asked before {@code mob.getTarget()} and never written into
  * its target or its brain. {@link #setTargetOverride} also suppresses the native fallback.</li>
  * </ul>
- * The AI calls {@link #think} where it picks a press and {@link #target} for whom it fights. Server only.
+ * The AI calls {@link #think} where it picks a press, {@link #target} for whom it fights and {@link #maySummon} before
+ * it summons. Server only.
  */
 public final class MobStandAI {
 	public enum Use {
@@ -39,7 +47,7 @@ public final class MobStandAI {
 	}
 
 	public enum Combat {
-		/** Its Stands fight; the mob is never moved or turned for it. */
+		/** Its Stands fight, aimed at its target on their own; the mob is never moved or turned for it. */
 		STAND_ONLY,
 		PASS
 	}
@@ -47,6 +55,11 @@ public final class MobStandAI {
 	public enum Think {
 		/** Under DENY: put the Stands away, press nothing, ask nothing else. */
 		DENIED,
+		/**
+		 * The mob cannot use its Stand now ({@link #canUseStand}): summon, press and put away nothing, leave a summoned
+		 * Stand as it is, ask nothing else, a Stand's own tactic of the AI's included.
+		 */
+		HELD,
 		/** Go on: the AI's own tactic, then its pick. */
 		PRESS
 	}
@@ -151,8 +164,58 @@ public final class MobStandAI {
 		}
 	}
 
-	/** The Stand AI's think, where it would pick a press for the mob: DENIED under a DENY policy, else PRESS. */
+	/**
+	 * The Stand AI's think, where it would pick a press for the mob: DENIED under a DENY policy, else HELD while the mob
+	 * cannot use its Stand ({@link #canUseStand}), else PRESS.
+	 */
 	public static Think think(Mob mob) {
-		return use(mob) == Use.DENY ? Think.DENIED : Think.PRESS;
+		if (use(mob) == Use.DENY) {
+			return Think.DENIED;
+		}
+		return canUseStand(mob) ? Think.PRESS : Think.HELD;
+	}
+
+	/**
+	 * Whether the mob may act with its Stand at all now: it is not stunned, and its Stand, if it has one, could be
+	 * summoned as {@link #maySummon} judges (a summoned one too: a blocker that refuses the summon key, as a D4C vessel's
+	 * unconsciousness does, stands for a user who cannot use his Stand).
+	 */
+	public static boolean canUseStand(Mob mob) {
+		if (ModStatusEffects.isStunned(mob)) {
+			return false;
+		}
+		StandPower power = StandPower.get(mob);
+		return power == null || !power.hasPower() || summonAllowed(mob, power);
+	}
+
+	/**
+	 * Whether a mob's Stand AI, or other code acting for the mob, may summon this Stand of the mob's (its own, or one in
+	 * a slot of StandSlots) now, by the judgement of a player's summon key: its power can be used, no
+	 * StandSummonCommandBlockers blocker refuses the summon, and the mob is not stunned. A stunned mob's AI does not run,
+	 * but a stun given again only every so often lapses between two.
+	 */
+	public static boolean maySummon(Mob mob, @Nullable StandPower power) {
+		return power != null && power.hasPower() && !ModStatusEffects.isStunned(mob) && summonAllowed(mob, power);
+	}
+
+	private static boolean summonAllowed(Mob mob, StandPower power) {
+		return power.canUsePower() && !mob.level().isClientSide()
+				&& StandSummonCommandBlockers.refusal(mob, power, true) == null;
+	}
+
+	/**
+	 * Whether the Stands of a Stand-only mob ({@link #standOnly}), which aim on their own at its AI's target
+	 * (StandEntity#isAimedByMobAI), may strike the being, a Stand standing for its user: the AI's target, any being but a
+	 * player, and a player only while he is HOSTILE to the mob's bond (he fought it, its owner or a friend lately, or is
+	 * its owner's fight; CreatureBonds#relation). Its owner and his friends are spared besides, as from any creature's
+	 * Stand. On a client no player is struck.
+	 */
+	public static boolean mayStandStrike(Mob mob, LivingEntity being) {
+		LivingEntity user = being instanceof StandEntity stand && stand.getUser() != null ? stand.getUser() : being;
+		LivingEntity target = target(mob);
+		if (target != null && (being == target || user == target)) {
+			return true;
+		}
+		return !(user instanceof Player) || CreatureBonds.relation(mob, user) == Relation.HOSTILE;
 	}
 }

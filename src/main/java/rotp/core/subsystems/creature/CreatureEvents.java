@@ -1,5 +1,7 @@
 package rotp.core.subsystems.creature;
 
+import javax.annotation.Nullable;
+
 import org.jetbrains.annotations.ApiStatus;
 
 import rotp.core.api.creature.Bond;
@@ -9,10 +11,12 @@ import rotp.core.api.creature.CreatureBonds;
 import rotp.core.api.creature.CreatureDisguise;
 import rotp.core.api.creature.CreatureOrders;
 import rotp.core.api.creature.CreaturePanels;
+import rotp.core.api.creature.MobStandAI;
 import rotp.core.api.creature.OrderEndReason;
 import rotp.core.api.creature.OwnerCombatMemory;
 import rotp.core.api.stand.StandNullificationEvent;
 import rotp.core.core.JojoMod;
+import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.mobcontrol.MobControlState;
 import rotp.core.subsystems.mobcontrol.MobControlTicks;
 
@@ -21,10 +25,13 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.goal.WrappedGoal;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.projectile.Projectile;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -155,7 +162,31 @@ public final class CreatureEvents {
 		LivingEntity origin = CreatureBonds.attackOrigin(event.getSource());
 		if (origin != null && origin != target && CreatureBonds.isFriendlyFire(origin, target)) {
 			event.setCanceled(true);
+			return;
 		}
+		// a Stand-only mob's Stand hurts none it may not strike (MobStandAI#mayStandStrike), whatever its blow (UF4-CG-D07)
+		StandEntity stand = standBehind(event.getSource());
+		if (stand != null && stand.isAimedByMobAI() && stand.getUser() instanceof Mob mob && mob != target
+				&& !MobStandAI.mayStandStrike(mob, target)) {
+			event.setCanceled(true);
+		}
+	}
+
+	// the Stand that dealt a hit itself or shot what dealt it
+	@Nullable
+	private static StandEntity standBehind(DamageSource source) {
+		if (source.getDirectEntity() instanceof StandEntity stand) {
+			return stand;
+		}
+		Entity entity = source.getEntity() != null ? source.getEntity() : source.getDirectEntity();
+		for (int depth = 0; depth < 4 && entity instanceof Projectile projectile; depth++) {
+			Entity owner = projectile.getOwner();
+			if (owner == null || owner == entity) {
+				break;
+			}
+			entity = owner;
+		}
+		return entity instanceof StandEntity stand ? stand : null;
 	}
 
 	@SubscribeEvent(priority = EventPriority.LOWEST)
