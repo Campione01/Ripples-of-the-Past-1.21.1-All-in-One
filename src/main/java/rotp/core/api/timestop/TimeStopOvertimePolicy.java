@@ -20,10 +20,13 @@ public interface TimeStopOvertimePolicy {
 
 	/**
 	 * A side-effect-free forecast of {@link #payForExtension} for the next segment: would the owner pay for it with what the owner
-	 * has now? The server asks it each time it sends the stop to the clients (the start, each extension, a player who joins), and
-	 * a client keeps the stop's picture past its end, for the packet that extends it, only when this says the stop will be extended.
-	 * The owner's means can change before the stop runs out; a wrong answer then changes the picture only, never what is bought.
-	 * A stop its owner ended by hand, or that the core will not extend, is not asked about.
+	 * has now? The server asks it every tick of a stop that may be extended, and each time it sends the stop to the clients (the
+	 * start, each extension, a player who joins), so it is to be cheap: no logging, no allocation to speak of. A client keeps the
+	 * stop's picture past its end, for the packet that extends it, only while the last answer the server gave it is yes, and the
+	 * server sends the stop again to every player as soon as the answer changes: an owner whose means change while the segment runs
+	 * (a kill, a refund) is followed, up to the tick before the segment ends and the time a packet takes to come to a client. A wrong
+	 * answer changes the picture only, never what is bought. A stop its owner ended by hand, or that the core will not extend, is not
+	 * asked about.
 	 *
 	 * <p>{@code segment} is the stop as it is sent, with the ticks it has left; {@code priorExtensions} is as for
 	 * {@link #payForExtension}. The default says yes: the core cannot tell whether a policy that does not forecast will pay, and a

@@ -1463,6 +1463,7 @@ public class TimeStopState {
     public void tickLifecycle() {
         List<PendingRemoval> pendingRemovals = new ArrayList<>();
         List<PendingOvertime> pendingOvertimes = new ArrayList<>();
+        List<ForecastCheck> forecasts = new ArrayList<>();
         var iter = instances.entrySet().iterator();
         while (iter.hasNext()) {
             var entry = iter.next();
@@ -1483,7 +1484,11 @@ public class TimeStopState {
                 }
                 applySprintFloat(instance);
                 entry.setValue(instance);
-                if (previous.isStartupSettling() && !instance.isStartupSettling()) {
+                boolean settled = previous.isStartupSettling() && !instance.isStartupSettling();
+                if (overtime != null) {
+                    forecasts.add(new ForecastCheck(instance, overtime, settled));
+                }
+                else if (settled) {
                     syncInstanceToAll(instance);
                 }
             }
@@ -1498,6 +1503,9 @@ public class TimeStopState {
         }
         for (PendingOvertime pending : pendingOvertimes) {
             resolveOvertime(pending, pendingRemovals);
+        }
+        for (ForecastCheck check : forecasts) {
+            syncExtensionForecast(check);
         }
         if (!pendingRemovals.isEmpty()) {
             applyTimeStopCooldowns(pendingRemovals.stream()
@@ -1577,6 +1585,22 @@ public class TimeStopState {
             if (instances.remove(id, pending.previous())) {
                 pendingRemovals.add(tickRemoval(expired, false));
             }
+        }
+    }
+
+    // What an owner can buy changes while a segment runs (a kill, a refund, a realm entered), and a client that is not told when it
+    // does finds out at the boundary, where the packet that extends the stop is the first it hears of it: the forecast is asked every
+    // tick, and the stop is sent again to every player when the answer is not the one they were last given. Like the purchase, it is
+    // asked after the loop, so that a policy cannot change the stops while they are iterated.
+    private void syncExtensionForecast(ForecastCheck check) {
+        Instance instance = check.instance();
+        OvertimeStop overtime = check.overtime();
+        if (instances.get(instance.id()) != instance || overtimeStops.get(instance.id()) != overtime) {
+            return;
+        }
+        boolean mayExtend = mayExtend(instance);
+        if (check.resend() || mayExtend != overtime.mayExtendSent) {
+            syncInstanceToAll(instance, mayExtend);
         }
     }
 
@@ -2249,7 +2273,11 @@ public class TimeStopState {
     }
 
     public void syncInstanceToAll(Instance instance) {
-        boolean mayExtend = mayExtend(instance);
+        syncInstanceToAll(instance, mayExtend(instance));
+    }
+
+    private void syncInstanceToAll(Instance instance, boolean mayExtend) {
+        rememberMayExtend(instance, mayExtend);
         for (var player : level.players()) {
             PacketDistributor.sendToPlayer(player, timeStopInstancePacket(instance, false, mayExtend));
         }
@@ -2257,9 +2285,18 @@ public class TimeStopState {
 
     private void syncAddedInstanceToAll(Instance instance) {
         boolean mayExtend = mayExtend(instance);
+        rememberMayExtend(instance, mayExtend);
         for (var player : level.players()) {
             PacketDistributor.sendToPlayer(player, timeStopInstancePacket(instance, true, mayExtend));
             sendPlayerAwareness(player);
+        }
+    }
+
+    // Only a packet to every player is what the others were told; the stop sent to one player who joins is not.
+    private void rememberMayExtend(Instance instance, boolean mayExtend) {
+        OvertimeStop overtime = overtimeStops.get(instance.id());
+        if (overtime != null) {
+            overtime.mayExtendSent = mayExtend;
         }
     }
 
@@ -2312,18 +2349,24 @@ public class TimeStopState {
     // The server extends the stop of an overtime owner in the tick its time runs out, and the packet that does reaches a client one
     // tick after the countdown the client keeps for the stop has run out: a client is told beforehand that the packet will come, and
     // keeps the picture of the stop for it. It is told so only for a stop that will be extended: the policy forecasts, now, whether
-    // its owner can buy the next segment. The owner's means can change before the stop runs out; a wrong forecast changes the
-    // picture, and never the purchase (resolveOvertime asks payForExtension alone).
+    // its owner can buy the next segment. The owner's means change while the segment runs, so the forecast is asked every tick and
+    // the stop is sent again when it changes (syncExtensionForecast); a wrong forecast changes the picture, and never the purchase
+    // (resolveOvertime asks payForExtension alone). A forecast that keeps failing is logged once, not every tick.
     private boolean mayExtend(Instance instance) {
         OvertimeStop overtime = overtimeStops.get(instance.id());
         if (overtime == null || instance.ticksManuallySet() || !canOfferOvertime(instance, overtime)) {
             return false;
         }
         try {
-            return overtime.policy.canPayForExtension(overtime.owner, instance, overtime.priorExtensions);
+            boolean affordable = overtime.policy.canPayForExtension(overtime.owner, instance, overtime.priorExtensions);
+            overtime.forecastFailed = false;
+            return affordable;
         }
         catch (RuntimeException error) {
-            JojoMod.getLogger().error("Time-stop overtime forecast for {} failed.", instance.standTypeId().orElse(null), error);
+            if (!overtime.forecastFailed) {
+                JojoMod.getLogger().error("Time-stop overtime forecast for {} failed.", instance.standTypeId().orElse(null), error);
+            }
+            overtime.forecastFailed = true;
             return false;
         }
     }
@@ -2937,12 +2980,17 @@ public class TimeStopState {
 
     private record PendingOvertime(Instance previous, Instance expiring, OvertimeStop overtime) {}
 
+    private record ForecastCheck(Instance instance, OvertimeStop overtime, boolean resend) {}
+
     private static final class OvertimeStop {
         final LivingEntity owner;
         final TimeStopOvertimePolicy policy;
         int priorExtensions;
         // The first purchase records the ordinary ticks across all segments of this activation.
         int trainingTickLimit = Integer.MAX_VALUE;
+        // What every player was last told of whether the stop may be extended, and whether the forecast of it is failing now.
+        boolean mayExtendSent;
+        boolean forecastFailed;
 
         private OvertimeStop(LivingEntity owner, TimeStopOvertimePolicy policy) {
             this.owner = owner;
