@@ -47,6 +47,7 @@
 	"timeflow.LevelForeignMotionMixin",
 	"timeflow.ServerGamePacketListenerTimeFlowMoveCheckMixin",
 	"timeflow.ServerCommonPacketListenerTimeFlowMotionMixin",
+	"timeflow.ClientboundSetEntityMotionPacketTimeFlowMixin",
 	"motiontime.FireworkRocketBoostTimeMixin",
 	"motiontime.LivingEntityMotionTimeMixin",
 	"motiontime.TimeFlowGravityAttributeMixin",

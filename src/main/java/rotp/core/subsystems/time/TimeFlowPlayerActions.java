@@ -74,6 +74,14 @@ public final class TimeFlowPlayerActions {
 		float jojo_ripples$reportedMotionRate();
 	}
 
+	/**
+	 * Implemented by ClientboundSetEntityMotionPacket: the velocity a packet built from an entity read, before vanilla's
+	 * cut to 3.9. Null for a packet built from a vector, and for one read off the wire.
+	 */
+	public interface SentMotion {
+		Vec3 jojo_ripples$sentMotion();
+	}
+
 	public static float motionRate(LivingEntity entity) {
 		if (entity instanceof ServerPlayer) {
 			return playerRate(Channel.MOTION, entity);

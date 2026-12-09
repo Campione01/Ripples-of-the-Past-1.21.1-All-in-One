@@ -18,8 +18,10 @@ import rotp.core.subsystems.time.TimeFlowPlayerActions;
 /**
  * A field player's own velocity, sent to it whole after vanilla's motion packet, which keeps at most 3.9 blocks a tick
  * on each axis: a knock-up kept in world units passes that at high rates (at 20 times the client rose a quarter as
- * high). Its client takes the exact velocity after the packet (EntitySyncMotionBypassingPacket). Whatever sends the
- * packet: a hit's knockback through the entity tracker, a player's attack, a mace, another mod.
+ * high). Its client takes the exact velocity after the packet (EntitySyncMotionBypassingPacket). Only a packet built
+ * from the player, as a hit's knockback through the entity tracker, a player's attack, a mace or another mod builds it,
+ * and as the velocity was when it was built ({@link ClientboundSetEntityMotionPacketTimeFlowMixin}). A packet of a
+ * vector of its own, as another mod sends a kick or a dash, goes as its sender chose it.
  */
 @Mixin(ServerCommonPacketListenerImpl.class)
 public abstract class ServerCommonPacketListenerTimeFlowMotionMixin {
@@ -32,8 +34,8 @@ public abstract class ServerCommonPacketListenerTimeFlowMotionMixin {
 				&& (Object) this instanceof ServerGamePacketListenerImpl game && game.player != null
 				&& motion.getId() == game.player.getId()) {
 			ServerPlayer player = game.player;
-			Vec3 velocity = player.getDeltaMovement();
-			if ((Math.abs(velocity.x) > PACKET_LIMIT || Math.abs(velocity.y) > PACKET_LIMIT
+			Vec3 velocity = ((TimeFlowPlayerActions.SentMotion) motion).jojo_ripples$sentMotion();
+			if (velocity != null && (Math.abs(velocity.x) > PACKET_LIMIT || Math.abs(velocity.y) > PACKET_LIMIT
 					|| Math.abs(velocity.z) > PACKET_LIMIT) && TimeFlowPlayerActions.motionRate(player) != 1.0F) {
 				game.send(new EntitySyncMotionBypassingPacket(player.getId(), velocity));
 			}

@@ -349,7 +349,7 @@ public final class TimeFlowMovementModesGameTests {
 					}
 					else {
 						// Another entity's velocity sent to the player is that entity's alone.
-						bodies.server.connection.send(new ClientboundSetEntityMotionPacket(bodies.twin.getId(), knocked));
+						bodies.server.connection.send(new ClientboundSetEntityMotionPacket(bodies.twin));
 						if (bodies.drain().stream().anyMatch(packet -> packet instanceof ClientboundCustomPayloadPacket)) {
 							faults.add("another entity's velocity sent the player its own whole");
 						}
@@ -373,6 +373,75 @@ public final class TimeFlowMovementModesGameTests {
 							&& custom.payload() instanceof EntitySyncMotionBypassingPacket) {
 						faults.add("outside a field the player was sent its velocity whole");
 					}
+				}
+			}
+			report(helper, faults);
+		}
+	}
+
+	/**
+	 * A packet another mod builds with a vector of its own, as a kick or a dash in the air sends it while the fall kept in
+	 * world units passes 3.9, reaches the client as sent. A packet built from the player's velocity reaches it whole, once,
+	 * as the velocity was when the packet was built.
+	 */
+	@GameTest(template = "empty", batch = BATCH, timeoutTicks = 100)
+	public static void timeFlowForeignMotionPacketWithItsOwnVectorReachesTheClientAsSent(GameTestHelper helper) {
+		try (Arena arena = new Arena(helper)) {
+			arena.floor();
+			List<String> faults = new ArrayList<>();
+			Vec3 kick = new Vec3(0.1, 0.6, 0.1);
+			for (float rate : new float[] { FAST, 4.0F }) {
+				try (TimeFlowSyncedBodies bodies = new TimeFlowSyncedBodies(helper, arena.start())) {
+					bodies.setRate(rate);
+					TimeFlowPlayerActions.updateMotionAttributes(bodies.server, TimeFlowPlayerActions.motionRate(bodies.server));
+					bodies.deliver(bodies.drain());
+					stand(bodies.server, arena.start(), rate);
+					stand(bodies.twin, arena.start().add(TWIN), rate);
+					for (int tick = 0; tick < 2; tick++) {
+						tick(bodies);
+					}
+					for (Player body : List.of(bodies.server, bodies.twin)) {
+						body.setOnGround(false);
+						body.setDeltaMovement(0.0, -5.0, 0.0);
+					}
+					Vec3 falling = bodies.server.getDeltaMovement();
+					helper.assertTrue(falling.y < -3.9, "Fixture: the fall at x" + rate + " is within the packet: " + falling);
+					// The kick leaves the server's velocity as it was: the client moves the player.
+					bodies.server.connection.send(new ClientboundSetEntityMotionPacket(bodies.server.getId(), kick));
+					List<Packet<?>> kicked = bodies.drain();
+					int whole = wholeMotions(kicked, bodies.server.getId());
+					if (whole != 0) {
+						faults.add("at x" + rate + " a packet of its own vector sent the player's velocity whole " + whole
+								+ " times");
+					}
+					deliverMotion(helper, bodies, kicked);
+					Vec3 kickTaken = bodies.twin.getDeltaMovement();
+					if (kickTaken.distanceTo(kick) > EXACT) {
+						faults.add("at x" + rate + " the client took " + kickTaken + " of a packet's " + kick);
+					}
+					bodies.server.connection.send(new ClientboundSetEntityMotionPacket(bodies.server));
+					List<Packet<?>> own = bodies.drain();
+					whole = wholeMotions(own, bodies.server.getId());
+					if (whole != 1) {
+						faults.add("at x" + rate + " a packet of the player's velocity sent it whole " + whole + " times");
+					}
+					deliverMotion(helper, bodies, own);
+					Vec3 ownTaken = bodies.twin.getDeltaMovement();
+					if (ownTaken.distanceTo(falling) > EXACT) {
+						faults.add("at x" + rate + " the client took " + ownTaken + " of the server's " + falling);
+					}
+					// Built, then the velocity changes before it goes: the packet's vector, as vanilla's.
+					ClientboundSetEntityMotionPacket built = new ClientboundSetEntityMotionPacket(bodies.server);
+					bodies.server.setDeltaMovement(0.0, -4.5, 0.0);
+					bodies.server.connection.send(built);
+					deliverMotion(helper, bodies, bodies.drain());
+					Vec3 builtTaken = bodies.twin.getDeltaMovement();
+					if (builtTaken.distanceTo(falling) > EXACT) {
+						faults.add("at x" + rate + " the client took " + builtTaken + " of a packet built from " + falling);
+					}
+					JojoMod.LOGGER.info(String.format(Locale.ROOT, "[movement-modes] a packet's own vector at x%s: sent %s, "
+							+ "client %s; the player's %s, client %s, built before a change %s", rate, kick, kickTaken,
+							falling, ownTaken, builtTaken));
 				}
 			}
 			report(helper, faults);
@@ -770,6 +839,17 @@ public final class TimeFlowMovementModesGameTests {
 	}
 
 	// The player's own velocity packets as its client takes them, in their order: vanilla's, then the whole one
+	private static int wholeMotions(List<Packet<?>> packets, int id) {
+		int count = 0;
+		for (Packet<?> packet : packets) {
+			if (packet instanceof ClientboundCustomPayloadPacket custom
+					&& custom.payload() instanceof EntitySyncMotionBypassingPacket whole && whole.entityId() == id) {
+				count++;
+			}
+		}
+		return count;
+	}
+
 	private static void deliverMotion(GameTestHelper helper, TimeFlowSyncedBodies bodies, List<Packet<?>> packets) {
 		bodies.deliver(packets);
 		boolean motionSent = false;
