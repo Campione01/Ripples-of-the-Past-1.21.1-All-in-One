@@ -15,11 +15,15 @@ import com.mojang.authlib.GameProfile;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.server.level.ChunkMap;
 import net.minecraft.server.level.ClientInformation;
+import net.minecraft.server.level.ServerChunkCache;
+import net.minecraft.server.level.ServerEntity;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.ServerCommonPacketListenerImpl;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
+import net.minecraft.server.players.PlayerList;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
@@ -167,6 +171,19 @@ public final class ForeignMotionGameTests {
 		expectSender(faults, "another mod's handler sending from a vanilla class", true, core, sendHandler, send,
 				new Frame(ServerGamePacketListenerImpl.class, "inject$zzc000$othermod$kick"));
 		expectSender(faults, "a stack without the send", false, core, mover, thread);
+		// Vanilla's methods that only hand a packet on to the players' connections: judged past them.
+		Frame toAll = new Frame(PlayerList.class, "broadcastAll");
+		expectSender(faults, "another mod's class sending to all players", true, core, sendHandler, send, toAll, mover,
+				thread);
+		expectSender(faults, "vanilla's entity sending to all players", false, core, sendHandler, send, toAll,
+				new Frame(ServerEntity.class, "sendChanges"));
+		expectSender(faults, "another mod's class sending through the entity tracker", true, core, sendHandler, send,
+				new Frame(ChunkMap.TrackedEntity.class, "broadcastAndSend"), new Frame(ChunkMap.class, "broadcastAndSend"),
+				new Frame(ServerChunkCache.class, "broadcastAndSend"), mover, thread);
+		expectSender(faults, "vanilla's entity sending to itself", false, core, sendHandler, send,
+				new Frame(ServerEntity.class, "broadcastAndSend"), new Frame(ServerEntity.class, "sendChanges"));
+		expectSender(faults, "the player list sending of its own, called by another mod", false, core, sendHandler, send,
+				new Frame(PlayerList.class, "placeNewPlayer"), mover);
 		// Mixin's names: past 4096 mixins the mixin's part of a handler's uid runs to four letters, past the 4095th
 		// handler of a name the method's part to four hex digits, and its hex digits run past 9.
 		expect(faults, "another mod's handler of a mixin past the 4096th", true, SET, core, target,

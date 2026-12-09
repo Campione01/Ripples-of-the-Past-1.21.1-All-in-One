@@ -5,6 +5,7 @@ import java.util.WeakHashMap;
 import java.util.function.Consumer;
 
 import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.player.Player;
@@ -135,6 +136,17 @@ public final class ForeignMover implements SimulatedMover.Moves {
 	public void sendReadMotion(Player player) {
 		((ServerPlayer) player).connection.send(new ClientboundSetEntityMotionPacket(player.getId(),
 				player.getDeltaMovement()));
+	}
+
+	@Override
+	public void sendMotionToAll(Player player, Vec3 motion) {
+		player.getServer().getPlayerList().broadcastAll(new ClientboundSetEntityMotionPacket(player.getId(), motion));
+	}
+
+	@Override
+	public void sendMotionToTrackers(Player player, Vec3 motion) {
+		((ServerLevel) player.level()).getChunkSource().broadcastAndSend(player,
+				new ClientboundSetEntityMotionPacket(player.getId(), motion));
 	}
 
 	@Override

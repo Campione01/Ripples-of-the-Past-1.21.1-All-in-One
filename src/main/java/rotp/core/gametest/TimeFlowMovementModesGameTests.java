@@ -1,8 +1,10 @@
 package rotp.core.gametest;
 
+import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.BiConsumer;
 
 import io.netty.buffer.Unpooled;
 import net.minecraft.core.Direction;
@@ -18,6 +20,8 @@ import net.minecraft.network.protocol.game.ClientboundExplodePacket;
 import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerEntity;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.players.PlayerList;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
@@ -453,8 +457,9 @@ public final class TimeFlowMovementModesGameTests {
 	/**
 	 * Another mod's kick or dash in the air, sent as a motion packet of a vector of its own in vanilla's units while the
 	 * server's velocity stays as it was, as SlashBlade sends its kick jump: the client rises as high as vanilla's and
-	 * dashes as far. A velocity another mod read and sends back reaches the client as the server keeps it. The core's own
-	 * packet of a vector, and another mod's packet built from the player, go as they are.
+	 * dashes as far; sent through vanilla's player list or entity tracker too, which only hand it on. A velocity another
+	 * mod read and sends back reaches the client as the server keeps it. The core's own packet of a vector, and another
+	 * mod's packet built from the player, go as they are.
 	 */
 	@GameTest(template = "empty", batch = BATCH, timeoutTicks = 200)
 	public static void timeFlowForeignMotionPacketKickRisesAsHighAsVanilla(GameTestHelper helper) {
@@ -470,12 +475,23 @@ public final class TimeFlowMovementModesGameTests {
 			for (float rate : new float[] { 4.0F, FAST }) {
 				Flight kicked = packetFlight(helper, high, rate, kick);
 				Flight dashed = packetFlight(helper, high, rate, dash);
+				Flight toAll = packetFlight(helper, high, rate, kick, TimeFlowMovementModesGameTests::sendToAll);
+				Flight tracked = packetFlight(helper, high, rate, kick, SimulatedMover::sendMotionToTrackers);
 				JojoMod.LOGGER.info(String.format(Locale.ROOT, "[movement-modes] another mod's packet at x%s: a kick rose "
-						+ "%.6f, vanilla's %.6f; a dash went %.6f, vanilla's %.6f", rate, kicked.apex(), vanillaKick.apex(),
-						dashed.at().x, vanillaDash.at().x));
+						+ "%.6f, vanilla's %.6f; a dash went %.6f, vanilla's %.6f; a kick through the player list rose %.6f, "
+						+ "through the entity tracker %.6f", rate, kicked.apex(), vanillaKick.apex(), dashed.at().x,
+						vanillaDash.at().x, toAll.apex(), tracked.apex()));
 				if (Math.abs(kicked.apex() - vanillaKick.apex()) > 0.015) {
 					faults.add("another mod's kick at x" + rate + " rose to " + kicked.apex() + ", vanilla's to "
 							+ vanillaKick.apex());
+				}
+				if (Math.abs(toAll.apex() - vanillaKick.apex()) > 0.015) {
+					faults.add("another mod's kick through the player list at x" + rate + " rose to " + toAll.apex()
+							+ ", vanilla's to " + vanillaKick.apex());
+				}
+				if (Math.abs(tracked.apex() - vanillaKick.apex()) > 0.015) {
+					faults.add("another mod's kick through the entity tracker at x" + rate + " rose to " + tracked.apex()
+							+ ", vanilla's to " + vanillaKick.apex());
 				}
 				if (Math.abs(dashed.at().x - vanillaDash.at().x) > 0.015) {
 					faults.add("another mod's dash at x" + rate + " went " + dashed.at().x + " by film tick " + FLIGHT
@@ -495,6 +511,10 @@ public final class TimeFlowMovementModesGameTests {
 					if (core.distanceTo(kick) > EXACT) {
 						faults.add("at x" + rate + " the client took " + core + " of the core's kick " + kick);
 					}
+					sendAndTake(helper, bodies, () -> sendToAll(bodies.server, kick), 1, faults,
+							"at x" + rate + " another mod's kick through the player list");
+					sendAndTake(helper, bodies, () -> SimulatedMover.sendMotionToTrackers(bodies.server, kick), 1, faults,
+							"at x" + rate + " another mod's kick through the entity tracker");
 					// Built from the player: the field's own velocity, kept in world units.
 					Vec3 rising = new Vec3(0.0, 0.5, 0.0);
 					bodies.server.setDeltaMovement(rising);
@@ -515,8 +535,13 @@ public final class TimeFlowMovementModesGameTests {
 
 	// After another mod's packet of this vector, sent while the bodies fall as from half a block a vanilla tick.
 	private static Flight packetFlight(GameTestHelper helper, Vec3 origin, float rate, Vec3 vector) {
+		return packetFlight(helper, origin, rate, vector, SimulatedMover::sendMotion);
+	}
+
+	private static Flight packetFlight(GameTestHelper helper, Vec3 origin, float rate, Vec3 vector,
+			BiConsumer<ServerPlayer, Vec3> send) {
 		try (TimeFlowSyncedBodies bodies = fallingBodies(helper, origin, rate)) {
-			SimulatedMover.sendMotion(bodies.server, vector);
+			send.accept(bodies.server, vector);
 			deliverMotion(helper, bodies, bodies.drain());
 			Vec3 start = bodies.twin.position();
 			double apex = 0.0;
@@ -532,6 +557,30 @@ public final class TimeFlowMovementModesGameTests {
 			helper.assertTrue(at != null && !bodies.twin.onGround(), "Fixture: the flight at x" + rate + " of " + vector
 					+ " did not stay in the air to film tick " + FLIGHT);
 			return new Flight(apex, at);
+		}
+	}
+
+	// Another mod's packet to every player in the server's list, with the bodies' player in it as a joined player is.
+	private static void sendToAll(ServerPlayer player, Vec3 motion) {
+		List<ServerPlayer> players = listedPlayers(player.server.getPlayerList());
+		players.add(player);
+		try {
+			SimulatedMover.sendMotionToAll(player, motion);
+		}
+		finally {
+			players.remove(player);
+		}
+	}
+
+	@SuppressWarnings("unchecked")
+	private static List<ServerPlayer> listedPlayers(PlayerList list) {
+		try {
+			Field field = PlayerList.class.getDeclaredField("players");
+			field.setAccessible(true);
+			return (List<ServerPlayer>) field.get(list);
+		}
+		catch (ReflectiveOperationException error) {
+			throw new AssertionError("Could not reach PlayerList.players", error);
 		}
 	}
 

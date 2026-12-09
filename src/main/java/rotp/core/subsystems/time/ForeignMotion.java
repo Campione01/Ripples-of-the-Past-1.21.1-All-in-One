@@ -10,7 +10,11 @@ import java.util.stream.Stream;
 import org.jetbrains.annotations.ApiStatus;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ChunkMap;
+import net.minecraft.server.level.ServerChunkCache;
+import net.minecraft.server.level.ServerEntity;
 import net.minecraft.server.network.ServerCommonPacketListenerImpl;
+import net.minecraft.server.players.PlayerList;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
@@ -591,7 +595,8 @@ public final class ForeignMotion {
 	/**
 	 * Whether the motion packet a field player's connection sends it now was sent by another mod, which gives the vector
 	 * in vanilla's units: as for {@link #set}, outside another entity's tick and the block entities', judged by the frame
-	 * that called the connection's send. Inside the player's travel too: its client takes the packet outside travel.
+	 * that called the connection's send, past vanilla's player list and entity tracker, which only hand it on. Inside the
+	 * player's travel too: its client takes the packet outside travel.
 	 */
 	public static boolean sentByAnotherMod(Player player) {
 		if (inAnotherTick(player)) {
@@ -601,9 +606,21 @@ public final class ForeignMotion {
 		return WALKER.walk(ForeignMotion::foreignSender);
 	}
 
-	static boolean foreignSender(Stream<StackWalker.StackFrame> frames) {
+	static boolean foreignSender(Stream<StackWalker.StackFrame> stack) {
+		Stream<StackWalker.StackFrame> frames = stack.filter(frame -> !handsOnAPacket(frame.getDeclaringClass(),
+				frame.getMethodName()));
 		StackWalker.StackFrame caller = callerFrame(frames, ServerCommonPacketListenerImpl.class, "send");
 		return caller != null && foreignFrame(caller.getDeclaringClass(), caller.getMethodName());
+	}
+
+	// Vanilla's methods that only hand a packet on to the players' connections. What vanilla sends a player itself
+	// through them is built from the player, never a vector of its own.
+	private static boolean handsOnAPacket(Class<?> type, String name) {
+		if (type == PlayerList.class) {
+			return name.startsWith("broadcast");
+		}
+		return name.equals("broadcastAndSend") && (type == ChunkMap.TrackedEntity.class || type == ChunkMap.class
+				|| type == ServerChunkCache.class || type == ServerEntity.class);
 	}
 
 	/** How many stacks the rules have walked: none for a player at vanilla's rate. */

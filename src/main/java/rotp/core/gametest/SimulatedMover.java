@@ -84,6 +84,10 @@ public final class SimulatedMover {
 		void sendOwnMotion(Player player);
 
 		void sendReadMotion(Player player);
+
+		void sendMotionToAll(Player player, Vec3 motion);
+
+		void sendMotionToTrackers(Player player, Vec3 motion);
 	}
 
 	/** The class the moves run in, as a stack shows it. */
@@ -201,6 +205,16 @@ public final class SimulatedMover {
 	/** Sends the player a motion packet of the velocity it reads. */
 	public static void sendReadMotion(Player player) {
 		MOVES.sendReadMotion(player);
+	}
+
+	/** Sends a motion packet of the player and this vector to every player in the server's list. */
+	public static void sendMotionToAll(Player player, Vec3 motion) {
+		MOVES.sendMotionToAll(player, motion);
+	}
+
+	/** Sends a motion packet of the player and this vector through its entity tracker: to its watchers and itself. */
+	public static void sendMotionToTrackers(Player player, Vec3 motion) {
+		MOVES.sendMotionToTrackers(player, motion);
 	}
 
 	private static Moves standIn(String name) {
