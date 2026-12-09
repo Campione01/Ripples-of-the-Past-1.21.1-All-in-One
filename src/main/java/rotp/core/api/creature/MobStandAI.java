@@ -17,7 +17,7 @@ import rotp.core.subsystems.mobcontrol.StandCombatEngine;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
-import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.monster.Enemy;
 
 /**
  * What a mob Stand AI (an add-on's press goal: Stand-Bearing Creatures') asks of the mob at its own think, so that other
@@ -205,10 +205,11 @@ public final class MobStandAI {
 
 	/**
 	 * Whether the Stands of a Stand-only mob ({@link #standOnly}), which aim on their own at its AI's target
-	 * (StandEntity#isAimedByMobAI), may strike the being, a Stand standing for its user: the AI's target, any being but a
-	 * player, and a player only while he is HOSTILE to the mob's bond (he fought it, its owner or a friend lately, or is
-	 * its owner's fight; CreatureBonds#relation). Its owner and his friends are spared besides, as from any creature's
-	 * Stand. On a client no player is struck.
+	 * (StandEntity#isAimedByMobAI), may strike the being, a Stand standing for its user: the AI's target, a being
+	 * HOSTILE to the mob's bond (it fought the mob, its owner or a friend lately, is its owner's fight, or is a monster
+	 * after them; CreatureBonds#relation), and any other monster that is no friend. Never its owner or his friends, a
+	 * player who never fought them, nor a neutral being such as an animal or a villager, whatever the blow. A client,
+	 * where every relation is NEUTRAL, lets only monsters be struck.
 	 */
 	public static boolean mayStandStrike(Mob mob, LivingEntity being) {
 		LivingEntity user = being instanceof StandEntity stand && stand.getUser() != null ? stand.getUser() : being;
@@ -216,6 +217,7 @@ public final class MobStandAI {
 		if (target != null && (being == target || user == target)) {
 			return true;
 		}
-		return !(user instanceof Player) || CreatureBonds.relation(mob, user) == Relation.HOSTILE;
+		Relation relation = CreatureBonds.relation(mob, user);
+		return relation == Relation.HOSTILE || user instanceof Enemy && !relation.isFriendly();
 	}
 }

@@ -40,6 +40,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
+import net.minecraft.world.entity.animal.Cat;
 import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.entity.animal.Pig;
 import net.minecraft.world.entity.monster.Husk;
@@ -168,8 +169,9 @@ public final class MobStandAIGameTests {
 	/**
 	 * UF4-CG-D07: a Stand-only mob faces where its own AI says, as a maid at her work faces her owner. Its Stand aims on
 	 * its own at the Stand AI's target, whatever the mob's own aim, faces it and acts from the mob toward it: its punches
-	 * and its barrage strike the target, and no player on the mob's look, its owner or one who never fought it, whatever
-	 * the blow, until he fights its owner. A punch thrown as the AI lets its target go ends toward that target.
+	 * and its barrage strike the target. Whatever the blow, it spares the players on the mob's look, its owner and one who
+	 * never fought it until he fights its owner, the owner's pet and a neutral cow, not another monster. A punch thrown
+	 * as the AI lets its target go ends toward that target.
 	 */
 	@GameTest(template = "empty", batch = BATCH, timeoutTicks = 320)
 	public static void aStandOnlyMobsStandFightsItsTargetNotWhatTheMobFaces(GameTestHelper helper) {
@@ -187,6 +189,10 @@ public final class MobStandAIGameTests {
 		// a husk, which daylight does not set on fire: only blows hurt it
 		Husk husk = scene.mob(EntityType.HUSK, scene.at(-2, 3), false);
 		Vec3 huskAt = husk.position();
+		// another monster, out of the Stand's reach; the owner's cat; a cow
+		Husk other = scene.mob(EntityType.HUSK, scene.at(3, -3), false);
+		Cat cat = scene.tamed(EntityType.CAT, owner, scene.at(-1, -2), false);
+		Cow cow = scene.mob(EntityType.COW, scene.at(1, -2), false);
 		// it faces its owner, the visitor past him on its look
 		wolf.setYRot(-90.0F);
 		wolf.setYHeadRot(-90.0F);
@@ -247,9 +253,9 @@ public final class MobStandAIGameTests {
 				}
 				return;
 			}
-			// the Stand AI aims the Stand (Stand-Bearing Creatures' goal); the wolf's own aim is on what it faces
+			// the Stand AI aims the Stand (Stand-Bearing Creatures' goal); the wolf's own aim is on the other monster
 			LivingComponentAction.getComponent(wolf).entityAim.setTarget(
-					new ActionTarget(helper.getTick() < 200 ? visitor : husk));
+					new ActionTarget(helper.getTick() < 200 ? other : husk));
 			LivingComponentAction.getComponent(stand).entityAim.setTarget(new ActionTarget(husk));
 			if (action != null) {
 				int at = action.ability == barrage ? 1 : 0;
@@ -291,6 +297,12 @@ public final class MobStandAIGameTests {
 			helper.assertTrue(!stand.canAttack(visitor), "CREATURE: the Stand may strike a player who never fought the wolf");
 			helper.assertTrue(!visitor.hurt(helper.getLevel().damageSources().mobAttack(stand), 2.0F)
 					&& visitor.getHealth() == visitorHealth, "CREATURE: a blow of the Stand hurt a player who never fought the wolf");
+			for (LivingEntity spared : List.of(cat, cow)) {
+				helper.assertTrue(!stand.canAttack(spared)
+						&& !spared.hurt(helper.getLevel().damageSources().mobAttack(stand), 2.0F),
+						"CREATURE: the Stand may strike " + spared.getName().getString() + ", the owner's pet or neutral to the wolf");
+			}
+			helper.assertTrue(stand.canAttack(other), "CREATURE: the Stand spares a monster that is not its AI's target");
 			// he hits its owner, PvP on
 			helper.assertTrue(owner.hurt(helper.getLevel().damageSources().playerAttack(visitor), 1.0F),
 					"CREATURE premise: the visitor's blow on the wolf's owner did not land");
