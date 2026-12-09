@@ -13,6 +13,7 @@ import org.apache.commons.lang3.tuple.Pair;
 import rotp.core.client.ClientProxy;
 import rotp.core.init.ModCustomExplosions;
 import rotp.core.network.NetworkPayloadValidation;
+import rotp.core.subsystems.time.TimeFlowPlayerActions;
 import rotp.core.util.functions_network.NetworkUtil;
 import com.google.common.collect.Lists;
 import com.google.common.collect.Sets;
@@ -348,7 +349,9 @@ public abstract class CustomExplosion extends Explosion {
 
 	protected void hurtEntity(Entity entity, float damage, Vec3 knockbackVec) {
 		entity.hurt(this.damageSource, damage);
-		entity.setDeltaMovement(entity.getDeltaMovement().add(knockbackVec));
+		entity.setDeltaMovement(entity instanceof Player player
+				? player.getDeltaMovement().add(TimeFlowPlayerActions.impulseInMotionUnits(player, knockbackVec))
+				: entity.getDeltaMovement().add(knockbackVec));
 		if (entity instanceof Player player) {
 			if (!player.isSpectator() && (!player.isCreative() || !player.getAbilities().flying)) {
 				getHitPlayers().put(player, knockbackVec);

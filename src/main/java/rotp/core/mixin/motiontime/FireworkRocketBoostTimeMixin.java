@@ -8,6 +8,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 
 import rotp.core.api.time.EntityTimeRates;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.subsystems.time.MotionFilmStep;
 import rotp.core.subsystems.time.TimeFlowPlayerActions;
 
 import net.minecraft.world.entity.LivingEntity;
@@ -24,6 +25,12 @@ public abstract class FireworkRocketBoostTimeMixin {
 	@WrapOperation(method = "tick", at = @At(value = "INVOKE",
 			target = "Lnet/minecraft/world/entity/LivingEntity;setDeltaMovement(Lnet/minecraft/world/phys/Vec3;)V"))
 	private void jojo_ripples$boostOnTheGlidersTime(LivingEntity glider, Vec3 boosted, Operation<Void> original) {
+		if (TimeFlowPlayerActions.motionRate(glider) != 1.0F && glider.isControlledByLocalInstance()
+				&& glider instanceof MotionFilmStep.GlideBoost glide) {
+			// A field player's glide runs vanilla's ticks one by one (LivingEntityFluidTimeMixin), and takes it in each.
+			glide.jojo_ripples$boostNextGlide();
+			return;
+		}
 		float rate = glider instanceof StandEntity stand && stand.hasOwnerTime() ? 1.0F
 				: EntityTimeRates.motionStepRate(glider);
 		if (rate == 1.0F) {

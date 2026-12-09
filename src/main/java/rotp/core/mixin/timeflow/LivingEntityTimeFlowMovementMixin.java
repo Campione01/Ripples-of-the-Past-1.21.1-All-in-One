@@ -59,8 +59,7 @@ public abstract class LivingEntityTimeFlowMovementMixin {
 	@ModifyExpressionValue(method = "getFrictionInfluencedSpeed", at = @At(value = "INVOKE",
 			target = "Lnet/minecraft/world/entity/LivingEntity;getFlyingSpeed()F"))
 	private float jojo_ripples$scaleAirControl(float speed) {
-		return (Object) this instanceof Player player && !player.getAbilities().flying
-				? speed * TimeFlowPlayerActions.motionRate(player) : speed;
+		return (Object) this instanceof Player player ? speed * TimeFlowPlayerActions.motionRate(player) : speed;
 	}
 
 	@ModifyExpressionValue(method = "travel", at = @At(value = "INVOKE",

@@ -4,6 +4,7 @@ import javax.annotation.Nullable;
 
 import rotp.core.PacketsRegister;
 import rotp.core.client.ClientProxy;
+import rotp.core.subsystems.time.TimeFlowPlayerActions;
 
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
@@ -91,7 +92,8 @@ public class CustomExplosionPacket implements CustomPacketPayload {
 				payload.srvExplosion.finalizeExplosion(true);
 			}
 			Player player = ClientProxy.getClientPlayer();
-			player.setDeltaMovement(player.getDeltaMovement().add((double)payload.knockbackX, (double)payload.knockbackY, (double)payload.knockbackZ));
+			Vec3 knockback = new Vec3(payload.knockbackX, payload.knockbackY, payload.knockbackZ);
+			player.setDeltaMovement(player.getDeltaMovement().add(TimeFlowPlayerActions.impulseInMotionUnits(player, knockback)));
 		}
 		
 	}

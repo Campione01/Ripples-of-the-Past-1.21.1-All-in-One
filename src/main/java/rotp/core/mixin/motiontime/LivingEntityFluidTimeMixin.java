@@ -1,5 +1,7 @@
 package rotp.core.mixin.motiontime;
 
+import java.util.function.Consumer;
+
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -7,6 +9,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
@@ -27,6 +30,8 @@ import net.neoforged.neoforge.fluids.FluidType;
 import rotp.core.api.time.EntityTimeRates;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.directional_gravity.DirectionalGravityRuntime;
+import rotp.core.subsystems.time.ForeignMotion;
+import rotp.core.subsystems.time.MotionFilmStep;
 import rotp.core.subsystems.time.MotionTimeScale;
 import rotp.core.subsystems.time.TimeFlowPlayerActions;
 
@@ -38,9 +43,10 @@ import rotp.core.subsystems.time.TimeFlowPlayerActions;
  * that meets a fluid within a tick stops there and spends the rest of the tick in it. At r = 1 every value is vanilla.
  */
 @Mixin(LivingEntity.class)
-public abstract class LivingEntityFluidTimeMixin {
+public abstract class LivingEntityFluidTimeMixin implements MotionFilmStep.Holder, MotionFilmStep.GlideBoost {
 	private static final double FLUID_VERTICAL_DRAG = (double) 0.8F;
 	private static final double LAVA_DRAG = 0.5;
+	private static final float GLIDE_SHARE_EPSILON = 1.0E-6F;
 
 	@Shadow protected abstract boolean isAffectedByFluids();
 	@Shadow private float getFrictionInfluencedSpeed(float friction) { throw new AssertionError(); }
@@ -53,24 +59,45 @@ public abstract class LivingEntityFluidTimeMixin {
 	@Unique private DryMotion jojo_ripples$dryMotion;
 	@Unique private float jojo_ripples$takeoffRemainder;
 	@Unique private float jojo_ripples$takeoffFriction;
+	@Unique private float jojo_ripples$filmStep;
+	@Unique private float jojo_ripples$filmRate = 1.0F;
+	@Unique private boolean jojo_ripples$rocketBoost;
+	// A vanilla glide tick a field tick began but did not finish: its move and the share of it still to come.
+	@Unique private Vec3 jojo_ripples$glideRest;
+	@Unique private float jojo_ripples$glideRestShare;
+	@Unique private float jojo_ripples$glideMoveShare = 1.0F;
 
 	private record DryMotion(float rate, Vec3 input, Vec3 initialVelocity, float blockFriction, boolean onGround) {}
 
 	@WrapMethod(method = "travel")
 	private void jojo_ripples$mediumMotionUnits(Vec3 input, Operation<Void> original) {
 		LivingEntity self = (LivingEntity) (Object) this;
+		if (self instanceof TimeFlowPlayerActions.FluidCurrent held) {
+			held.jojo_ripples$setFluidCarry(1.0);
+		}
 		float rate = TimeFlowPlayerActions.motionRate(self);
 		if (rate == 1.0F || !self.isControlledByLocalInstance()) {
 			jojo_ripples$takeoffRemainder = 0.0F;
+			jojo_ripples$glideRest = null;
+			jojo_ripples$rocketBoost = false;
 			original.call(input);
 			return;
 		}
 		try (var frame = DirectionalGravityRuntime.enterLocalFrame(self)) {
-			if (!MotionTimeScale.usesFluidTravel(self, isAffectedByFluids()) && !self.isFallFlying()) {
+			boolean fluid = MotionTimeScale.usesFluidTravel(self, isAffectedByFluids());
+			if (fluid || !self.isFallFlying()) {
+				jojo_ripples$glideRest = null;
+				jojo_ripples$rocketBoost = false;
+			}
+			if (!fluid && !self.isFallFlying()) {
 				original.call(input);
 				return;
 			}
 			jojo_ripples$takeoffRemainder = 0.0F;
+			if (!fluid) {
+				jojo_ripples$glideOnTheFilm(self, input, rate, original);
+				return;
+			}
 			// The other travel branches still run on world-tick velocity. Outside travel, horizontal writes and
 			// the ordinary velocity packets use vanilla units, including a replacement or an additive impulse.
 			self.setDeltaMovement(self.getDeltaMovement().multiply(rate, 1.0, rate));
@@ -83,11 +110,135 @@ public abstract class LivingEntityFluidTimeMixin {
 		}
 	}
 
+	/**
+	 * A field player's glide is vanilla's, a vanilla tick at a time, in vanilla units: the tick runs the elytra branch
+	 * once for each vanilla tick that begins in it, with that tick's gravity and drag, and moves the player along each
+	 * vanilla tick's move by the share of it the tick spans. One begun near the end of a tick moves on in the next. So
+	 * at any rate the player is where vanilla's glider is at each vanilla tick. A glide that ends within the tick, on
+	 * the ground or in a fluid, ends the tick there.
+	 */
+	private void jojo_ripples$glideOnTheFilm(LivingEntity self, Vec3 input, float rate, Operation<Void> original) {
+		// A boost waits for the next vanilla tick: the rocket may tick before the player or after it, or more slowly.
+		boolean boosted = jojo_ripples$rocketBoost;
+		Vec3 start = self.getDeltaMovement();
+		self.setDeltaMovement(start.x, start.y / rate, start.z);
+		try {
+			float left = rate;
+			if (jojo_ripples$glideRest != null) {
+				float share = Math.min(left, jojo_ripples$glideRestShare);
+				jojo_ripples$moveOnTheRest(self, share, null);
+				left -= share;
+				jojo_ripples$glideRestShare -= share;
+				if (jojo_ripples$glideRestShare <= GLIDE_SHARE_EPSILON || jojo_ripples$glideEnded(self)) {
+					jojo_ripples$glideRest = null;
+				}
+				if (jojo_ripples$glideEnded(self)) {
+					return;
+				}
+			}
+			for (boolean first = true; left > GLIDE_SHARE_EPSILON; first = false) {
+				float share = Math.min(1.0F, left);
+				if (!first) {
+					ForeignMotion.replayGlideTick(self);
+				}
+				jojo_ripples$filmStep = 1.0F;
+				jojo_ripples$filmRate = rate;
+				jojo_ripples$glideMoveShare = share;
+				if (boosted) {
+					jojo_ripples$rocketBoost = false;
+					self.setDeltaMovement(MotionFilmStep.rocketBoost(self.getDeltaMovement(), self.getLookAngle()));
+				}
+				try {
+					original.call(input);
+				}
+				finally {
+					jojo_ripples$filmStep = 0.0F;
+					jojo_ripples$glideMoveShare = 1.0F;
+				}
+				left -= share;
+				if (jojo_ripples$glideEnded(self)) {
+					jojo_ripples$glideRest = null;
+					break;
+				}
+			}
+		}
+		finally {
+			Vec3 end = self.getDeltaMovement();
+			self.setDeltaMovement(end.x, end.y * rate, end.z);
+		}
+	}
+
+	private boolean jojo_ripples$glideEnded(LivingEntity self) {
+		return !self.isFallFlying() || self.onGround() || MotionTimeScale.usesFluidTravel(self, isAffectedByFluids());
+	}
+
+	// The elytra branch's move: a vanilla tick begun with less than a whole one left of the field tick moves that share
+	@WrapOperation(method = "travel", at = @At(value = "INVOKE", ordinal = 2,
+			target = "Lnet/minecraft/world/entity/LivingEntity;move(Lnet/minecraft/world/entity/MoverType;Lnet/minecraft/world/phys/Vec3;)V"),
+			require = 1)
+	private void jojo_ripples$glideMoveOverItsShare(LivingEntity self, MoverType type, Vec3 displacement,
+			Operation<Void> original) {
+		float share = jojo_ripples$glideMoveShare;
+		if (share >= 1.0F) {
+			original.call(self, type, displacement);
+			return;
+		}
+		jojo_ripples$glideRest = displacement;
+		jojo_ripples$glideRestShare = 1.0F;
+		jojo_ripples$moveOnTheRest(self, share, (moved) -> original.call(self, type, moved));
+		jojo_ripples$glideRestShare = 1.0F - share;
+	}
+
+	// Moves a share of the rest of the vanilla tick's move; an axis that met a block moves no further.
+	private void jojo_ripples$moveOnTheRest(LivingEntity self, float share, Consumer<Vec3> move) {
+		Vec3 rest = jojo_ripples$glideRest;
+		Vec3 step = rest.scale(share);
+		Vec3 from = self.position();
+		if (move != null) {
+			move.accept(step);
+		}
+		else {
+			self.move(MoverType.SELF, step);
+		}
+		Vec3 moved = self.position().subtract(from);
+		jojo_ripples$glideRest = new Vec3(jojo_ripples$stopped(step.x, moved.x) ? 0.0 : rest.x,
+				jojo_ripples$stopped(step.y, moved.y) ? 0.0 : rest.y, jojo_ripples$stopped(step.z, moved.z) ? 0.0 : rest.z);
+	}
+
+	private static boolean jojo_ripples$stopped(double asked, double moved) {
+		return Math.abs(asked - moved) > 1.0E-7 * Math.max(1.0, Math.abs(asked));
+	}
+
+	@Override
+	public void jojo_ripples$boostNextGlide() {
+		jojo_ripples$rocketBoost = true;
+	}
+
+	@Override
+	public float jojo_ripples$filmStep() {
+		return jojo_ripples$filmStep;
+	}
+
+	@Override
+	public float jojo_ripples$filmRate() {
+		return jojo_ripples$filmRate;
+	}
+
+	@ModifyExpressionValue(method = "travel", at = @At(value = "INVOKE",
+			target = "Lnet/minecraft/world/entity/LivingEntity;getGravity()D"), require = 1)
+	private double jojo_ripples$gravityOfTheFilmStep(double gravity) {
+		LivingEntity self = (LivingEntity) (Object) this;
+		if (jojo_ripples$filmStep == 0.0F && !MotionTimeScale.usesFluidTravel(self, isAffectedByFluids())) {
+			return gravity - ForeignMotion.heldLift(self);
+		}
+		return gravity * MotionFilmStep.gravityScale(self);
+	}
+
 	@WrapOperation(method = "travel", at = @At(value = "INVOKE",
 			target = "Lnet/minecraft/world/entity/LivingEntity;handleRelativeFrictionAndCalculateMovement(Lnet/minecraft/world/phys/Vec3;F)Lnet/minecraft/world/phys/Vec3;"))
 	private Vec3 jojo_ripples$integrateDryTravel(LivingEntity living, Vec3 input, float friction, Operation<Vec3> original) {
 		float rate = TimeFlowPlayerActions.motionRate(living);
-		if (!(living instanceof Player player) || rate == 1.0F || player.getAbilities().flying
+		if (!(living instanceof Player) || rate == 1.0F
 				|| living.shouldDiscardFriction() || living.onClimbable()
 				|| living.getInBlockState().is(Blocks.COBWEB) || living.getInBlockState().is(Blocks.POWDER_SNOW)) {
 			jojo_ripples$takeoffRemainder = 0.0F;
@@ -175,7 +326,8 @@ public abstract class LivingEntityFluidTimeMixin {
 
 	private void jojo_ripples$moveDryFilm(LivingEntity self, MoverType type, Vec3 displacement, Operation<Void> move) {
 		DryMotion motion = jojo_ripples$dryMotion;
-		Vec3 velocity = motion.initialVelocity();
+		// Another mod's push of every tick is a push of each vanilla tick, like the input, not a velocity.
+		Vec3 velocity = motion.initialVelocity().subtract(ForeignMotion.heldPush(self));
 		Vec3 push = displacement.subtract(velocity);
 		boolean fallingIntoFluid = displacement.y < 0 && !motion.onGround() && isAffectedByFluids();
 		float rate = motion.rate();
@@ -186,10 +338,12 @@ public abstract class LivingEntityFluidTimeMixin {
 			if (elapsed > 0.0F) {
 				BlockPos below = self.getBlockPosBelowThatAffectsMyMovement();
 				friction = self.level().getBlockState(below).getFriction(self.level(), below, self);
+				ForeignMotion.replaySet(self);
 				velocity = self.getDeltaMovement();
 				float speed = finishingTakeoff ? jojo_ripples$unfinishedTakeoffSpeed(self)
 						: getFrictionInfluencedSpeed(friction) / jojo_ripples$dryInputMultiplier(self, rate);
 				self.moveRelative(speed, motion.input());
+				ForeignMotion.replayPush(self);
 				push = self.getDeltaMovement().subtract(velocity);
 			}
 			boolean wasGrounded = self.onGround();
@@ -211,6 +365,10 @@ public abstract class LivingEntityFluidTimeMixin {
 			}
 			else {
 				double sum = MotionTimeScale.pushFactor(drag, part);
+				if (ForeignMotion.holdsSet(self)) {
+					// Set at each vanilla tick's start, the velocity carries the player that part of its way.
+					velocity = velocity.multiply(part / sum, 1.0, part / sum);
+				}
 				double inputDistance = drag == 1.0 ? part * (part + 1.0) / 2.0 : (part - drag * sum) / (1.0 - drag);
 				step = velocity.scale(sum).add(push.scale(inputDistance));
 				beforeDrag = velocity.add(push.scale(kept == 0.0 ? 0.0 : drag * sum / kept));
@@ -315,6 +473,7 @@ public abstract class LivingEntityFluidTimeMixin {
 			@Local(ordinal = 0) float horizontalDrag) {
 		float rate = jojo_ripples$fluidDragRate();
 		original.call(entity, (float) (speed * MotionTimeScale.pushFactor(horizontalDrag, rate)), input);
+		jojo_ripples$pushOfTheCurrent(entity, horizontalDrag, FLUID_VERTICAL_DRAG, rate);
 	}
 
 	// travel's push in lava
@@ -323,6 +482,29 @@ public abstract class LivingEntityFluidTimeMixin {
 	private void jojo_ripples$lavaPushAtRate(LivingEntity entity, float speed, Vec3 input, Operation<Void> original) {
 		float rate = jojo_ripples$fluidDragRate();
 		original.call(entity, (float) (speed * MotionTimeScale.pushFactor(LAVA_DRAG, rate)), input);
+		jojo_ripples$pushOfTheCurrent(entity, LAVA_DRAG,
+				entity.getFluidHeight(FluidTags.LAVA) <= entity.getFluidJumpThreshold() ? FLUID_VERTICAL_DRAG : LAVA_DRAG, rate);
+	}
+
+	/**
+	 * A field player's current, held from its base tick (EntityTimeFlowCurrentMixin), goes with the push of its own
+	 * stroke: r vanilla ticks of it, raised by the fluid's {@link MotionTimeScale#pushFactor} as the stroke is.
+	 */
+	private static void jojo_ripples$pushOfTheCurrent(LivingEntity entity, double horizontalDrag, double verticalDrag,
+			float dragRate) {
+		if (!(entity instanceof TimeFlowPlayerActions.FluidCurrent held)) {
+			return;
+		}
+		held.jojo_ripples$setFluidCarry(MotionTimeScale.drag(horizontalDrag, dragRate) / horizontalDrag);
+		Vec3 current = held.jojo_ripples$takeFluidCurrent();
+		if (current.equals(Vec3.ZERO)) {
+			return;
+		}
+		float rate = TimeFlowPlayerActions.motionRate(entity);
+		double horizontal = rate * MotionTimeScale.pushFactor(horizontalDrag, dragRate);
+		double vertical = rate * MotionTimeScale.pushFactor(verticalDrag, dragRate);
+		entity.setDeltaMovement(entity.getDeltaMovement().add(current.x * horizontal, current.y * vertical,
+				current.z * horizontal));
 	}
 
 	// lava's own sinking, after its drag: 0.8 when shallow, 0.5 when deep
