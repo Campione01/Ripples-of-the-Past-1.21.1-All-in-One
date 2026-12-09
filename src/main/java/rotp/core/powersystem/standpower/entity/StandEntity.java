@@ -1707,7 +1707,10 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 		return entityData.get(AIMED_BY_MOB_AI);
 	}
 
-	/** The target of the Stand AI this Stand fights for ({@link #isAimedByMobAI}), null for none. Both sides. */
+	/**
+	 * The target of the Stand AI this Stand fights for ({@link #isAimedByMobAI}), which an action under way keeps when
+	 * the AI lets it go; null for none. Both sides.
+	 */
 	@Nullable
 	public Entity getMobAITarget() {
 		int id = entityData.get(MOB_AI_TARGET_ID);
@@ -1719,8 +1722,13 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 	private void syncMobAIAim(@Nullable LivingEntity user) {
 		boolean aimed = user instanceof Mob mob && MobStandAI.standOnly(mob);
 		LivingEntity target = aimed ? MobStandAI.target((Mob) user) : null;
+		int targetId = target != null && target.level() == level() ? target.getId() : -1;
+		// a blow begun at the AI's target ends toward it when the AI lets it go, not toward where the mob faces
+		if (aimed && targetId < 0 && getCurStandAction() != null && getMobAITarget() != null) {
+			targetId = entityData.get(MOB_AI_TARGET_ID);
+		}
 		entityData.set(AIMED_BY_MOB_AI, aimed);
-		entityData.set(MOB_AI_TARGET_ID, target != null && target.level() == level() ? target.getId() : -1);
+		entityData.set(MOB_AI_TARGET_ID, targetId);
 	}
 
 	// a Stand aimed by its mob's AI faces the AI's target, as Mobs with Powers faced a mob's Stand to the mob's target

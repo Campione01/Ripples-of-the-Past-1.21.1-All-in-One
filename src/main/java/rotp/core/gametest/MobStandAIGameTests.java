@@ -33,13 +33,16 @@ import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.Mth;
 import net.minecraft.world.Difficulty;
 import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.entity.animal.Pig;
+import net.minecraft.world.entity.monster.Husk;
 import net.minecraft.world.entity.monster.Zombie;
 import net.minecraft.world.entity.monster.piglin.Piglin;
 import net.minecraft.world.phys.Vec3;
@@ -164,10 +167,11 @@ public final class MobStandAIGameTests {
 
 	/**
 	 * UF4-CG-D07: a Stand-only mob faces where its own AI says, as a maid at her work faces her owner. Its Stand aims on
-	 * its own at the Stand AI's target and acts from the mob toward it: its punches and its barrage strike the target, and
-	 * no player on the mob's look, its owner or one who never fought it, whatever the blow, until he fights its owner.
+	 * its own at the Stand AI's target, whatever the mob's own aim, faces it and acts from the mob toward it: its punches
+	 * and its barrage strike the target, and no player on the mob's look, its owner or one who never fought it, whatever
+	 * the blow, until he fights its owner. A punch thrown as the AI lets its target go ends toward that target.
 	 */
-	@GameTest(template = "empty", batch = BATCH, timeoutTicks = 260)
+	@GameTest(template = "empty", batch = BATCH, timeoutTicks = 320)
 	public static void aStandOnlyMobsStandFightsItsTargetNotWhatTheMobFaces(GameTestHelper helper) {
 		CreatureScene scene = CreatureScene.open(helper, 201);
 		helper.assertTrue(RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_MOB_STAND_AI_STAND_ONLY_AIM_V1),
@@ -180,14 +184,16 @@ public final class MobStandAIGameTests {
 		var wolf = scene.mob(EntityType.WOLF, scene.at(0, 0), false);
 		StandPower power = scene.mobStand(wolf, JojoMod.resLoc("star_platinum"));
 		scene.lifeform(ge, wolf);
-		Zombie zombie = scene.mob(EntityType.ZOMBIE, scene.at(-2, 3), false);
-		Vec3 zombieAt = zombie.position();
+		// a husk, which daylight does not set on fire: only blows hurt it
+		Husk husk = scene.mob(EntityType.HUSK, scene.at(-2, 3), false);
+		Vec3 huskAt = husk.position();
 		// it faces its owner, the visitor past him on its look
 		wolf.setYRot(-90.0F);
 		wolf.setYHeadRot(-90.0F);
 		wolf.yBodyRot = -90.0F;
 		MobStandAI.setCombat(wolf, SETTER, MobStandAI.Combat.STAND_ONLY);
-		MobStandAI.setTargetOverride(wolf, SETTER, mob -> zombie);
+		LivingEntity[] aiTarget = {husk};
+		MobStandAI.setTargetOverride(wolf, SETTER, mob -> aiTarget[0]);
 		scene.onClose(() -> MobStandAI.clear(wolf, SETTER));
 		helper.assertTrue(power.getPowerType().summon(wolf, power) && power.getSummonedStandEntity() != null,
 				"CREATURE premise: the wolf's Star Platinum did not come out");
@@ -199,7 +205,10 @@ public final class MobStandAIGameTests {
 		helper.assertTrue(punch != null && barrage != null, "CREATURE premise: Star Platinum has no punch or barrage");
 		float ownerHealth = owner.getHealth();
 		float visitorHealth = visitor.getHealth();
-		double[] nearest = {Double.MAX_VALUE};
+		double[] nearest = {Double.MAX_VALUE, Double.MAX_VALUE};
+		float[] barrageTurn = {0};
+		// once the AI let its target go: the ticks the Stand still acted, the least it stood toward the husk
+		double[] afterLoss = {0, Double.MAX_VALUE};
 		int[] struck = new int[2];
 		List<String> wrong = new ArrayList<>();
 		scene.listen(LivingDamageEvent.Post.class, event -> {
@@ -207,7 +216,7 @@ public final class MobStandAIGameTests {
 				return;
 			}
 			EntityActionInstance action = stand.getCurStandAction();
-			if (event.getEntity() == zombie && action != null) {
+			if (event.getEntity() == husk && action != null && event.getSource().getDirectEntity() == stand) {
 				if (action.ability == punch) {
 					struck[0]++;
 				}
@@ -225,19 +234,35 @@ public final class MobStandAIGameTests {
 			if (stand.isRemoved()) {
 				return;
 			}
-			// the zombie stays where it stands, whatever the blows
-			zombie.setPos(zombieAt);
-			zombie.setDeltaMovement(Vec3.ZERO);
-			zombie.setHealth(zombie.getMaxHealth());
-			// as the Stand AI aims its presses (Stand-Bearing Creatures' goal)
-			LivingComponentAction.getComponent(wolf).entityAim.setTarget(new ActionTarget(zombie));
-			LivingComponentAction.getComponent(stand).entityAim.setTarget(new ActionTarget(zombie));
+			// the husk stays where it stands, whatever the blows
+			husk.setPos(huskAt);
+			husk.setDeltaMovement(Vec3.ZERO);
+			husk.setHealth(husk.getMaxHealth());
 			power.setStamina(power.getMaxStamina());
 			EntityActionInstance action = stand.getCurStandAction();
-			if (action != null) {
-				nearest[0] = Math.min(nearest[0], stand.distanceTo(zombie));
+			if (aiTarget[0] == null) {
+				if (action != null) {
+					afterLoss[0]++;
+					afterLoss[1] = Math.min(afterLoss[1], toward(wolf, husk, stand));
+				}
+				return;
 			}
-			else if (helper.getTick() < 100) {
+			// the Stand AI aims the Stand (Stand-Bearing Creatures' goal); the wolf's own aim is on what it faces
+			LivingComponentAction.getComponent(wolf).entityAim.setTarget(
+					new ActionTarget(helper.getTick() < 200 ? visitor : husk));
+			LivingComponentAction.getComponent(stand).entityAim.setTarget(new ActionTarget(husk));
+			if (action != null) {
+				int at = action.ability == barrage ? 1 : 0;
+				nearest[at] = Math.min(nearest[at], stand.distanceTo(husk));
+				if (action.ability == barrage) {
+					barrageTurn[0] = Math.max(barrageTurn[0], Math.abs(Mth.wrapDegrees(stand.getYRot() - yawTo(stand, husk))));
+				}
+				else if (helper.getTick() > 200 && action.ability == punch) {
+					// the AI lets its target go while the Stand punches it
+					aiTarget[0] = null;
+				}
+			}
+			else if (helper.getTick() < 100 || helper.getTick() > 200) {
 				if (helper.getTick() % 10 == 0) {
 					AbilityInput.keyPressMob(punch, wolf, new FriendlyByteBuf(Unpooled.EMPTY_BUFFER), InputMethod.CLICK);
 				}
@@ -247,17 +272,20 @@ public final class MobStandAIGameTests {
 			}
 		});
 		helper.runAtTickTime(100, () -> {
-			helper.assertTrue(nearest[0] < 2.6, "CREATURE: the Stand acted where the wolf faces, never nearer the zombie than "
-					+ nearest[0] + " (punches on the zombie " + struck[0] + ", hurt players " + wrong + ")");
+			helper.assertTrue(nearest[0] < 2.6, "CREATURE: the Stand acted where the wolf faces, never nearer the husk than "
+					+ nearest[0] + " (punches on the husk " + struck[0] + ", hurt players " + wrong + ")");
 			helper.assertTrue(struck[0] > 0, "CREATURE: the Stand's punches never struck its AI's target");
-			helper.assertTrue(stand.isAimedByMobAI() && stand.getMobAITarget() == zombie,
-					"CREATURE: the Stand-only wolf's Stand was not aimed by its AI at the zombie");
+			helper.assertTrue(stand.isAimedByMobAI() && stand.getMobAITarget() == husk,
+					"CREATURE: the Stand-only wolf's Stand was not aimed by its AI at the husk");
 		});
 		helper.runAtTickTime(200, () -> {
 			if (held[0] != null) {
 				AbilityInput.keyRelease(held[0].keyId, wolf);
 			}
-			helper.assertTrue(struck[1] > 0, "CREATURE: the Stand's barrage never struck its AI's target");
+			helper.assertTrue(struck[1] > 0,
+					"CREATURE: the Stand's barrage never struck its AI's target, never nearer it than " + nearest[1]);
+			helper.assertTrue(barrageTurn[0] <= 30.0F,
+					"CREATURE: the Stand's barrage faced up to " + barrageTurn[0] + " degrees away from its AI's target");
 			helper.assertTrue(wrong.isEmpty() && owner.getHealth() == ownerHealth && visitor.getHealth() == visitorHealth,
 					"CREATURE: the Stand hurt its owner or a player who never fought the wolf: " + wrong);
 			helper.assertTrue(!stand.canAttack(visitor), "CREATURE: the Stand may strike a player who never fought the wolf");
@@ -268,8 +296,24 @@ public final class MobStandAIGameTests {
 					"CREATURE premise: the visitor's blow on the wolf's owner did not land");
 			helper.assertTrue(stand.canAttack(visitor) && visitor.hurt(helper.getLevel().damageSources().mobAttack(stand), 2.0F),
 					"CREATURE: the Stand still spared a player who fought the wolf");
+		});
+		helper.runAtTickTime(300, () -> {
+			helper.assertTrue(afterLoss[0] > 0, "CREATURE premise: the Stand threw no punch as its AI let its target go");
+			helper.assertTrue(afterLoss[1] > 0.0D, "CREATURE: the punch the Stand threw as its AI let its target go turned to "
+					+ "where the wolf faces, " + afterLoss[1] + " toward the husk");
 			helper.succeed();
 		});
+	}
+
+	// the yaw that faces the entity from the Stand, as a mob turns to look at it
+	private static float yawTo(Entity from, Entity to) {
+		return (float) (Mth.atan2(to.getZ() - from.getZ(), to.getX() - from.getX()) * Mth.RAD_TO_DEG) - 90.0F;
+	}
+
+	// how far the Stand stands out from its user toward the entity, across the ground
+	private static double toward(Entity user, Entity entity, Entity stand) {
+		Vec3 way = entity.position().subtract(user.position()).multiply(1, 0, 1).normalize();
+		return stand.position().subtract(user.position()).multiply(1, 0, 1).dot(way);
 	}
 
 	/** Maid in Heaven's N6: a bonded brain-driven Stand user (a lifeform piglin standing in for a maid). */
