@@ -590,9 +590,10 @@ public class TimeStopState {
         sendPlayerAwareness(player, true);
     }
 
-    /** Whether the client must retain a still frame under the current covering stop. */
+    /** Whether the client must retain a still frame under the current covering stop; none for a game mode that ignores time stop. */
     public boolean shouldFreezePlayerView(ServerPlayer player) {
         return isTimeStopped(player)
+                && !gameModeIgnoresTimeStop(player)
                 && !isTargetReleased(player)
                 && !Boolean.TRUE.equals(absoluteMovement(player, player.chunkPosition(), instances.values()))
                 && !TimeStopStands.isControlledAndMoving(player)
