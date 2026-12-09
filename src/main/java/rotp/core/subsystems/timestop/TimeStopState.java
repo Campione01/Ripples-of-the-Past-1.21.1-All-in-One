@@ -594,14 +594,23 @@ public class TimeStopState {
         sendPlayerAwareness(player, true);
     }
 
-    /** Whether the client must retain a still frame under the current covering stop; none for a game mode that ignores time stop. */
+    /**
+     * Whether the client must retain a still frame under the current covering stop; none for a game mode that ignores time stop, nor
+     * for the owner of the server, whom an ordinary stop does not hold.
+     */
     public boolean shouldFreezePlayerView(ServerPlayer player) {
         return isTimeStopped(player)
                 && !gameModeIgnoresTimeStop(player)
                 && !isTargetReleased(player)
                 && !Boolean.TRUE.equals(absoluteMovement(player, player.chunkPosition(), instances.values()))
+                && !isMovingServerOwner(player)
                 && !TimeStopStands.isControlledAndMoving(player)
                 && TimeStopFrozenView.shouldFreeze(player);
+    }
+
+    // canPlayerMoveInStoppedTime lets him move in an ordinary stop, as in 1.16; an absolute stop binds him like anyone and holds his view
+    private boolean isMovingServerOwner(ServerPlayer player) {
+        return isServerOwner(player) && absoluteMovement(player, player.chunkPosition(), instances.values()) == null;
     }
 
     private void sendPlayerAwareness(ServerPlayer player, boolean force) {
@@ -2840,8 +2849,21 @@ public class TimeStopState {
     private static boolean canPlayerMoveInStoppedTime(ServerPlayer player) {
         return player.hasEffect(ModStatusEffects.TIME_STOP)
                 || gameModeIgnoresTimeStop(player)
-                || player.server.isSingleplayerOwner(player.getGameProfile())
+                || isServerOwner(player)
                 || TimeStopAwarenessProviders.resolve(player).canMove();
+    }
+
+    private static volatile Predicate<ServerPlayer> serverOwner = player -> player.server.isSingleplayerOwner(player.getGameProfile());
+
+    private static boolean isServerOwner(ServerPlayer player) {
+        return serverOwner.test(player);
+    }
+
+    /** For game tests, whose server has no owner: who owns it, until the returned action puts the real check back. */
+    static Runnable overrideServerOwnerForGameTest(Predicate<ServerPlayer> owner) {
+        Predicate<ServerPlayer> previous = serverOwner;
+        serverOwner = owner;
+        return () -> serverOwner = previous;
     }
 
     public static boolean gameModeIgnoresTimeStop(Player player) {

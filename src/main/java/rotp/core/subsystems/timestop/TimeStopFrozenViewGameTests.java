@@ -3,6 +3,7 @@ package rotp.core.subsystems.timestop;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import com.mojang.authlib.GameProfile;
 import io.netty.buffer.Unpooled;
@@ -24,6 +25,7 @@ import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.animal.Pig;
+import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
@@ -184,6 +186,58 @@ public final class TimeStopFrozenViewGameTests {
             viewer.discard();
             viewer.channel.finishAndReleaseAll();
         }
+        helper.succeed();
+    }
+
+    // The player who owns an integrated server (a single-player world, the host of a LAN one) moves and sees in an ordinary stop, as in
+    // 1.16 (canPlayerMoveInStoppedTime): the stop does not hold him, and the grey still is for the players it holds. An absolute stop binds
+    // him like anyone, view and movement. Another survival player is the control; the game test server has no owner, so the test names one.
+    @GameTest(template = "empty", batch = TIME_STOP_VIEW_BATCH)
+    public static void theOwnerOfTheServerIsGivenNoStillFrameByAnOrdinaryStopAndIsHeldByAnAbsoluteOneLikeAnyone(GameTestHelper helper) {
+        ModConfigSpec.ConfigValue<Boolean> allowView = config("Time Stop", "frozenPlayersCanSee");
+        boolean previous = allowView.get();
+        RecordingViewer viewer = recordingViewer(helper);
+        // An absolute stop ends only with its owner; this one never joins the level, so nobody is bound to it
+        ArmorStand stopper = new ArmorStand(helper.getLevel(), viewer.getX(), viewer.getY(), viewer.getZ());
+        TimeStopState state = helper.getLevel().getData(ModDataAttachmentTypes.TIME_STOP.get());
+        AtomicBoolean owns = new AtomicBoolean();
+        Runnable restoreOwner = TimeStopState.overrideServerOwnerForGameTest(player -> player == viewer && owns.get());
+        try {
+            allowView.set(false);
+            var ordinary = GameTestTimeStops.hold(helper, new ChunkPos(viewer.blockPosition()), 1, 40);
+            helper.assertTrue(state.isTimeStopped(viewer), "The viewer must be inside the stop");
+            for (boolean owner : List.of(false, true)) {
+                owns.set(owner);
+                TrTimeStopPlayerStatePacket sent = awarenessSent(helper, state, viewer);
+                helper.assertTrue(state.shouldFreezePlayerView(viewer) == !owner && sent.frozenView() == !owner,
+                        "A survival player who " + (owner ? "owns the server must not" : "does not own it must")
+                                + " be given the still frame of an ordinary stop: " + sent);
+                helper.assertTrue(sent.canSee() == owner && sent.canMove() == owner,
+                        "The sight or movement of a survival player who " + (owner ? "owns the server" : "does not own it")
+                                + " in an ordinary stop is not the one the rule gives: " + sent);
+            }
+            ordinary.release();
+            var absolute = new TimeStopState.Instance(stopper.getId(), 40, 40, new ChunkPos(viewer.blockPosition()), 1, stopper.getId(),
+                    "jojo_ripples_game_test_absolute_stop").withAbsolute(true);
+            helper.assertTrue(state.tryPutInstance(absolute), "Fixture: the absolute stop was not admitted");
+            for (boolean owner : List.of(false, true)) {
+                owns.set(owner);
+                TrTimeStopPlayerStatePacket sent = awarenessSent(helper, state, viewer);
+                helper.assertTrue(state.shouldFreezePlayerView(viewer) && sent.frozenView() && !sent.canMove(),
+                        "A survival player who " + (owner ? "owns the server" : "does not own it")
+                                + " must be held by an absolute stop, view and movement: " + sent);
+            }
+        }
+        finally {
+            restoreOwner.run();
+            allowView.set(previous);
+            state.endAbsoluteStopForDepartingOwner(stopper);
+            state.sendPlayerAwarenessRestore(viewer);
+            viewer.discard();
+            viewer.channel.finishAndReleaseAll();
+        }
+        helper.assertTrue(state.getInstance(stopper.getId()).isEmpty(),
+                "Fixture: the absolute stop outlives its test, and the tests that run after it in this tick meet it");
         helper.succeed();
     }
 
