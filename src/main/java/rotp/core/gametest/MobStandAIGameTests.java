@@ -9,6 +9,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 
 import org.apache.logging.log4j.Level;
 import org.apache.logging.log4j.LogManager;
@@ -57,6 +58,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.Difficulty;
 import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
@@ -74,6 +76,8 @@ import net.minecraft.world.entity.projectile.Arrow;
 import net.minecraft.world.entity.projectile.Snowball;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.scores.PlayerTeam;
+import net.neoforged.bus.api.EventPriority;
+import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
@@ -377,9 +381,10 @@ public final class MobStandAIGameTests {
 	/**
 	 * A Stand-only mob's Stand spares a creature of a player its owner may not harm (PvP off, a team without friendly
 	 * fire), as it spares that player, even the Stand AI's own target and the owner's own fight; but with PvP off it
-	 * fights back a creature that hurt its side lately (OwnerCombatMemory#attackedRecently): the mob, its owner or another
-	 * creature of his. One that hurt someone else only stays spared. With PvP on a team mate's creature stays spared
-	 * whatever it did, and any other player's is a monster like any other.
+	 * fights back a creature that hurt its side lately (OwnerCombatMemory#landedAttackRecently): the mob, its owner or
+	 * another creature of his. One that hurt someone else only stays spared, and so does one whose blow on its side hurt
+	 * no one: turned away by a hurt cooldown, or taken whole by Resistance. With PvP on a team mate's creature stays
+	 * spared whatever it did, and any other player's is a monster like any other.
 	 */
 	@GameTest(template = "empty", batch = BATCH, timeoutTicks = 60)
 	public static void aStandOnlyMobsStandSparesTheCreaturesOfAPlayerItsOwnerMayNotHarm(GameTestHelper helper) {
@@ -402,13 +407,23 @@ public final class MobStandAIGameTests {
 		// HungryZombieEntity.getOwner drops an owner who is not a vampire
 		PowerClass.PLAYER_POWER.attachGet(stranger).setPowerType(ModPlayerPowers.VAMPIRISM.get());
 		List<HungryZombieEntity> zombies = new ArrayList<>();
-		for (int i = 0; i < 5; i++) {
+		for (int i = 0; i < 7; i++) {
 			HungryZombieEntity zombie = scene.mob(ModEntityTypes.HUNGRY_ZOMBIE.get(), scene.at(-2, 2 * i - 4), false);
 			zombie.setOwner(stranger);
 			zombies.add(zombie);
 		}
 		HungryZombieEntity bitWolf = zombies.get(0), bitOwner = zombies.get(1), bitCow = zombies.get(2);
 		HungryZombieEntity bitBystander = zombies.get(3), fought = zombies.get(4);
+		HungryZombieEntity turnedAway = zombies.get(5), resisted = zombies.get(6);
+		// an add-on answering the bite once it landed (MiH's retaliation at LivingDamageEvent.Post) already sees it
+		List<Boolean> seenProtected = new ArrayList<>();
+		Consumer<LivingDamageEvent.Post> answer = event -> {
+			if (event.getEntity() == wolf && event.getSource().getEntity() == bitWolf) {
+				seenProtected.add(CreatureBonds.isProtectedCreature(wolf, bitWolf));
+			}
+		};
+		NeoForge.EVENT_BUS.addListener(EventPriority.HIGH, false, LivingDamageEvent.Post.class, answer);
+		scene.onClose(() -> NeoForge.EVENT_BUS.unregister(answer));
 		MobStandAI.setCombat(wolf, SETTER, MobStandAI.Combat.STAND_ONLY);
 		MobStandAI.setTargetOverride(wolf, SETTER, mob -> fought);
 		scene.onClose(() -> MobStandAI.clear(wolf, SETTER));
@@ -429,6 +444,16 @@ public final class MobStandAIGameTests {
 					fought.hurt(helper.getLevel().damageSources().playerAttack(owner), 1.0F));
 			helper.assertTrue(!landed.contains(false), "CREATURE premise: a blow did not land (on the wolf, the owner, the "
 					+ "other wolf, the bystander, the owner's on the zombie): " + landed);
+			helper.assertTrue(seenProtected.equals(List.of(false)), "CREATURE: a handler of the landed bite on the wolf "
+					+ "(LivingDamageEvent.Post, HIGH) found the Hungry Zombie that bit it protected still: " + seenProtected);
+			// the wolf was bitten this tick: its hurt cooldown turns a bite no harder away
+			boolean cooldownLet = wolf.hurt(scene.mobAttack(turnedAway), 1.0F);
+			cow.invulnerableTime = 0;
+			cow.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE, 100, 4));
+			float cowHealth = cow.getHealth();
+			cow.hurt(scene.mobAttack(resisted), 1.0F);
+			helper.assertTrue(!cooldownLet && cow.getHealth() == cowHealth, "CREATURE premise: a bite in the wolf's hurt "
+					+ "cooldown was let through (" + cooldownLet + "), or one on the other wolf with Resistance V took health");
 			helper.assertTrue(CreatureBonds.relation(wolf, bitOwner) == Relation.HOSTILE
 							&& CreatureBonds.relation(wolf, fought) == Relation.HOSTILE,
 					"CREATURE premise: the Hungry Zombie that bit the owner or the owner's fight is not HOSTILE to the wolf");
@@ -444,9 +469,13 @@ public final class MobStandAIGameTests {
 					+ "a player its owner may not harm that hurt its side: " + faults);
 			List<String> spared = answerFaults(helper, wolf, stand, bitBystander, false);
 			List<String> fight = answerFaults(helper, wolf, stand, fought, false);
-			helper.assertTrue(spared.isEmpty() && fight.isEmpty(), "CREATURE: with PvP off the Stand may strike the Hungry "
-					+ "Zombie of a player its owner may not harm that never hurt its side: bit a bystander " + spared
-					+ ", its AI's target and the owner's fight " + fight);
+			List<String> cooldown = answerFaults(helper, wolf, stand, turnedAway, false);
+			List<String> resistance = answerFaults(helper, wolf, stand, resisted, false);
+			helper.assertTrue(spared.isEmpty() && fight.isEmpty() && cooldown.isEmpty() && resistance.isEmpty(),
+					"CREATURE: with PvP off the Stand may strike the Hungry Zombie of a player its owner may not harm that "
+							+ "never hurt its side: bit a bystander " + spared + ", its AI's target and the owner's fight "
+							+ fight + ", bit the wolf in its hurt cooldown " + cooldown
+							+ ", bit the other wolf whose Resistance took it whole " + resistance);
 			server.setPvpAllowed(true);
 			owner.pvp = true;
 			scene.team("stand_spares", false, owner, stranger);
