@@ -279,9 +279,12 @@ public final class CreatureBonds {
 	/**
 	 * Whether {@code other} (a Stand: its user) is a creature of a player the creature's owner may not harm (PvP off,
 	 * his team), as that player himself is its FRIEND; of such a player away too (logged out, dead on his death screen),
-	 * whose team the scoreboard knows by his name. A creature is one by the bond providers (an OwnableEntity, a Hungry
-	 * Zombie, a Gold Experience lifeform, an add-on's); a modded pet no provider answers for has no owner here. False
-	 * for an unbonded creature, and on a client.
+	 * whose team the scoreboard knows by his name. With PvP off on the server, not one whose blow hurt the owner's side
+	 * lately ({@link OwnerCombatMemory#landedAttackRecently}: the owner or a creature of his; a blow the damage pipeline
+	 * turned away does not count): his creatures fight it back. With PvP on, a team mate's creature stays protected
+	 * whatever it did. A creature is one by the bond providers (an OwnableEntity, a Hungry Zombie, a Gold Experience
+	 * lifeform, an add-on's); a modded pet no provider answers for has no owner here. False for an unbonded creature, and
+	 * on a client.
 	 */
 	public static boolean isProtectedCreature(Mob creature, LivingEntity other) {
 		if (!(creature.level() instanceof ServerLevel level)) {
@@ -294,6 +297,10 @@ public final class CreatureBonds {
 			return false;
 		}
 		var server = level.getServer();
+		if (!server.isPvpAllowed()
+				&& OwnerCombatMemory.landedAttackRecently(bond.owner(), otherUser.getUUID(), level.getGameTime())) {
+			return false;
+		}
 		LivingEntity otherOwnerEntity = ownerEntity(level, otherBond.owner());
 		if (!(otherOwnerEntity instanceof Player otherOwner)) {
 			if (otherOwnerEntity != null || CreatureOwnerNames.nameOf(server, otherBond.owner()) == null) {

@@ -208,8 +208,9 @@ public final class MobStandAI {
 	 * (StandEntity#isAimedByMobAI), may strike the being, a Stand standing for its user: the AI's target, a being
 	 * HOSTILE to the mob's bond (it fought the mob, its owner or a friend lately, is its owner's fight, or is a monster
 	 * after them; CreatureBonds#relation), and any other monster that is no friend. Never its owner or his friends, a
-	 * player who never fought them, a creature of a player its owner may not harm (CreatureBonds#isProtectedCreature),
-	 * even its target, nor a neutral being such as an animal or a villager, whatever the blow. A client, where every
+	 * player who never fought them, a creature of a player its owner may not harm (CreatureBonds#isProtectedCreature,
+	 * which with PvP off lets them fight back one that hurt them), even its target, nor a neutral being such as an animal
+	 * or a villager, whatever the blow. A client, where every
 	 * relation is NEUTRAL, lets only monsters be struck.
 	 */
 	public static boolean mayStandStrike(Mob mob, LivingEntity being) {

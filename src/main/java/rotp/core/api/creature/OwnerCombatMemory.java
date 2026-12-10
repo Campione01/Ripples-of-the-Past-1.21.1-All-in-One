@@ -11,9 +11,10 @@ import java.util.concurrent.ConcurrentHashMap;
 import javax.annotation.Nullable;
 
 /**
- * Who fought an owner's side lately, per owner: the beings that hurt him or one of his creatures, and the beings he hurt
- * himself (his fights). Filled by the core from every hit that lands; an add-on adds the target of its own attack orders
- * with {@link #markFight}. Kept in memory only, for {@link #WINDOW_TICKS} game ticks.
+ * Who fought an owner's side lately, per owner: the beings that went for him or one of his creatures (every blow coming in,
+ * before the damage pipeline settles it), those whose blows on them took health or absorption once it settled, and the
+ * beings he hurt himself (his fights). Filled by the core from every hit; an add-on adds the target of its own attack
+ * orders with {@link #markFight}. Kept in memory only, for {@link #WINDOW_TICKS} game ticks.
  */
 public final class OwnerCombatMemory {
 	public static final int WINDOW_TICKS = 200;
@@ -29,20 +30,37 @@ public final class OwnerCombatMemory {
 
 	private static final class Memory {
 		private final ArrayDeque<Hit> hits = new ArrayDeque<>();
+		private final ArrayDeque<Hit> landed = new ArrayDeque<>();
 		private final ArrayDeque<Fight> fights = new ArrayDeque<>();
 	}
 
-	/** {@code attacker} hurt {@code victim}, the owner himself or one of his creatures, at this game time. */
+	/**
+	 * {@code attacker} went for {@code victim}, the owner himself or one of his creatures, at this game time: a blow coming
+	 * in, whether or not it takes health.
+	 */
 	public static void recordAttack(UUID owner, UUID attacker, UUID victim, long gameTime) {
+		remember(owner, attacker, victim, gameTime, false);
+	}
+
+	/**
+	 * {@code attacker}'s blow on {@code victim}, the owner himself or one of his creatures, took health or absorption at
+	 * this game time, once the damage pipeline settled it (hurt cooldown, blocking, armor, effects, every handler).
+	 */
+	public static void recordLandedAttack(UUID owner, UUID attacker, UUID victim, long gameTime) {
+		remember(owner, attacker, victim, gameTime, true);
+	}
+
+	private static void remember(UUID owner, UUID attacker, UUID victim, long gameTime, boolean landed) {
 		if (owner.equals(attacker)) {
 			return;
 		}
 		Memory memory = BY_OWNER.computeIfAbsent(owner, id -> new Memory());
 		synchronized (memory) {
-			memory.hits.removeIf(hit -> hit.attacker().equals(attacker) && hit.victim().equals(victim));
-			memory.hits.addLast(new Hit(attacker, victim, gameTime));
-			while (memory.hits.size() > MAX_HITS) {
-				memory.hits.removeFirst();
+			ArrayDeque<Hit> hits = landed ? memory.landed : memory.hits;
+			hits.removeIf(hit -> hit.attacker().equals(attacker) && hit.victim().equals(victim));
+			hits.addLast(new Hit(attacker, victim, gameTime));
+			while (hits.size() > MAX_HITS) {
+				hits.removeFirst();
 			}
 		}
 	}
@@ -62,12 +80,28 @@ public final class OwnerCombatMemory {
 		}
 	}
 
-	/** Whether {@code who} hurt the owner or one of his creatures within the window. */
+	/** Whether {@code who} went for the owner or one of his creatures within the window. */
 	public static boolean attackedRecently(UUID owner, UUID who, long now) {
 		return attackedVictim(owner, who, null, now);
 	}
 
-	/** Whether {@code who} hurt {@code victim} (any of the owner's side for null) within the window. */
+	/** Whether a blow of {@code who} took health or absorption from the owner or one of his creatures within the window. */
+	public static boolean landedAttackRecently(UUID owner, UUID who, long now) {
+		Memory memory = BY_OWNER.get(owner);
+		if (memory == null) {
+			return false;
+		}
+		synchronized (memory) {
+			for (Hit hit : memory.landed) {
+				if (hit.attacker().equals(who) && within(hit.time(), now)) {
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	/** Whether {@code who} went for {@code victim} (any of the owner's side for null) within the window. */
 	public static boolean attackedVictim(UUID owner, UUID who, @Nullable UUID victim, long now) {
 		Memory memory = BY_OWNER.get(owner);
 		if (memory == null) {
@@ -99,7 +133,7 @@ public final class OwnerCombatMemory {
 		return false;
 	}
 
-	/** The beings that hurt the owner's side within the window, latest first. */
+	/** The beings that went for the owner's side within the window, latest first. */
 	public static List<UUID> recentAttackers(UUID owner, long now) {
 		List<UUID> attackers = new ArrayList<>();
 		Memory memory = BY_OWNER.get(owner);
@@ -128,8 +162,9 @@ public final class OwnerCombatMemory {
 			Memory memory = entry.getValue();
 			synchronized (memory) {
 				memory.hits.removeIf(hit -> !within(hit.time(), now));
+				memory.landed.removeIf(hit -> !within(hit.time(), now));
 				memory.fights.removeIf(fight -> !within(fight.time(), now));
-				return memory.hits.isEmpty() && memory.fights.isEmpty();
+				return memory.hits.isEmpty() && memory.landed.isEmpty() && memory.fights.isEmpty();
 			}
 		});
 	}

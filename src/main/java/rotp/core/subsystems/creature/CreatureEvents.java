@@ -35,10 +35,12 @@ import net.minecraft.world.entity.projectile.Projectile;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.common.damagesource.DamageContainer;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
 import net.neoforged.neoforge.event.entity.living.AnimalTameEvent;
 import net.neoforged.neoforge.event.entity.living.LivingChangeTargetEvent;
+import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
@@ -209,6 +211,30 @@ public final class CreatureEvents {
 		}
 		if (canOwn(origin)) {
 			OwnerCombatMemory.markFight(origin.getUUID(), victim.getUUID(), now);
+		}
+	}
+
+	// once the damage pipeline settled a blow (hurt cooldown, blocking, armor, effects, every handler): one that took
+	// health or absorption, the only kind that lets a creature fight back a protected one (CreatureBonds#isProtectedCreature);
+	// first, so an add-on's answer to the same blow already sees it
+	@SubscribeEvent(priority = EventPriority.HIGHEST)
+	public static void rememberLandedHits(LivingDamageEvent.Post event) {
+		LivingEntity victim = event.getEntity();
+		if (!(victim.level() instanceof ServerLevel level) || event.getNewDamage() <= 0.0F
+				&& event.getReduction(DamageContainer.Reduction.ABSORPTION) <= 0.0F) {
+			return;
+		}
+		LivingEntity origin = CreatureBonds.attackOrigin(event.getSource());
+		if (origin == null || origin == victim) {
+			return;
+		}
+		long now = level.getGameTime();
+		if (canOwn(victim)) {
+			OwnerCombatMemory.recordLandedAttack(victim.getUUID(), origin.getUUID(), victim.getUUID(), now);
+		}
+		Bond bond = CreatureBonds.bondOf(victim);
+		if (bond != null) {
+			OwnerCombatMemory.recordLandedAttack(bond.owner(), origin.getUUID(), victim.getUUID(), now);
 		}
 	}
 
