@@ -173,7 +173,8 @@ public class PacketsRegister {
 	// 28: time stop movement and player state carry exact target releases.
 	// 29: clientbound timeflow_vehicle and timeflow_vehicle_pose (boats and minecarts a time-flow field moves) and
 	// timeflow_entity (the rate of an entity whose whole ticks the server runs at one).
-	public static final String NETWORK_PROTOCOL_VERSION = "29";
+	// 30: the time stop instance packet says whether the stop may be extended when its time runs out.
+	public static final String NETWORK_PROTOCOL_VERSION = "30";
 
 	public static void register(RegisterPayloadHandlersEvent event) {
 		PayloadRegistrar registrar = event.registrar(NETWORK_PROTOCOL_VERSION);

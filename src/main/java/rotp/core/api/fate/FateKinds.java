@@ -75,6 +75,20 @@ public final class FateKinds {
 	public static final String CARRIED_DAMAGE = "CarriedDamage";
 	/** Payload key: the ticks a lasting or carried node waits for its attack, from its tick. */
 	public static final String WINDOW = "Window";
+	/**
+	 * Payload key (a long) of a {@link #DEATH}, {@link #INJURY}, {@link #EFFECT_GAINED} or {@link #EFFECT_LOST} node recorded
+	 * while an attack declared with {@link FateLedger#attackInstance()} was open: it names that attack. The nodes of one subject
+	 * at one offset with the same value are the parts of one hit (Bites the Dust's explosion, which injures, its killing part,
+	 * and the effects it puts on him or takes from him). When the hit's death comes due and an answer avoids it
+	 * ({@link rotp.core.subsystems.fate.FateDamageSource#avoid()}), the hit did not land: the injuries and effects of it are void
+	 * with the death, not brought about, shown or recorded again. A death that stands brings them about after it, in the order
+	 * they were recorded. The first death of a hit is its verdict; a second death with the key is a part of the hit. A node with
+	 * no such key is a hit of its own; an injury or an effect that comes alone is never avoided with a death. The whole hit is
+	 * void, its effects with its injuries and death, also when its subject is out of the fate, is dying already or is a player who
+	 * has stepped out of the game (creative or spectator mode). The attack scope gives the number to the nodes recorded while it is
+	 * open, those an add-on writes with {@link FateLedger#node} too: do not fill it by hand.
+	 */
+	public static final String HIT = "Hit";
 
 	private static ResourceLocation kind(String path) {
 		return ResourceLocation.fromNamespaceAndPath("jojo_ripples", "fate/" + path);

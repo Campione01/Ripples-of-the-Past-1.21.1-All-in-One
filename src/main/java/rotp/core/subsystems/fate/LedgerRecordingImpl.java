@@ -182,11 +182,14 @@ final class LedgerRecordingImpl implements LedgerRecording {
 	private static String coalesceKey(FateNode node) {
 		ResourceLocation kind = node.kind();
 		CompoundTag payload = node.payload();
-		if (kind.equals(FateKinds.INJURY) || kind.equals(FateKinds.HELP) || kind.equals(FateKinds.EXPERIENCE_SPENT)) {
+		if (kind.equals(FateKinds.INJURY)) {
+			return kind.getPath() + hit(payload);
+		}
+		if (kind.equals(FateKinds.HELP) || kind.equals(FateKinds.EXPERIENCE_SPENT)) {
 			return kind.getPath();
 		}
 		if (kind.equals(FateKinds.EFFECT_GAINED) || kind.equals(FateKinds.EFFECT_LOST)) {
-			return kind.getPath() + '|' + payload.getString("Effect");
+			return kind.getPath() + '|' + payload.getString("Effect") + hit(payload);
 		}
 		if (kind.equals(FateKinds.ITEMS_USED)) {
 			return kind.getPath() + '|' + payload.getString("How") + '|' + payload.getCompound("Item");
@@ -202,6 +205,11 @@ final class LedgerRecordingImpl implements LedgerRecording {
 					+ payload.getInt("Y") + ',' + payload.getInt("Z");
 		}
 		return null;
+	}
+
+	// what a declared attack recorded is a part of its hit: it stands apart from what other hits recorded
+	private static String hit(CompoundTag payload) {
+		return payload.contains(FateKinds.HIT) ? "|" + payload.getLong(FateKinds.HIT) : "";
 	}
 
 	// the later result stands; amounts used up add

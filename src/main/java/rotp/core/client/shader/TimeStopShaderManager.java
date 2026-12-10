@@ -35,6 +35,8 @@ public class TimeStopShaderManager {
     private static final ResourceLocation TIME_STOP_SP = JojoMod.resLoc("time_stop_sp");
     private static final ResourceLocation TIME_STOP_TW_OLD = JojoMod.resLoc("time_stop_tw_old");
     private static final ResourceLocation TIME_STOP_SP_OLD = JojoMod.resLoc("time_stop_sp_old");
+    /** The ticks the colour takes to come back at the end of a stop: FadeInLength of program/time_stop.json. */
+    static final float END_FADE_TICKS = 5.0F;
 
     private ResourceLocation selectedShader;
     private ResourceLocation previousShader;
@@ -56,6 +58,7 @@ public class TimeStopShaderManager {
     private boolean backgroundWasReplaced;
     private int loggedActivationInstanceId = Integer.MIN_VALUE;
     private ResourceLocation loggedSelectedShader;
+    private int endFadeTicksLeft;
 
     public void setTimeStopVisuals(TimeStopState.Instance instance) {
         if (instance == null || !instance.isActive() || openingVisualPending) {
@@ -85,9 +88,14 @@ public class TimeStopShaderManager {
         }
         Optional<TimeStopState.Instance> activeInstance = TimeStopState.getClientDisplayInstance(new ChunkPos(mc.player.blockPosition()));
         if (activeInstance.isEmpty()) {
+            if (endFadeRunning() && !shouldSuppressShaderForAwareness()) {
+                updateEndFadeTimeline(ClientUtil.partialTick(event.getPartialTick(), true));
+                return;
+            }
             reset();
             return;
         }
+        endFadeTicksLeft = 0;
         if (shouldSuppressShaderForAwareness()) {
             reset();
             return;
@@ -113,6 +121,9 @@ public class TimeStopShaderManager {
 		float partialTick = ClientUtil.partialTick(event.getPartialTick(), true);
 		int timelineLength = ClientTimeStopHandler.getTimeStopLength();
 		updateTimeline(instance, timelineLength, ClientTimeStopHandler.getTimeStopTicks(), partialTick);
+		if (TimeStopState.getClientSegment(instance.id()).mayExtend()) {
+			keepEndFadeOff();
+		}
 		this.effectLength = animationConfig && !openingEffectSuppressed && !isSwiftSteady(instance) ? 35.0f : 0.0f;
 		this.previousShader = this.selectedShader;
 		this.selectedShader = selectShaderPath(instance, animationConfig);
@@ -126,6 +137,40 @@ public class TimeStopShaderManager {
         this.ticks = Math.min(this.length, timelineTicks + partialTick);
         // Keep opening-wave timing unchanged; only the end fade includes pending startup.
         this.startupTicksLeft = Math.max(-instance.ticksPassed(), 0);
+    }
+
+    /**
+     * The countdown of a stop that the server may extend runs out before the packet that extends it comes, so its end fade is
+     * not shown by that countdown: the colour comes back only once the stop is known to end (beginEndFade).
+     */
+    void keepEndFadeOff() {
+        this.length = Math.max(this.length, this.ticks + END_FADE_TICKS);
+    }
+
+    /** The stop that was kept for an extension has ended: the colour comes back over the end fade, from where it was. */
+    public void beginEndFade() {
+        this.endFadeTicksLeft = (int) END_FADE_TICKS;
+    }
+
+    public void tickEndFade() {
+        if (endFadeTicksLeft > 0) {
+            endFadeTicksLeft--;
+        }
+    }
+
+    int endFadeTicksLeft() {
+        return endFadeTicksLeft;
+    }
+
+    private boolean endFadeRunning() {
+        return endFadeTicksLeft > 0 && active && selectedShader != null;
+    }
+
+    void updateEndFadeTimeline(float partialTick) {
+        this.length = END_FADE_TICKS;
+        this.ticks = Math.min(END_FADE_TICKS, END_FADE_TICKS - endFadeTicksLeft + partialTick);
+        this.startupTicksLeft = 0.0f;
+        this.effectLength = 0.0f;
     }
 
     private void logSelectedShader(TimeStopState.Instance instance, boolean animationConfig) {
@@ -337,6 +382,7 @@ public class TimeStopShaderManager {
         openingVisualPending = false;
         openingEffectSuppressed = false;
         shaderRestartRequested = false;
+        endFadeTicksLeft = 0;
         loggedActivationInstanceId = Integer.MIN_VALUE;
         loggedSelectedShader = null;
         backgroundWasReplaced = false;

@@ -20,7 +20,7 @@ import net.neoforged.neoforge.network.handling.IPayloadContext;
 import net.neoforged.bus.api.Event;
 import net.neoforged.neoforge.common.NeoForge;
 
-public record TrTimeStopInstancePacket(int id, int ticksLeft, int totalTicks, int chunkX, int chunkZ, int chunkRange, int userId, String visualRoute, Optional<ResourceLocation> standTypeId, Optional<ResourceLocation> selectedSkin, int resumeSoundUserId, int resumeVoiceLineUserId, boolean ticksManuallySet, boolean forceResumeVoiceLine, float staminaCostTick, int ticksPassed, boolean refundUnusedStartCost, boolean remove, boolean openingVisual, SegmentPresentation presentation, long segmentToken, boolean absolute) implements CustomPacketPayload {
+public record TrTimeStopInstancePacket(int id, int ticksLeft, int totalTicks, int chunkX, int chunkZ, int chunkRange, int userId, String visualRoute, Optional<ResourceLocation> standTypeId, Optional<ResourceLocation> selectedSkin, int resumeSoundUserId, int resumeVoiceLineUserId, boolean ticksManuallySet, boolean forceResumeVoiceLine, float staminaCostTick, int ticksPassed, boolean refundUnusedStartCost, boolean remove, boolean openingVisual, SegmentPresentation presentation, long segmentToken, boolean absolute, boolean mayExtend) implements CustomPacketPayload {
 	private static final int MAX_VISUAL_ROUTE_LENGTH = 128;
 	private static CustomPacketPayload.Type<TrTimeStopInstancePacket> type;
 
@@ -48,10 +48,24 @@ public record TrTimeStopInstancePacket(int id, int ticksLeft, int totalTicks, in
 				ticksPassed, refundUnusedStartCost, remove, openingVisual, presentation, segmentToken, false);
 	}
 
+	public TrTimeStopInstancePacket(int id, int ticksLeft, int totalTicks, int chunkX, int chunkZ, int chunkRange,
+			int userId, String visualRoute, Optional<ResourceLocation> standTypeId, Optional<ResourceLocation> selectedSkin,
+			int resumeSoundUserId, int resumeVoiceLineUserId, boolean ticksManuallySet, boolean forceResumeVoiceLine,
+			float staminaCostTick, int ticksPassed, boolean refundUnusedStartCost, boolean remove, boolean openingVisual,
+			SegmentPresentation presentation, long segmentToken, boolean absolute) {
+		this(id, ticksLeft, totalTicks, chunkX, chunkZ, chunkRange, userId, visualRoute, standTypeId, selectedSkin,
+				resumeSoundUserId, resumeVoiceLineUserId, ticksManuallySet, forceResumeVoiceLine, staminaCostTick,
+				ticksPassed, refundUnusedStartCost, remove, openingVisual, presentation, segmentToken, absolute, false);
+	}
+
 	public TimeStopState.Instance toInstance() {
 		return new TimeStopState.Instance(id, ticksLeft, totalTicks, new ChunkPos(chunkX, chunkZ), chunkRange,
 				userId, visualRoute, standTypeId, selectedSkin, resumeSoundUserId, resumeVoiceLineUserId,
 				ticksManuallySet, forceResumeVoiceLine, staminaCostTick, ticksPassed, refundUnusedStartCost, absolute);
+	}
+
+	public TimeStopState.ClientSegment toClientSegment() {
+		return new TimeStopState.ClientSegment(presentation, segmentToken, mayExtend);
 	}
 
 	/** Fired on the client before an instantly suspended world-stop segment is cleared. */
@@ -103,13 +117,21 @@ public record TrTimeStopInstancePacket(int id, int ticksLeft, int totalTicks, in
 						TimeStopState.getClientPhysicsInstance(level, payload.id).ifPresent(instance ->
 								NeoForge.EVENT_BUS.post(new SuspensionEnd(instance, payload.segmentToken)));
 					}
+					boolean keptForExtension = payload.presentation != SegmentPresentation.SUSPEND_END
+							&& TimeStopState.getClientSegment(payload.id).mayExtend();
 					TimeStopState.removeClientInstance(payload.id);
+					if (keptForExtension) {
+						ModShaders shaders = ModShaders.getInstance();
+						if (shaders != null && shaders.timeStopShaderManager != null) {
+							shaders.timeStopShaderManager.beginEndFade();
+						}
+					}
 				}
 				ClientTimeStopHandler.updateTimeStopTicksLeft();
 				return;
 			}
 			TimeStopState.Instance instance = payload.toInstance();
-			TimeStopState.putClientInstance(level, instance, new TimeStopState.ClientSegment(payload.presentation, payload.segmentToken));
+			TimeStopState.putClientInstance(level, instance, payload.toClientSegment());
 			ClientTimeStopHandler.updateTimeStopTicksLeft();
 			if (payload.openingVisual) {
 				ModShaders shaders = ModShaders.getInstance();
@@ -121,7 +143,7 @@ public record TrTimeStopInstancePacket(int id, int ticksLeft, int totalTicks, in
 	}
 
 	public TrTimeStopInstancePacket(RegistryFriendlyByteBuf buf) {
-		this(buf.readInt(), buf.readInt(), buf.readInt(), buf.readInt(), buf.readInt(), buf.readInt(), buf.readInt(), buf.readUtf(MAX_VISUAL_ROUTE_LENGTH), NetworkUtil.readOptional(buf, ResourceLocation.STREAM_CODEC), NetworkUtil.readOptional(buf, ResourceLocation.STREAM_CODEC), buf.readInt(), buf.readInt(), buf.readBoolean(), buf.readBoolean(), buf.readFloat(), buf.readInt(), buf.readBoolean(), buf.readBoolean(), buf.readBoolean(), buf.readEnum(SegmentPresentation.class), buf.readVarLong(), buf.readBoolean());
+		this(buf.readInt(), buf.readInt(), buf.readInt(), buf.readInt(), buf.readInt(), buf.readInt(), buf.readInt(), buf.readUtf(MAX_VISUAL_ROUTE_LENGTH), NetworkUtil.readOptional(buf, ResourceLocation.STREAM_CODEC), NetworkUtil.readOptional(buf, ResourceLocation.STREAM_CODEC), buf.readInt(), buf.readInt(), buf.readBoolean(), buf.readBoolean(), buf.readFloat(), buf.readInt(), buf.readBoolean(), buf.readBoolean(), buf.readBoolean(), buf.readEnum(SegmentPresentation.class), buf.readVarLong(), buf.readBoolean(), buf.readBoolean());
 	}
 
 	public void write(RegistryFriendlyByteBuf buf) {
@@ -147,6 +169,7 @@ public record TrTimeStopInstancePacket(int id, int ticksLeft, int totalTicks, in
 		buf.writeEnum(presentation);
 		buf.writeVarLong(segmentToken);
 		buf.writeBoolean(absolute);
+		buf.writeBoolean(mayExtend);
 	}
 
 	@Override

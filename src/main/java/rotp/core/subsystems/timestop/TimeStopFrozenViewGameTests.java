@@ -3,17 +3,33 @@ package rotp.core.subsystems.timestop;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import com.mojang.authlib.GameProfile;
 import io.netty.buffer.Unpooled;
+import io.netty.channel.embedded.EmbeddedChannel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.Connection;
+import net.minecraft.network.PacketSendListener;
 import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
+import net.minecraft.network.protocol.game.ClientboundBundlePacket;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.network.CommonListenerCookie;
+import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.animal.Pig;
+import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.ModConfigSpec;
 import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.gametest.GameTestHolder;
@@ -32,6 +48,7 @@ import rotp.core.powersystem.MovesetBuilder;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.type.NoSummonStandType;
+import rotp.core.subsystems.entity_possessionv2.LivingComponentPossession;
 
 @GameTestHolder(JojoMod.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -137,6 +154,176 @@ public final class TimeStopFrozenViewGameTests {
             TimeStopClientAwareness.reset();
         }
         helper.succeed();
+    }
+
+    // A creative or spectating player is not stopped by time stop (CORE-QUESTIONS, behaviour 9), but the server sent such a player
+    // the still frame of a viewer who cannot see: it flew about in a grey picture that did not change. The survival viewer is the
+    // control, and the awareness it is sent is what the client acts on.
+    @GameTest(template = "empty", batch = TIME_STOP_VIEW_BATCH)
+    public static void aCreativeOrSpectatingViewerIsGivenNoStillFrameByAnOrdinaryStop(GameTestHelper helper) {
+        ModConfigSpec.ConfigValue<Boolean> allowView = config("Time Stop", "frozenPlayersCanSee");
+        boolean previous = allowView.get();
+        RecordingViewer viewer = recordingViewer(helper);
+        TimeStopState state = helper.getLevel().getData(ModDataAttachmentTypes.TIME_STOP.get());
+        try {
+            allowView.set(false);
+            var stopped = GameTestTimeStops.hold(helper, new ChunkPos(viewer.blockPosition()), 1, 40);
+            for (GameType mode : List.of(GameType.SURVIVAL, GameType.CREATIVE, GameType.SPECTATOR)) {
+                boolean stillFrame = mode == GameType.SURVIVAL;
+                viewer.setGameMode(mode);
+                helper.assertTrue(state.isTimeStopped(viewer), "The viewer must be inside the stop as " + mode);
+                TrTimeStopPlayerStatePacket sent = awarenessSent(helper, state, viewer);
+                helper.assertTrue(state.shouldFreezePlayerView(viewer) == stillFrame && sent.frozenView() == stillFrame,
+                        "A viewer as " + mode + (stillFrame ? " must" : " must not") + " be given the still frame: " + sent);
+                helper.assertTrue(sent.canSee() == !stillFrame && sent.canMove() == !stillFrame,
+                        "The sight or movement of a viewer as " + mode + " is not the one of that game mode: " + sent);
+            }
+            stopped.release();
+        }
+        finally {
+            allowView.set(previous);
+            state.sendPlayerAwarenessRestore(viewer);
+            viewer.discard();
+            viewer.channel.finishAndReleaseAll();
+        }
+        helper.succeed();
+    }
+
+    // The player who owns an integrated server (a single-player world, the host of a LAN one) moves and sees in an ordinary stop, as in
+    // 1.16 (canPlayerMoveInStoppedTime): the stop does not hold him, and the grey still is for the players it holds. An absolute stop binds
+    // him like anyone, view and movement. Another survival player is the control; the game test server has no owner, so the test names one.
+    @GameTest(template = "empty", batch = TIME_STOP_VIEW_BATCH)
+    public static void theOwnerOfTheServerIsGivenNoStillFrameByAnOrdinaryStopAndIsHeldByAnAbsoluteOneLikeAnyone(GameTestHelper helper) {
+        ModConfigSpec.ConfigValue<Boolean> allowView = config("Time Stop", "frozenPlayersCanSee");
+        boolean previous = allowView.get();
+        RecordingViewer viewer = recordingViewer(helper);
+        // An absolute stop ends only with its owner; this one never joins the level, so nobody is bound to it
+        ArmorStand stopper = new ArmorStand(helper.getLevel(), viewer.getX(), viewer.getY(), viewer.getZ());
+        TimeStopState state = helper.getLevel().getData(ModDataAttachmentTypes.TIME_STOP.get());
+        AtomicBoolean owns = new AtomicBoolean();
+        Runnable restoreOwner = TimeStopState.overrideServerOwnerForGameTest(player -> player == viewer && owns.get());
+        try {
+            allowView.set(false);
+            var ordinary = GameTestTimeStops.hold(helper, new ChunkPos(viewer.blockPosition()), 1, 40);
+            helper.assertTrue(state.isTimeStopped(viewer), "The viewer must be inside the stop");
+            for (boolean owner : List.of(false, true)) {
+                owns.set(owner);
+                TrTimeStopPlayerStatePacket sent = awarenessSent(helper, state, viewer);
+                helper.assertTrue(state.shouldFreezePlayerView(viewer) == !owner && sent.frozenView() == !owner,
+                        "A survival player who " + (owner ? "owns the server must not" : "does not own it must")
+                                + " be given the still frame of an ordinary stop: " + sent);
+                helper.assertTrue(sent.canSee() == owner && sent.canMove() == owner,
+                        "The sight or movement of a survival player who " + (owner ? "owns the server" : "does not own it")
+                                + " in an ordinary stop is not the one the rule gives: " + sent);
+            }
+            ordinary.release();
+            var absolute = new TimeStopState.Instance(stopper.getId(), 40, 40, new ChunkPos(viewer.blockPosition()), 1, stopper.getId(),
+                    "jojo_ripples_game_test_absolute_stop").withAbsolute(true);
+            helper.assertTrue(state.tryPutInstance(absolute), "Fixture: the absolute stop was not admitted");
+            for (boolean owner : List.of(false, true)) {
+                owns.set(owner);
+                TrTimeStopPlayerStatePacket sent = awarenessSent(helper, state, viewer);
+                helper.assertTrue(state.shouldFreezePlayerView(viewer) && sent.frozenView() && !sent.canMove(),
+                        "A survival player who " + (owner ? "owns the server" : "does not own it")
+                                + " must be held by an absolute stop, view and movement: " + sent);
+            }
+        }
+        finally {
+            restoreOwner.run();
+            allowView.set(previous);
+            state.endAbsoluteStopForDepartingOwner(stopper);
+            state.sendPlayerAwarenessRestore(viewer);
+            viewer.discard();
+            viewer.channel.finishAndReleaseAll();
+        }
+        helper.assertTrue(state.getInstance(stopper.getId()).isEmpty(),
+                "Fixture: the absolute stop outlives its test, and the tests that run after it in this tick meet it");
+        helper.succeed();
+    }
+
+    // What a possessing player is for time stop is the game mode he had before the possession: a survival player who possesses is
+    // still stopped, a creative one is not, as for his movement. His view while he possesses is not changed by this.
+    @GameTest(template = "empty", batch = TIME_STOP_VIEW_BATCH)
+    public static void aPossessingViewerIsGivenTheStillFrameOfTheGameModeItHadBeforeThePossession(GameTestHelper helper) {
+        ModConfigSpec.ConfigValue<Boolean> allowView = config("Time Stop", "frozenPlayersCanSee");
+        boolean previous = allowView.get();
+        RecordingViewer viewer = recordingViewer(helper);
+        helper.assertTrue(helper.getLevel().addFreshEntity(viewer), "Fixture could not add the viewer");
+        Pig host = helper.spawn(EntityType.PIG, new Vec3(0.5D, 2.0D, 0.5D));
+        host.setNoAi(true);
+        TimeStopState state = helper.getLevel().getData(ModDataAttachmentTypes.TIME_STOP.get());
+        try {
+            allowView.set(false);
+            var stopped = GameTestTimeStops.hold(helper, new ChunkPos(viewer.blockPosition()), 1, 40);
+            for (GameType before : List.of(GameType.SURVIVAL, GameType.CREATIVE)) {
+                boolean stillFrame = before == GameType.SURVIVAL;
+                viewer.setGameMode(before);
+                LivingComponentPossession.setPossessionTarget(viewer, host, LivingComponentPossession.PILLARMAN_HIDE_IN_ENTITY);
+                helper.assertTrue(viewer.gameMode.getGameModeForPlayer() == GameType.SPECTATOR
+                                && LivingComponentPossession.getActualGameModeWhilePossessing(viewer).orElse(null) == before,
+                        "Fixture: the possession must be a spectator who had been " + before);
+                helper.assertTrue(state.isTimeStopped(viewer), "The possessing viewer must stay inside the stop, from " + before);
+                TrTimeStopPlayerStatePacket sent = awarenessSent(helper, state, viewer);
+                helper.assertTrue(state.shouldFreezePlayerView(viewer) == stillFrame && sent.frozenView() == stillFrame,
+                        "A viewer who possesses, from " + before + (stillFrame ? ", must" : ", must not")
+                                + " be given the still frame: " + sent);
+                LivingComponentPossession.setPossessionTarget(viewer, null, null);
+                helper.assertTrue(viewer.gameMode.getGameModeForPlayer() == before,
+                        "Fixture: the possession did not give back " + before);
+            }
+            stopped.release();
+        }
+        finally {
+            allowView.set(previous);
+            LivingComponentPossession.setPossessionTarget(viewer, null, null);
+            state.sendPlayerAwarenessRestore(viewer);
+            viewer.discard();
+            viewer.channel.finishAndReleaseAll();
+            host.discard();
+        }
+        helper.succeed();
+    }
+
+    private static RecordingViewer recordingViewer(GameTestHelper helper) {
+        RecordingViewer player = new RecordingViewer(helper.getLevel());
+        BlockPos pos = helper.absolutePos(new BlockPos(0, 2, 0));
+        player.moveTo(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5, 0, 0);
+        return player;
+    }
+
+    private static TrTimeStopPlayerStatePacket awarenessSent(GameTestHelper helper, TimeStopState state, RecordingViewer viewer) {
+        viewer.awareness.clear();
+        state.sendPlayerAwareness(viewer);
+        helper.assertTrue(!viewer.awareness.isEmpty(), "The server sent the viewer no awareness");
+        return viewer.awareness.getLast();
+    }
+
+    private static final class RecordingViewer extends FakePlayer {
+        private final EmbeddedChannel channel;
+        private final List<TrTimeStopPlayerStatePacket> awareness = new ArrayList<>();
+
+        private RecordingViewer(ServerLevel level) {
+            super(level, new GameProfile(UUID.randomUUID(), "FrozenViewRecorder"));
+            Connection transport = new Connection(PacketFlow.SERVERBOUND);
+            channel = new EmbeddedChannel(transport);
+            connection = new ServerGamePacketListenerImpl(level.getServer(), transport, this,
+                    CommonListenerCookie.createInitial(getGameProfile(), false)) {
+                @Override
+                public void send(Packet<?> packet, PacketSendListener listener) {
+                    record(packet);
+                }
+            };
+        }
+
+        private void record(Packet<?> packet) {
+            if (packet instanceof ClientboundBundlePacket bundle) {
+                bundle.subPackets().forEach(this::record);
+            }
+            else if (packet instanceof ClientboundCustomPayloadPacket custom
+                    && custom.payload() instanceof TrTimeStopPlayerStatePacket state) {
+                awareness.add(state);
+            }
+        }
     }
 
     private static FakePlayer viewer(GameTestHelper helper) {
