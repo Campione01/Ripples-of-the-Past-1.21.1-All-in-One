@@ -19,6 +19,7 @@ import org.jetbrains.annotations.ApiStatus;
 import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
 import rotp.core.JojoModLivingVariables;
 import rotp.core.JojoModConfig;
+import rotp.core.api.creature.MobStandAI;
 import rotp.core.api.damage.DefencePiercing;
 import rotp.core.api.simulation.EntitySimulations;
 import rotp.core.api.stand.StandDefaultRotationRules;
@@ -133,6 +134,7 @@ import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.LightningBolt;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.TamableAnimal;
@@ -234,6 +236,9 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 	private static final EntityDataAccessor<Float> FORMATION_WIDTH = SynchedEntityData.defineId(StandEntity.class, EntityDataSerializers.FLOAT);
 	private static final EntityDataAccessor<Float> OWNER_ACTION_RATE = SynchedEntityData.defineId(StandEntity.class, EntityDataSerializers.FLOAT);
 	private static final EntityDataAccessor<Float> OWNER_MOTION_RATE = SynchedEntityData.defineId(StandEntity.class, EntityDataSerializers.FLOAT);
+	// a Stand of a Stand-only mob (MobStandAI) aims on its own at the mob's Stand AI target, which clients need to place it
+	private static final EntityDataAccessor<Boolean> AIMED_BY_MOB_AI = SynchedEntityData.defineId(StandEntity.class, EntityDataSerializers.BOOLEAN);
+	private static final EntityDataAccessor<Integer> MOB_AI_TARGET_ID = SynchedEntityData.defineId(StandEntity.class, EntityDataSerializers.INT);
 	
 	public double Y_OFFSET = 0.2;
 	public StandOffsetFromUser offsetFromUser;
@@ -371,6 +376,8 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 		builder.define(FORMATION_WIDTH, 0.0F);
 		builder.define(OWNER_ACTION_RATE, 1.0F);
 		builder.define(OWNER_MOTION_RATE, 1.0F);
+		builder.define(AIMED_BY_MOB_AI, false);
+		builder.define(MOB_AI_TARGET_ID, -1);
 	}
 	
 	// it joined its level once: a Stand not in it now (hidden in a section nothing loads) is still in its storage
@@ -445,6 +452,7 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 				setUserRef(user);
 			}
 			syncOwnerTimeRates();
+			syncMobAIAim(user);
 		}
 		
 		if (standSlot > 0) {
@@ -1000,6 +1008,9 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 	
 	// 1.16 StandEntity.defaultRotation, which an add-on could replace for a user that is not a player
 	private void defaultRotation(LivingEntity user) {
+		if (faceMobAITarget()) {
+			return;
+		}
 		if (user instanceof Player || !StandDefaultRotationRules.rotate(this, user)) {
 			copyStandUserRotation(user);
 		}
@@ -1677,12 +1688,61 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 	}
 	
 	/**
-	 * Whether the Stand's attacks take the Stand's own aim instead of its user's crosshair: under manual control, and for
-	 * a Stand that overrides this while it acts on its own (a Stand that puts a target of its own into its aim and
-	 * starts its punches itself, as 1.16 gave such a task its own target).
+	 * Whether the Stand's attacks take the Stand's own aim instead of its user's crosshair: under manual control, for a
+	 * Stand that fights for its mob's Stand AI ({@link #isAimedByMobAI}), and for a Stand that overrides this while it
+	 * acts on its own (a Stand that puts a target of its own into its aim and starts its punches itself, as 1.16 gave
+	 * such a task its own target).
 	 */
 	public boolean aimsWithoutUser() {
-		return isManuallyControlled();
+		return isManuallyControlled() || isAimedByMobAI();
+	}
+
+	/**
+	 * Whether this Stand fights for the Stand AI of a mob that the AI never turns (MobStandAI STAND_ONLY: a maid at her
+	 * work faces where her job says): it aims on its own at the AI's target ({@link #getMobAITarget}, the aim the AI
+	 * gives it), faces it, and every action of it puts the Stand toward it from its user (StandOffsetFromUser), so
+	 * that it strikes from there what it reaches. Both sides.
+	 */
+	public boolean isAimedByMobAI() {
+		return entityData.get(AIMED_BY_MOB_AI);
+	}
+
+	/**
+	 * The target of the Stand AI this Stand fights for ({@link #isAimedByMobAI}), which an action under way keeps when
+	 * the AI lets it go; null for none. Both sides.
+	 */
+	@Nullable
+	public Entity getMobAITarget() {
+		int id = entityData.get(MOB_AI_TARGET_ID);
+		Entity target = id >= 0 && isAimedByMobAI() ? level().getEntity(id) : null;
+		return target != null && target.isAlive() ? target : null;
+	}
+
+	// UF4-CG-D07: the Stands of a Stand-only mob turned with it to where it looked, its owner beside it, not to its target
+	private void syncMobAIAim(@Nullable LivingEntity user) {
+		boolean aimed = user instanceof Mob mob && MobStandAI.standOnly(mob);
+		LivingEntity target = aimed ? MobStandAI.target((Mob) user) : null;
+		int targetId = target != null && target.level() == level() ? target.getId() : -1;
+		// a blow begun at the AI's target ends toward it when the AI lets it go, not toward where the mob faces
+		if (aimed && targetId < 0 && getCurStandAction() != null && getMobAITarget() != null) {
+			targetId = entityData.get(MOB_AI_TARGET_ID);
+		}
+		entityData.set(AIMED_BY_MOB_AI, aimed);
+		entityData.set(MOB_AI_TARGET_ID, targetId);
+	}
+
+	// a Stand aimed by its mob's AI faces the AI's target, as Mobs with Powers faced a mob's Stand to the mob's target
+	private boolean faceMobAITarget() {
+		Entity target = getMobAITarget();
+		if (target == null) {
+			return false;
+		}
+		double dx = target.getX() - getX();
+		double dy = target.getEyeY() - getEyeY();
+		double dz = target.getZ() - getZ();
+		setYRot((float) (Mth.atan2(dz, dx) * Mth.RAD_TO_DEG) - 90.0F);
+		setXRot((float) -(Mth.atan2(dy, Math.sqrt(dx * dx + dz * dz)) * Mth.RAD_TO_DEG));
+		return true;
 	}
 	
 	public void setManuallyControlled(boolean value) {
@@ -3263,7 +3323,8 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 		if (user != null) {
 			// 1.16 MCUtil.canHarm(user, entity) asked the user's own canAttack: a mob user's Stand spares a Creative player
 			boolean canHarm = DamageUtil.isNotFriendlyFire(user, StandUtil.getStandUser(entity))
-					&& JojoModUtil.canAttackAsIn116(user, entity);
+					&& JojoModUtil.canAttackAsIn116(user, entity)
+					&& !(isAimedByMobAI() && user instanceof Mob mob && !MobStandAI.mayStandStrike(mob, entity));
 			if (canHarm && entity instanceof Animal) {
 				canHarm &= !entity.isPassengerOfSameVehicle(user);
 				if (canHarm && entity instanceof TamableAnimal tameable) {

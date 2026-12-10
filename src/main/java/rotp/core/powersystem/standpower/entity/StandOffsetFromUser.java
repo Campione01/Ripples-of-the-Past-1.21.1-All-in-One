@@ -251,7 +251,14 @@ public class StandOffsetFromUser {
 		float yRot = rotations == Rotations.BODY ? userEntity.yBodyRot : userEntity.getYRot();
 		float xRot = userEntity.getXRot();
 		EntityActionInstance action = standEntity.getCurStandAction();
-		if (action != null && action.ability instanceof StandEntityAbility standAbility) {
+		// a Stand aimed by its mob's AI acts toward the AI's target, whichever way its mob faces
+		Entity aiTarget = action != null ? standEntity.getMobAITarget() : null;
+		if (aiTarget != null) {
+			Vec3 toTarget = aiTarget.getEyePosition().subtract(userEntity.getEyePosition());
+			yRot = MathUtil.yRotDegFromVec(toTarget);
+			xRot = MathUtil.xRotDegFromVec(toTarget);
+		}
+		else if (action != null && action.ability instanceof StandEntityAbility standAbility) {
 			Vec3 targetPos = standAbility.lockOnTargetPosition(standEntity.getUserPower(), standEntity, action)
 					? taskTargetPos(action.getTaskTarget(standEntity.level())) : null;
 			if (targetPos != null) {

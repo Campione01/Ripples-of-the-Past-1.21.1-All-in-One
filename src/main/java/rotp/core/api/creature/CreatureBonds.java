@@ -187,7 +187,9 @@ public final class CreatureBonds {
 			}
 			if (otherBond != null) {
 				LivingEntity otherOwner = ownerEntity(level, otherBond.owner());
-				if (otherOwner != null && ownerEntity.isAlliedTo(otherOwner)) {
+				PlayerTeam team = otherOwner == null ? ownerEntity.getTeam() : null;
+				if (otherOwner != null ? ownerEntity.isAlliedTo(otherOwner)
+						: team != null && team.isAlliedTo(awayTeam(level, otherBond.owner()))) {
 					return Relation.FRIEND;
 				}
 			}
@@ -275,6 +277,43 @@ public final class CreatureBonds {
 	}
 
 	/**
+	 * Whether {@code other} (a Stand: its user) is a creature of a player the creature's owner may not harm (PvP off,
+	 * his team), as that player himself is its FRIEND; of such a player away too (logged out, dead on his death screen),
+	 * whose team the scoreboard knows by his name. A creature is one by the bond providers (an OwnableEntity, a Hungry
+	 * Zombie, a Gold Experience lifeform, an add-on's); a modded pet no provider answers for has no owner here. False
+	 * for an unbonded creature, and on a client.
+	 */
+	public static boolean isProtectedCreature(Mob creature, LivingEntity other) {
+		if (!(creature.level() instanceof ServerLevel level)) {
+			return false;
+		}
+		Bond bond = bondOf(creature);
+		LivingEntity otherUser = standUser(other);
+		Bond otherBond = bond != null && otherUser instanceof Mob ? bondOf(otherUser) : null;
+		if (otherBond == null || otherBond.owner().equals(bond.owner())) {
+			return false;
+		}
+		var server = level.getServer();
+		LivingEntity otherOwnerEntity = ownerEntity(level, otherBond.owner());
+		if (!(otherOwnerEntity instanceof Player otherOwner)) {
+			if (otherOwnerEntity != null || CreatureOwnerNames.nameOf(server, otherBond.owner()) == null) {
+				return false;
+			}
+			if (!server.isPvpAllowed()) {
+				return true;
+			}
+			// the owner's team (his, or by his name while he is away too) is the away player's and has no friendly fire
+			LivingEntity ownerEntity = ownerEntity(level, bond.owner());
+			PlayerTeam team = ownerEntity instanceof Player ownerPlayer ? ownerPlayer.getTeam()
+					: ownerEntity == null ? awayTeam(level, bond.owner()) : null;
+			return team != null && !team.isAllowFriendlyFire() && team.isAlliedTo(awayTeam(level, otherBond.owner()));
+		}
+		LivingEntity ownerEntity = ownerEntity(level, bond.owner());
+		return ownerEntity instanceof Player ownerPlayer ? !ownerPlayer.canHarmPlayer(otherOwner)
+				: ownerEntity == null && offlineOwnerCannotHarm(level, bond.owner(), otherOwner);
+	}
+
+	/**
 	 * Entity#isAlliedTo by bond: a bonded creature and its owner (or his Stand) or another creature of his, both ways.
 	 */
 	public static boolean alliedByBond(Entity self, Entity other) {
@@ -326,6 +365,13 @@ public final class CreatureBonds {
 		String name = CreatureOwnerNames.nameOf(server, owner);
 		PlayerTeam team = name != null ? level.getScoreboard().getPlayersTeam(name) : null;
 		return team != null && !team.isAllowFriendlyFire() && team.isAlliedTo(other.getTeam());
+	}
+
+	/** The team of a player away (logged out, dead on his death screen), by the name the server keeps of him. */
+	@Nullable
+	private static PlayerTeam awayTeam(ServerLevel level, UUID player) {
+		String name = CreatureOwnerNames.nameOf(level.getServer(), player);
+		return name != null ? level.getScoreboard().getPlayersTeam(name) : null;
 	}
 
 	private static boolean isOwnAttacker(Mob creature, LivingEntity target) {
