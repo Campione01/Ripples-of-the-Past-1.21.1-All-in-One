@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -375,52 +376,112 @@ public final class MobStandAIGameTests {
 
 	/**
 	 * A Stand-only mob's Stand spares a creature of a player its owner may not harm (PvP off, a team without friendly
-	 * fire), as it spares that player: another player's Hungry Zombie, a monster that fought its owner, though it is the
-	 * Stand AI's own target. With PvP on it is a monster like any other.
+	 * fire), as it spares that player, even the Stand AI's own target and the owner's own fight; but with PvP off it
+	 * fights back a creature that hurt its side lately (OwnerCombatMemory#attackedRecently): the mob, its owner or another
+	 * creature of his. One that hurt someone else only stays spared. With PvP on a team mate's creature stays spared
+	 * whatever it did, and any other player's is a monster like any other.
 	 */
 	@GameTest(template = "empty", batch = BATCH, timeoutTicks = 60)
 	public static void aStandOnlyMobsStandSparesTheCreaturesOfAPlayerItsOwnerMayNotHarm(GameTestHelper helper) {
 		CreatureScene scene = CreatureScene.open(helper, 202);
+		var server = helper.getLevel().getServer();
+		boolean pvp = server.isPvpAllowed();
+		scene.onClose(() -> server.setPvpAllowed(pvp));
+		server.setPvpAllowed(true);
 		CreatureScene.TestPlayer owner = scene.player("SpareOwner", scene.at(2, 0));
-		StandPower ge = scene.goldExperience(owner, false);
 		CreatureScene.TestPlayer stranger = scene.player("SpareStranger", scene.at(-4, 0));
+		CreatureScene.TestPlayer bystander = scene.player("SpareBystander", scene.at(-4, 4));
+		// tamed, not Gold Experience lifeforms: a blow on a lifeform is reflected and never lands
 		var wolf = scene.mob(EntityType.WOLF, scene.at(0, 0), false);
 		StandPower power = scene.mobStand(wolf, JojoMod.resLoc("star_platinum"));
-		scene.lifeform(ge, wolf);
+		var cow = scene.mob(EntityType.WOLF, scene.at(1, 3), false);
+		for (var pet : List.of(wolf, cow)) {
+			pet.setTame(true, false);
+			pet.setOwnerUUID(owner.getUUID());
+		}
 		// HungryZombieEntity.getOwner drops an owner who is not a vampire
 		PowerClass.PLAYER_POWER.attachGet(stranger).setPowerType(ModPlayerPowers.VAMPIRISM.get());
-		HungryZombieEntity zombie = scene.mob(ModEntityTypes.HUNGRY_ZOMBIE.get(), scene.at(-2, 0), false);
-		zombie.setOwner(stranger);
+		List<HungryZombieEntity> zombies = new ArrayList<>();
+		for (int i = 0; i < 5; i++) {
+			HungryZombieEntity zombie = scene.mob(ModEntityTypes.HUNGRY_ZOMBIE.get(), scene.at(-2, 2 * i - 4), false);
+			zombie.setOwner(stranger);
+			zombies.add(zombie);
+		}
+		HungryZombieEntity bitWolf = zombies.get(0), bitOwner = zombies.get(1), bitCow = zombies.get(2);
+		HungryZombieEntity bitBystander = zombies.get(3), fought = zombies.get(4);
 		MobStandAI.setCombat(wolf, SETTER, MobStandAI.Combat.STAND_ONLY);
-		MobStandAI.setTargetOverride(wolf, SETTER, mob -> zombie);
+		MobStandAI.setTargetOverride(wolf, SETTER, mob -> fought);
 		scene.onClose(() -> MobStandAI.clear(wolf, SETTER));
 		helper.assertTrue(power.getPowerType().summon(wolf, power) && power.getSummonedStandEntity() != null,
 				"CREATURE premise: the wolf's Star Platinum did not come out");
 		StandEntity stand = power.getSummonedStandEntity();
 		helper.runAtTickTime(2, () -> {
-			helper.assertTrue(CreatureBonds.isBondedTo(zombie, stranger.getUUID()),
-					"CREATURE premise: the Hungry Zombie is not the stranger's");
-			helper.assertTrue(stand.isAimedByMobAI() && stand.getMobAITarget() == zombie,
-					"CREATURE premise: the Stand is not aimed at the Hungry Zombie");
-			helper.assertTrue(stand.canAttack(zombie), "CREATURE: with PvP on the Stand spared another player's Hungry Zombie");
-			helper.assertTrue(owner.hurt(scene.mobAttack(zombie), 1.0F),
-					"CREATURE premise: the Hungry Zombie's blow on the wolf's owner did not land");
-			helper.assertTrue(CreatureBonds.relation(wolf, zombie) == Relation.HOSTILE,
-					"CREATURE premise: the Hungry Zombie that fought the owner is not HOSTILE to the wolf");
+			helper.assertTrue(zombies.stream().allMatch(zombie -> CreatureBonds.isBondedTo(zombie, stranger.getUUID())),
+					"CREATURE premise: a Hungry Zombie is not the stranger's");
+			helper.assertTrue(stand.isAimedByMobAI() && stand.getMobAITarget() == fought,
+					"CREATURE premise: the Stand is not aimed at the Hungry Zombie of the owner's fight");
+			helper.assertTrue(stand.canAttack(bitWolf), "CREATURE: with PvP on the Stand spared another player's Hungry Zombie");
+			server.setPvpAllowed(false);
 			owner.pvp = false;
-			float health = zombie.getHealth();
-			helper.assertTrue(CreatureBonds.isProtectedCreature(wolf, zombie) && !MobStandAI.mayStandStrike(wolf, zombie)
-					&& !stand.canAttack(zombie)
-					&& !zombie.hurt(helper.getLevel().damageSources().mobAttack(stand), 2.0F) && zombie.getHealth() == health,
-					"CREATURE: the Stand may strike the Hungry Zombie of a player its owner may not harm (PvP off), its AI's "
-							+ "target that fought its owner");
+			List<Boolean> landed = List.of(wolf.hurt(scene.mobAttack(bitWolf), 1.0F),
+					owner.hurt(scene.mobAttack(bitOwner), 1.0F), cow.hurt(scene.mobAttack(bitCow), 1.0F),
+					bystander.hurt(scene.mobAttack(bitBystander), 1.0F),
+					fought.hurt(helper.getLevel().damageSources().playerAttack(owner), 1.0F));
+			helper.assertTrue(!landed.contains(false), "CREATURE premise: a blow did not land (on the wolf, the owner, the "
+					+ "other wolf, the bystander, the owner's on the zombie): " + landed);
+			helper.assertTrue(CreatureBonds.relation(wolf, bitOwner) == Relation.HOSTILE
+							&& CreatureBonds.relation(wolf, fought) == Relation.HOSTILE,
+					"CREATURE premise: the Hungry Zombie that bit the owner or the owner's fight is not HOSTILE to the wolf");
+			List<String> faults = new ArrayList<>();
+			for (var bit : List.of(Map.entry("bit the wolf", bitWolf), Map.entry("bit its owner", bitOwner),
+					Map.entry("bit the owner's other wolf", bitCow))) {
+				List<String> wrong = answerFaults(helper, wolf, stand, bit.getValue(), true);
+				if (!wrong.isEmpty()) {
+					faults.add(bit.getKey() + " " + wrong);
+				}
+			}
+			helper.assertTrue(faults.isEmpty(), "CREATURE: with PvP off the Stand does not fight back the Hungry Zombie of "
+					+ "a player its owner may not harm that hurt its side: " + faults);
+			List<String> spared = answerFaults(helper, wolf, stand, bitBystander, false);
+			List<String> fight = answerFaults(helper, wolf, stand, fought, false);
+			helper.assertTrue(spared.isEmpty() && fight.isEmpty(), "CREATURE: with PvP off the Stand may strike the Hungry "
+					+ "Zombie of a player its owner may not harm that never hurt its side: bit a bystander " + spared
+					+ ", its AI's target and the owner's fight " + fight);
+			server.setPvpAllowed(true);
 			owner.pvp = true;
 			scene.team("stand_spares", false, owner, stranger);
-			helper.assertTrue(!owner.canHarmPlayer(stranger) && !MobStandAI.mayStandStrike(wolf, zombie)
-					&& !stand.canAttack(zombie),
-					"CREATURE: the Stand may strike the Hungry Zombie of its owner's team mate");
+			List<String> mate = answerFaults(helper, wolf, stand, bitOwner, false);
+			helper.assertTrue(!owner.canHarmPlayer(stranger) && mate.isEmpty(),
+					"CREATURE: with PvP on the Stand may strike the Hungry Zombie of its owner's team mate that bit its owner: "
+							+ mate);
 			helper.succeed();
 		});
+	}
+
+	// what fails in the Stand's answer to a creature: struck (not protected, may be struck and attacked, hurt by a
+	// blow), or spared (the other way round)
+	private static List<String> answerFaults(GameTestHelper helper, Mob mob, StandEntity stand, LivingEntity creature,
+			boolean struck) {
+		List<String> faults = new ArrayList<>();
+		if (CreatureBonds.isProtectedCreature(mob, creature) == struck) {
+			faults.add(struck ? "protected" : "not protected");
+		}
+		if (MobStandAI.mayStandStrike(mob, creature) != struck) {
+			faults.add(struck ? "may not be struck" : "may be struck");
+		}
+		if (stand.canAttack(creature) != struck) {
+			faults.add(struck ? "not attackable" : "attackable");
+		}
+		float health = creature.getHealth();
+		creature.invulnerableTime = 0;
+		boolean hurt = creature.hurt(helper.getLevel().damageSources().mobAttack(stand), 2.0F)
+				&& creature.getHealth() < health;
+		if (hurt != struck) {
+			faults.add(struck ? "unhurt by a blow" : "hurt by a blow");
+		}
+		creature.setHealth(health);
+		creature.invulnerableTime = 0;
+		return faults;
 	}
 
 	/**
