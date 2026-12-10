@@ -13,6 +13,7 @@ import rotp.core.core.JojoMod;
 import rotp.core.customobjects.entity_projectile.DamagingEntity;
 import rotp.core.customobjects.entity_projectile.OwnerBoundProjectileEntity;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.subsystems.time.MotionFilmStep;
 import rotp.core.subsystems.time.PersonalTime;
 import rotp.core.subsystems.time.StandProjectileClock;
 import rotp.core.subsystems.time.TimeFlowPlayerActions;
@@ -166,6 +167,10 @@ public final class EntityTimeRates {
 	/** Personal clocks for non-players already pace their whole tick, including its native motion. */
 	@ApiStatus.Internal
 	public static float motionStepRate(Entity entity) {
+		float step = MotionFilmStep.stepRate(entity);
+		if (step > 0.0F) {
+			return step;
+		}
 		float base = baseRateExcluding(Channel.MOTION, entity, null);
 		float personal = personalRate(entity);
 		return entity instanceof Player && personal != 0.0F ? PersonalTime.combine(base, personal) : base;

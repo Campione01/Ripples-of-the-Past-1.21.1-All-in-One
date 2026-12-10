@@ -6,7 +6,6 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import rotp.core.api.gravity.DirectionalGravityApi;
-import rotp.core.api.gravity.DirectionalGravityTransforms;
 import rotp.core.subsystems.directional_gravity.DirectionalGravityRuntime;
 import rotp.core.subsystems.directional_gravity.DirectionalGravityRuntime.LocalFrame;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
@@ -40,19 +39,8 @@ public abstract class LocalPlayerDirectionalGravityMixin {
 	private void jojo_ripples$directionalGravityFlightInput(
 			LocalPlayer player, Vec3 vanillaMovement,
 			Operation<Void> original) {
-		Direction direction =
-				DirectionalGravityApi.getEffectiveDirection(player);
-		if (direction == Direction.DOWN) {
-			original.call(player, vanillaMovement);
-			return;
-		}
-		Vec3 before = player.getDeltaMovement();
-		double verticalInput = vanillaMovement.y - before.y;
-		Vec3 local = DirectionalGravityTransforms.toLocal(
-				direction, before).add(0.0, verticalInput, 0.0);
-		original.call(player,
-				DirectionalGravityTransforms.toWorld(
-						direction, local));
+		DirectionalGravityRuntime.setFlightMotion(player, vanillaMovement,
+				motion -> original.call(player, motion));
 	}
 
 	@WrapOperation(method = "aiStep",

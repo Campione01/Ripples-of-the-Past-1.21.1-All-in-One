@@ -226,8 +226,10 @@ public final class TimeFlowHorizontalMotionGameTests {
 				try {
 					ClientboundExplodePacket.STREAM_CODEC.encode(wire, blast);
 					ClientboundExplodePacket received = ClientboundExplodePacket.STREAM_CODEC.decode(wire);
-					bodies.twin.setDeltaMovement(bodies.twin.getDeltaMovement().add(
-							received.getKnockbackX(), received.getKnockbackY(), received.getKnockbackZ()));
+					Vec3 before = bodies.twin.getDeltaMovement();
+					// ClientPacketListenerTimeFlowImpulseMixin, as the client applies the packet's push.
+					bodies.twin.setDeltaMovement(TimeFlowPlayerActions.motionWithImpulse(bodies.twin, before, before.add(
+							received.getKnockbackX(), received.getKnockbackY(), received.getKnockbackZ())));
 					return;
 				}
 				finally {

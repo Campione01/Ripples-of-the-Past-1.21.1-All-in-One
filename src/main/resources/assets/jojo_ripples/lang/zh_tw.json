@@ -3096,5 +3096,7 @@
   "jojo_ripples.lifeform_points.menu.permanent": "永久",
   "jojo_ripples.lifeform_points.trait.flying": "飛行",
   "jojo_ripples.lifeform_points.trait.ranged": "遠程",
-  "jojo_ripples.lifeform_points.trait.explosive": "爆炸"
+  "jojo_ripples.lifeform_points.trait.explosive": "爆炸",
+  "gamerule.jojoAbilitiesBreakBlocks": "允許 JoJo 能力破壞方塊",
+  "gamerule.jojoAbilitiesBreakBlocks.description": "替身等 JoJo 能力能否破壞方塊"
 }

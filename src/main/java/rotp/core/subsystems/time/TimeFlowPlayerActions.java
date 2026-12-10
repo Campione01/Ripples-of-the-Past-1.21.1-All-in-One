@@ -2,6 +2,7 @@ package rotp.core.subsystems.time;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 
 import javax.annotation.Nullable;
 
@@ -11,6 +12,7 @@ import net.minecraft.core.Holder;
 import net.minecraft.network.protocol.game.ClientboundUpdateAttributesPacket;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.tags.FluidTags;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attribute;
@@ -20,10 +22,12 @@ import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.NeoForgeMod;
+import net.neoforged.neoforge.fluids.FluidType;
 
 import rotp.core.api.time.EntityTimeRates;
 import rotp.core.api.time.EntityTimeRates.Channel;
 import rotp.core.core.JojoMod;
+import rotp.core.subsystems.directional_gravity.DirectionalGravityRuntime;
 
 /**
  * A player's rates in a time-flow field, on both sides. The server reads them from the fields and writes them into the
@@ -46,9 +50,36 @@ public final class TimeFlowPlayerActions {
 	 */
 	public interface SyncedBody {}
 
+	/**
+	 * Implemented by Player: a client's climb or descent input for creative flight in this tick, in vanilla units, which
+	 * travel then adds once in each of the tick's vanilla ticks.
+	 */
+	public interface FlightLift {
+		void jojo_ripples$liftFlight(double lift);
+	}
+
+	/**
+	 * Implemented by Player: the push of the currents a field player stands in, in vanilla units, held from its base tick
+	 * for its travel. Taking it clears it. The carry is what the last travel's fluid drag left of the horizontal velocity
+	 * against vanilla's: d^(r - 1) for a drag d, 1 after a travel out of a fluid.
+	 */
+	public interface FluidCurrent {
+		Vec3 jojo_ripples$takeFluidCurrent();
+
+		void jojo_ripples$setFluidCarry(double carry);
+	}
+
 	/** The field rate at the last ordinary position report, before another rate change or a vehicle handoff. */
 	public interface ReportedMotion {
 		float jojo_ripples$reportedMotionRate();
+	}
+
+	/**
+	 * Implemented by ClientboundSetEntityMotionPacket: the velocity a packet built from an entity read, before vanilla's
+	 * cut to 3.9. Null for a packet built from a vector, and for one read off the wire.
+	 */
+	public interface SentMotion {
+		Vec3 jojo_ripples$sentMotion();
 	}
 
 	public static float motionRate(LivingEntity entity) {
@@ -214,6 +245,117 @@ public final class TimeFlowPlayerActions {
 		}
 		Vec3 movement = entity.getKnownMovement();
 		return movement.multiply(1.0, 1.0 / motionRate(entity), 1.0);
+	}
+
+	/**
+	 * The change a vanilla-unit impulse makes to a field player's velocity, which keeps its vertical part in world
+	 * units: the horizontal part as it is, the vertical one added in vanilla units and taken back through
+	 * {@link MotionTimeScale#verticalToWorld}, so that a launch rises as high as vanilla's.
+	 */
+	public static Vec3 impulseInMotionUnits(LivingEntity entity, Vec3 impulse) {
+		if (impulse.y == 0.0 || motionRate(entity) == 1.0F) {
+			return impulse;
+		}
+		double world = entity.getDeltaMovement().y;
+		double vanilla = verticalInVanillaUnits(entity, world);
+		return new Vec3(impulse.x, verticalInMotionUnits(entity, vanilla + impulse.y) - world, impulse.z);
+	}
+
+	/**
+	 * A field player's vertical velocity, kept in world units, in vanilla units: {@link MotionTimeScale#verticalToVanilla}.
+	 * Flying or gliding, r times vanilla's. Resting on a fluid's bottom, the fluid's sink: travel gives r times vanilla's
+	 * raised by the push factor of the fluid's vertical drag.
+	 */
+	public static double verticalInVanillaUnits(LivingEntity entity, double world) {
+		float rate = motionRate(entity);
+		if (rate == 1.0F) {
+			return world;
+		}
+		if (holdsVerticalLinearly(entity)) {
+			return world / rate;
+		}
+		boolean inFluid = entity.isInFluidType((fluid, height) -> height > 0.0);
+		if (inFluid && entity.onGround() && world < 0.0) {
+			return world / (rate * MotionTimeScale.pushFactor(fluidVerticalDrag(entity),
+					MotionTimeScale.fluidDragRate(entity, rate)));
+		}
+		return MotionTimeScale.verticalToVanilla(world, vanillaGravity(entity, rate), rate, entity.onGround() && !inFluid);
+	}
+
+	/**
+	 * A vanilla-unit vertical velocity given to a field player at once: {@link MotionTimeScale#verticalToWorld}; flying
+	 * or gliding, r times it.
+	 */
+	public static double verticalInMotionUnits(LivingEntity entity, double vanilla) {
+		float rate = motionRate(entity);
+		if (rate == 1.0F) {
+			return vanilla;
+		}
+		return holdsVerticalLinearly(entity) ? vanilla * rate
+				: MotionTimeScale.verticalToWorld(vanilla, vanillaGravity(entity, rate), rate);
+	}
+
+	// Creative flight and a glide divide the vertical velocity by r for their vanilla ticks (PlayerTimeFlowFlightMixin,
+	// LivingEntityFluidTimeMixin).
+	private static boolean holdsVerticalLinearly(LivingEntity entity) {
+		return entity.isFallFlying() || entity instanceof Player player && player.getAbilities().flying;
+	}
+
+	// travel's vertical drag in the fluid: deep lava's 0.5, otherwise 0.8
+	private static double fluidVerticalDrag(LivingEntity entity) {
+		return entity.isInLava() && entity.getFluidHeight(FluidTags.LAVA) > entity.getFluidJumpThreshold() ? 0.5
+				: (double) 0.8F;
+	}
+
+	/** The entity's gravity without the field's modifier, the rate squared; any other modifier stays. */
+	public static double vanillaGravity(LivingEntity entity, float rate) {
+		return entity.getGravity() / ((double) rate * rate);
+	}
+
+	/** The motion an impulse added to the old one would set, with the impulse taken as {@link #impulseInMotionUnits}. */
+	public static Vec3 motionWithImpulse(LivingEntity entity, Vec3 before, Vec3 after) {
+		return motionRate(entity) == 1.0F ? after : before.add(impulseInMotionUnits(entity, after.subtract(before)));
+	}
+
+	/**
+	 * LocalPlayer's climb or descent input of creative flight at a field rate: Player.travel adds it once in each vanilla
+	 * tick of the tick (PlayerTimeFlowFlightMixin). False when it is vanilla's to add.
+	 */
+	public static boolean liftFlight(Player player, double lift) {
+		if (!player.getAbilities().flying || !(player instanceof FlightLift flight) || motionRate(player) == 1.0F) {
+			return false;
+		}
+		flight.jojo_ripples$liftFlight(lift);
+		return true;
+	}
+
+	/**
+	 * LocalPlayer.aiStep's velocity with creative flight's climb or descent added (LocalPlayerTimeFlowMotionMixin): at a
+	 * field rate the input is taken up for travel ({@link #liftFlight}), else the velocity is set. Under a turned gravity
+	 * the gravity's wrapper of the same call takes the input up in the player's own frame
+	 * (DirectionalGravityRuntime.setFlightMotion). Whichever of the two runs outside the other sees vanilla's velocity,
+	 * which is the velocity before with the input added to its height, and takes the input up: the inner one is then not
+	 * called. The inner one, called, finds nothing to take up.
+	 */
+	public static void setFlightMotion(Player player, Vec3 motion, Consumer<Vec3> set) {
+		if (!liftFlight(player, motion.y - player.getDeltaMovement().y)) {
+			set.accept(motion);
+		}
+	}
+
+	/** LocalPlayer's sneak down a fluid, scaled as LivingEntity's kick up it: {@link MotionTimeScale#fluidSinkFactor}. */
+	public static void sinkInFluid(LivingEntity entity, FluidType fluid, Runnable sink) {
+		double factor = MotionTimeScale.fluidSinkFactor(entity, fluid);
+		if (factor == 1.0) {
+			sink.run();
+			return;
+		}
+		try (var frame = DirectionalGravityRuntime.enterLocalFrame(entity)) {
+			double before = entity.getDeltaMovement().y;
+			sink.run();
+			Vec3 after = entity.getDeltaMovement();
+			entity.setDeltaMovement(after.x, before + (after.y - before) * factor, after.z);
+		}
 	}
 
 	/** Whether this gravity instance has the field's speeding-up modifier, on either side. */

@@ -8,6 +8,9 @@ import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.level.material.FluidState;
 import net.neoforged.neoforge.common.NeoForgeMod;
+import net.neoforged.neoforge.fluids.FluidType;
+
+import rotp.core.api.time.EntityTimeRates;
 
 /**
  * The arithmetic of EntityTimeRates' MOTION rate r for a living entity that moves as in a film slowed 1/r times. The
@@ -71,6 +74,16 @@ public final class MotionTimeScale {
 	 */
 	public static float fluidDragRate(Entity entity, float rate) {
 		return entity instanceof BubbleColumnTouch touch && touch.jojo_ripples$inBubbleColumn() ? 1.0F : rate;
+	}
+
+	/**
+	 * The factor on LocalPlayer's sneak down a fluid, which is scaled as LivingEntity's kick up it: by {@link #pushFactor}
+	 * at the fluid's vertical drag, and in lava, whose kick SWIM_SPEED does not carry, also by a field player's rate.
+	 */
+	public static double fluidSinkFactor(LivingEntity entity, FluidType fluid) {
+		boolean lava = fluid == NeoForgeMod.LAVA_TYPE.value();
+		double factor = pushFactor(lava ? 0.5 : (double) 0.8F, fluidDragRate(entity, EntityTimeRates.motionStepRate(entity)));
+		return lava ? factor * TimeFlowPlayerActions.motionRate(entity) : factor;
 	}
 
 	/**
@@ -193,6 +206,68 @@ public final class MotionTimeScale {
 			}
 		}
 		return powerForHeight(height, gravity, airDrag(rate));
+	}
+
+	/**
+	 * A vanilla-unit vertical velocity in the air at rate r, given out at once rather than held: a fall r times as fast;
+	 * a launch at the power that rises as high under the gravity of r and the air drag of r as it does in vanilla, as a
+	 * jump's does. Taken r times, a launch's first tick alone would carry it what vanilla rises in r ticks with no
+	 * gravity: twice as high at 20 times for a riptide, five times for a small one. Without gravity it is r times.
+	 */
+	public static double verticalToWorld(double vanilla, double vanillaGravity, float rate) {
+		if (rate == 1.0F || !(rate > 0.0F)) {
+			return vanilla;
+		}
+		if (!(vanilla > 0.0) || !(vanillaGravity > 0.0)) {
+			return vanilla * rate;
+		}
+		double height = jumpHeight(vanilla, vanillaGravity, AIR_DRAG);
+		return powerForHeight(height, vanillaGravity * rate * rate, airDrag(rate));
+	}
+
+	/**
+	 * The vanilla-unit vertical velocity of {@link #verticalToWorld}'s. A being resting on the ground holds vanilla's
+	 * rest, whatever its gravity of r left it with: r times that read back would sink a knock-up at 8 times.
+	 */
+	public static double verticalToVanilla(double world, double vanillaGravity, float rate, boolean onGround) {
+		if (rate == 1.0F || !(rate > 0.0F)) {
+			return world;
+		}
+		if (onGround && world < 0.0) {
+			return -vanillaGravity * AIR_DRAG;
+		}
+		if (!(world > 0.0) || !(vanillaGravity > 0.0)) {
+			return world / rate;
+		}
+		double height = jumpHeight(world, vanillaGravity * rate * rate, airDrag(rate));
+		return powerForHeight(height, vanillaGravity, AIR_DRAG);
+	}
+
+	/** The share of its vertical velocity creative flight keeps each tick (Player.travel: d2 x 0.6). */
+	public static final double FLIGHT_VERTICAL_DRAG = 0.6;
+
+	/**
+	 * A tick of creative flight's vertical motion at rate r, in vanilla units: each vanilla tick the flier adds its climb
+	 * or descent input, moves by its velocity and keeps 0.6 of it. A part of a tick moves and keeps as a continuous share
+	 * of one. Returns the height moved in the tick and the vanilla-unit velocity after it.
+	 */
+	public static double[] flightFilm(double velocity, double lift, float rate) {
+		double moved = 0.0;
+		double drag = FLIGHT_VERTICAL_DRAG;
+		for (float elapsed = 0.0F; elapsed < rate;) {
+			float part = Math.min(1.0F, rate - elapsed);
+			if (part == 1.0F) {
+				moved += velocity + lift;
+				velocity = (velocity + lift) * drag;
+			}
+			else {
+				double sum = pushFactor(drag, part);
+				moved += velocity * sum + lift * (part - drag * sum) / (1.0 - drag);
+				velocity = velocity * drag(drag, part) + lift * drag * sum;
+			}
+			elapsed += part;
+		}
+		return new double[] { moved, velocity };
 	}
 
 	/** LivingEntity.travel in the air at vanilla's drag: each tick the entity moves by its velocity, then it becomes (v - g) x 0.98. */

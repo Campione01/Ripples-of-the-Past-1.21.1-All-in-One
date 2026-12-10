@@ -20,6 +20,7 @@ public final class TimeFlowClientLogicSmokeTest {
 		breakPausePassesAtTheRate();
 		entityClockTakesTheServersSteps();
 		clientClassesAreBound();
+		ownPlayerMotionIsBound();
 		System.out.println("Time-flow client arithmetic and bindings hold.");
 	}
 
@@ -233,6 +234,86 @@ public final class TimeFlowClientLogicSmokeTest {
 				&& packets.contains("TrTimeFlowVehiclePosePacket.Handler(JojoMod.resLoc(\"timeflow_vehicle_pose\"))")
 				&& packets.contains("TrTimeFlowEntityPacket.Handler(JojoMod.resLoc(\"timeflow_entity\"))"),
 				"the vehicle and entity packets are registered");
+	}
+
+	// What the client's own player adds to its motion at a field rate: creative flight's climb, a sneak down water, a blast
+	private static void ownPlayerMotionIsBound() {
+		for (float rate : new float[] { 4.0F, 2.0F, 3.0F }) {
+			double velocity = 0.3;
+			double moved = 0.0;
+			for (int tick = 0; tick < rate; tick++) {
+				moved += velocity + 0.15;
+				velocity = (velocity + 0.15) * MotionTimeScale.FLIGHT_VERTICAL_DRAG;
+			}
+			double[] film = MotionTimeScale.flightFilm(0.3, 0.15, rate);
+			require(Math.abs(film[0] - moved) < 1.0E-12 && Math.abs(film[1] - velocity) < 1.0E-12,
+					"a flight tick at " + rate + " is " + rate + " vanilla ticks of climb and drag");
+		}
+		double[] quarters = { 0.3, 0.0 };
+		for (int quarter = 0; quarter < 4; quarter++) {
+			double[] part = MotionTimeScale.flightFilm(quarters[0], 0.15, 0.25F);
+			quarters = new double[] { part[1], quarters[1] + part[0] };
+		}
+		double[] whole = MotionTimeScale.flightFilm(0.3, 0.15, 1.0F);
+		require(Math.abs(quarters[0] - whole[1]) < 1.0E-12 && Math.abs(quarters[1] - whole[0]) < 1.0E-12,
+				"four quarter ticks of flight make a vanilla tick: " + quarters[1] + " of " + whole[0]);
+		for (float rate : new float[] { 0.25F, 0.5F, 2.0F, 4.0F, 20.0F }) {
+			for (double vanilla : new double[] { -0.5, -0.0784, 0.05, 0.42, 1.5, 3.0 }) {
+				double world = MotionTimeScale.verticalToWorld(vanilla, 0.08, rate);
+				double back = MotionTimeScale.verticalToVanilla(world, 0.08, rate, false);
+				require(Math.abs(back - vanilla) < 1.0E-9, "a blast's lift at " + rate + " reads back as itself: " + vanilla);
+				if (vanilla > 0.0) {
+					double height = MotionTimeScale.jumpHeight(world, 0.08 * rate * rate, MotionTimeScale.airDrag(rate));
+					require(Math.abs(height - MotionTimeScale.jumpHeight(vanilla, 0.08)) < 1.0E-6,
+							"a lift at " + rate + " rises as high as vanilla's");
+				}
+			}
+			require(MotionTimeScale.verticalToVanilla(-1.0, 0.08, rate, true) == -0.08 * MotionTimeScale.AIR_DRAG,
+					"a player at rest on the ground reads vanilla's rest at " + rate);
+		}
+
+		String own = compact(source("mixin/client/timeflow/LocalPlayerTimeFlowMotionMixin.java"));
+		require(own.contains("@WrapOperation(method=\"aiStep\",at=@At(value=\"INVOKE\",target="
+				+ "\"Lnet/minecraft/client/player/LocalPlayer;setDeltaMovement(Lnet/minecraft/world/phys/Vec3;)V\"),require=1)")
+				&& own.contains("TimeFlowPlayerActions.setFlightMotion(player,motion,set->original.call(player,set));"),
+				"creative flight's climb goes to the film steps of travel");
+		String turned = compact(source("mixin/client/directional_gravity/LocalPlayerDirectionalGravityMixin.java"));
+		require(turned.contains("@WrapOperation(method=\"aiStep\",at=@At(value=\"INVOKE\",target=\"Lnet/minecraft/client/player/\""
+				+ "+\"LocalPlayer;setDeltaMovement\"+\"(Lnet/minecraft/world/phys/Vec3;)V\"))")
+				&& turned.contains("DirectionalGravityRuntime.setFlightMotion(player,vanillaMovement,"
+						+ "motion->original.call(player,motion));"),
+				"under a turned gravity creative flight's climb goes to the film steps along the player's own up");
+		String bypassing = compact(source("network/s2c/EntitySyncMotionBypassingPacket.java"));
+		require(bypassing.contains("Vec3vec=payload.deltaMovement;entity.lerpMotion(vec.x,vec.y,vec.z);"),
+				"the player's own velocity sent whole is taken as it is");
+		require(own.contains("@WrapOperation(method=\"aiStep\",at=@At(value=\"INVOKE\",target="
+				+ "\"Lnet/minecraft/client/player/LocalPlayer;sinkInFluid(Lnet/neoforged/neoforge/fluids/FluidType;)V\"),require=1)")
+				&& own.contains("TimeFlowPlayerActions.sinkInFluid(player,fluid,()->original.call(player,fluid));"),
+				"a sneak down a fluid is scaled as the kick up it");
+		String fov = compact(source("mixin/client/timeflow/AbstractClientPlayerTimeFlowFovMixin.java"));
+		require(fov.contains("method=\"getFieldOfViewModifier\"")
+				&& fov.contains("TimeFlowPlayerActions.attributeValueWithoutField(player,Attributes.MOVEMENT_SPEED)"),
+				"the view widens with the player's own speed, not the field's");
+		require(fov.contains("?speed*TimeFlowPlayerActions.attributeValueWithoutField(player,Attributes.MOVEMENT_SPEED)/full"),
+				"only the field's share comes off the speed another mod hands on");
+		String blast = compact(source("mixin/client/timeflow/ClientPacketListenerTimeFlowImpulseMixin.java"));
+		require(blast.contains("@WrapOperation(method=\"handleExplosion\",at=@At(value=\"INVOKE\",target="
+				+ "\"Lnet/minecraft/client/player/LocalPlayer;setDeltaMovement(Lnet/minecraft/world/phys/Vec3;)V\"),require=1)")
+				&& blast.contains("original.call(player,TimeFlowPlayerActions.motionWithImpulse(player,player.getDeltaMovement(),motion));"),
+				"a blast packet's push is taken into the player's own velocity");
+		String custom = compact(source("customobjects/explosion/CustomExplosionPacket.java"));
+		require(custom.contains("player.setDeltaMovement(player.getDeltaMovement().add("
+				+ "TimeFlowPlayerActions.impulseInMotionUnits(player,knockback)));"), "so is a custom blast's");
+		// A GameTest server has no other client's player to show it.
+		String foreign = compact(source("subsystems/time/ForeignMotion.java"));
+		require(foreign.contains("||!entity.isControlledByLocalInstance()){returnnull;}"),
+				"another player's body on a client moves by its packets: no other mod's motion of it goes on the film");
+		String mixins = compact(resource("jojo_ripples.mixins.json"));
+		for (String mixin : new String[] { "timeflow.LocalPlayerTimeFlowMotionMixin", "timeflow.AbstractClientPlayerTimeFlowFovMixin",
+				"timeflow.ClientPacketListenerTimeFlowImpulseMixin", "directional_gravity.LocalPlayerDirectionalGravityMixin" }) {
+			require(mixins.indexOf("\"client." + mixin + "\"") > mixins.indexOf("\"client\":["),
+					mixin + " is a client mixin");
+		}
 	}
 
 	private static String compact(String text) {
