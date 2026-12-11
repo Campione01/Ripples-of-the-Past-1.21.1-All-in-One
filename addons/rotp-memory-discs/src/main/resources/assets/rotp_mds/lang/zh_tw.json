@@ -1,0 +1,19 @@
+{
+  "item.rotp_mds.memory_disc": "能力光碟: %1$s",
+  "item.rotp_mds.memory_remover": "移除能力",
+  "item.rotp_mds.memory_remover_one_time": "移除能力(一次性)",
+  "item.rotp_mds.memory_eject": "彈出能力光碟",
+  "item.rotp_mds.memory_eject_one_time": "彈出能力光碟(一次性)",
+  "item.rotp_mds.empty_memory_disc": "空白的能力光碟",
+  "item.rotp_mds.empty_memory_disc.tooltip": "無",
+  "item.rotp_mds.invalid_memory_disc": "無效的能力光碟",
+  "item.rotp_mds.invalid_memory_disc.tooltip": "已儲存的能力 ID 不可用",
+  "item.rotp_mds.transition.not_server": "能力變更必須由伺服器端執行。",
+  "item.rotp_mds.transition.invalid_target": "未找到有效目標。",
+  "item.rotp_mds.transition.power_unavailable": "該目標無法持有玩家能力。",
+  "item.rotp_mds.transition.invalid_disc": "這不是有效的能力光碟。",
+  "item.rotp_mds.transition.invalid_power_id": "光碟中的能力未註冊。",
+  "item.rotp_mds.transition.no_active_power": "沒有可移除的活動能力。",
+  "item.rotp_mds.transition.rejected": "能力變更已被拒絕。",
+  "item.jojo.creative_only_tooltip": "僅限創造模式"
+}

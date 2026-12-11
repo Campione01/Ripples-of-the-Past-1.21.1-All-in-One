@@ -38,6 +38,10 @@ public final class FateRules {
         }
         float damage = event.getNewDamage();
         float room = Math.max(0.0F, victim.getHealth() + victim.getAbsorptionAmount() - 1.0F);
+        if (damage > room && EpitaphSessions.releasesOnOutsideDeath(victim)) {
+            // NH-07: in a prediction of Epitaph what really kills a creature on its track kills it; its track ends
+            return;
+        }
         if (damage > room) {
             binding.debt += damage - room;
             binding.lastOutside = event.getSource();

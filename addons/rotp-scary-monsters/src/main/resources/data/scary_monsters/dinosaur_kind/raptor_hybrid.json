@@ -1,0 +1,43 @@
+{
+  "list": "living",
+  "body": "ground",
+  "sizes": [
+    "medium"
+  ],
+  "model": "scary_monsters:dinosaur_raptor_hybrid",
+  "health": 0.9,
+  "attack": 0.9,
+  "speed": 0.95,
+  "armor": 0.0,
+  "rarity": "common",
+  "habitat": "land",
+  "family": "hybrid",
+  "rideable": false,
+  "instinct": {
+    "hunts": [
+      "small",
+      "medium"
+    ],
+    "targets": [
+      "animals",
+      "monsters",
+      "players"
+    ],
+    "pack": false
+  },
+  "backpack": {
+    "medium": 9
+  },
+  "variants": [
+    "villager",
+    "illager",
+    "witch",
+    "zombie",
+    "piglin"
+  ],
+  "manga": "SBR ch. 30-31: Gyro, Johnny and the villagers half turned",
+  "dimensions": [
+    1.1875,
+    2.394
+  ]
+}

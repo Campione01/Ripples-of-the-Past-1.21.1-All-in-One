@@ -1,5 +1,6 @@
 package rotp.addons.ger.ability;
 
+import rotp.core.api.stand.StandNullificationEvent;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
@@ -21,6 +22,8 @@ import rotp.addons.ger.state.GerHitAnswerService;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 
 public final class GerDisablerAbility extends StandEntityAbility {
     public static final double LEGACY_RADIUS = 128.0D;
@@ -96,11 +99,21 @@ public final class GerDisablerAbility extends StandEntityAbility {
                 return;
             }
 
+            // R773: every other Stand power in the box returns to zero first
+            // (the core's nullification and the add-ons' answers), then the
+            // 9 seconds hold the same box.
+            Vec3 centre = owner.position();
+            StandNullificationEvent.post(
+                    owner,
+                    centre,
+                    LEGACY_RADIUS,
+                    GoldExperienceRequiemAddon.id("disabler"));
+
             // The owner, 2026-11-08: never the user's own power; the
             // lifeforms he created stay affected.
             serverLevel.getEntitiesOfClass(
                             LivingEntity.class,
-                            owner.getBoundingBox().inflate(
+                            new AABB(centre, centre).inflate(
                                     LEGACY_RADIUS),
                             target -> target != owner
                                     && target != stand

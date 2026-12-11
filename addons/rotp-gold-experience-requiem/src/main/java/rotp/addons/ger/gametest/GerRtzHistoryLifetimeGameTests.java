@@ -33,7 +33,7 @@ import rotp.addons.ger.state.GerRtzRewindService;
 @GameTestHolder(GoldExperienceRequiemAddon.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class GerRtzHistoryLifetimeGameTests {
-    private static final int MARK_CHUNK_RADIUS = 8;
+    private static final int MARK_CHUNK_RADIUS = GerMeleeGameTestScene.MARK_CHUNK_RADIUS;
 
     private GerRtzHistoryLifetimeGameTests() {}
 
@@ -122,7 +122,7 @@ public final class GerRtzHistoryLifetimeGameTests {
                 }
                 helper.assertTrue(GerRtzRewindService.rewind(level, owner.user(), owner.stand(), owner.power(), 0)
                                 == GerRtzRewindService.Result.SUCCESS,
-                        scene.id + ": Return to Zero did not run");
+                        scene.id + ": Return to Zero did not run: " + GerRtzRewindService.lastRefusalForTests());
                 helper.assertTrue(level.getBlockState(inside).is(Blocks.STONE),
                         scene.id + ": Return to Zero did not put back the block broken after the mark: "
                                 + level.getBlockState(inside));

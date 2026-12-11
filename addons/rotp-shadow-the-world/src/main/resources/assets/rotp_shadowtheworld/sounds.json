@@ -202,5 +202,29 @@
       "rotp_shadowtheworld:stand_user/sddio_toki_yo_tomare_2",
       "rotp_shadowtheworld:stand_user/sddio_tomare_toki_yo"
     ]
+  },
+  "shadow_world_ost": {
+    "sounds": []
+  },
+  "shadow_world_ost_30": {
+    "sounds": []
+  },
+  "shadow_world_ost_60": {
+    "sounds": []
+  },
+  "shadow_world_ost_75": {
+    "sounds": []
+  },
+  "shadow_world_ost_90": {
+    "sounds": []
+  },
+  "shadow_world_ost_120": {
+    "sounds": []
+  },
+  "shadow_world_ost_full": {
+    "sounds": []
+  },
+  "shadow_world_ost_cassette": {
+    "sounds": []
   }
 }

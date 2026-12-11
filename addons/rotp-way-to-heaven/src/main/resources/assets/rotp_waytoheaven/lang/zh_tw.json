@@ -1,0 +1,16 @@
+{
+  "rotp_waytoheaven.ability.whitesnake_frases": "十四密語",
+  "rotp_waytoheaven.ability.cmoon_heaven": "特異點",
+  "rotp_waytoheaven.ability.cmoon_heaven.param": "特異點位於 | %s %s %s",
+  "item.rotp_waytoheaven.bone": "迪奧的趾骨",
+  "item.rotp_waytoheaven.bone.sinners": "罪人靈魂：%s/%s",
+  "item.rotp_waytoheaven.bone.whitesnake_only": "只有替身是『白蛇』時，才會記下罪人的靈魂。",
+  "jojo.message.action_condition.no_c_moon": "你不知道通往天堂之路的細節",
+  "jojo.message.action_condition.no_madeinheaven": "你不知道如何抵達『天堂製造』",
+  "jojo.message.action_condition.no_bone": "你需要在副手持有吸收了%s名罪人靈魂的骨頭",
+  "jojo.message.action_condition.cm_heaven": "你還沒有到達特異點",
+  "jojo.message.action_condition.evolution_failed": "替身進化未能完成",
+  "heaven.chat.command.lib.info": "如何獲得『天堂製造』：\n1. 持有『白蛇』時，將迪奧的趾骨放在物品欄並擊殺%s名罪犯。\n2. 將充滿靈魂的骨頭放在副手，在覺悟等級4時持續使用「十四密語」，進化為『新月』。\n3. 在覺悟等級4時持續使用「特異點」，並抵達技能顯示的座標，進化為『天堂製造』。",
+  "heaven.chat.quest": "『天堂製造』的座標：%s %s %s",
+  "commands.rotp_waytoheaven.bone.success": "已給予%s名玩家含有%s個罪人靈魂的骨頭"
+}

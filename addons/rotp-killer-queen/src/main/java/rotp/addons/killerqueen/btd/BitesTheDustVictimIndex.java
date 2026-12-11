@@ -23,7 +23,7 @@ import net.minecraft.world.level.saveddata.SavedData;
  * offline.
  */
 public final class BitesTheDustVictimIndex extends SavedData {
-    private static final String FILE_NAME =
+    public static final String FILE_NAME =
             "rotp_zkq-bites_the_dust_victim_index";
     private static final String BINDINGS_TAG = "Bindings";
     private static final String REVOKED_TAG = "Revoked";

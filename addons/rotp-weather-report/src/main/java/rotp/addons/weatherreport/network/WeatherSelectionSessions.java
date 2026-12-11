@@ -8,6 +8,7 @@ import java.util.UUID;
 import rotp.core.powersystem.standpower.StandPower;
 
 import rotp.addons.weatherreport.WeatherReportAddon;
+import rotp.addons.weatherreport.state.WeatherReportWorldEffects;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -98,7 +99,7 @@ public final class WeatherSelectionSessions {
             return false;
         }
 
-        choice.apply(level);
+        WeatherReportWorldEffects.apply(player, session.id(), choice);
         LAST_REMOVAL.put(
                 player.getUUID(),
                 new RemovalReceipt(

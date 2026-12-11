@@ -1,6 +1,7 @@
 package rotp.addons.madeinheaven.state;
 
 import rotp.core.customobjects.AfterimageEntity;
+import rotp.core.api.time.TimeFlowFields;
 import rotp.core.impl.stands.theworld.TimeStopAbility;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.powersystem.ability.Ability;
@@ -11,8 +12,8 @@ import rotp.core.subsystems.timestop.TimeStopState;
 
 import rotp.addons.madeinheaven.MadeInHeavenAddon;
 import rotp.addons.madeinheaven.MadeInHeavenServerConfig;
-import rotp.addons.madeinheaven.ability.UniverseResetAbility;
 import rotp.addons.madeinheaven.network.TimeAccelerationStatePayload;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.protocol.game.ClientboundGameEventPacket;
 import net.minecraft.network.protocol.game.ClientboundSetTimePacket;
 import net.minecraft.network.protocol.game.ClientboundStopSoundPacket;
@@ -34,15 +35,14 @@ import net.neoforged.neoforge.network.PacketDistributor;
 
 // The manga's acceleration: the server keeps its tick rate, the day time
 // runs on as in 1.16 GameplayEventHandler/TimeUtil and belongs to the
-// acceleration (rule G3), other users' time stops are cut short, and the
-// server config's mode decides the rest (TimeAccelerationMode): every other
-// living being falls behind (TimeLagService), or the non-living world and
-// the weather run m times faster (TimeAccelerationRates) while the owner
-// adapts.
+// acceleration (rule G3), and other users' time stops are cut short. New climbs run the world in a
+// time-flow field, with a thought slowdown for other beings when the owner is still.
 public final class TimeAccelerationService {
     public static final int BUFF_PHASE = 4;
     public static final int LAST_PHASE = TimeLagRates.LAST_PHASE;
     public static final int LEGACY_PHASE_TICKS = 150;
+    /** The tick counter at which phase 31, the top rate, begins. */
+    public static final int TOP_PHASE_START = LEGACY_PHASE_TICKS * LAST_PHASE;
     public static final long DAY_TIME_STEP = 20L;
     // ServerLevel.THUNDER_DELAY, which is private
     private static final IntProvider THUNDER_DELAY =
@@ -52,29 +52,91 @@ public final class TimeAccelerationService {
 
     public static boolean start(ServerPlayer owner) {
         ServerLevel level = owner.serverLevel();
-        if (level.dimension() != Level.OVERWORLD
+        TimeAccelerationState state =
+                MadeInHeavenAddon.accelerationState(level);
+        if (state.hasSession()
                 || !level.getGameRules().getBoolean(
                         GameRules.RULE_DAYLIGHT)
                 || !canStart(owner)) {
             return false;
         }
-        TimeAccelerationState state =
-                MadeInHeavenAddon.accelerationState(level);
-        if (state.hasSession()) {
+        // A new universe that stopped short of T0 waits for its owner's next
+        // acceleration, in any dimension; no climb while a reset is under way.
+        UniverseSavedData universe = UniverseSavedData.get(level.getServer());
+        if (universe.awaitsCatchUpBy(owner.getUUID())) {
+            return CatchUpService.resume(owner);
+        }
+        if (universe.blocksClimb()
+                || level.dimension() != Level.OVERWORLD) {
             return false;
         }
-        state.begin(owner.getUUID(),
-                MadeInHeavenServerConfig.accelerationMode());
+        beginClimb(owner, level, state, TimeAccelerationMode.WORLD_ACCELERATES, true);
+        return true;
+    }
+
+    /**
+     * The fate ledger's start of a climb recorded before a whole-world rewind, at its moment after it, with no
+     * conditions (no Stand out, no daylight rule): only a running session, a reset under way, another dimension or the
+     * Stand no longer his keep it from starting.
+     */
+    static boolean startByFate(ServerPlayer owner, TimeAccelerationMode mode) {
+        return startByFate(owner, mode, false);
+    }
+
+    static boolean startByFate(ServerPlayer owner, TimeAccelerationMode mode, boolean mergedClimb) {
+        ServerLevel level = owner.serverLevel();
+        TimeAccelerationState state = MadeInHeavenAddon.accelerationState(level);
+        if (state.hasSession() || !stillOwnsStandPower(owner) || level.dimension() != Level.OVERWORLD
+                || UniverseSavedData.get(level.getServer()).blocksClimb()) {
+            return false;
+        }
+        beginClimb(owner, level, state, mode, mergedClimb);
+        return true;
+    }
+
+    private static void beginClimb(
+            ServerPlayer owner, ServerLevel level, TimeAccelerationState state, TimeAccelerationMode mode,
+            boolean mergedClimb) {
+        if (mergedClimb) {
+            state.beginMergedClimb(owner.getUUID());
+            TimeFlowFields.resetMovementInput(owner);
+            ClimbTimeFlow.refresh(level.getServer(), state, true);
+        }
+        else {
+            state.begin(owner.getUUID(), mode);
+        }
         state.ownDayTime(level.getDayTime());
+        state.recordStart(level.getDayTime());
         playLoopSounds(level, owner);
         syncAll(level.getServer(), state);
-        return true;
+        AccelerationHistory.record(owner, "start", state);
+    }
+
+    /** A whole-world rewind puts the session back as it was at the mark (AccelerationHistory); an empty tag for none. */
+    static void restoreSession(MinecraftServer server, CompoundTag saved) {
+        TimeAccelerationState state = MadeInHeavenAddon.accelerationState(server.overworld());
+        stopLoopSounds(server);
+        ClimbTimeFlow.remove(server, state);
+        TimeLagService.endAll(server);
+        state.loadFromHistory(saved);
+        if (state.active()) {
+            ServerPlayer owner = server.getPlayerList().getPlayer(state.ownerUuid());
+            if (owner != null) {
+                if (state.isMergedClimb()) {
+                    TimeFlowFields.resetMovementInput(owner);
+                    ClimbTimeFlow.refresh(server, state, true);
+                }
+                playLoopSounds(owner.serverLevel(), owner);
+            }
+        }
+        syncAll(server, state);
     }
 
     public static boolean togglePause(ServerPlayer owner) {
         ServerLevel level = owner.serverLevel();
         TimeAccelerationState state = MadeInHeavenAddon.accelerationState(level);
-        if (level.dimension() != Level.OVERWORLD || !owner.isAlive()
+        // A catch-up is stopped, not paused: its next acceleration grows from slow again.
+        if (level.dimension() != Level.OVERWORLD || !owner.isAlive() || state.isCatchUp()
                 || !stillOwnsStandPower(owner) || !state.ownsSession(owner.getUUID())) {
             return false;
         }
@@ -82,11 +144,16 @@ public final class TimeAccelerationService {
         if (state.active()) {
             state.pause(server.getTickCount());
             stopLoopSounds(server);
+            ClimbTimeFlow.remove(server, state);
             TimeLagService.endAll(server);
         }
         else {
             state.resume(server.getTickCount());
             state.ownDayTime(level.getDayTime());
+            if (state.isMergedClimb()) {
+                TimeFlowFields.resetMovementInput(owner);
+                ClimbTimeFlow.refresh(server, state, true);
+            }
             playLoopSounds(level, owner);
             TimeLagService.reconcileAttributes(server.getPlayerList().getPlayers());
         }
@@ -98,7 +165,8 @@ public final class TimeAccelerationService {
         ServerLevel level = server.overworld();
         TimeAccelerationState state =
                 MadeInHeavenAddon.accelerationState(level);
-        if (!state.hasSession()) {
+        // A catch-up's session belongs to CatchUpService.
+        if (!state.hasSession() || state.isCatchUp()) {
             return;
         }
         ServerPlayer owner =
@@ -131,53 +199,75 @@ public final class TimeAccelerationService {
                 setDayTime(level, state, dayTime);
             }
             state.ownDayTime(dayTime);
+            if (ClimbTimeFlow.refresh(server, state, false)) {
+                syncAll(server, state);
+            }
             return;
         }
 
         // 1.16 accelerateTime: 20 * phase extra day time every other tick,
-        // a new phase every 150 ticks, and the reset once phase 31 ends.
+        // a new phase every 150 ticks, and the end of the universe once phase
+        // 31 has held its top rate (150 ticks, 1.16's 7.5 s, by default).
         int phase = state.phase();
         int counter = state.tickCounter();
         long extraDayTime = counter % 2 == 0
                 ? DAY_TIME_STEP * phase
                 : 0L;
         int nextPhase = phase;
-        if (counter % LEGACY_PHASE_TICKS == 0) {
-            if (phase > LAST_PHASE) {
-                setDayTime(level, state, dayTime + extraDayTime);
-                UniverseResetAbility.execute(owner);
-                clear(level, ClearReason.UNIVERSE_RESET);
-                return;
-            }
+        if (phase > LAST_PHASE
+                && counter - TOP_PHASE_START
+                        >= MadeInHeavenServerConfig.universe().topPhaseHoldTicks()) {
+            setDayTime(level, state, dayTime + extraDayTime);
+            UniverseResetService.onClimbEnd(owner, state);
+            clear(level, ClearReason.UNIVERSE_RESET);
+            return;
+        }
+        if (counter % LEGACY_PHASE_TICKS == 0 && phase <= LAST_PHASE) {
             nextPhase = phase + 1;
         }
         state.advance(nextPhase);
         setDayTime(level, state, dayTime + extraDayTime);
-        if (state.worldAccelerates()) {
-            accelerateWeather(level, calculatedMultiplier(phase) - 1);
+        tickAcceleratedWeather(level, state, phase);
+        ownerTick(owner, phase);
+        boolean thoughtChanged = ClimbTimeFlow.refresh(server, state, true);
+        if (nextPhase != phase || thoughtChanged || state.isMergedClimb() && state.tickCounter() % 20 == 0) {
+            syncAll(server, state);
         }
+    }
+
+    // The owner's side of a running tick, the climb's and the catch-up's:
+    // the stamina his movement costs, his afterimages and the run on liquids.
+    static void ownerTick(ServerPlayer owner, int phase) {
         StandPower power = StandPower.get(owner);
         if (power != null
                 && !owner.getDeltaMovement().equals(Vec3.ZERO)) {
             power.consumeStamina(owner.getSpeed() * 5.0F);
         }
         showOwnerSpeed(owner, power, phase);
-        if (nextPhase != phase) {
-            syncAll(server, state);
+        if (phase >= BUFF_PHASE) {
+            for (ServerPlayer player : owner.getServer().getPlayerList().getPlayers()) {
+                if (player != owner && TimeLagService.sharesActiveAcceleration(player)
+                        && !player.serverLevel().getData(ModDataAttachmentTypes.TIME_STOP).shouldFreeze(player)) {
+                    showOwnerSpeed(player, StandPower.get(player), phase);
+                }
+            }
         }
     }
 
     // 1.16 onLivingUpdate: a time stopper who spends
     // 2 * max / multiplier ticks in stopped time during the acceleration
     // gets their own time stop resumed, as a time-resume press would.
-    private static void shortenTimeStops(
+    static void shortenTimeStops(
             ServerLevel level,
             TimeAccelerationState state,
             TimeStopState timeStop) {
         if (timeStop.getInstances().isEmpty()) {
             return;
         }
-        int multiplier = calculatedMultiplier(state.phase());
+        int multiplier = state.multiplier();
+        if (multiplier == 1) {
+            return;
+        }
         for (Entity entity : level.getAllEntities()) {
             // Only entities that actually tick, as with 1.16's update event.
             if (!(entity instanceof LivingEntity living)
@@ -241,6 +331,23 @@ public final class TimeAccelerationService {
         broadcastDayTime(level);
     }
 
+    // The catch-up's date is every dimension's: each level reads the
+    // Overworld's day time, so every player gets it each tick.
+    static void setCatchUpDayTime(
+            MinecraftServer server, TimeAccelerationState state, long dayTime) {
+        ServerLevel overworld = server.overworld();
+        overworld.setDayTime(dayTime);
+        state.ownDayTime(dayTime);
+        broadcastDayTimeEverywhere(server);
+    }
+
+    /** The day time sent to every player in every level, as a reset or a catch-up changes it. */
+    public static void broadcastDayTimeEverywhere(MinecraftServer server) {
+        for (ServerLevel level : server.getAllLevels()) {
+            broadcastDayTime(level);
+        }
+    }
+
     /** Server tick head: what set the day time back between two ticks is undone. */
     public static void reassertDayTime(MinecraftServer server) {
         ServerLevel level = server.overworld();
@@ -250,7 +357,18 @@ public final class TimeAccelerationService {
                 && state.ownsDayTime()
                 && level.getDayTime() < state.dayTime()) {
             level.setDayTime(state.dayTime());
-            broadcastDayTime(level);
+            if (state.isCatchUp()) {
+                broadcastDayTimeEverywhere(server);
+            }
+            else {
+                broadcastDayTime(level);
+            }
+        }
+    }
+
+    static void tickAcceleratedWeather(ServerLevel level, TimeAccelerationState state, int phase) {
+        if (state.acceleratesWeather()) {
+            accelerateWeather(level, state.multiplierAtPhase(phase) - 1);
         }
     }
 
@@ -258,7 +376,7 @@ public final class TimeAccelerationService {
     // advanceWeatherCycle would on m - 1 more ticks: its countdowns (while
     // the weather cycle runs; a time stop turns it off), then the rain and
     // thunder levels, sent as vanilla sends them.
-    static void accelerateWeather(ServerLevel level, int extraTicks) {
+    private static void accelerateWeather(ServerLevel level, int extraTicks) {
         if (extraTicks <= 0 || !level.dimensionType().hasSkyLight()) {
             return;
         }
@@ -372,19 +490,25 @@ public final class TimeAccelerationService {
         TimeAccelerationState state =
                 MadeInHeavenAddon.accelerationState(
                         candidate.level());
-        return state.isOwner(candidate.getUUID());
+        return state.covers(candidate.level())
+                && state.isOwner(candidate.getUUID());
     }
 
     public static boolean isSessionOwner(LivingEntity candidate) {
-        return candidate != null && candidate.level().dimension() == Level.OVERWORLD
-                && MadeInHeavenAddon.accelerationState(candidate.level())
-                        .ownsSession(candidate.getUUID());
+        if (candidate == null) {
+            return false;
+        }
+        TimeAccelerationState state =
+                MadeInHeavenAddon.accelerationState(candidate.level());
+        return state.covers(candidate.level())
+                && state.ownsSession(candidate.getUUID());
     }
 
+    /** The session's phase where its time runs, 0 elsewhere. */
     public static int phase(Level level) {
-        return MadeInHeavenAddon
-                .accelerationState(level)
-                .phase();
+        TimeAccelerationState state =
+                MadeInHeavenAddon.accelerationState(level);
+        return state.covers(level) ? state.phase() : 0;
     }
 
     // How far every other living being falls behind; also the 1.16
@@ -403,9 +527,43 @@ public final class TimeAccelerationService {
         ServerLevel level = server.overworld();
         TimeAccelerationState state =
                 MadeInHeavenAddon.accelerationState(level);
-        if (state.ownsSession(owner.getUUID())) {
-            clear(level, reason);
+        if (!state.ownsSession(owner.getUUID())) {
+            return;
         }
+        if (state.isCatchUp()) {
+            CatchUpService.onOwnerEnd(server, reason);
+            return;
+        }
+        if (reason == ClearReason.MANUAL && owner instanceof ServerPlayer player) {
+            AccelerationHistory.record(player, "clear", state);
+        }
+        clear(level, reason);
+    }
+
+    /**
+     * Gold Experience Requiem's Disabler returned another user's acceleration to zero (Disabler table MH1): a climb,
+     * running or paused, ends as its owner's own clear would end it, its lag with it; a catch-up stops as a manual stop
+     * does, so its universe stays incomplete and its owner's next acceleration takes it up again. True when one ended.
+     */
+    public static boolean nullify(MinecraftServer server) {
+        ServerLevel overworld = server.overworld();
+        TimeAccelerationState state = MadeInHeavenAddon.accelerationState(overworld);
+        if (!state.hasSession()) {
+            return false;
+        }
+        if (state.isCatchUp()) {
+            CatchUpService.onOwnerEnd(server, ClearReason.NULLIFIED);
+        }
+        else {
+            clear(overworld, ClearReason.NULLIFIED);
+        }
+        return true;
+    }
+
+    /** A death during the climb: the dead of a reset that may follow. */
+    public static void recordDeath(ServerPlayer player) {
+        MadeInHeavenAddon.accelerationState(player.serverLevel())
+                .recordDeath(player.getUUID());
     }
 
     public static void clear(
@@ -417,6 +575,7 @@ public final class TimeAccelerationService {
         }
         MinecraftServer server = level.getServer();
         stopLoopSounds(server);
+        ClimbTimeFlow.remove(server, state);
         state.clear();
         TimeLagService.endAll(server);
         syncAll(server, state);
@@ -443,7 +602,7 @@ public final class TimeAccelerationService {
                 && stand.isAlive();
     }
 
-    private static boolean stillOwnsStandPower(
+    static boolean stillOwnsStandPower(
             ServerPlayer owner) {
         StandPower power = StandPower.get(owner);
         return power != null
@@ -460,8 +619,8 @@ public final class TimeAccelerationService {
     // where Pucci keeps up with the others in the water). Unlike 1.16 it
     // keeps working while the Stand is retracted,
     // because the acceleration itself now outlives a retraction.
-    private static void showOwnerSpeed(
-            ServerPlayer owner,
+    static void showOwnerSpeed(
+            LivingEntity owner,
             StandPower power,
             int phase) {
         boolean movingFast = owner.isSprinting()
@@ -481,7 +640,7 @@ public final class TimeAccelerationService {
     }
 
     private static void liquidSurfaceTick(
-            ServerPlayer owner) {
+            LivingEntity owner) {
         if ((!owner.isInWater() && !owner.isInLava())
                 || !owner.isSprinting()
                 || owner.isShiftKeyDown()) {
@@ -506,7 +665,7 @@ public final class TimeAccelerationService {
         }
     }
 
-    private static void playLoopSounds(
+    static void playLoopSounds(
             ServerLevel level,
             ServerPlayer owner) {
         StandPower power = StandPower.get(owner);
@@ -556,7 +715,7 @@ public final class TimeAccelerationService {
         }
     }
 
-    private static void syncAll(
+    static void syncAll(
             MinecraftServer server,
             TimeAccelerationState state) {
         TimeAccelerationStatePayload payload =
@@ -575,6 +734,8 @@ public final class TimeAccelerationService {
         STAND_LOSS,
         OWNER_INVALID,
         SERVER_STOP,
-        UNIVERSE_RESET
+        UNIVERSE_RESET,
+        /** Another user's Stand nullification (Gold Experience Requiem's Disabler). */
+        NULLIFIED
     }
 }

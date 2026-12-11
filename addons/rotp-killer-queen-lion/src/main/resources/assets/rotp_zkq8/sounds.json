@@ -55,12 +55,7 @@
     "subtitle": "rotp_zkq8.subtitle.killer_queen_unsbomb",
     "sounds":["rotp_zkq8:stand/killer_queen_unbomb"]
   },
-  "bites_za_dust":{
-    "subtitle": "rotp_zkq8.subtitle.bites_reversal_short",
-    "sounds":["rotp_zkq8:stand/bites_reversal_short"]
-  },
-  "user_bites_za_dust":{
-    "subtitle": "rotp_zkq8.subtitle.user_bites_za_dust",
-    "sounds":["rotp_zkq8:stand_user/bites_za_dust"]
+  "void": {
+    "sounds": []
   }
 }

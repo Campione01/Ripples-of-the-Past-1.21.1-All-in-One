@@ -25,7 +25,13 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.ExperienceOrb;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.TraceableEntity;
+import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.projectile.Projectile;
+import net.minecraft.world.phys.Vec3;
+import rotp.addons.kingcrimson.epitaph.human.EpitaphPlayerPhantom;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.biome.Biomes;
@@ -83,6 +89,8 @@ public final class SandboxRoom {
         int waitsAt;
         /** Something happened in the tick being lived by which a wait of its power may have risen. */
         boolean waitsDue;
+        /** The tick from which it has held an item in use (a bow drawn), -1 while it holds none. */
+        int usingSince = -1;
 
         private Phantom(Entity entity, ActorKey owner, boolean child, EntityTrack track, Map<String, Tag> stripped,
                 PhantomTracker tracker) {
@@ -105,6 +113,9 @@ public final class SandboxRoom {
         }
     }
 
+    /** What a beat of the script came to in the room: the tick it was lived at, and the op it made on the phantom of the caster. */
+    public record Fated(FatedBeat beat, int tick, RecordedOp op) {}
+
     /** What went wrong in a room, counted for the summary line of its prediction. */
     public static final class Counts {
         public int phantomFaults;
@@ -122,6 +133,7 @@ public final class SandboxRoom {
     private final Map<Integer, Phantom> byId = new LinkedHashMap<>();
     private final Map<UUID, Phantom> byUuid = new HashMap<>();
     private final List<ServerPlayer> humans = new ArrayList<>();
+    private final List<Entity> making = new ArrayList<>();
     /** Roots whose part of the future is no longer shown: they, and what they make from now on. */
     private final Set<Integer> hidden = new HashSet<>();
     /** Roots whose Stand is taken over by no copy, though they will be held to the record. */
@@ -137,7 +149,16 @@ public final class SandboxRoom {
     private RandomState random;
     @Nullable
     private RandomState realRandom;
+    /** A shot made by a player is at the one whose eye it passes within this distance, in so many ticks of its flight. */
+    private static final double NEAR_PASS = 2.0D;
+    private static final int IN_FLIGHT_TICKS = 40;
     private int tick;
+    @Nullable
+    private List<Entity> live;
+    private ActorKey clipCaster = ActorKey.NONE;
+    private List<FatedBeat> script = List.of();
+    private ActorKey scriptSubject = ActorKey.NONE;
+    private final List<Fated> fated = new ArrayList<>();
     private boolean stepping;
     private int children;
     private int muted;
@@ -317,6 +338,28 @@ public final class SandboxRoom {
         return byId.get(key.id());
     }
 
+    /** A copy being made for this room, not yet in it: simulated (EpitaphSessions.simulates), and nothing else. */
+    void making(Entity copy) {
+        making.add(copy);
+    }
+
+    void made(Entity copy) {
+        making.removeIf(each -> each == copy);
+    }
+
+    /** Whether this very object is a phantom of the room or a copy being made for it. */
+    public boolean makes(@Nullable Entity entity) {
+        if (owns(entity)) {
+            return true;
+        }
+        for (Entity each : making) {
+            if (each == entity) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** Whether this very object is a phantom of the room. A body has its phantom's id and is not. */
     public boolean owns(@Nullable Entity entity) {
         return info(entity) != null;
@@ -336,11 +379,17 @@ public final class SandboxRoom {
 
     /** The phantoms that are still in the room. */
     public List<Entity> phantoms() {
-        List<Entity> present = new ArrayList<>(byId.size());
-        for (Phantom phantom : byId.values()) {
-            if (!phantom.ended) {
-                present.add(phantom.entity);
+        // asked by every human's eyes and goals each tick: made again only when a phantom came or went (EP3-15)
+        List<Entity> present = live;
+        if (present == null) {
+            present = new ArrayList<>(byId.size());
+            for (Phantom phantom : byId.values()) {
+                if (!phantom.ended) {
+                    present.add(phantom.entity);
+                }
             }
+            present = java.util.Collections.unmodifiableList(present);
+            live = present;
         }
         return present;
     }
@@ -358,6 +407,7 @@ public final class SandboxRoom {
                 new PhantomTracker(level, entity));
         byId.put(key.id(), phantom);
         byUuid.put(entity.getUUID(), phantom);
+        live = null;
         if (entity instanceof ServerPlayer human) {
             humans.add(human);
         }
@@ -387,6 +437,7 @@ public final class SandboxRoom {
         } else {
             record(new RecordedOp.Spawn(ActorKey.of(actor), ActorKey.of(child), child.getType(),
                     child.saveWithoutId(new CompoundTag()), free || !simulated));
+            noteShot(child);
         }
         if (simulated) {
             children++;
@@ -433,6 +484,7 @@ public final class SandboxRoom {
 
     void end(Phantom phantom) {
         phantom.ended = true;
+        live = null;
         if (phantom.entity instanceof ServerPlayer human) {
             humans.remove(human);
         }
@@ -442,6 +494,140 @@ public final class SandboxRoom {
         if (muted == 0) {
             record.add(workingTick(), op);
         }
+    }
+
+    /**
+     * A room of the manga form, for this caster: attacks made at its players and what the phantom of the caster sees are
+     * noted for the choice of a clip. A room of the full form notes neither, and its record is what it was.
+     */
+    public void clipFormFor(ActorKey caster) {
+        clipCaster = caster;
+    }
+
+    public boolean clipForm() {
+        return !clipCaster.isNone();
+    }
+
+    /** The one who foresees, in a room of the manga form; nobody in a room of the full form. */
+    public ActorKey clipCaster() {
+        return clipCaster;
+    }
+
+    /**
+     * The nodes of a fate that name the one who foresees, to be brought about on his phantom at their ticks. Set before the
+     * room is lived; a room with a script lives on to the end of its foresight though nobody is left in it.
+     */
+    public void script(ActorKey subject, List<FatedBeat> beats) {
+        scriptSubject = subject;
+        script = List.copyOf(beats);
+    }
+
+    public List<FatedBeat> script() {
+        return script;
+    }
+
+    /** Whose phantom the beats of the script are lived on; nobody for a room with none. */
+    public ActorKey scriptSubject() {
+        return scriptSubject;
+    }
+
+    /** The beats that come due in the tick being worked on. */
+    List<FatedBeat> beatsDue() {
+        if (script.isEmpty()) {
+            return List.of();
+        }
+        int now = workingTick();
+        return script.stream().filter(beat -> beat.at() == now).toList();
+    }
+
+    /** A beat came to something on the phantom of the caster, in the tick being worked on. */
+    void fated(FatedBeat beat, RecordedOp op) {
+        fated.add(new Fated(beat, workingTick(), op));
+    }
+
+    /** What the beats of the script came to, in the order they were lived; a beat that did nothing to him is not here. */
+    public List<Fated> fated() {
+        return List.copyOf(fated);
+    }
+
+    // A shot or a cast made at a player: an attack, whether or not it finds him.
+    private void noteShot(Entity child) {
+        if (clipCaster.isNone()) {
+            return;
+        }
+        if (child instanceof Projectile shot) {
+            Entity owner = shot.getOwner();
+            LivingEntity aimed = targetOf(owner);
+            attack(owner, child, aimed != null ? aimed : nearestInFlight(shot), RecordedOp.AttackKind.PROJECTILE);
+        } else if (child instanceof TraceableEntity cast) {
+            attack(cast.getOwner(), child, targetOf(cast.getOwner()), RecordedOp.AttackKind.AREA);
+        }
+    }
+
+    // The player phantom whose eye a shot passes nearest in its first two seconds of flight, within two blocks.
+    @Nullable
+    private Entity nearestInFlight(Projectile shot) {
+        Entity nearest = null;
+        double best = NEAR_PASS * NEAR_PASS;
+        for (ServerPlayer human : humans) {
+            if (human == shot.getOwner()) {
+                continue;
+            }
+            Vec3 at = shot.position();
+            Vec3 speed = shot.getDeltaMovement();
+            Vec3 eye = human.getEyePosition();
+            for (int flight = 0; flight < IN_FLIGHT_TICKS; flight++) {
+                double near = at.distanceToSqr(eye);
+                if (near < best) {
+                    best = near;
+                    nearest = human;
+                }
+                at = at.add(speed);
+                speed = speed.scale(0.99D).subtract(0.0D, shot.getGravity(), 0.0D);
+            }
+        }
+        return nearest;
+    }
+
+    /**
+     * Whom an entity of a room fights: the target of a creature, else the one its brain attacks; the foe of a human
+     * phantom's mind; for a Stand, whom its user fights.
+     */
+    @Nullable
+    public static LivingEntity targetOf(@Nullable Entity entity) {
+        if (entity instanceof StandEntity stand) {
+            entity = stand.getUser();
+        }
+        if (entity instanceof EpitaphPlayerPhantom human) {
+            return human.mind() != null ? human.mind().getTarget() : null;
+        }
+        if (entity instanceof Mob mob) {
+            if (mob.getTarget() != null) {
+                return mob.getTarget();
+            }
+            return mob.getBrain().hasMemoryValue(MemoryModuleType.ATTACK_TARGET)
+                    ? mob.getBrain().getMemory(MemoryModuleType.ATTACK_TARGET).orElse(null) : null;
+        }
+        return null;
+    }
+
+    /** An attack made at a player phantom (R5 of the redesign): noted in a room of the manga form only. */
+    public void attack(@Nullable Entity attacker, @Nullable Entity attack, @Nullable Entity aimedAt, RecordedOp.AttackKind kind) {
+        attack(attacker, attack, aimedAt, kind, -1);
+    }
+
+    /** A Stand's move, by the action slot whose PERFORM phase it is. */
+    public void attack(@Nullable Entity attacker, @Nullable Entity attack, @Nullable Entity aimedAt, RecordedOp.AttackKind kind,
+            int slot) {
+        if (clipCaster.isNone() || attacker == null || !(aimedAt instanceof ServerPlayer) || !owns(aimedAt) || attacker == aimedAt) {
+            return;
+        }
+        Entity at = attack != null ? attack : attacker;
+        Phantom drawer = info(attacker);
+        int draw = kind == RecordedOp.AttackKind.PROJECTILE && drawer != null && drawer.usingSince >= 0
+                ? workingTick() - drawer.usingSince : 0;
+        record(new RecordedOp.Attack(EpitaphSandbox.actorKey(), ActorKey.of(attacker), ActorKey.of(attack), ActorKey.of(aimedAt),
+                kind, at.getX(), at.getY(), at.getZ(), draw, slot));
     }
 
     /** While muted, what room code does to the world is absorbed without a record: it will not happen again for real. */

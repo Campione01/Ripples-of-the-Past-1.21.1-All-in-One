@@ -7,6 +7,7 @@ import java.util.UUID;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.simulation.EntitySimulations;
 import rotp.core.customobjects.DamageSourceModified;
 import rotp.core.init.ModDamageTypes;
 import rotp.core.init.ModStatusEffects;
@@ -318,7 +319,9 @@ public final class UltimateProjectileEntity
     private void tickTentacle() {
         baseTick();
         if (!(getOwner() instanceof LivingEntity owner)) {
-            if (!level().isClientSide()) {
+            // A copy King Crimson's Epitaph room ticks (EntitySimulations) whose owner is not in the room stays: its
+            // removal would be replayed on the real tentacle.
+            if (!level().isClientSide() && !EntitySimulations.isSimulated(this)) {
                 discard();
             }
             return;
@@ -499,6 +502,11 @@ public final class UltimateProjectileEntity
         setDeltaMovement(Vec3.ZERO);
         noPhysics = true;
         Entity owner = getOwner();
+        // As a tentacle: a copy whose owner is not in the room does nothing, its beam's life included, which only its
+        // owner keeps up.
+        if (owner == null && !level().isClientSide() && EntitySimulations.isSimulated(this)) {
+            return;
+        }
         if (owner instanceof LivingEntity livingOwner
                 && livingOwner.isAlive()
                 && elapsedLifeTicks < entityData.get(LIFE_TICKS)) {

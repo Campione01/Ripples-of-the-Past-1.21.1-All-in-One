@@ -8,6 +8,7 @@ plugins {
 apply from: rootProject.file('gradle/addon-module.gradle')
 
 dependencies {
+    compileOnly project(':rotp-stand-bearing-creatures')
     compileOnly('maven.modrinth:pehkui:3.8.3+1.21-neoforge') {
         transitive = false
     }

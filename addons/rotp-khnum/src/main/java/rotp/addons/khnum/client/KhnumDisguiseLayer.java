@@ -31,6 +31,7 @@ import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.client.resources.PlayerSkin;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.AgeableMob;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
@@ -110,13 +111,13 @@ public final class KhnumDisguiseLayer extends RenderLayer<
      * pose stack at the player's entity origin.
      */
     public static boolean renderEntityReplacement(
-            AbstractClientPlayer player,
+            LivingEntity wearer,
             PoseStack poseStack,
             MultiBufferSource buffer,
             int packedLight,
             float partialTick) {
         KhnumVisuals.RenderState state =
-                KhnumVisuals.resolve(player, partialTick);
+                KhnumVisuals.resolve(wearer, partialTick);
         if (state == null
                 || state.disguise().mode()
                         != DisguiseMode.ENTITY) {
@@ -129,7 +130,7 @@ public final class KhnumDisguiseLayer extends RenderLayer<
         }
         renderEntity(
                 visual,
-                player,
+                wearer,
                 poseStack,
                 AlphaMultiBufferSource.wrap(
                         buffer,
@@ -306,7 +307,7 @@ public final class KhnumDisguiseLayer extends RenderLayer<
     @SuppressWarnings({"rawtypes", "unchecked"})
     private static void renderEntity(
             EntityVisual visual,
-            AbstractClientPlayer wearer,
+            LivingEntity wearer,
             PoseStack poseStack,
             MultiBufferSource buffer,
             int packedLight,
@@ -328,7 +329,11 @@ public final class KhnumDisguiseLayer extends RenderLayer<
     // pitch from level up to the look again on every tick.
     private static void syncDummy(
             LivingEntity dummy,
-            AbstractClientPlayer wearer) {
+            LivingEntity wearer) {
+        // a baby creature's look is the baby villager its hitbox matches
+        if (dummy instanceof AgeableMob young && young.isBaby() != wearer.isBaby()) {
+            young.setBaby(wearer.isBaby());
+        }
         dummy.setPose(wearer.getPose());
         dummy.setShiftKeyDown(wearer.isShiftKeyDown());
         dummy.setOnGround(wearer.onGround());
@@ -452,7 +457,7 @@ public final class KhnumDisguiseLayer extends RenderLayer<
     private static void renderNative(
             EntityRenderer renderer,
             LivingEntity dummy,
-            AbstractClientPlayer wearer,
+            LivingEntity wearer,
             PoseStack poseStack,
             MultiBufferSource buffer,
             int packedLight,

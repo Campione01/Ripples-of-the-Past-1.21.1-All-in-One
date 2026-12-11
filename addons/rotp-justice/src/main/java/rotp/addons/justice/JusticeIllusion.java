@@ -1,10 +1,13 @@
 package rotp.addons.justice;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Predicate;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -79,6 +82,17 @@ public final class JusticeIllusion {
 			}
 		}
 		return removed;
+	}
+
+	/** The owners whose house in this level has a block the test accepts, for a nullification that acts on where it stands. */
+	public static List<UUID> ownersWithBlocksIn(ServerLevel level, Predicate<BlockPos> accepts) {
+		Journal journal = level.getDataStorage().get(FACTORY, DATA_NAME);
+		if (journal == null) return List.of();
+		List<UUID> owners = new ArrayList<>();
+		journal.houses.forEach((owner, house) -> {
+			if (house.blocks.stream().anyMatch(accepts)) owners.add(owner);
+		});
+		return owners;
 	}
 
 	/** Retries dismissed or recovered houses without loading chunks or touching active houses. */

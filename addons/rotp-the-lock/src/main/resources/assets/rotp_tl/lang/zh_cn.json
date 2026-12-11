@@ -1,6 +1,6 @@
 {
   "entity.rotp_tl.the_lock": "心锁",
-  "stand.rotp_tl.the_lock": "心锁",
+  "stand.rotp_tl.the_lock": "『心锁』",
   "item.rotp_tl.the_lock": "心锁",
   "effect.rotp_tl.lock_effect": "心锁",
   "action.rotp_tl.the_lock_set_lock": "设置心锁",

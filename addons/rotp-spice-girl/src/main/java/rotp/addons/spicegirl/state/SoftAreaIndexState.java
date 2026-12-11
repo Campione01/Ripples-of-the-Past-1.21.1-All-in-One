@@ -8,7 +8,10 @@ import java.util.Map;
 import java.util.UUID;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.util.Mth;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 
 public final class SoftAreaIndexState {
     public static final int MAX_ENTRIES = 512;
@@ -108,6 +111,16 @@ public final class SoftAreaIndexState {
     public void pruneExpired(long gameTime) {
         entries.removeIf(entry ->
                 entry.expiresAt() <= gameTime);
+    }
+
+    public int removeOthersIn(
+            AABB region, UUID keepOwner) {
+        int before = entries.size();
+        entries.removeIf(entry ->
+                !entry.ownerUuid().equals(keepOwner)
+                        && region.contains(Vec3.atCenterOf(
+                                BlockPos.of(entry.blockPosition()))));
+        return before - entries.size();
     }
 
     public int size() {
@@ -239,6 +252,29 @@ public final class SoftAreaIndexState {
             int removed = index.removePosition(position);
             if (index.size() == 0) {
                 chunkIndexes.remove(key);
+            }
+            return removed;
+        }
+
+        // The leases of every owner but keepOwner whose block is in the region, found by the chunks it covers.
+        public int removeOthersIn(AABB region, UUID keepOwner) {
+            int removed = 0;
+            for (int chunkX = Mth.floor(region.minX) >> 4;
+                    chunkX <= Mth.floor(region.maxX) >> 4;
+                    chunkX++) {
+                for (int chunkZ = Mth.floor(region.minZ) >> 4;
+                        chunkZ <= Mth.floor(region.maxZ) >> 4;
+                        chunkZ++) {
+                    long key = ChunkPos.asLong(chunkX, chunkZ);
+                    SoftAreaIndexState index = chunkIndexes.get(key);
+                    if (index == null) {
+                        continue;
+                    }
+                    removed += index.removeOthersIn(region, keepOwner);
+                    if (index.size() == 0) {
+                        chunkIndexes.remove(key);
+                    }
+                }
             }
             return removed;
         }

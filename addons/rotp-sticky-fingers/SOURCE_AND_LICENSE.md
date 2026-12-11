@@ -2,9 +2,9 @@
 
 ## Public release
 
-- Module: `rotp-sticky-fingers`, mod id `rotp_stfn`, version `1.0.2-port.31`.
+- Module: `rotp-sticky-fingers`, mod id `rotp_stfn`, version `1.0.2-port.32`.
 - Original 1.16.5 add-on: `RotP-钢链手指-1.0.1.jar` (RotP Sticky Fingers, mod id `rotp_stfn`), by HK47bot, StandoByte, DikiyTechies, TheDoGGyS, Weever; declared license: GNU GPL v3.0; SHA-256 `FBF5BB6C46C1F885BDD5D742E0772DA5522EF3875ECE9D90E6D5D0E4D26F97CF`.
-- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-26 to 2026-11-14); it is a modified version of the original add-on, not the original.
+- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-26 to 2026-12-05); it is a modified version of the original add-on, not the original.
 - License of this module: GPL-3.0-only (see `LICENSE`).
 - The port record below is the one kept with the port; local file-system paths in it were reduced to file names, and links into the private port workspace to their titles.
 
@@ -279,3 +279,15 @@ regenerates both manifests. `legacy-resource-retention.json`
 locks every archived source/target path, byte count, and SHA-256;
 `resource-disposition.json` accounts for all 141 legacy resources, and
 `donor-resource-restoration.json` records the 77-row audit closure.
+
+<!-- R773 grab-series icons -->
+### Grab-series icons
+
+The release icon
+`assets/rotp_stfn/stand_skins/sticky_fingers/assets/rotp_stfn/textures/ability/stand_grab_release.png`
+is pixel art drawn for this port on the skin's own grab icon (`grab.png`): the same sleeve, pulled
+back, ends in an open hand in the grab hand's own colours, and the zombie drops below it under three
+fall lines; the zombie is the one of the grab icon, which comes from the grab icon of the GPLv3 RotP
+Echoes add-on by Day_GeE; the parts of it that the gripping hand hides there (its collar and hanging
+arm) are taken from the release icon of the same add-on. It replaces an earlier release icon made
+for this port that was not pixel art.

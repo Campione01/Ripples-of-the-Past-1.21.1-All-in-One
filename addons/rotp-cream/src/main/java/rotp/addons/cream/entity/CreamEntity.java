@@ -29,6 +29,7 @@ import rotp.addons.cream.CreamSpec;
 import rotp.addons.cream.ability.CreamVoidAbility;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.game.ClientboundStopSoundPacket;
@@ -38,6 +39,7 @@ import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.tags.TagKey;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
@@ -45,6 +47,8 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
@@ -52,6 +56,8 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 public final class CreamEntity extends StandEntity {
+    private static final TagKey<Item> STAND_PROOF = TagKey.create(Registries.ITEM,
+            ResourceLocation.fromNamespaceAndPath("jojo_ripples", "stand_proof"));
     private static final EntityDataAccessor<Byte> VOID_MODE =
             SynchedEntityData.defineId(
                     CreamEntity.class, EntityDataSerializers.BYTE);
@@ -577,8 +583,8 @@ public final class CreamEntity extends StandEntity {
             if (entity == user
                     || entity.isPassengerOfSameVehicle(user)
                     || isEntityBlacklisted(entity)
-                    || entity instanceof ItemEntity
-                            && !deleteItems(mode)) {
+                    || entity instanceof ItemEntity drop
+                            && (!deleteItems(mode) || isStandProof(drop.getItem()))) {
                 continue;
             }
             // 1.16 gathered without spectators; the ball also spared a
@@ -691,6 +697,10 @@ public final class CreamEntity extends StandEntity {
                 entity.getType());
         return CreamConfig.VOID_ENTITY_BLACKLIST.get()
                 .contains(id.toString());
+    }
+
+    public static boolean isStandProof(ItemStack stack) {
+        return stack.is(STAND_PROOF);
     }
 
     private static boolean deleteItems(VoidMode mode) {
@@ -830,6 +840,11 @@ public final class CreamEntity extends StandEntity {
                 entry.setValue(remaining);
             }
         }
+    }
+
+    /** The Disabler's end of a void: as its running out ends it, with the cooldown, and with the action cleared. */
+    public void endVoidByNullification() {
+        endAndClearAction(true);
     }
 
     private void endAndClearAction(boolean applyCooldown) {

@@ -1,13 +1,16 @@
 package rotp.addons.mandom;
 
+import rotp.core.api.stand.StandNullificationEvent;
 import rotp.core.init.ModItems;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
 import rotp.addons.mandom.state.MandomRewindService;
 import net.minecraft.server.level.ServerLevel;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.BuildCreativeModeTabContentsEvent;
+import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
 import net.neoforged.neoforge.event.entity.EntityAttributeCreationEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
@@ -39,10 +42,30 @@ public final class MandomEvents {
     }
 
     @SubscribeEvent
+    public static void onNullificationTime(StandNullificationEvent.Time event) {
+        MandomRewindService.cancelWindows(event);
+    }
+
+    @SubscribeEvent
+    public static void onNullificationOthers(StandNullificationEvent.Others event) {
+        MandomRewindService.cancelWindows(event);
+    }
+
+    @SubscribeEvent
     public static void onEntityLeave(
             EntityLeaveLevelEvent event) {
         MandomRewindService.entityLeft(
                 event.getEntity(), event.getLevel());
+    }
+
+    // First: no other listener should meet what a block taken back by the rewind lets fall.
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public static void onEntityJoin(
+            EntityJoinLevelEvent event) {
+        if (MandomRewindService.isDropOfRestoredBlock(
+                event.getEntity())) {
+            event.setCanceled(true);
+        }
     }
 
     @SubscribeEvent

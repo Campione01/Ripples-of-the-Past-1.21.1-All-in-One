@@ -14,6 +14,8 @@ import net.minecraft.world.item.component.CustomData;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 
+import rotp.addons.killerqueen.KillerQueenAddon;
+
 public final class ItemBombService {
     public static final String OWNER_TAG =
             "rotp_zkq:primary_item_bomb_owner";
@@ -23,9 +25,11 @@ public final class ItemBombService {
     private ItemBombService() {}
 
     public static boolean canMark(Player owner) {
-        return owner != null
-                && owner.getMainHandItem().isEmpty()
-                && !owner.getOffhandItem().isEmpty();
+        if (owner == null || !owner.getMainHandItem().isEmpty()) {
+            return false;
+        }
+        ItemStack source = owner.getOffhandItem();
+        return !source.isEmpty() && !source.is(KillerQueenAddon.STAND_PROOF);
     }
 
     public static boolean markOffhandItem(ServerPlayer owner) {
@@ -47,7 +51,8 @@ public final class ItemBombService {
             ItemStack stack, UUID ownerUuid) {
         if (stack == null
                 || stack.isEmpty()
-                || ownerUuid == null) {
+                || ownerUuid == null
+                || stack.is(KillerQueenAddon.STAND_PROOF)) {
             return false;
         }
         var tag = stack.getOrDefault(
@@ -98,11 +103,10 @@ public final class ItemBombService {
         int detonated = 0;
 
         for (ItemEntity item
-                : level.getEntitiesOfClass(
-                        ItemEntity.class,
-                        search,
-                        entity -> isBomb(
-                                entity.getItem(), ownerUuid))) {
+                : level.getEntitiesOfClass(ItemEntity.class, search)) {
+            if (!isBomb(item.getItem(), ownerUuid)) {
+                continue;
+            }
             level.explode(
                     owner,
                     item.getX(),
@@ -110,7 +114,9 @@ public final class ItemBombService {
                     item.getZ(),
                     EXPLOSION_RADIUS,
                     Level.ExplosionInteraction.NONE);
-            item.discard();
+            if (!item.getItem().is(KillerQueenAddon.STAND_PROOF)) {
+                item.discard();
+            }
             detonated++;
         }
 

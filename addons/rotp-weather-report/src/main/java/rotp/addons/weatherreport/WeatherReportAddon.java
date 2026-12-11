@@ -38,6 +38,7 @@ import rotp.addons.weatherreport.entity.WeatherReportFugaProjectileEntity;
 import rotp.addons.weatherreport.entity.WeatherReportFugaSummonerEntity;
 import rotp.addons.weatherreport.entity.WeatherReportStandEntity;
 import rotp.addons.weatherreport.network.WeatherReportPayloads;
+import rotp.addons.weatherreport.state.WeatherReportWorldEffects;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundEvent;
@@ -355,6 +356,10 @@ public final class WeatherReportAddon {
                             + "contexts, Stand action port slots and the "
                             + "summon lock hold count.");
         }
+        if (!RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_STAND_NULLIFICATION_V1)) {
+            throw new IllegalStateException(
+                    "RotP Weather Report requires the core's Stand nullification event (stand_nullification_v1).");
+        }
 
         ABILITY_TYPES.register(modEventBus);
         BLOCKS.register(modEventBus);
@@ -365,6 +370,7 @@ public final class WeatherReportAddon {
         modEventBus.addListener(WeatherReportPayloads::register);
         modEventBus.addListener(
                 WeatherReportEvents::registerAttributes);
+        WeatherReportWorldEffects.register();
     }
 
     public static ResourceLocation id(String path) {

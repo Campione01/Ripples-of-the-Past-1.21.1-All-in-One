@@ -38,6 +38,7 @@ import rotp.addons.highwaystar.room.HighwayStarRoomLure;
 import rotp.addons.highwaystar.room.HighwayStarRoomService;
 import rotp.addons.highwaystar.room.HighwayStarRoomService.Placement;
 import rotp.addons.highwaystar.smell.SmellTargets;
+import rotp.core.api.simulation.EntitySimulations;
 
 public final class HighwayStarRoomEntity extends Entity {
     public static final int VIEW_TICKS = 60;
@@ -126,6 +127,11 @@ public final class HighwayStarRoomEntity extends Entity {
             return;
         }
         ServerPlayer owner = HighwayStarRoomService.validOwner(level, getOwnerUUID(), getUUID());
+        // King Crimson's Epitaph room ticks a copy (EntitySimulations) under a UUID of its own, which its owner's record
+        // does not name, and replays its removal on the real Room: a copy no owner answers for does nothing.
+        if (owner == null && EntitySimulations.isSimulated(this)) {
+            return;
+        }
         long gameTime = level.getGameTime();
         if (owner == null || createdAt < 0L || !getFacing().getAxis().isHorizontal()) {
             discard();
@@ -248,7 +254,9 @@ public final class HighwayStarRoomEntity extends Entity {
         }
         ServerPlayer owner = HighwayStarRoomService.validOwner(level, getOwnerUUID(), getUUID());
         if (owner == null) {
-            discard();
+            if (!EntitySimulations.isSimulated(this)) {
+                discard();
+            }
             return false;
         }
         discard();

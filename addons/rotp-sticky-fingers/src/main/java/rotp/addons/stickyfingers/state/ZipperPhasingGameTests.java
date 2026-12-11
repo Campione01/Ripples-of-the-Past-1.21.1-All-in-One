@@ -29,6 +29,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.util.Mth;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
@@ -103,6 +104,7 @@ import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.entity.StandEntityAbility;
 import rotp.core.subsystems.entity_possessionv2.LivingComponentPossession;
+import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
 import rotp.core.subsystems.target.ActionTarget;
 
 @GameTestHolder(StickyFingersAddon.MOD_ID)
@@ -117,6 +119,8 @@ public final class ZipperPhasingGameTests {
     private static final String LINK_TAG = "LinkedPosition";
     private static final int SCENE_MARGIN_BLOCKS = 3;
     private static final int SCENE_OWN_TICKS = 40;
+    // Above the structures and cleanup bounds of neighbouring cells.
+    private static final double SCENE_HEIGHT = 12.0D;
     // paced ticks, at least 12 s, for the scene's chunks to tick entities
     private static final int SCENE_WAIT_TICKS = 2400;
     private static final long SCENE_PAUSE_MILLIS = 5L;
@@ -334,26 +338,66 @@ public final class ZipperPhasingGameTests {
             player.setPos(entrance.getX() + 0.5D, entrance.getY() + 4.0D, entrance.getZ() + 0.5D);
             ZipperInGround.tick(player);
             helper.assertTrue(!ZipperInGround.isInGround(player), "The user did not leave the ground");
-            player.setShiftKeyDown(true);
+            StandManualInput.setServerVariationKey(player, true);
             ZipperPhasing.setServerSinking(player, true);
             ZipperPhasing.onPlayerTick(new PlayerTickEvent.Post(player));
 
             player.setPos(entrance.getX() + 0.5D, entrance.getY() + 0.1D, entrance.getZ() + 0.5D);
             ZipperInGround.tick(player);
             helper.assertTrue(ZipperInGround.isInGround(player), "The user did not enter the open zipper");
-            locate(player, pos, original, true, true);
+            locate(player, pos, original, true, false);
             assertShape(helper, Shapes.empty(), query(helper, pos, player),
-                    "A double sneak made before entering the ground was dropped");
+                    "A double tap of Variation before entering the ground was dropped");
 
             ZipperPhasing.onPlayerTick(new PlayerTickEvent.Post(player));
-            assertShape(helper, Shapes.empty(), query(helper, pos, player), "A held sneak stopped sinking");
-            player.setShiftKeyDown(false);
+            assertShape(helper, Shapes.empty(), query(helper, pos, player), "Holding only Variation stopped sinking");
+            player.setShiftKeyDown(true);
+            StandManualInput.setServerVariationKey(player, false);
             ZipperPhasing.onPlayerTick(new PlayerTickEvent.Post(player));
-            assertShape(helper, original, query(helper, pos, player), "Releasing sneak did not end the sink");
+            assertShape(helper, original, query(helper, pos, player),
+                    "Releasing Variation while holding Sneak did not end the sink");
             helper.succeed();
         }
         finally {
+            StandManualInput.clear(player);
             close(player);
+        }
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 20)
+    public static void detachedPartReturnUsesVariationReport(GameTestHelper helper) {
+        FakePlayer player = fixture(helper, false);
+        try {
+            player.setShiftKeyDown(false);
+            StandManualInput.setServerVariationKey(player, true);
+            assertDetachedPartClick(helper, player, true,
+                    "Variation without Sneak must send the part back");
+
+            player.setShiftKeyDown(true);
+            StandManualInput.setServerVariationKey(player, false);
+            assertDetachedPartClick(helper, player, false,
+                    "Sneak with Variation released must pick up the part");
+
+            StandManualInput.clear(player);
+            assertDetachedPartClick(helper, player, true,
+                    "Sneak without a Variation report must send the part back");
+            helper.succeed();
+        }
+        finally {
+            StandManualInput.clear(player);
+            close(player);
+        }
+    }
+
+    private static void assertDetachedPartClick(
+            GameTestHelper helper, FakePlayer player, boolean returning, String message) {
+        DetachedBodyPartEntity part = new DetachedBodyPartEntity(StickyFingersAddon.PLAYER_ARM.get(), helper.getLevel());
+        try {
+            part.interact(player, InteractionHand.MAIN_HAND);
+            helper.assertTrue(part.isReturning() == returning && part.isCarried() != returning, message);
+        }
+        finally {
+            part.discard();
         }
     }
 
@@ -1261,8 +1305,10 @@ public final class ZipperPhasingGameTests {
 
     @GameTest(template = "empty", timeoutTicks = STAND_SCENE_TIMEOUT_TICKS)
     public static void extendedPunchFiresOnAShortBarAndDrainsIt(GameTestHelper helper) {
-        // High above the cell and aimed straight up, so the forearm reaches no neighbouring test.
-        FakePlayer player = staminaUser(helper, new Vec3(2.5D, 12.0D, 2.5D), 0.0F, -90.0F);
+        // High above the cell and aimed straight up, so the forearm reaches no neighbouring test. In the middle of the cell's
+        // chunk: the core stands a Stand on its user when its place is in a chunk that does not tick entities, and the
+        // random test grid can put the cell at a chunk's edge (seen: got (0, 0, 0)).
+        FakePlayer player = staminaUser(helper, chunkMiddle(helper, 12.0D), 0.0F, -90.0F);
         StandPower power = StandPower.get(player);
         StandEntity stand = power.getSummonedStandEntity();
         List<Float> staminaAtSpawn = new ArrayList<>();
@@ -1298,8 +1344,10 @@ public final class ZipperPhasingGameTests {
     // turned by the view yaw.
     @GameTest(template = "empty", timeoutTicks = 40)
     public static void extendedPunchPutsTheStandWhereTheDonorDid(GameTestHelper helper) {
-        // High above the cell and aimed straight up, so the forearm reaches no neighbouring test.
-        FakePlayer player = staminaUser(helper, new Vec3(2.5D, 12.0D, 2.5D), 0.0F, -90.0F);
+        // High above the cell and aimed straight up, so the forearm reaches no neighbouring test. In the middle of the cell's
+        // chunk: the core stands a Stand on its user when its place is in a chunk that does not tick entities, and the
+        // random test grid can put the cell at a chunk's edge (seen: got (0, 0, 0)).
+        FakePlayer player = staminaUser(helper, chunkMiddle(helper, 12.0D), 0.0F, -90.0F);
         StandPower power = StandPower.get(player);
         StandEntity stand = power.getSummonedStandEntity();
         try {
@@ -1335,6 +1383,12 @@ public final class ZipperPhasingGameTests {
         user.yBodyRotO = bodyYaw;
     }
 
+    // relative to the cell: the middle of the cell's chunk, at the height
+    private static Vec3 chunkMiddle(GameTestHelper helper, double y) {
+        Vec3 cell = helper.absoluteVec(Vec3.ZERO);
+        return new Vec3(Math.floor(cell.x / 16.0D) * 16.0D + 8.5D - cell.x, y, Math.floor(cell.z / 16.0D) * 16.0D + 8.5D - cell.z);
+    }
+
     private static void assertStickyStandAt(GameTestHelper helper, FakePlayer user, StandEntity stand,
             double dx, double dy, double dz, String when) {
         stand.updatePosition(user);
@@ -1348,8 +1402,9 @@ public final class ZipperPhasingGameTests {
 
     @GameTest(template = "empty", timeoutTicks = STAND_SCENE_TIMEOUT_TICKS)
     public static void zipTargetWoundsClosesOnAShortBarAndDrainsIt(GameTestHelper helper) {
-        // Facing south at a pig floating at eye height, out of the Stand's idle spot behind the user.
-        FakePlayer player = staminaUser(helper, new Vec3(2.5D, 3.0D, 0.5D), 0.0F, 0.0F);
+        // Keep the actors in one chunk, away from the extended-punch scenes at its center.
+        Vec3 scene = chunkMiddle(helper, SCENE_HEIGHT).add(0.0D, 0.0D, -4.0D);
+        FakePlayer player = staminaUser(helper, scene, 0.0F, 0.0F);
         StandPower power = StandPower.get(player);
         Mob pig = EntityType.PIG.create(helper.getLevel());
         float[] performed = {-1.0F};
@@ -1362,22 +1417,25 @@ public final class ZipperPhasingGameTests {
         };
         try {
             helper.assertTrue(pig != null, "Could not create the wound target");
-            Vec3 at = helper.absoluteVec(new Vec3(2.5D, 4.0D, 2.5D));
+            Vec3 at = player.position().add(0.0D, 1.0D, 2.0D);
             pig.moveTo(at.x, at.y, at.z, 0.0F, 0.0F);
             pig.setNoAi(true);
             pig.setNoGravity(true);
             helper.assertTrue(helper.getLevel().addFreshEntity(pig), "Could not add the wound target");
-            LivingComponentAction.getComponent(player).entityAim.setTarget(ActionTarget.EMPTY);
         }
         catch (RuntimeException | Error failure) {
             close.run();
             throw failure;
         }
-        startWhenTheSceneTicks(helper, player, close, () -> {
+        startWhenTheSceneTicks(helper, player, pig, close, () -> {
+            // The fake player has no client to supply the target with its press.
+            LivingComponentAction.getComponent(player).setUserAimFromClient(new ActionTarget(pig.getId(), helper.getLevel()));
+            helper.assertTrue(pig.isAlive() && LivingComponentAction.getAimTarget(player).getMainEntity() == pig,
+                    "fixture: the press is not aimed at a live pig");
             power.setStamina(100.0F);
             pressStickyAbility(helper, player, StickyFingersAddon.ZIP_TARGET_WOUNDS_NAME);
         }, () -> assertPerformedOnAnEmptyBar(helper, performed,
-                "1.16 zipped the target's wounds whatever the stamina, the 100 bar refused it", 250));
+                "the pig's wound effect was not observed after a press at 100 stamina", 250));
     }
 
     // 1.16 sticky_fingers_zip_target_wounds was a StandAction, whose checkTarget refused only the user: pressed at the
@@ -1413,7 +1471,7 @@ public final class ZipperPhasingGameTests {
             close.run();
             throw failure;
         }
-        startWhenTheSceneTicks(helper, player, close, () -> {
+        startWhenTheSceneTicks(helper, player, wolf, close, () -> {
             LivingComponentAction.getComponent(player).entityAim.setTarget(new ActionTarget(wolf));
             power.setStamina(power.getMaxStamina());
             pressStickyAbility(helper, player, StickyFingersAddon.ZIP_TARGET_WOUNDS_NAME);

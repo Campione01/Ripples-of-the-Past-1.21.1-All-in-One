@@ -13,6 +13,7 @@ import net.minecraft.nbt.ListTag;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.Connection;
 import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
@@ -29,10 +30,13 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import net.neoforged.neoforge.network.registration.NetworkRegistry;
 import rotp.addons.gratefuldead.GratefulDeadAddon;
+import rotp.addons.gratefuldead.service.AgingService;
 import rotp.addons.gratefuldead.state.AgingRemovalData;
 import rotp.addons.gratefuldead.state.BlockAgingData;
 import rotp.addons.gratefuldead.state.LivingAgingState;
+import rotp.core.api.simulation.EntitySimulations;
 import rotp.core.config.client.PlayerClientBroadcastedSettings;
+import rotp.core.gametest.NoGameTestChunkMargin;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.ModGamerules;
 import rotp.core.powersystem.PowerClass;
@@ -84,6 +88,7 @@ public final class BlockAgingLoadGameTests {
 
     // Review of 2026-11-05: a record whose chunk had unloaded never faded, kept its old tint and counted against the cap.
     // Its saved form is the old worlds' form too: nothing about a record is new.
+    @NoGameTestChunkMargin
     @GameTest(template = "empty", templateNamespace = GratefulDeadAddon.MOD_ID, timeoutTicks = 20,
             batch = "rotpGdUnloaded")
     public static void aRecordInAnUnloadedChunkDoesNotStayForEver(GameTestHelper helper) {
@@ -351,6 +356,73 @@ public final class BlockAgingLoadGameTests {
             discard(owner);
         }
         helper.succeed();
+    }
+
+    /**
+     * King Crimson's Epitaph ticks a copy of a Grateful Dead user (EntitySimulations) with its aura. The level's block
+     * records are saved with the world and named after their owner: a copy, under a UUID nothing in the world has, ages
+     * no block of the world. The same aura on a creature that is no copy does, in the same layer of grass.
+     */
+    @GameTest(template = "empty", templateNamespace = GratefulDeadAddon.MOD_ID, timeoutTicks = 60,
+            batch = "rotpGdCopyAura")
+    public static void anAuraOfASimulatedCopyAgesNoBlockOfTheWorld(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockAgingData data = BlockAgingData.get(level);
+        BlockPos corner = chunkCorner(helper);
+        for (int x = 0; x < 16; x++) {
+            for (int z = 0; z < 16; z++) {
+                level.setBlockAndUpdate(corner.offset(x, 0, z), Blocks.GRASS_BLOCK.defaultBlockState());
+            }
+        }
+        Cow copy = EntityType.COW.create(level);
+        Cow body = EntityType.COW.create(level);
+        helper.assertTrue(copy != null && body != null, "Setup: no cow");
+        copy.moveTo(corner.getX() + 8.5D, corner.getY() + 1.0D, corner.getZ() + 8.5D, 0.0F, 0.0F);
+        body.moveTo(corner.getX() + 8.5D, corner.getY() + 1.0D, corner.getZ() + 8.5D, 0.0F, 0.0F);
+        ResourceLocation rule = ResourceLocation.fromNamespaceAndPath(GratefulDeadAddon.MOD_ID, "gametest_aura_copy");
+        EntitySimulations.register(rule, entity -> entity == copy);
+        // at 15 blocks (300 ticks of growth) the aura reaches one chunk around the centre's and visits one of those nine
+        // cells a tick: nine ticks pass over the grass's chunk, all of whose grass is in reach
+        int auraTicks = 300;
+        helper.startSequence()
+                .thenExecuteFor(9, () -> AgingService.tickAura(copy, auraTicks))
+                .thenExecute(() -> {
+                    int copyRecords = recordsIn(data, corner);
+                    if (copyRecords != 0) {
+                        EntitySimulations.unregister(rule);
+                        forget(level, data, corner);
+                    }
+                    helper.assertTrue(copyRecords == 0,
+                            "The aura of a simulated copy wrote " + copyRecords + " block records into the world");
+                })
+                .thenExecuteFor(9, () -> AgingService.tickAura(body, auraTicks))
+                .thenExecute(() -> {
+                    EntitySimulations.unregister(rule);
+                    int bodyRecords = recordsIn(data, corner);
+                    forget(level, data, corner);
+                    helper.assertTrue(bodyRecords > 0, "Control: the same aura of a creature aged no grass");
+                })
+                .thenSucceed();
+    }
+
+    private static int recordsIn(BlockAgingData data, BlockPos corner) {
+        int records = 0;
+        for (int x = 0; x < 16; x++) {
+            for (int z = 0; z < 16; z++) {
+                if (data.entry(corner.offset(x, 0, z)) != null) {
+                    records++;
+                }
+            }
+        }
+        return records;
+    }
+
+    private static void forget(ServerLevel level, BlockAgingData data, BlockPos corner) {
+        for (int x = 0; x < 16; x++) {
+            for (int z = 0; z < 16; z++) {
+                data.remove(level, corner.offset(x, 0, z));
+            }
+        }
     }
 
     // one more tick of contact with the owner's aging; what the cow lost

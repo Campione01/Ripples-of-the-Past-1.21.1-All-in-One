@@ -9,6 +9,7 @@ import io.netty.buffer.Unpooled;
 import io.netty.channel.embedded.EmbeddedChannel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.Connection;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.PacketSendListener;
@@ -27,15 +28,20 @@ import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
 import rotp.addons.kingcrimson.KingCrimsonAddon;
+import rotp.addons.kingcrimson.ability.KingCrimsonTimeEraseAbility.TimeEraseAction;
 import rotp.addons.kingcrimson.entity.KingCrimsonTimeEraseDecoyEntity;
 import rotp.addons.kingcrimson.state.KingCrimsonTemporalState;
 import rotp.addons.kingcrimson.state.KingCrimsonTemporalStateService;
+import rotp.core.api.temporal.TemporalSuspension.Action;
+import rotp.core.api.temporal.TemporalSuspensionInput;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.ability.controls.InputMethod;
 import rotp.core.powersystem.ability.input.AbilityInput;
 import rotp.core.powersystem.ability.input.ActionInputBuffer.BufferingState;
+import rotp.core.powersystem.entityaction.LivingComponentAction;
+import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
@@ -61,6 +67,30 @@ final class KingCrimsonEraseFixture {
     KingCrimsonEraseFixture(GameTestHelper helper) {
         this.helper = helper;
         this.tickets = new KingCrimsonChunkTickets(helper.getLevel());
+        // However the test ends, a failed check outside guarded() included, what it made and moved is undone: a player
+        // left online or a setting left changed would change every later test.
+        helper.testInfo.addListener(new net.minecraft.gametest.framework.GameTestListener() {
+            @Override
+            public void testStructureLoaded(net.minecraft.gametest.framework.GameTestInfo test) {}
+
+            @Override
+            public void testPassed(net.minecraft.gametest.framework.GameTestInfo test,
+                    net.minecraft.gametest.framework.GameTestRunner runner) {
+                close();
+            }
+
+            @Override
+            public void testFailed(net.minecraft.gametest.framework.GameTestInfo test,
+                    net.minecraft.gametest.framework.GameTestRunner runner) {
+                close();
+            }
+
+            @Override
+            public void testAddedForRerun(net.minecraft.gametest.framework.GameTestInfo oldTest,
+                    net.minecraft.gametest.framework.GameTestInfo newTest, net.minecraft.gametest.framework.GameTestRunner runner) {
+                close();
+            }
+        });
         helper.onEachTick(() -> {
             if (closed) {
                 return;
@@ -137,6 +167,25 @@ final class KingCrimsonEraseFixture {
      */
     ServerPlayer wiredPlayer(String name, double x, double y, double z) {
         return player(name, x, y, z, true);
+    }
+
+    /**
+     * The player of this saved data, as the server makes him at a login: read from it before he is in the level
+     * (PlayerList.placeNewPlayer). Nothing is fired and he is not ticked yet: the test runs what the login runs.
+     */
+    ServerPlayer restore(CompoundTag saved, String name) {
+        ServerLevel level = helper.getLevel();
+        MinecraftServer server = level.getServer();
+        GameProfile profile = new GameProfile(saved.getUUID("UUID"), name);
+        ServerPlayer player = new ServerPlayer(server, level, profile, ClientInformation.createDefault());
+        Connection connection = new Connection(PacketFlow.SERVERBOUND);
+        new EmbeddedChannel(connection);
+        new Listener(server, connection, player, CommonListenerCookie.createInitial(profile, false));
+        player.load(saved);
+        tickets.force(player.position());
+        level.addNewPlayer(player);
+        players.add(player);
+        return player;
     }
 
     private ServerPlayer player(String name, double x, double y, double z, boolean wired) {
@@ -225,6 +274,31 @@ final class KingCrimsonEraseFixture {
 
     BufferingState holdErase(ServerPlayer player) {
         return press(player, "kingcrimson_timeerase", ERASE_KEY, InputMethod.HOLD, false);
+    }
+
+    /** Leave two charge ticks to the server in scenarios that measure the erase itself. */
+    BufferingState startFullErase(ServerPlayer player) {
+        BufferingState press = holdErase(player);
+        StandEntity stand = StandPower.get(player).getSummonedStandEntity();
+        if (press.isActionSuccess && stand != null
+                && LivingComponentAction.getCurEntityAction(stand) instanceof TimeEraseAction action) {
+            while (action.getPhase() == ActionPhase.BUTTON_CHARGE && action.getPhaseTicksLeft() > 2) {
+                action._tickAction();
+            }
+        }
+        return press;
+    }
+
+    boolean endErase(ServerPlayer player) {
+        release(player, ERASE_KEY);
+        var erase = (TemporalSuspensionInput) StandPower.get(player).getAbility("kingcrimson_timeerase");
+        var slot = erase.temporalSuspensionSnapshot(player);
+        if (slot != null) {
+            return erase.performTemporalSuspensionInput(player, Action.FINAL_CANCEL);
+        }
+        boolean ended = holdErase(player).isActionSuccess;
+        release(player, ERASE_KEY);
+        return ended;
     }
 
     /** The variation key as the player's client reports it, pressed or let go between two presses of other keys. */

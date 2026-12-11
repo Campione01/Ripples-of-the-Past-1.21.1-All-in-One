@@ -2,9 +2,9 @@
 
 ## Public release
 
-- Module: `rotp-the-lock`, mod id `rotp_tl`, version `0.3.1-beta-port.14`.
+- Module: `rotp-the-lock`, mod id `rotp_tl`, version `0.3.1-beta-port.15`.
 - Original 1.16.5 add-on: `RotP-TheLock-0.3.1-beta.jar` (RotP The Lock Addon, mod id `rotp_tl`), by YarickTT; declared license: GNU GPL v3.0; SHA-256 `F3B4CEA0AED5C6C6D5B3EB324E458311A1531BA71FF575CEBE923D82BE2628DA`.
-- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-26 to 2026-10-28); it is a modified version of the original add-on, not the original.
+- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-26 to 2026-12-03); it is a modified version of the original add-on, not the original.
 - License of this module: GPL-3.0-only (see `LICENSE`).
 - The port record below is the one kept with the port; local file-system paths in it were reduced to file names, and links into the private port workspace to their titles.
 

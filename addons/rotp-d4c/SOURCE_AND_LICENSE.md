@@ -2,9 +2,9 @@
 
 ## Public release
 
-- Module: `rotp-d4c`, mod id `rotp_d4c`, version `0.8.65-port.32`.
+- Module: `rotp-d4c`, mod id `rotp_d4c`, version `0.8.65-port.33`.
 - Original 1.16.5 add-on: `RotP-d4c-0.8.65-Alpha.jar` (RotP D4C - 恶行易施, mod id `rotp_d4c`), by Core:LL,浪浪,ResSupport:Denis; declared license: LGPL3.0-only; SHA-256 `76F58BF70F15262697992DB25E9A60D5AC4FED690827A0683FCC7E84A770063C`.
-- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-26 to 2026-11-15); it is a modified version of the original add-on, not the original.
+- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-26 to 2026-12-11); it is a modified version of the original add-on, not the original.
 - License of this module: LGPL-3.0-only (see `LICENSE` and `LICENSE-GPL-3.0.txt`).
 - The port record below is the one kept with the port; local file-system paths in it were reduced to file names, and links into the private port workspace to their titles.
 
@@ -124,3 +124,44 @@ Live client/server validation is still `not_run`. Pending checks cover restored
 skins and animations, all portal destinations, low-health harm rendering,
 profile skin rendering, corpse loot sampling, the Curios slot icon, and client
 logs for missing resources.
+
+### Test-build notice of the donor (2026-11-18)
+
+The unreconciled test-build redistribution notice recorded at the top of this file is 「未公开的测试版禁止二次分发、商用或整合至服务器/整合包」:
+it forbids redistributing, commercial use and packing into a server or modpack for an unreleased test build. The
+owner said on 2026-11-17: 「我拿到的是公開發布版，維持現狀」. The canonical jar (`RotP-d4c-0.8.65-Alpha.jar`, pinned
+above) is the owner's copy of the publicly released version, so the test-build notice does not apply to it, and the
+declared LGPL license stays as the only grant this module relies on. This is the owner's statement about his own
+copy; it is not something this repository checks.
+
+### Love Train breakthrough (R773, our own addition)
+
+Not from the donor: after Steel Ball Run chapter 86 ("Tusk ACT4 forces the dimensional wall open"). D4C still cancels
+every hit on a Love Train user and refuses every harmful effect; what an add-on lets through (Spin's perfect Golden
+Spin, by its own hooks) is not known here. Where such a hit or harm first meets the user, a short breach of his wall
+of light is drawn with D4C's own gold light, portal particles and light sound (D4CLoveTrainBreach).
+
+<!-- R773 grab-series icons -->
+### Grab-series icons
+
+The release icon
+`assets/rotp_d4c/stand_skins/d4c/assets/rotp_d4c/textures/ability/stand_grab_release.png`,
+`assets/rotp_d4c/stand_skins/skin4/assets/rotp_d4c/textures/ability/stand_grab_release.png` is pixel
+art drawn for this port on the skin's own grab icon (`grab.png`): the same sleeve, pulled back, ends
+in an open hand in the grab hand's own colours, and the zombie drops below it under three fall
+lines; the zombie is the one of the grab icon, which comes from the grab icon of the GPLv3 RotP
+Echoes add-on by Day_GeE; the parts of it that the gripping hand hides there (its collar and hanging
+arm) are taken from the release icon of the same add-on. It replaces an earlier release icon made
+for this port that was not pixel art.
+
+<!-- R773 port-made icon redraws -->
+### Redrawn port-made icons
+
+The X-ray Toggle icon
+`assets/rotp_d4c/stand_skins/d4c/assets/rotp_d4c/textures/ability/saint_corpse_xray.png`,
+`assets/rotp_d4c/stand_skins/skin4/assets/rotp_d4c/textures/ability/saint_corpse_xray.png` is pixel
+art drawn for this port at the 48 x 48, two-pixel-cell size of the add-on's Saint Corpse icons: a
+dried Saint Corpse eye in the gold of `corpse_finder.png` and `corpse_extract.png`, and beside it a
+wall of Minecraft's stone bricks with a zombie seen through it as the game's white glowing outline.
+It replaces an icon made for this port from the Saint Corpse eyes item model, which read as two
+yellow cubes.

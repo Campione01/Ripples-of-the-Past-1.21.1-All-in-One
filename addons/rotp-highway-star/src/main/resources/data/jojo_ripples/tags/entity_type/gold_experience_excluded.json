@@ -1,0 +1,7 @@
+{
+  "replace": false,
+  "values": [
+    {"id": "highwaystar:highway_star_sole", "required": false},
+    {"id": "highwaystar:highway_star_room", "required": false}
+  ]
+}

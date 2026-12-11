@@ -38,6 +38,7 @@ public final class PhantomStream implements SandboxView {
     private final List<List<Shown>> frames = new ArrayList<>();
     private int sent = -1;
     private int unwritten;
+    private boolean viewerStopped;
 
     /** A packet as it is kept: its bytes, the phantom it is about, and whether it makes an entity on the client. */
     private record Shown(int about, byte[] bytes, boolean makes) {}
@@ -116,6 +117,14 @@ public final class PhantomStream implements SandboxView {
             if (!shown.makes() && about.test(shown.about())) {
                 packets.add(shown.bytes());
             }
+        }
+        return List.copyOf(packets);
+    }
+
+    public List<byte[]> opening(int start, IntPredicate about) {
+        List<byte[]> packets = new ArrayList<>();
+        for (int tick = 0; tick < start; tick++) {
+            packets.addAll(frame(tick, about));
         }
         return List.copyOf(packets);
     }
@@ -199,8 +208,16 @@ public final class PhantomStream implements SandboxView {
         }
     }
 
+    /**
+     * The viewer is sent no more of it, while the room is still lived for him: a vision of fate whose first player died,
+     * logged out or left the level goes on for the others.
+     */
+    public void stopViewer() {
+        viewerStopped = true;
+    }
+
     private void send(EpitaphPhantomFramePayload frame) {
-        if (viewer.connection != null && !viewer.hasDisconnected()) {
+        if (!viewerStopped && viewer.connection != null && !viewer.hasDisconnected()) {
             PacketDistributor.sendToPlayer(viewer, frame);
         }
     }

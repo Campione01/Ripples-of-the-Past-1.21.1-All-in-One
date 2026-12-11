@@ -3,6 +3,7 @@ package rotp.addons.ultimate_lifeform.client;
 import java.util.OptionalInt;
 
 import rotp.core.client.firstperson.FirstPersonRender;
+import rotp.core.client.input.InputHandler;
 import rotp.core.client.particle.CustomParticlesHelper;
 import rotp.core.client.sound.HamonSparksLoopSound;
 import rotp.core.client.ui.hud_power.PowerHud.AbilityHud;
@@ -258,9 +259,7 @@ public final class UltimateLifeformClientGameEvents {
         }
     }
 
-    // 1.16 InputHandler.updateMovementInput with ClDoubleShiftPressPacketMixin:
-    // a double shift press on the ground lets an Ultimate Lifeform sink into a
-    // fluid for as long as shift stays held.
+    // The donor double-tap gesture sinks into fluid while the key stays held.
     @SubscribeEvent
     public static void onMovementInput(MovementInputUpdateEvent event) {
         if (!(event.getEntity() instanceof LocalPlayer player)) {
@@ -292,7 +291,7 @@ public final class UltimateLifeformClientGameEvents {
         private boolean triggerGap;
 
         private int inputUpdate(Input input) {
-            boolean shiftPressed = input.shiftKeyDown;
+            boolean variationHeld = InputHandler.getInstance().isVariationKeyHeld();
             boolean trigger = false;
             if (shiftPresses > 0
                     && (input.jumping || !sameMovementKeys(input))) {
@@ -301,7 +300,7 @@ public final class UltimateLifeformClientGameEvents {
             if (triggerTime > 0 && --triggerTime == 0) {
                 reset();
             }
-            if (shiftPressed) {
+            if (variationHeld) {
                 trigger = triggerGap
                         && (shiftPresses == 0 || triggerTime > 0);
                 if (trigger) {
@@ -311,7 +310,7 @@ public final class UltimateLifeformClientGameEvents {
                     }
                 }
             }
-            triggerGap = !shiftPressed;
+            triggerGap = !variationHeld;
             return trigger ? shiftPresses : 0;
         }
 

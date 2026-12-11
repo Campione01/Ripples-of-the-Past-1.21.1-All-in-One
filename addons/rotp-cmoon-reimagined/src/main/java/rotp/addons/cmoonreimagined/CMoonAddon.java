@@ -4,6 +4,7 @@ import static rotp.core.init.power.ModStands.SWITCH_SPECIAL;
 import static rotp.core.init.power.ModStands.USE_SPECIAL;
 
 import rotp.core.api.RotpAddonApi;
+import rotp.core.api.stand.WorldEffects;
 import rotp.core.core.JojoRegistries;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.init.power.ModStandAbilities;
@@ -31,8 +32,8 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.MobCategory;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
-import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
 import net.neoforged.neoforge.attachment.AttachmentType;
+import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredRegister;
 import net.neoforged.neoforge.registries.NeoForgeRegistries;
@@ -41,9 +42,6 @@ import net.neoforged.neoforge.registries.NeoForgeRegistries;
 public final class CMoonAddon {
     public static final String MOD_ID = "cmoon_rm";
     public static final int REQUIRED_CORE_ABI = 1;
-    public static final ResourceLocation BASE_C_MOON_ID =
-            ResourceLocation.fromNamespaceAndPath(
-                    "rotp_cm", "cmoon");
 
     public static final float STAND_WIDTH = 0.7F;
     public static final float STAND_HEIGHT = 2.0F;
@@ -153,6 +151,10 @@ public final class CMoonAddon {
 
     public CMoonAddon(IEventBus modEventBus) {
         requireCoreApi();
+        if (!RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_STAND_NULLIFICATION_V1)) {
+            throw new IllegalStateException(
+                    "C-Moon Reimagined requires the core's Stand nullification event (stand_nullification_v1).");
+        }
         ABILITY_TYPES.register(modEventBus);
         ENTITY_TYPES.register(modEventBus);
         MOB_EFFECTS.register(modEventBus);
@@ -160,7 +162,8 @@ public final class CMoonAddon {
         STAND_TYPES.register(modEventBus);
         ATTACHMENT_TYPES.register(modEventBus);
         modEventBus.addListener(CMoonModEvents::registerAttributes);
-        modEventBus.addListener(CMoonAddon::commonSetup);
+        WorldEffects.register(MOD_ID, CMoonStandEntity::listWorldEffects);
+        NeoForge.EVENT_BUS.addListener(CMoonStandEntity::onGravityOwnerLeftLevel);
     }
 
     public static ResourceLocation id(String path) {
@@ -171,17 +174,6 @@ public final class CMoonAddon {
             String path) {
         return SOUND_EVENTS.register(
                 path, SoundEvent::createVariableRangeEvent);
-    }
-
-    private static void commonSetup(FMLCommonSetupEvent event) {
-        event.enqueueWork(() -> {
-            if (!JojoRegistries.DEFAULT_STANDS_REG.containsKey(
-                    BASE_C_MOON_ID)) {
-                throw new IllegalStateException(
-                        "C-Moon Reimagined requires base Stand "
-                                + BASE_C_MOON_ID);
-            }
-        });
     }
 
     private static void requireCoreApi() {
@@ -206,8 +198,7 @@ public final class CMoonAddon {
                                 .FEATURE_ADDON_POST_EFFECT_LIFECYCLE_V1)) {
             throw new IllegalStateException(
                     "C-Moon Reimagined requires ROTP addon ABI 1 "
-                            + "and the base rotp_cm:cmoon Stand with "
-                            + "namespaced ability resources and "
+                            + "with namespaced ability resources and "
                             + "Stand visual contexts plus "
                             + "full directional gravity v2 and "
                             + "time/post-effect lifecycle contracts.");

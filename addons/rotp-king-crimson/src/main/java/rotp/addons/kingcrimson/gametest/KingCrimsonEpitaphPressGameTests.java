@@ -100,7 +100,8 @@ public final class KingCrimsonEpitaphPressGameTests {
             helper.assertTrue(enemy.getVehicle() == mount && mount.getControllingPassenger() == enemy, "Setup: the player does not"
                     + " ride the horse, or it does not answer to him");
             fixture.rule(aimed == enemy, "with a rider and his horse straight ahead, under the crosshair of the user is " + aimed);
-            float dear = KingCrimsonConfig.epitaphPlayerStamina();
+            // a foe on his horse (NH-03, NH-06: a friend is neither walked nor paid for)
+            fixture.foe(enemy);
             float before = power.getStamina();
             boolean went = fixture.base.press(user, EPITAPH, EPITAPH_KEY, InputMethod.CLICK, false).isActionSuccess;
             EpitaphSession session = EpitaphSessions.of(user);
@@ -113,9 +114,9 @@ public final class KingCrimsonEpitaphPressGameTests {
             fixture.rule(session.aimsAt(enemy) && rider != null && ridden != null, "a player who rides under the crosshair is "
                     + (session.aimsAt(enemy) ? "aimed at" : "no target") + " and has " + (rider != null ? "a" : "no")
                     + " track; what he rides has " + (ridden != null ? "a" : "no") + " track");
+            // NH-02: paid once its vision is watched, as one press at a player; nothing at the press
             float took = before - power.getStamina();
-            fixture.rule(Math.abs(took - dear) < 0.01F, "the press at a rider and his mount took " + took + " stamina, not the " + dear
-                    + " of one press at a player");
+            fixture.rule(Math.abs(took) < 0.01F, "the press at a rider and his mount took " + took + " stamina at the press");
             fixture.rule(enemy.getVehicle() == mount && EpitaphPredictions.isForcedWalking(enemy) && EpitaphSessions.isOnTrack(mount),
                     "after the press the rider " + (enemy.getVehicle() == mount ? "rides on" : "is off his mount") + " and is "
                             + (EpitaphPredictions.isForcedWalking(enemy) ? "walked" : "not walked") + ", and his mount is "
@@ -222,7 +223,7 @@ public final class KingCrimsonEpitaphPressGameTests {
         }));
         helper.runAfterDelay(PRESS_AT + 8, () -> fixture.guarded(() -> {
             EpitaphSession session = running[0];
-            helper.assertTrue(!session.ended() && EpitaphPredictions.isForcedWalking(mover) && EpitaphPredictions.isForcedWalking(user),
+            helper.assertTrue(!session.ended() && EpitaphPredictions.isForcedWalking(mover) && !EpitaphPredictions.isForcedWalking(user),
                     "Setup: eight ticks after the press the two players are not both walked");
             Vec3 stood = mover.position();
             // What the game posts when a player has gone through a portal.
@@ -232,7 +233,7 @@ public final class KingCrimsonEpitaphPressGameTests {
             fixture.rule(!walked && !predicted && mover.position().distanceTo(stood) < 1.0E-9D, "gone to another dimension in the middle"
                     + " of his walk, the player is " + (walked ? "still walked" : "let go") + ", " + (predicted ? "still" : "no longer")
                     + " predicted, and was moved " + mover.position().distanceTo(stood) + " blocks");
-            fixture.rule(!session.ended() && EpitaphPredictions.isForcedWalking(user), "a walked player who left the level ended the"
+            fixture.rule(!session.ended() && !EpitaphPredictions.isForcedWalking(user), "a walked player who left the level ended the"
                     + " prediction (" + session.endedAs() + ") or let its user go");
             looked[0] = true;
         }));
@@ -275,10 +276,11 @@ public final class KingCrimsonEpitaphPressGameTests {
             // The next press is a press like any other.
             BufferingState again = fixture.base.press(user, EPITAPH, EPITAPH_KEY, InputMethod.CLICK, false);
             EpitaphSession session = EpitaphSessions.of(user);
+            // NH-02: a press that begins one pays nothing yet but its plain wait
             float took = before - power.getStamina();
-            fixture.rule(again.isActionSuccess && session != null && KingCrimsonGroundGameTestFixture.near(took,
-                    KingCrimsonPhase3Spec.EPITAPH_ACTIVATION_STAMINA), "the press after it " + (session != null ? "began" : "began no")
-                            + " prediction and took " + took + " stamina");
+            fixture.rule(again.isActionSuccess && session != null && Math.abs(took) < 0.01F && power.getAbilityCooldown(EPITAPH) > 0,
+                    "the press after it " + (session != null ? "began" : "began no") + " prediction, took " + took
+                            + " stamina and set a wait of " + power.getAbilityCooldown(EPITAPH));
             if (session != null) {
                 session.end(EpitaphEnd.CANCELLED);
             }

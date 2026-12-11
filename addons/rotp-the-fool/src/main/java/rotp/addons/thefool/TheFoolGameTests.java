@@ -1,0 +1,438 @@
+package rotp.addons.thefool;
+
+import java.lang.reflect.Field;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+
+import com.mojang.authlib.GameProfile;
+
+import net.minecraft.commands.arguments.EntityAnchorArgument;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.gametest.framework.GameTestInfo;
+import net.minecraft.gametest.framework.GameTestListener;
+import net.minecraft.gametest.framework.GameTestRunner;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.animal.Cow;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.gametest.GameTestHolder;
+import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import rotp.addons.thefool.FoolSandAbility.Move;
+import rotp.addons.thefool.client.SandHudLayout;
+import rotp.addons.thefool.entity.SandBulletEntity;
+import rotp.addons.thefool.entity.SandCloneEntity;
+import rotp.addons.thefool.entity.SandSpikeEntity;
+import rotp.addons.thefool.sand.SandConstructs;
+import rotp.addons.thefool.sand.SandData;
+import rotp.addons.thefool.sand.SandManager;
+import rotp.addons.thefool.sand.SandPrisons;
+import rotp.core.api.power.PowerSkillUnlocks;
+import rotp.core.api.stand.StandNullificationEvent;
+import rotp.core.api.stand.StandPowerTransitions;
+import rotp.core.powersystem.Power;
+import rotp.core.powersystem.PowerClass;
+import rotp.core.powersystem.ability.condition.AvailableAbilities.AbilityConditionCheck;
+import rotp.core.powersystem.ability.controls.InputMethod;
+import rotp.core.powersystem.ability.input.AbilityInput;
+import rotp.core.powersystem.ability.input.ActionInputBuffer.BufferingState;
+import rotp.core.powersystem.standpower.StandInstance;
+import rotp.core.powersystem.standpower.StandPower;
+
+@GameTestHolder(TheFoolAddon.MOD_ID)
+@PrefixGameTestTemplate(false)
+public final class TheFoolGameTests {
+    private static final short KEY = 1;
+    private static final PowerSkillUnlocks.Owner UNLOCKS = PowerSkillUnlocks.register(TheFoolAddon.id("gametest"));
+
+    private TheFoolGameTests() {}
+
+    // The sand HUD hung 48 pixels above the bottom edge, which put its sources line under the hotbar at GUI 3. It now
+    // hangs from the hotbar's top above the experience bar and the health, armor and food rows, at every scaled height.
+    @GameTest(template = "empty", templateNamespace = TheFoolAddon.MOD_ID, timeoutTicks = 20)
+    public static void sandHudStaysAboveTheHotbarAndItsStatusRowsAtEveryGuiHeight(GameTestHelper helper) {
+        for (int height = 240; height <= 400; height++) {
+            SandHudLayout layout = SandHudLayout.of(height);
+            int hotbarTop = height - 22;
+            int statusTop = hotbarTop - 37;
+            helper.assertTrue(layout.bottom() <= statusTop - SandHudLayout.GAP,
+                    "At scaled height " + height + " the sand HUD ends at " + layout.bottom()
+                            + ", over the status rows that start at " + statusTop + " (hotbar top " + hotbarTop + ")");
+            helper.assertTrue(layout.top() >= 0, "At scaled height " + height + " the sand HUD starts above the screen: "
+                    + layout.top());
+            helper.assertTrue(layout.armorY() + SandHudLayout.LINE_HEIGHT <= layout.glideY()
+                            && layout.glideY() + SandHudLayout.LINE_HEIGHT <= layout.sandY()
+                            && layout.sandY() + SandHudLayout.LINE_HEIGHT <= layout.barTop()
+                            && layout.barTop() + 6 <= layout.sourcesY(),
+                    "At scaled height " + height + " the sand HUD's lines overlap each other: " + layout);
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", templateNamespace = TheFoolAddon.MOD_ID, timeoutTicks = 20)
+    public static void registersTheStandItsMovesAndTheDonorConfig(GameTestHelper helper) {
+        Scene scene = new Scene(helper, 28, false);
+        helper.assertTrue(TheFoolAddon.STAND.get().getId().equals(TheFoolAddon.id("the_fool")), "Stand id");
+        for (String name : List.of("punch", "barrage", "heavy_punch", "heavy_charged", "guard", "sand_glide", "sand_armor")) {
+            helper.assertTrue(scene.power.getAbility(name) != null, "Missing ability " + name);
+        }
+        for (Move move : Move.values()) {
+            helper.assertTrue(scene.power.getAbility(move.id) instanceof FoolSandAbility, "Missing sand move " + move.id);
+        }
+        helper.assertTrue(scene.power.getAbility("punch") instanceof FoolPunchAbility
+                && scene.power.getAbility("heavy_charged") instanceof FoolChargedHeavyAbility, "Sand-paying punches");
+        helper.assertTrue(TheFoolAddon.SAND_CONSTRUCT.get().defaultBlockState().getDestroySpeed(helper.getLevel(), BlockPos.ZERO) == 0.8F,
+                "Construct hardness");
+        helper.assertTrue(TheFoolConfig.COMMON.costSummon.get() == 50 && TheFoolConfig.COMMON.reservoirMax.get() == 100
+                && TheFoolConfig.COMMON.spikeDamage.get() == 8.0, "Donor config defaults");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", templateNamespace = TheFoolAddon.MOD_ID, timeoutTicks = 30)
+    public static void summonTakesFiftyUnitsOnceAndNeedsSand(GameTestHelper helper) {
+        Scene scene = new Scene(helper, 40, false);
+        StandPower power = scene.power;
+        scene.check(!TheFoolAddon.STAND.get().summon(scene.user, power) && !power.isSummoned(), "Summoned without any sand");
+        scene.user.getInventory().setItem(0, new ItemStack(Items.SAND, 1));
+        scene.check(TheFoolAddon.STAND.get().summon(scene.user, power) && power.isSummoned(), "Could not summon from one sand block");
+        scene.check(SandData.getReservoir(scene.user) == 50 && SandManager.countInventoryBlocks(scene.user) == 0,
+                "One block gives 100 units, the summon takes 50: reservoir " + SandData.getReservoir(scene.user));
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", templateNamespace = TheFoolAddon.MOD_ID, timeoutTicks = 30)
+    public static void punchPaysTwoUnitsAsItStarts(GameTestHelper helper) {
+        Scene scene = new Scene(helper, 52, true);
+        SandData.setReservoir(scene.user, 10);
+        scene.press("punch");
+        scene.check(SandData.getReservoir(scene.user) == 8, "Punch cost: " + SandData.getReservoir(scene.user));
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", templateNamespace = TheFoolAddon.MOD_ID, timeoutTicks = 30)
+    public static void sandBulletIsTheUsersAndCostsTen(GameTestHelper helper) {
+        Scene scene = new Scene(helper, 64, true);
+        SandData.setReservoir(scene.user, 30);
+        float stamina = scene.power.getStamina();
+        scene.press(Move.SAND_BULLET.id);
+        helper.runAfterDelay(2, () -> {
+            List<SandBulletEntity> bullets = scene.level.getEntitiesOfClass(SandBulletEntity.class,
+                    new AABB(scene.origin, scene.origin).inflate(8), b -> b.getOwner() == scene.user);
+            scene.check(bullets.size() == 1, "Bullets owned by the user: " + bullets.size());
+            scene.check(bullets.get(0).isNoGravity(), "The bullet must have no gravity");
+            scene.check(SandData.getReservoir(scene.user) == 20, "Bullet sand: " + SandData.getReservoir(scene.user));
+            scene.near(stamina - 25, scene.power.getStamina(), "Bullet stamina");
+            bullets.forEach(Entity::discard);
+            helper.succeed();
+        });
+    }
+
+    @GameTest(template = "empty", templateNamespace = TheFoolAddon.MOD_ID, timeoutTicks = 30)
+    public static void sandWallRaisesFiveByThreeAndTakesAnInventoryBlock(GameTestHelper helper) {
+        Scene scene = new Scene(helper, 76, true);
+        SandData.setReservoir(scene.user, 100);
+        scene.user.getInventory().setItem(0, new ItemStack(Items.SAND, 3));
+        scene.press(Move.SAND_WALL.id);
+        helper.runAfterDelay(2, () -> {
+            BlockPos base = scene.user.blockPosition().relative(Direction.SOUTH, 3);
+            int sand = 0;
+            for (int w = -2; w <= 2; w++) {
+                for (int h = 0; h < 3; h++) {
+                    BlockPos pos = base.relative(Direction.WEST, w).above(h);
+                    if (scene.level.getBlockState(pos).is(TheFoolAddon.SAND_CONSTRUCT.get())) {
+                        sand++;
+                        scene.placed.add(pos);
+                    }
+                }
+            }
+            scene.check(sand == 15, "Wall blocks: " + sand);
+            scene.check(SandData.getReservoir(scene.user) == 0 && SandManager.countInventoryBlocks(scene.user) == 2,
+                    "Wall paid 200 from the reservoir and one block: reservoir " + SandData.getReservoir(scene.user)
+                            + ", blocks " + SandManager.countInventoryBlocks(scene.user));
+            helper.succeed();
+        });
+    }
+
+    @GameTest(template = "empty", templateNamespace = TheFoolAddon.MOD_ID, timeoutTicks = 40)
+    public static void sandSpikeStrikesOnceForEightAtTickEight(GameTestHelper helper) {
+        Scene scene = new Scene(helper, 88, true);
+        SandData.setReservoir(scene.user, 100);
+        scene.user.getInventory().setItem(0, new ItemStack(Items.SAND, 2));
+        BlockPos ground = BlockPos.containing(scene.origin.add(0, -1, 4));
+        scene.level.setBlock(ground, Blocks.STONE.defaultBlockState(), 3);
+        scene.placed.add(ground);
+        Cow cow = scene.cow(new Vec3(ground.getX() + 0.5, ground.getY() + 1, ground.getZ() + 0.5));
+        float health = cow.getHealth();
+        scene.user.lookAt(EntityAnchorArgument.Anchor.EYES, Vec3.atCenterOf(ground).add(0, 0.49, 0));
+        scene.press(Move.SAND_SPIKE.id);
+        helper.runAfterDelay(4, () -> scene.near(health, cow.getHealth(), "The spike struck before its rise"));
+        helper.runAfterDelay(14, () -> {
+            scene.near(health - 8, cow.getHealth(), "Spike damage");
+            helper.succeed();
+        });
+    }
+
+    // The summon key on a summoned Fool (onUserSummonCommand -> the unsummon action -> forceUnsummon by its user).
+    @GameTest(template = "empty", templateNamespace = TheFoolAddon.MOD_ID, timeoutTicks = 60)
+    public static void ordinaryRecallKeepsThePrison(GameTestHelper helper) {
+        Scene scene = new Scene(helper, 100, true);
+        SandData.setReservoir(scene.user, 100);
+        scene.user.getInventory().setItem(0, new ItemStack(Items.SAND, 4));
+        Cow cow = scene.cow(scene.origin.add(0, 0, 5));
+        SandPrisons prisons = SandPrisons.get(scene.level);
+        scene.check(prisons.imprison(scene.level, scene.user, cow, 100), "Could not build the prison");
+        UUID group = prisons.groupOf(cow.getUUID());
+        scene.placed.addAll(SandConstructs.get(scene.level).groupPositions(group));
+        TheFoolAddon.STAND.get().onUserSummonCommand(scene.user, scene.power);
+        helper.runAfterDelay(30, () -> {
+            scene.check(!scene.power.isSummoned(), "The summon key did not recall The Fool");
+            scene.check(prisons.isImprisoned(cow.getUUID()), "An ordinary recall released the prison");
+            scene.check(!SandConstructs.get(scene.level).groupPositions(group).isEmpty(), "An ordinary recall removed the shell");
+            TheFoolAddon.STAND.get().forceUnsummon(scene.user, scene.power);
+            scene.check(!prisons.isImprisoned(cow.getUUID()), "A forced unsummon kept the prison");
+            helper.succeed();
+        });
+    }
+
+    @GameTest(template = "empty", templateNamespace = TheFoolAddon.MOD_ID, timeoutTicks = 30)
+    public static void rangeDispelsOnlyInRangeForeignSand(GameTestHelper helper) {
+        Scene scene = new Scene(helper, 112, true);
+        scene.user.getInventory().setItem(0, new ItemStack(Items.SAND, 5));
+        scene.press(Move.SAND_WALL.id);
+        helper.runAfterDelay(2, () -> {
+            BlockPos wallBase = scene.user.blockPosition().relative(Direction.SOUTH, 3);
+            List<BlockPos> wall = new ArrayList<>();
+            for (int w = -2; w <= 2; w++) {
+                for (int h = 0; h < 3; h++) {
+                    BlockPos pos = wallBase.relative(Direction.WEST, w).above(h);
+                    scene.placed.add(pos);
+                    wall.add(pos);
+                }
+            }
+            scene.check(wall.stream().allMatch(pos -> scene.level.getBlockState(pos).is(TheFoolAddon.SAND_CONSTRUCT.get())),
+                    "The Fool's registered wall cast did not create its shell");
+            Cow caster = scene.cow(scene.origin.add(6, 0, 0));
+            Cow external = scene.cow(scene.origin.add(0, 0, -2));
+            Cow distant = scene.cow(scene.origin.add(6, 0, -4));
+            Cow casterOwned = scene.cow(scene.origin.add(-2, 0, -2));
+            UUID externalGroup = scene.imprison(scene.user, external);
+            UUID distantGroup = scene.imprison(scene.user, distant);
+            UUID casterGroup = scene.imprison(caster, casterOwned);
+
+            SandData.setGlideTicks(scene.user, 3);
+            SandData.setArmorTicks(scene.user, 80);
+            int reservoir = SandData.getReservoir(scene.user);
+            SandCloneEntity clone = scene.cloneOf(scene.user, scene.origin.add(-2, 0, 1));
+            SandCloneEntity ownClone = scene.cloneOf(caster, scene.origin.add(2, 0, 1));
+            SandCloneEntity distantClone = scene.cloneOf(scene.user, scene.origin.add(6, 0, 3));
+            SandSpikeEntity spike = scene.spikeOf(scene.user, scene.origin.add(1, 0, 1));
+            SandSpikeEntity ownSpike = scene.spikeOf(caster, scene.origin.add(2, 0, 2));
+
+            BlockPos oldWall = BlockPos.containing(scene.origin.add(-3, 0, 1));
+            BlockPos ownWall = BlockPos.containing(scene.origin.add(2, 0, 0));
+            SandConstructs constructs = SandConstructs.get(scene.level);
+            UUID oldWallGroup = UUID.randomUUID();
+            UUID ownWallGroup = UUID.randomUUID();
+            scene.constructGroups.add(oldWallGroup);
+            scene.constructGroups.add(ownWallGroup);
+            scene.check(constructs.place(scene.level, oldWall, 100, oldWallGroup), "Could not build the legacy wall fixture");
+            scene.check(constructs.placeWall(scene.level, ownWall, 100, ownWallGroup, caster.getUUID()),
+                    "Could not build the caster's wall fixture");
+
+            StandNullificationEvent.post(caster, scene.origin.add(0, 1, 0), 3.5, TheFoolAddon.id("gametest"));
+
+            SandPrisons prisons = SandPrisons.get(scene.level);
+            scene.check(!prisons.isImprisoned(external.getUUID()) && constructs.groupPositions(externalGroup).isEmpty(),
+                    "Range did not release the foreign prison and its shell");
+            scene.check(prisons.isImprisoned(distant.getUUID()) && !constructs.groupPositions(distantGroup).isEmpty(),
+                    "Range released a distant prisoner of the same owner");
+            scene.check(prisons.isOwnedBy(casterOwned.getUUID(), caster.getUUID())
+                    && !constructs.groupPositions(casterGroup).isEmpty(), "Range released the caster's prisoner");
+            scene.check(!SandData.isGliding(scene.user) && !SandData.isArmorActive(scene.user)
+                    && SandData.getReservoir(scene.user) == reservoir, "Range did not end personal sand states without spending sand");
+            scene.check(clone.isRemoved() && spike.isRemoved(), "Range kept an owned enemy sand clone or spike");
+            scene.check(ownClone.isAlive() && ownSpike.isAlive() && distantClone.isAlive(),
+                    "Range removed the caster's construct or a distant clone");
+            scene.check(wall.stream().allMatch(scene.level::isEmptyBlock), "Range left blocks from the registered foreign wall");
+            scene.check(constructs.isConstruct(oldWall) && constructs.isConstruct(ownWall),
+                    "Range removed an ownerless old wall or the caster's wall");
+            helper.succeed();
+        });
+    }
+
+    @GameTest(template = "empty", templateNamespace = TheFoolAddon.MOD_ID, timeoutTicks = 30)
+    public static void contactDispelsOnlySelectedPrisoners(GameTestHelper helper) {
+        Scene scene = new Scene(helper, 124, true);
+        Cow enemy = scene.cow(scene.origin.add(0, 0, 4));
+        Cow selected = scene.cow(scene.origin.add(-4, 0, 0));
+        Cow overlapping = scene.cow(scene.origin.add(-3.4, 0, 0));
+        Cow between = scene.cow(scene.origin.add(-2, 0, 0));
+        Cow casterOwned = scene.cow(scene.origin.add(4, 0, 0));
+        scene.check(selected.getBoundingBox().intersects(overlapping.getBoundingBox()), "Contact fixture boxes must intersect");
+        scene.check(!selected.getBoundingBox().intersects(between.getBoundingBox())
+                && !scene.user.getBoundingBox().intersects(between.getBoundingBox()), "Contact midpoint must miss both end bodies");
+
+        UUID selectedGroup = scene.imprison(enemy, selected);
+        UUID overlappingGroup = scene.imprison(enemy, overlapping);
+        scene.imprison(enemy, between);
+        scene.imprison(scene.user, casterOwned);
+        SandCloneEntity bystander = scene.cloneOf(enemy, selected.position());
+        SandCloneEntity selectedClone = scene.cloneOf(enemy, scene.origin.add(2, 0, 2));
+        SandData.setGlideTicks(scene.user, 3);
+        SandData.setArmorTicks(scene.user, 80);
+
+        StandNullificationEvent.postContact(scene.user, List.of(selected, casterOwned, selectedClone), TheFoolAddon.id("gametest"));
+
+        SandPrisons prisons = SandPrisons.get(scene.level);
+        SandConstructs constructs = SandConstructs.get(scene.level);
+        scene.check(!prisons.isImprisoned(selected.getUUID()) && constructs.groupPositions(selectedGroup).isEmpty(),
+                "Contact did not release the selected foreign prison and its shell");
+        scene.check(prisons.isOwnedBy(overlapping.getUUID(), enemy.getUUID())
+                && !constructs.groupPositions(overlappingGroup).isEmpty(), "Contact released an unselected overlapping prisoner");
+        scene.check(prisons.isOwnedBy(between.getUUID(), enemy.getUUID()), "Contact released a prisoner between the selected bodies");
+        scene.check(prisons.isOwnedBy(casterOwned.getUUID(), scene.user.getUUID()), "Contact released the caster's prisoner");
+        scene.check(selectedClone.isRemoved() && bystander.isAlive(), "Contact did not distinguish a selected clone from a bystander");
+        scene.check(SandData.isGliding(scene.user) && SandData.isArmorActive(scene.user), "Contact canceled the caster's personal sand states");
+        helper.succeed();
+    }
+
+    private static final class Scene implements GameTestListener {
+        final GameTestHelper helper;
+        final ServerLevel level;
+        final Vec3 origin;
+        final Player user;
+        final StandPower power;
+        final List<Entity> spawned = new ArrayList<>();
+        final List<BlockPos> placed = new ArrayList<>();
+        final List<UUID> prisoners = new ArrayList<>();
+        final List<UUID> constructGroups = new ArrayList<>();
+        boolean closed;
+
+        Scene(GameTestHelper helper, int height, boolean summon) {
+            this.helper = helper;
+            level = helper.getLevel();
+            BlockPos base = helper.absolutePos(BlockPos.ZERO);
+            ChunkPos chunk = new ChunkPos(base);
+            origin = new Vec3(chunk.getMiddleBlockX() + 0.5, base.getY() + height, chunk.getMiddleBlockZ() + 0.5);
+            user = new Player(level, BlockPos.ZERO, 0, new GameProfile(UUID.randomUUID(), "FoolTest")) {
+                @Override public boolean isCreative() { return false; }
+                @Override public boolean isSpectator() { return false; }
+            };
+            user.setNoGravity(true);
+            user.moveTo(origin.x, origin.y, origin.z, 0, 0);
+            helper.testInfo.addListener(this);
+            check(level.addFreshEntity(user), "Could not add survival owner");
+            power = PowerClass.STAND.attachGet(user);
+            var type = TheFoolAddon.STAND.get();
+            check(StandPowerTransitions.insert(power, new StandInstance(type)).applied(), "Could not grant registered Stand");
+            power.setResolveLevel(4);
+            for (Move move : Move.values()) {
+                if (move.resolve > 0) {
+                    UNLOCKS.forceUnlock(power, move.id);
+                }
+            }
+            UNLOCKS.forceUnlock(power, "sand_glide");
+            UNLOCKS.forceUnlock(power, "sand_armor");
+            if (summon) {
+                SandData.setReservoir(user, 100);
+                check(type.summon(user, power) && power.getSummonedStandEntity() instanceof TheFoolEntity,
+                        "Could not summon registered The Fool");
+                var stand = power.getSummonedStandEntity();
+                stand.summonLockTicks = 0;
+                stand.gradualSummonWeaknessTicks = 0;
+            }
+            power.setStamina(power.getMaxStamina());
+        }
+
+        Cow cow(Vec3 at) {
+            Cow cow = EntityType.COW.create(level);
+            check(cow != null, "Could not create target");
+            cow.setNoAi(true);
+            cow.setNoGravity(true);
+            return spawn(cow, at);
+        }
+
+        private <T extends Entity> T spawn(T entity, Vec3 at) {
+            entity.moveTo(at.x, at.y, at.z, 0, 0);
+            spawned.add(entity);
+            check(level.addFreshEntity(entity), "Could not spawn " + entity.getType());
+            return entity;
+        }
+
+        SandCloneEntity cloneOf(LivingEntity owner, Vec3 at) {
+            return spawn(SandCloneEntity.create(level, owner, "minecraft:cow", null, "", SandCloneEntity.MODE_DECOY), at);
+        }
+
+        SandSpikeEntity spikeOf(LivingEntity owner, Vec3 at) {
+            return spawn(new SandSpikeEntity(level, owner, at.x, at.y, at.z, 8, null), at);
+        }
+
+        UUID imprison(LivingEntity owner, LivingEntity target) {
+            SandPrisons prisons = SandPrisons.get(level);
+            UUID id = target.getUUID();
+            check(prisons.imprison(level, owner, target, 100), "Could not build a fixture prison");
+            prisoners.add(id);
+            return prisons.groupOf(id);
+        }
+
+        void press(String name) {
+            var selected = resolve(name);
+            check(selected != null && AbilityInput.withConditionCheck(selected, user, InputMethod.CLICK),
+                    "Registered input was refused: " + name);
+            BufferingState state = BufferingState.clickOnly();
+            AbilityInput.keyPress(KEY, selected.ability, user, null, InputMethod.CLICK, 0, state, power.getAbility(name).getAbilityId());
+            check(state.isActionSuccess, "Registered input did not go off: " + name);
+            AbilityInput.keyRelease(KEY, user);
+        }
+
+        // The power resolves its keys once a tick (Power.updateAvailableMoves); a press made in the tick of another needs a fresh one.
+        private AbilityConditionCheck resolve(String name) {
+            try {
+                Field cached = Power.class.getDeclaredField("cachedMovesThisTick");
+                cached.setAccessible(true);
+                cached.setBoolean(power, false);
+            }
+            catch (ReflectiveOperationException e) {
+                throw new IllegalStateException("Power.cachedMovesThisTick is not reachable", e);
+            }
+            return power.updateAvailableMoves().getContextVariationContainer(power.getAbility(name));
+        }
+
+        void near(double expected, double actual, String detail) {
+            check(Math.abs(expected - actual) <= 0.005, detail + ": expected " + expected + ", got " + actual);
+        }
+
+        void check(boolean ok, String detail) {
+            helper.assertTrue(ok, detail);
+        }
+
+        private void close() {
+            if (closed) return;
+            closed = true;
+            if (power != null && power.isSummoned()) {
+                TheFoolAddon.STAND.get().forceUnsummon(user, power);
+            }
+            prisoners.forEach(id -> SandPrisons.get(level).release(level, id));
+            constructGroups.forEach(id -> SandConstructs.get(level).removeGroup(level, id));
+            spawned.forEach(Entity::discard);
+            placed.forEach(pos -> level.setBlock(pos, Blocks.AIR.defaultBlockState(), 3));
+            user.discard();
+        }
+
+        @Override public void testStructureLoaded(GameTestInfo info) {}
+        @Override public void testPassed(GameTestInfo info, GameTestRunner runner) { close(); }
+        @Override public void testFailed(GameTestInfo info, GameTestRunner runner) { close(); }
+        @Override public void testAddedForRerun(GameTestInfo info, GameTestInfo rerun, GameTestRunner runner) { close(); }
+    }
+}

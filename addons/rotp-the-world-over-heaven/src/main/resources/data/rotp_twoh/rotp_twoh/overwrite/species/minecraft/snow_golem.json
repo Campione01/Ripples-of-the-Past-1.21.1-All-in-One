@@ -1,0 +1,51 @@
+{
+    "entities":  [
+                     "minecraft:snow_golem"
+                 ],
+    "traits":  [
+                   {
+                       "type":  "fall_immunity"
+                   },
+                   {
+                       "type":  "freeze_immunity"
+                   },
+                   {
+                       "type":  "immune_to",
+                       "blocks":  [
+                                      "minecraft:powder_snow"
+                                  ]
+                   },
+                   {
+                       "type":  "snow_trail"
+                   }
+               ],
+    "weaknesses":  [
+                       {
+                           "type":  "water_damage"
+                       },
+                       {
+                           "type":  "heat_damage"
+                       }
+                   ],
+    "relations":  {
+                      "allies":  [
+                                     "minecraft:snow_golem",
+                                     "minecraft:iron_golem"
+                                 ],
+                      "hostile_to_him":  [
+
+                                         ],
+                      "flee_from_him":  [
+
+                                        ]
+                  },
+    "abilities":  [
+                      {
+                          "slot":  "primary",
+                          "type":  "shoot_projectile",
+                          "cooldown":  10,
+                          "power":  1.6,
+                          "projectile":  "minecraft:snowball"
+                      }
+                  ]
+}

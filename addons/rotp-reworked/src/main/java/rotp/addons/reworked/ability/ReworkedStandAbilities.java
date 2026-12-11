@@ -8,6 +8,8 @@ import rotp.core.api.timestop.TimeStopStartupCostDecision;
 import rotp.core.customobjects.DamageSourceModified;
 import rotp.core.entityattachment.custom_effect.EntityCustomEffectType;
 import rotp.core.init.ModSoundEvents;
+import rotp.core.init.ModStatusEffects;
+import rotp.core.init.power.ModStands;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.Ability;
@@ -118,6 +120,32 @@ public final class ReworkedStandAbilities {
                 donorIcons ? donorSprite : fallbackSprite);
     }
 
+    public static float legacyTimeStopCooldown(
+            StandPower power, int usedTicks, boolean theWorld, float cooldownRatio) {
+        float cooldown = power.isUserCreative()
+                ? 0.0F
+                : TimeStopCooldowns.TIME_STOP_COOLDOWN_PER_TICK
+                        * Math.max(usedTicks, 0);
+        LivingEntity user = power.getUser();
+        if (!theWorld && user != null
+                && user.hasEffect(ModStatusEffects.RESOLVE)) {
+            cooldown /= 3.0F;
+        }
+
+        float multiplier = 1.0F;
+        if (theWorld) {
+            float resolveRatio = power.getResolveCounter()
+                    .getResolveRatio(power);
+            multiplier = (resolveRatio * resolveRatio * -90.0F + 105.0F) / 22.5F;
+        }
+        else if (power.getPowerType() == ModStands.STAR_PLATINUM.get()) {
+            multiplier = 3.0F;
+        }
+
+        // Legacy Blink multiplied its linked share before the Stand multiplier.
+        return cooldown * cooldownRatio * multiplier;
+    }
+
     public static final class ReworkedTimeStopAbility
             extends TimeStopAbility {
         private final String donorSprite;
@@ -135,6 +163,13 @@ public final class ReworkedStandAbilities {
             if (THE_WORLD_TIME_STOP_NAME.equals(donorSprite)) {
                 setCancelHeldOnGettingAttacked();
             }
+        }
+
+        @Override
+        public float getSessionCooldownTicks(
+                StandPower power, int usedTicks, float nativeCooldownTicks) {
+            return legacyTimeStopCooldown(
+                    power, usedTicks, THE_WORLD_TIME_STOP_NAME.equals(donorSprite), 1.0F);
         }
 
         @Override

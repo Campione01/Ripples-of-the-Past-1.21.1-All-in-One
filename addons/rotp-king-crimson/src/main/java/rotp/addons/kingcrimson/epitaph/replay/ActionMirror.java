@@ -111,7 +111,7 @@ public final class ActionMirror {
             if (op.armsOnly()) {
                 stand.setArmsOnlyMode(op.mainArm(), op.offArm());
             }
-            if (track != null) {
+            if (track != null && !session.exemptFromSoloReplay(stand)) {
                 // Where its phantom stood when it came out, not where the core would put it beside its user.
                 TrackFrame frame = track.frame(tick);
                 stand.moveTo(frame.x(), frame.y(), frame.z(), frame.yRot(), frame.xRot());
@@ -126,11 +126,7 @@ public final class ActionMirror {
         if (!stand.isAddedToLevel() || stand.isRemoved()) {
             return false;
         }
-        if (track != null) {
-            PuppetTick.place(session.level(), session.bind(stand, track), tick);
-        } else {
-            session.registerFree(stand);
-        }
+        session.bindNewBody(stand, track, tick);
         return true;
     }
 

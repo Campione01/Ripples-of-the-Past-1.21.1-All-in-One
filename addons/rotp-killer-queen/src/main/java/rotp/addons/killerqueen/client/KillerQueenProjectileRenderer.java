@@ -37,9 +37,11 @@ abstract class KillerQueenProjectileRenderer<
 
     @Override
     protected boolean shouldRender(T entity) {
-        return ClientGlobals.canSeeStands
-                && bombAlpha(entity) > 0.0F
-                && super.shouldRender(entity);
+        return visibleToViewer(entity) && bombAlpha(entity) > 0.0F;
+    }
+
+    protected boolean visibleToViewer(T entity) {
+        return ClientGlobals.canSeeStands && super.shouldRender(entity);
     }
 
     @Override
@@ -51,7 +53,7 @@ abstract class KillerQueenProjectileRenderer<
             MultiBufferSource buffer,
             int packedLight) {
         float alpha = bombAlpha(entity);
-        if (!ClientGlobals.canSeeStands || alpha <= 0.0F) {
+        if (!visibleToViewer(entity) || alpha <= 0.0F) {
             return;
         }
         MultiBufferSource alphaBuffer =

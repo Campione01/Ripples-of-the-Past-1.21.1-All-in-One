@@ -2,6 +2,7 @@
   "stand_type": "rotp_ab:achtung_baby",
   "color": "#FFFFFF",
   "story_part": "jojo_ripples:p4",
+  "aura": false,
   "scale": {
     "width": 0.1,
     "height": 0.1

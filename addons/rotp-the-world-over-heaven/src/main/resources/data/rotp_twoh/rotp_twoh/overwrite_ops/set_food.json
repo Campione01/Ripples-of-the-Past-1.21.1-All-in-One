@@ -1,0 +1,24 @@
+{
+  "enabled": true,
+  "group": "vital",
+  "handler": "set_food",
+  "kind": "event",
+  "wave": 1,
+  "targets": [
+    "self",
+    "player"
+  ],
+  "beneficial": "by_sign",
+  "base_cost": 1,
+  "magnitude": {
+    "min": 0,
+    "max": 20,
+    "step": 1,
+    "default": 20,
+    "reference": 1,
+    "exponent": 1,
+    "unit": "food"
+  },
+  "voice": "release",
+  "category": "living"
+}

@@ -7,6 +7,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import java.util.function.Predicate;
+
 import javax.annotation.Nullable;
 
 import io.netty.buffer.Unpooled;
@@ -61,6 +63,20 @@ public final class PhantomStandPowerGoal extends Goal {
     private String heldName;
     /** The hold was taken over at the press: no key holds it, and it is counted from the press. */
     private boolean keyless;
+    /** A manga mind strikes only at what it sees now, after a person's reaction (EP3-13); null: no such limit. */
+    @Nullable
+    private Predicate<LivingEntity> strikesAt;
+
+    /** Whether its Stand may strike at this foe now, as far as its eyes go (reach aside). */
+    public boolean mayStrike(LivingEntity foe) {
+        return strikesAt == null || strikesAt.test(foe);
+    }
+
+    /** It aims and strikes only at a foe this allows: a manga mind's eyes. */
+    public PhantomStandPowerGoal strikingOnlyAt(Predicate<LivingEntity> seen) {
+        strikesAt = seen;
+        return this;
+    }
 
     /**
      * The thinker is the creature whose target is fought; the body has the power and presses. For a creature that bears
@@ -146,7 +162,7 @@ public final class PhantomStandPowerGoal extends Goal {
             release();
             return;
         }
-        boolean inReach = body.distanceToSqr(foe) <= STRIKE * STRIKE;
+        boolean inReach = body.distanceToSqr(foe) <= STRIKE * STRIKE && mayStrike(foe);
         if (!power.isSummoned()) {
             power.getPowerType().summon(body, power);
         }

@@ -1,0 +1,10 @@
+{
+  "enabled": true,
+  "group": "physics",
+  "handler": "tick_rate",
+  "params": {},
+  "base_cost": 15,
+  "scopes": ["dimension"],
+  "forms": ["inscribed", "held"],
+  "wave": 3
+}

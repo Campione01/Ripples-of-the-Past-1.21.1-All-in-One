@@ -1,0 +1,38 @@
+{
+  "list": "living",
+  "body": "aquatic",
+  "sizes": [
+    "medium",
+    "large"
+  ],
+  "model": "scary_monsters:dinosaur_archelon",
+  "health": 1.5,
+  "attack": 0.6,
+  "speed": 0.7,
+  "armor": 8.0,
+  "rarity": "uncommon",
+  "habitat": "amphibious",
+  "family": "turtle",
+  "rideable": true,
+  "instinct": {
+    "hunts": [],
+    "targets": [],
+    "pack": false
+  },
+  "backpack": {
+    "medium": 9,
+    "large": 18
+  },
+  "orders": [
+    "ride"
+  ],
+  "seat": [
+    0.0,
+    1.09375,
+    0.0
+  ],
+  "dimensions": [
+    2.386,
+    1.0346
+  ]
+}

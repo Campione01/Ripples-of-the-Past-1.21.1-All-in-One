@@ -31,6 +31,7 @@ import net.neoforged.neoforge.network.PacketDistributor;
 import rotp.addons.ultimate_lifeform.entity.UltimateScaleProjectileEntity;
 import rotp.addons.ultimate_lifeform.network.UltimateHamonProjectileChargePayload;
 import rotp.addons.ultimate_lifeform.power.UltimateLifeformData;
+import rotp.core.api.simulation.EntitySimulations;
 import rotp.core.customobjects.DamageSourceModified;
 import rotp.core.customobjects.entity_projectile.MolotovEntity;
 import rotp.core.impl.powers.hamon.HamonUtil;
@@ -166,7 +167,8 @@ public final class UltimateHamonProjectileCharge {
         if (target.getType() == HitResult.Type.ENTITY && target instanceof EntityHitResult entityTarget) {
             dealHamonDamage(projectile, entityTarget.getEntity(), getHamonDamage(projectile));
         }
-        if (projectile instanceof ThrownEgg egg) {
+        // As the core's own charge: the level's record of charged eggs takes no Epitaph copy (EntitySimulations).
+        if (projectile instanceof ThrownEgg egg && !EntitySimulations.isSimulated(egg)) {
             level.getData(ModDataAttachmentTypes.CHARGED_HAMON_EGGS.get()).addChargedEggEntity(egg);
         }
     }

@@ -20,8 +20,6 @@ import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.type.StandType;
 
 import rotp.addons.killerqueenlion.ability.PrimaryBombAbility;
-import rotp.addons.killerqueenlion.ability.BitesTheDustAbility;
-import rotp.addons.killerqueenlion.ability.BitesTheDustAbility.Operation;
 import rotp.addons.killerqueenlion.ability.BlockBombAbility;
 import rotp.addons.killerqueenlion.ability.BlockBombClearAbility;
 import rotp.addons.killerqueenlion.ability.BlockBombDetonateAbility;
@@ -37,7 +35,6 @@ import rotp.addons.killerqueenlion.ability.PrimaryBombClearAbility;
 import rotp.addons.killerqueenlion.ability.PrimaryBombDetonateAbility;
 import rotp.addons.killerqueenlion.ability.SheerHeartAttackAbility;
 import rotp.addons.killerqueenlion.ability.SheerHeartRecallAbility;
-import rotp.addons.killerqueenlion.btd.BitesTheDustUnlockableSkill;
 import rotp.addons.killerqueenlion.entity.BubbleBombEntity;
 import rotp.addons.killerqueenlion.entity.BubbleMarkEntity;
 import rotp.addons.killerqueenlion.entity.PrimaryBombMarkerEntity;
@@ -53,6 +50,7 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.entity.player.Player;
 import net.neoforged.bus.api.IEventBus;
+import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.attachment.AttachmentType;
 import net.neoforged.neoforge.network.PacketDistributor;
@@ -96,11 +94,8 @@ public final class KillerQueenLionAddon {
             "kq_bubble_mark";
     public static final String BUBBLE_BLOCK_DETONATE_NAME =
             "kq_bubble_block_explode";
-    public static final String TIME_MARK_NAME = "time_mark";
-    public static final String RESET_DAY_NAME = "kq_reset";
-    public static final String REMOVE_MARK_NAME = "remov_mark";
-    public static final String PUT_DUST_NAME = "put_dust";
-    public static final String QUIT_DUST_NAME = "quit_dust";
+    // R773 BTD-Q (owner G3): Part 8's Killer Queen has no Bites the Dust; time_mark, kq_reset, remov_mark,
+    // put_dust and quit_dust are not registered
 
     private static final int REQUIRED_CORE_ABI = 1;
 
@@ -266,47 +261,6 @@ public final class KillerQueenLionAddon {
                             key,
                             DetonateBombProjectilesAbility::new));
     public static final DeferredHolder<
-            AbilityType<?>, AbilityType<BitesTheDustAbility>>
-            TIME_MARK = ABILITY_TYPES.register(
-                    TIME_MARK_NAME,
-                    key -> new AbilityType<>(
-                            key,
-                            (type, id) -> new BitesTheDustAbility(
-                                    type, id, Operation.TIME_MARK)));
-    public static final DeferredHolder<
-            AbilityType<?>, AbilityType<BitesTheDustAbility>>
-            RESET_DAY = ABILITY_TYPES.register(
-                    RESET_DAY_NAME,
-                    key -> new AbilityType<>(
-                            key,
-                            (type, id) -> new BitesTheDustAbility(
-                                    type, id, Operation.RESET_DAY)));
-    public static final DeferredHolder<
-            AbilityType<?>, AbilityType<BitesTheDustAbility>>
-            REMOVE_MARK = ABILITY_TYPES.register(
-                    REMOVE_MARK_NAME,
-                    key -> new AbilityType<>(
-                            key,
-                            (type, id) -> new BitesTheDustAbility(
-                                    type, id, Operation.REMOVE_MARK)));
-    public static final DeferredHolder<
-            AbilityType<?>, AbilityType<BitesTheDustAbility>>
-            PUT_DUST = ABILITY_TYPES.register(
-                    PUT_DUST_NAME,
-                    key -> new AbilityType<>(
-                            key,
-                            (type, id) -> new BitesTheDustAbility(
-                                    type, id, Operation.PUT_DUST)));
-    public static final DeferredHolder<
-            AbilityType<?>, AbilityType<BitesTheDustAbility>>
-            QUIT_DUST = ABILITY_TYPES.register(
-                    QUIT_DUST_NAME,
-                    key -> new AbilityType<>(
-                            key,
-                            (type, id) -> new BitesTheDustAbility(
-                                    type, id, Operation.QUIT_DUST)));
-
-    public static final DeferredHolder<
             EntityType<?>, EntityType<StandEntity>>
             KILLER_QUEEN_ENTITY = ENTITY_TYPES.register(
                     "killer_queen",
@@ -417,18 +371,14 @@ public final class KillerQueenLionAddon {
     public static final DeferredHolder<SoundEvent, SoundEvent>
             SHEER_HEART_STEP = sound("sheer_heart_step");
     public static final DeferredHolder<SoundEvent, SoundEvent>
-            BITES_THE_DUST = sound("bites_za_dust");
-    public static final DeferredHolder<SoundEvent, SoundEvent>
-            USER_BITES_THE_DUST =
-            sound("user_bites_za_dust");
-    public static final DeferredHolder<SoundEvent, SoundEvent>
             VOID = sound("void");
 
     public static final DeferredHolder<StandType, EntityStandType>
             KILLER_QUEEN = STAND_TYPES.register(
                     "killer_queen", KillerQueenLionAddon::createStand);
 
-    public KillerQueenLionAddon(IEventBus modEventBus) {
+    public KillerQueenLionAddon(
+            IEventBus modEventBus, ModContainer modContainer) {
         if (!RotpAddonApi.supportsAbi(REQUIRED_CORE_ABI)
                 || !RotpAddonApi.supportsFeature(
                         RotpAddonApi.FEATURE_ABILITY_RESOURCE_NAMESPACE_V1)
@@ -494,7 +444,7 @@ public final class KillerQueenLionAddon {
 
     private static void registerPayloads(
             RegisterPayloadHandlersEvent event) {
-        event.registrar("4").playToClient(
+        event.registrar("5").playToClient(
                 KillerQueenStateSyncPayload.TYPE,
                 KillerQueenStateSyncPayload.STREAM_CODEC,
                 KillerQueenStateSyncPayload::handle);
@@ -584,11 +534,6 @@ public final class KillerQueenLionAddon {
                 .addAbility(
                         PROJECTILE_DETONATE_NAME,
                         PROJECTILE_DETONATE)
-                .addAbility(TIME_MARK_NAME, TIME_MARK)
-                .addAbility(RESET_DAY_NAME, RESET_DAY)
-                .addAbility(REMOVE_MARK_NAME, REMOVE_MARK)
-                .addAbility(PUT_DUST_NAME, PUT_DUST)
-                .addAbility(QUIT_DUST_NAME, QUIT_DUST)
                 .makeControlScheme("hotbar")
                     .bind(PUNCH_NAME, InputMethod.CLICK, InputKey.LMB)
                     .bind(BARRAGE_NAME, InputMethod.HOLD, InputKey.LMB)
@@ -667,10 +612,6 @@ public final class KillerQueenLionAddon {
                             BUBBLE_MARK_NAME,
                             InputKey.Modifier.SHIFT,
                             InputMethod.CLICK)
-                    .addToHotbar(
-                            TIME_MARK_NAME,
-                            0,
-                            InputMethod.HOLD)
                 .finalizeControlScheme()
                 .makeControlScheme("keybinds")
                     .bind(PUNCH_NAME, InputMethod.CLICK, InputKey.LMB)
@@ -729,7 +670,6 @@ public final class KillerQueenLionAddon {
                         .withAbility(PROJECTILE_DETONATE_NAME)
                         .prerequisiteSkill(
                                 PRIMARY_BOMB_NAME))
-                .addSkill(new BitesTheDustUnlockableSkill())
                 .addSkill(StandUnlockableSkill.startingAbility(
                         "manual_control"));
 

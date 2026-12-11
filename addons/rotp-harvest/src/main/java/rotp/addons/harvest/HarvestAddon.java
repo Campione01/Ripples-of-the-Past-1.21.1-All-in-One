@@ -169,6 +169,10 @@ public final class HarvestAddon {
                             + "action slot and the Stand action port "
                             + "slot.");
         }
+        if (!RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_STAND_NULLIFICATION_V1)) {
+            throw new IllegalStateException(
+                    "RotP Harvest requires the core's Stand nullification event (stand_nullification_v1).");
+        }
 
         ABILITY_TYPES.register(modEventBus);
         ENTITY_TYPES.register(modEventBus);

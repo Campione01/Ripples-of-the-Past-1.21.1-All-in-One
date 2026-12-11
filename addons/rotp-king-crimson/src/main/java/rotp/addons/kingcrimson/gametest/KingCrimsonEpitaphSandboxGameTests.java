@@ -211,6 +211,11 @@ public final class KingCrimsonEpitaphSandboxGameTests {
     public static void noEventForAPhantom(GameTestHelper helper) {
         KingCrimsonEpitaphFixture fixture = new KingCrimsonEpitaphFixture(helper, "kc-ep-events", 4, 24, 10);
         ServerLevel level = fixture.level;
+        // The skeleton shoots at him before the press. His passive erase would answer an arrow, and its decoy would take the
+        // skeleton's aim: at the press it would be set on the decoy, which is not in the room, and might shoot at nothing.
+        boolean reflex = rotp.addons.kingcrimson.KingCrimsonConfig.REFLEX_ERASE.get();
+        fixture.base.onClose(() -> rotp.addons.kingcrimson.KingCrimsonConfig.REFLEX_ERASE.set(reflex));
+        rotp.addons.kingcrimson.KingCrimsonConfig.REFLEX_ERASE.set(false);
         // The game itself posts the tick events of a rider and of a player, in the middle of their ticks.
         Chicken mount = fixture.mob(EntityType.CHICKEN, 8.5D, 7.5D);
         Zombie rider = fixture.hunter(EntityType.ZOMBIE, 8.5D, 7.5D);
@@ -229,6 +234,7 @@ public final class KingCrimsonEpitaphSandboxGameTests {
             tnt.setFuse(40);
             PhantomEvents events = new PhantomEvents(level);
             fixture.base.onClose(events::stop);
+            helper.assertTrue(skeleton.getTarget() == fixture.user, "Setup: at the press the skeleton is set on " + skeleton.getTarget());
             EpitaphSession session = fixture.predict(zombie, skeleton, weak, tnt, mount, rider);
             session.foreseeAll();
             events.stop();

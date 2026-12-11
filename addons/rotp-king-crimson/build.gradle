@@ -11,3 +11,12 @@ ext.gameTestStructures = [
 ]
 
 apply from: rootProject.file('gradle/addon-module.gradle')
+
+// Compile-only stand-ins for classes of an optional mod; they never go into the jar.
+sourceSets {
+    stubs {}
+}
+
+dependencies {
+    compileOnly sourceSets.stubs.output
+}

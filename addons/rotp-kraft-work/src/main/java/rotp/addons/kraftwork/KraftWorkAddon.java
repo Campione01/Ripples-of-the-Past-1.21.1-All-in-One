@@ -349,6 +349,9 @@ public final class KraftWorkAddon {
 
     public KraftWorkAddon(IEventBus modEventBus) {
         requireCoreApi();
+        if (!RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_STAND_NULLIFICATION_V1)) {
+            throw new IllegalStateException("RotP Kraft Work requires the core's Stand nullification event (stand_nullification_v1).");
+        }
         ABILITY_TYPES.register(modEventBus);
         ATTACHMENT_TYPES.register(modEventBus);
         ENTITY_TYPES.register(modEventBus);

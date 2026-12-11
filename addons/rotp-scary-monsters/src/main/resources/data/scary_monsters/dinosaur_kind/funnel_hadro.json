@@ -1,0 +1,37 @@
+{
+  "list": "object",
+  "body": "ground",
+  "sizes": [
+    "small",
+    "medium"
+  ],
+  "model": "scary_monsters:dinosaur_funnel_hadro",
+  "health": 0.9,
+  "attack": 0.6,
+  "speed": 1.0,
+  "armor": 1.0,
+  "rarity": "common",
+  "habitat": "land",
+  "family": "ornithopod",
+  "rideable": false,
+  "instinct": {
+    "hunts": [],
+    "targets": [],
+    "pack": false
+  },
+  "backpack": {
+    "small": 9,
+    "medium": 9
+  },
+  "classes": [
+    "container"
+  ],
+  "orders": [
+    "pick_up",
+    "pose_as_source"
+  ],
+  "dimensions": [
+    0.875,
+    2.4074
+  ]
+}

@@ -2,9 +2,9 @@
 
 ## Public release
 
-- Module: `rotp-spice-girl`, mod id `rotp_sg`, version `1.3.0-mc1.21.1-phase2.15`.
+- Module: `rotp-spice-girl`, mod id `rotp_sg`, version `1.3.0-mc1.21.1-phase2.16`.
 - Original 1.16.5 add-on: `RotP-辣妹-1.3-tournament.jar` (RotP 辣妹, mod id `rotp_sg`), by TheDoGGy; declared license: GNU GPL v3.0; SHA-256 `6D2429EDFF3FD729DA339A23B2F1E6D4862C92AB2296F7056E8BD8A789438151`.
-- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-27 to 2026-11-14); it is a modified version of the original add-on, not the original.
+- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-27 to 2026-12-03); it is a modified version of the original add-on, not the original.
 - License of this module: GPL-3.0-only (see `LICENSE`).
 - The port record below is the one kept with the port; local file-system paths in it were reduced to file names, and links into the private port workspace to their titles.
 
@@ -68,3 +68,15 @@ the list remains intentionally silent and neither archived OGG is repurposed.
 recreates the archive deterministically.
 `migration/legacy-resource-retention.json` locks all ten source/target
 paths, byte counts, categories, and SHA-256 values.
+
+<!-- R773 grab-series icons -->
+### Grab-series icons
+
+The release icon
+`assets/rotp_sg/stand_skins/spice_girl/assets/rotp_sg/textures/ability/stand_grab_release.png` is
+pixel art drawn for this port on the skin's own grab icon (`grab.png`): the same sleeve, pulled
+back, ends in an open hand in the grab hand's own colours, and the zombie drops below it under three
+fall lines; the zombie is the one of the grab icon, which comes from the grab icon of the GPLv3 RotP
+Echoes add-on by Day_GeE; the parts of it that the gripping hand hides there (its collar and hanging
+arm) are taken from the release icon of the same add-on. It replaces an earlier release icon made
+for this port that was not pixel art.

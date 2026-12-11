@@ -1,6 +1,6 @@
 {
   "rotp_harvest.subtitle.hv_step": "Harvest steps",
-  "message.rotp_harvest.harvesting": "Press SHIFT to leave",
+  "message.rotp_harvest.harvesting": "Press %s to leave",
   "death.attack.rotp_harvest_punch": "%1$s was punched",
   "death.attack.rotp_harvest_punch.player": "%s was punched by %s",
   "death.attack.rotp_harvest_stab": "%1$s was stabbed",

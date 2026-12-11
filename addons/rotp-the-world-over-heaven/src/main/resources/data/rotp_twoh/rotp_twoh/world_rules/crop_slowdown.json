@@ -1,0 +1,13 @@
+{
+  "enabled": true,
+  "group": "protection",
+  "handler": "deny",
+  "params": {
+    "what": "crop_growth"
+  },
+  "options": ["half_growth", "quarter_growth"],
+  "base_cost": 180,
+  "scopes": ["area", "realm", "dimension"],
+  "forms": ["inscribed", "held"],
+  "wave": 3
+}

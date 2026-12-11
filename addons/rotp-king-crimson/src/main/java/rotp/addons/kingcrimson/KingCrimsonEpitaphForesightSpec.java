@@ -61,6 +61,19 @@ public final class KingCrimsonEpitaphForesightSpec {
     public static final int SIM_BUDGET_MILLIS = 8;
     public static final int MAX_TARGETS = 24;
     public static final int MAX_CHILDREN = 64;
+    /**
+     * The manga form (revision 3): a press looks this far for what will attack the caster (each creature is bounded by
+     * its own follow range anyway; 64 is a ghast's shooting distance) and takes this many roots past the crosshair.
+     */
+    public static final double CLIP_RADIUS = 64.0D;
+    public static final int CLIP_MAX_TARGETS = 12;
+    /** What the caster's foreseen self sees: this far, inside this half-angle around his look, in clear sight. */
+    public static final int CLIP_SIGHT_RANGE = 24;
+    public static final int CLIP_VIEW_HALF_ANGLE = 60;
+    /** What another player's foreseen self sees: a bow's reach. */
+    public static final double CLIP_PLAYER_SIGHT_RANGE = 64.0D;
+    /** A player who struck a phantom this recently in the room is fought back. */
+    public static final int CLIP_RETALIATE_TICKS = 100;
     /** The chase: a body off its track comes back by this much a tick at least, by this share of its distance at most. */
     public static final double CHASE_RETURN_MIN = 0.15D;
     public static final double CHASE_RETURN_SHARE = 0.35D;

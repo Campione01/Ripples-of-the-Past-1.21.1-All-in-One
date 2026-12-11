@@ -1,0 +1,29 @@
+{
+  "list": "attack",
+  "body": "ground",
+  "sizes": [
+    "small"
+  ],
+  "model": "scary_monsters:dinosaur_spit_dilo",
+  "health": 0.5,
+  "attack": 0.6,
+  "speed": 1.1,
+  "armor": 0.0,
+  "rarity": "common",
+  "habitat": "land",
+  "family": "biped_raptor",
+  "rideable": false,
+  "instinct": {
+    "hunts": [],
+    "targets": [],
+    "pack": false
+  },
+  "backpack": {
+    "small": 0
+  },
+  "crumbleBlock": "minecraft:slime_block",
+  "dimensions": [
+    0.5625,
+    1.7675
+  ]
+}

@@ -7,6 +7,8 @@ import javax.annotation.Nullable;
 
 import rotp.core.adventure.npc.PowerUserMobEntity;
 import rotp.core.api.perception.PerceptionBlockers;
+import rotp.core.api.time.TimeFlowMotion;
+import rotp.core.core.JojoMod;
 import rotp.core.network.s2c.TrSetStandEntityPacket;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandPower;
@@ -18,6 +20,8 @@ import rotp.core.subsystems.movement_input_sync.PlayerMovementInputData;
 import rotp.addons.kingcrimson.KingCrimsonAddon;
 import rotp.addons.kingcrimson.effect.KingCrimsonTimeEraseEffect;
 import rotp.addons.kingcrimson.state.KingCrimsonCreatureErase;
+import rotp.addons.kingcrimson.state.KingCrimsonEraseReach;
+import rotp.addons.kingcrimson.state.KingCrimsonTemporalState;
 import rotp.addons.kingcrimson.state.KingCrimsonTemporalStateService;
 import rotp.addons.kingcrimson.state.KingCrimsonShiftWalk;
 import net.minecraft.core.BlockPos;
@@ -27,6 +31,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.DamageTypeTags;
@@ -75,6 +80,7 @@ public final class KingCrimsonTimeEraseDecoyEntity
                     EntityDataSerializers.INT);
     // Beyond this a player's last step was a teleport, not a motion to carry on.
     private static final double MAX_KEPT_STEP = 2.0D;
+    private static final ResourceLocation TIME_FLOW_MOVEMENT_SPEED_ID = JojoMod.resLoc("time_flow");
     private static final double LEDGE_LOOK_AHEAD = 0.1D;
     private static final double STEP_LOOK_AHEAD = 0.5D;
     private static final double STEP_CLEARANCE = 1.2D;
@@ -211,8 +217,8 @@ public final class KingCrimsonTimeEraseDecoyEntity
 
     /**
      * King Crimson's rule in the core's PerceptionBlockers, on both sides, for every sight: the caster does not take
-     * his own projection; nobody but the eraser himself perceives an erasing user or his Stand (T1, T3-02, T3-13,
-     * T3-19); a paused eraser's projection and its Stand are out of time too.
+     * his own projection; an erasing user and his Stand can be targeted by a witness with act access.
+     * A paused eraser's projection and its Stand are out of time too.
      */
     public static boolean blocksPerception(
             @Nullable Entity viewer, Entity target, PerceptionBlockers.Sight sight) {
@@ -223,7 +229,8 @@ public final class KingCrimsonTimeEraseDecoyEntity
         Entity body = target instanceof StandEntity stand ? stand.getUser() : target;
         return body instanceof Player eraser
                 && KingCrimsonTemporalStateService.isErasing(eraser)
-                && viewingBody(viewer) != eraser;
+                && viewingBody(viewer) != eraser
+                && !KingCrimsonEraseReach.actsFreely(viewer, eraser);
     }
 
     @Nullable
@@ -399,7 +406,8 @@ public final class KingCrimsonTimeEraseDecoyEntity
         }
         to.setBaseValue(from.getBaseValue());
         for (AttributeModifier modifier : from.getModifiers()) {
-            if (!modifier.id().equals(KingCrimsonTimeEraseEffect.MOVEMENT_SPEED_ID)) {
+            if (!modifier.id().equals(KingCrimsonTimeEraseEffect.MOVEMENT_SPEED_ID)
+                    && !modifier.id().equals(TIME_FLOW_MOVEMENT_SPEED_ID)) {
                 to.addOrReplacePermanentModifier(modifier);
             }
         }
@@ -417,9 +425,10 @@ public final class KingCrimsonTimeEraseDecoyEntity
             keptJumping = keys.jumping;
         }
         if (source instanceof Player player) {
-            Vec3 step = KingCrimsonAddon.temporalState(player).lastStepTo(source.position());
+            KingCrimsonTemporalState state = KingCrimsonAddon.temporalState(player);
+            Vec3 step = state.lastStepTo(source.position());
             if (step.lengthSqr() <= MAX_KEPT_STEP * MAX_KEPT_STEP) {
-                setDeltaMovement(step);
+                TimeFlowMotion.setImpulse(this, step.scale(1.0D / state.lastPositionMotionRate()));
             }
         }
     }

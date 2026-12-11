@@ -1,0 +1,18 @@
+{
+  "batch": true,
+  "enabled": true,
+  "group": "vital",
+  "handler": "purge",
+  "kind": "event",
+  "wave": 1,
+  "targets": [
+    "living"
+  ],
+  "beneficial": false,
+  "base_cost": 40,
+  "options": [],
+  "shapes": [],
+  "params": {},
+  "voice": "release",
+  "category": "living"
+}

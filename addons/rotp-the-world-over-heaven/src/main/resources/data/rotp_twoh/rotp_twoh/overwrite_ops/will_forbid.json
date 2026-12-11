@@ -1,0 +1,39 @@
+{
+  "enabled": true,
+  "group": "will",
+  "handler": "will_forbid",
+  "kind": "state",
+  "wave": 1,
+  "targets": [
+    "living"
+  ],
+  "beneficial": false,
+  "base_cost": 150,
+  "options": [
+    "attack",
+    "break",
+    "place",
+    "use_item",
+    "containers",
+    "craft",
+    "jump",
+    "move",
+    "stand"
+  ],
+  "shapes": [],
+  "params": {
+    "option_costs": {
+      "attack": 150,
+      "break": 200,
+      "place": 200,
+      "use_item": 200,
+      "containers": 200,
+      "craft": 200,
+      "jump": 150,
+      "move": 300,
+      "stand": 200
+    }
+  },
+  "voice": "release",
+  "category": "living"
+}

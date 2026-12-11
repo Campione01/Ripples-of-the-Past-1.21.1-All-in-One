@@ -1,0 +1,16 @@
+{
+  "batch": false,
+  "enabled": true,
+  "group": "existence",
+  "handler": "form",
+  "kind": "event",
+  "wave": 2,
+  "targets": ["block", "item_entity", "living", "self"],
+  "beneficial": false,
+  "base_cost": 0,
+  "options": [],
+  "shapes": ["single", "vein", "cube1", "cube2", "cube3"],
+  "params": {},
+  "category": "item",
+  "realm_price": "none"
+}

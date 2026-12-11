@@ -1,0 +1,16 @@
+{
+  "rotp_zkq.configuration.bubbleBomb": "Бульбашка-бомба",
+  "rotp_zkq.configuration.bubbleBomb.tooltip": "Налаштування бульбашки-бомби, яку Killer Queen випускає за допомогою Stray Cat.",
+  "rotp_zkq.configuration.visibleToOthers": "Видима тим, хто бачить стенди",
+  "rotp_zkq.configuration.visibleToOthers.tooltip": "Власник завжди бачить бульбашку. Якщо ввімкнути цю опцію, бульбашку в будь-якому середовищі бачитимуть усі, хто бачить стенди. Типово опцію вимкнено. За цих умов інші спостерігачі, які можуть побачити бульбашку, бачать її в рідинах, біля інших частинок або всередині тривалих хмар.",
+  "rotp_zkq.configuration.visibleToOthers.hover": "",
+  "rotp_zkq.configuration.pathBreaksBlocks": "Руйнувати блоки на шляху",
+  "rotp_zkq.configuration.pathBreaksBlocks.tooltip": "Бульбашка може руйнувати блоки на своєму шляху. Захищені від руйнування блоки та блоки з вибухостійкістю понад межу зупиняють бульбашку й спричиняють вибух. Типово ввімкнено.",
+  "rotp_zkq.configuration.pathBreaksBlocks.hover": "",
+  "rotp_zkq.configuration.pathMaxBlastResistance": "Межа вибухостійкості",
+  "rotp_zkq.configuration.pathMaxBlastResistance.tooltip": "Максимальна вибухостійкість блоків, які бульбашка може зруйнувати на своєму шляху. Типове значення 17,033333… відповідає межі звичайного динаміту.",
+  "rotp_zkq.configuration.pathMaxBlastResistance.hover": "",
+  "rotp_zkq.configuration.revealParticleRadius": "Радіус проявлення біля частинок",
+  "rotp_zkq.configuration.revealParticleRadius.tooltip": "Відстань до інших частинок, на якій бульбашку можуть побачити спостерігачі, здатні її бачити. Типове значення 1,0 блока.",
+  "rotp_zkq.configuration.revealParticleRadius.hover": ""
+}

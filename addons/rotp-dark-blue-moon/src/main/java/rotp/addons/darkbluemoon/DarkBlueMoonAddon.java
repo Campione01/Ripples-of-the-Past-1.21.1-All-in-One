@@ -17,6 +17,7 @@ import rotp.addons.darkbluemoon.ability.DbmBarnacleTrapCancelAbility;
 import rotp.addons.darkbluemoon.ability.DbmBarrageAbility;
 import rotp.addons.darkbluemoon.ability.DbmChopAbility;
 import rotp.addons.darkbluemoon.ability.DbmMiniTornadoAbility;
+import rotp.addons.darkbluemoon.ability.DbmPushAbility;
 import rotp.addons.darkbluemoon.ability.DbmScaleShotAbility;
 import rotp.addons.darkbluemoon.ability.DbmWhirlpoolAbility;
 import rotp.addons.darkbluemoon.ability.DbmWhirlpoolCancelAbility;
@@ -97,6 +98,7 @@ public final class DarkBlueMoonAddon {
     public static final String BARNACLE_TRAP_CANCEL = "dark_blue_moon_barnacle_trap_cancel";
     public static final String WHIRLPOOL_NAME = "dark_blue_moon_whirlpool";
     public static final String WHIRLPOOL_CANCEL = "dark_blue_moon_whirlpool_cancel";
+    public static final String PUSH = "dark_blue_moon_push";
     public static final String MANUAL_CONTROL = "manual_control";
 
     /** 1.16 BarnacleBindEffect put these on a 20-tick cooldown on every bind tick. */
@@ -158,6 +160,8 @@ public final class DarkBlueMoonAddon {
             ability(WHIRLPOOL_NAME, DbmWhirlpoolAbility::new);
     public static final DeferredHolder<AbilityType<?>, AbilityType<DbmWhirlpoolCancelAbility>> WHIRLPOOL_CANCEL_TYPE =
             ability(WHIRLPOOL_CANCEL, DbmWhirlpoolCancelAbility::new);
+    public static final DeferredHolder<AbilityType<?>, AbilityType<DbmPushAbility>> PUSH_TYPE =
+            ability(PUSH, DbmPushAbility::new);
 
     // entities
     public static final DeferredHolder<EntityType<?>, EntityType<DarkBlueMoonEntity>> DARK_BLUE_MOON_ENTITY =
@@ -278,6 +282,10 @@ public final class DarkBlueMoonAddon {
             throw new IllegalStateException(
                     "Dark Blue Moon requires ROTP addon ABI 1 with namespaced ability resources and Stand visual contexts.");
         }
+        if (!RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_STAND_NULLIFICATION_V1)) {
+            throw new IllegalStateException(
+                    "Dark Blue Moon Stand requires the core's Stand nullification event (stand_nullification_v1).");
+        }
         ABILITY_TYPES.register(modEventBus);
         ARMOR_MATERIALS.register(modEventBus);
         ENTITY_TYPES.register(modEventBus);
@@ -352,6 +360,7 @@ public final class DarkBlueMoonAddon {
                 .addAbility(BARNACLE_TRAP_CANCEL, BARNACLE_TRAP_CANCEL_TYPE)
                 .addAbility(WHIRLPOOL_NAME, WHIRLPOOL_TYPE)
                 .addAbility(WHIRLPOOL_CANCEL, WHIRLPOOL_CANCEL_TYPE)
+                .addAbility(PUSH, PUSH_TYPE)
                 .makeControlScheme("hotbar")
                     .bind(PUNCH, InputMethod.CLICK, InputKey.LMB)
                     .bind(BARRAGE, InputMethod.HOLD, InputKey.LMB)
@@ -373,6 +382,7 @@ public final class DarkBlueMoonAddon {
                     .addHotbarSlotVariation(BARNACLE_TRAP_CANCEL, BARNACLE_TRAP, InputKey.Modifier.SHIFT, InputMethod.CLICK)
                     .addToHotbar(WHIRLPOOL_NAME, 0, InputMethod.CLICK)
                     .addHotbarSlotVariation(WHIRLPOOL_CANCEL, WHIRLPOOL_NAME, InputKey.Modifier.SHIFT, InputMethod.CLICK)
+                    .addToHotbar(PUSH, 0, InputMethod.CLICK)
                 .finalizeControlScheme()
                 .makeControlScheme("keybinds")
                     .bind(PUNCH, InputMethod.CLICK, InputKey.LMB)
@@ -384,7 +394,7 @@ public final class DarkBlueMoonAddon {
         // 1.16 resolveLevelToUnlock(0) on every action: all unlocked from the start
         for (String ability : List.of(PUNCH, BARRAGE, HEAVY_PUNCH, FINISHER_PUNCH, CHARGED_HEAVY, BLOCK, CHOP,
                 SCALE_SHOT, SCALE_SHOT_FOCUSED, BARNACLE, BARNACLE_CANCEL, BARNACLE_SELF, BARNACLE_SELF_CANCEL,
-                BARNACLE_PULL, BARNACLE_TRAP, BARNACLE_TRAP_CANCEL, WHIRLPOOL_NAME, WHIRLPOOL_CANCEL, MANUAL_CONTROL)) {
+                BARNACLE_PULL, BARNACLE_TRAP, BARNACLE_TRAP_CANCEL, WHIRLPOOL_NAME, WHIRLPOOL_CANCEL, PUSH, MANUAL_CONTROL)) {
             moveset.addSkill(StandUnlockableSkill.startingAbility(ability));
         }
 

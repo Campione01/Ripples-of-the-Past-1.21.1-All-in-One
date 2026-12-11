@@ -1,0 +1,7 @@
+{
+  "variants": {
+    "": {
+      "model": "rotp_sw:block/bubble_scaffold"
+    }
+  }
+}

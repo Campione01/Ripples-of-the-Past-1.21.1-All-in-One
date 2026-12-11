@@ -157,7 +157,7 @@ public final class HeartInversionAbility
                     ? disableBlockingChance(stand, entity)
                     : 0.0F;
             if (entity instanceof LivingEntity living) {
-                InversionUtil.applyHeart(living);
+                InversionUtil.applyHeart(living, stand);
             }
             // 1.16 StandEntityPunch.doAttack: onAttack rolls after LivingUtilCap.onStandAttack let the damage
             // through and before the hurt, so the breaking hit meets a lowered guard and a hit swallowed by

@@ -79,7 +79,7 @@ public final class GerLightPunchGameTests {
                     scene.premise(startRecovery == 4 * StandStatFormulas.getLightAttackRecovery(
                                     actor.stand().getAttackSpeed(), meter),
                             "admission cached RECOVERY " + startRecovery + " from meter " + meter);
-                    // At Requiem's speed of 17.5 the recovery no longer moves with the meter, so the speed changes
+                    // At Requiem's speed of 20 the recovery no longer moves with the meter, so the speed changes
                     // during the punch, as a stamina or Resolve change would make it.
                     actor.user().getAttribute(ModEntityAttributes.STAND_SPEED).setBaseValue(5);
                     StandEntity.updateStandStatAttributes(actor.stand(), actor.user());

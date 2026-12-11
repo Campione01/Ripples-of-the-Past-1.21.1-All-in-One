@@ -1,12 +1,14 @@
 package rotp.addons.tog;
 
 import java.lang.reflect.Field;
+import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
 import com.mojang.authlib.GameProfile;
 
+import io.netty.buffer.Unpooled;
 import net.minecraft.commands.arguments.EntityAnchorArgument;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
@@ -14,6 +16,7 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestInfo;
 import net.minecraft.gametest.framework.GameTestListener;
 import net.minecraft.gametest.framework.GameTestRunner;
+import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
 import net.minecraft.world.effect.MobEffectInstance;
@@ -21,18 +24,25 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import net.neoforged.neoforge.common.util.FakePlayer;
+import net.neoforged.neoforge.network.handling.IPayloadContext;
 import rotp.addons.tog.TowerOfGrayAbility.Move;
 import rotp.core.api.power.PowerSkillUnlocks;
+import rotp.core.api.stand.StandNullificationEvent;
 import rotp.core.api.stand.StandPowerTransitions;
+import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.ModStatusEffects;
+import rotp.core.network.c2s.ClAbilityInputPacket;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.condition.AvailableAbilities.AbilityConditionCheck;
 import rotp.core.powersystem.ability.controls.InputMethod;
 import rotp.core.powersystem.ability.input.AbilityInput;
+import rotp.core.powersystem.ability.input.AbilityInput.InputEventType;
 import rotp.core.powersystem.ability.input.ActionInputBuffer.BufferingState;
 import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
@@ -258,6 +268,106 @@ public final class TowerOfGrayGameTests {
         });
     }
 
+    // Scene anchors at a chunk midpoint, so nearby templates can share actors' coordinates.
+    @GameTest(template = "empty", templateNamespace = TowerOfGrayAddon.MOD_ID, batch = "gray_dispel", timeoutTicks = 70)
+    public static void rangeDispelStopsPursuitAndReleasedSwarm(GameTestHelper helper) {
+        Scene pursuer = new Scene(helper, 68);
+        Scene swarmer = new Scene(helper, 92);
+        Cow target = pursuer.cow(0, 0, 4);
+        pursuer.aim(target);
+        float fullStamina = pursuer.power.getStamina();
+        EntityActionInstance pursuit = pursuer.press(Move.NEEDLE_PURSUIT);
+        helper.runAfterDelay(25, () -> {
+            pursuer.release();
+            pursuer.check(pursuit.getPhase() == ActionPhase.PERFORM, "Needle Pursuit did not fire before range Dispel");
+            helper.runAfterDelay(3, () -> {
+                pursuer.near(fullStamina - 30, pursuer.power.getStamina(), "Fired pursuit paid its stamina");
+                int cooldown = pursuer.power.getAbilityCooldown(Move.NEEDLE_PURSUIT.id);
+                pursuer.check(cooldown > 0, "Fired pursuit has no cooldown");
+                Vec3 centre = target.getBoundingBox().getCenter();
+                pursuer.check(!new AABB(centre, centre).inflate(1).intersects(pursuer.user.getBoundingBox()),
+                        "The pursuer must be outside the victim's range");
+                StandNullificationEvent.post(swarmer.user, centre, 1, TowerOfGrayAddon.id("gametest_dispel"));
+                pursuer.check(pursuit.isOver() && pursuer.stand.getDeltaMovement().equals(Vec3.ZERO),
+                        "Range failed to end a released Needle Pursuit by its victim");
+                pursuer.check(pursuer.power.getAbilityCooldown(Move.NEEDLE_PURSUIT.id) == cooldown,
+                        "Range changed the fired pursuit's cooldown");
+                pursuer.near(fullStamina - 30, pursuer.power.getStamina(), "Range kept paid pursuit stamina spent");
+
+                EntityActionInstance swarm = swarmer.press(Move.GRAY_SWARM);
+                swarmer.release();
+                swarmer.check(swarm.isOver(), "The Swarm hold must end before range Dispel");
+                swarmer.near(0.3, swarmer.stand.getDeltaMovement().length(), "Released Swarm retained its initial motion");
+                StandNullificationEvent.post(pursuer.user, swarmer.user.getBoundingBox().getCenter(), 1,
+                        TowerOfGrayAddon.id("gametest_dispel"));
+                swarmer.near(0, swarmer.stand.getDeltaMovement().length(), "Range stopped released Swarm motion");
+                helper.runAfterDelay(1, () -> {
+                    swarmer.near(0, swarmer.stand.getDeltaMovement().length(), "Dispelled Swarm did not resume orbit");
+                    helper.succeed();
+                });
+            });
+        });
+    }
+
+    @GameTest(template = "empty", templateNamespace = TowerOfGrayAddon.MOD_ID, batch = "gray_dispel", timeoutTicks = 70)
+    public static void contactDispelCancelsArmedPursuitWithoutFiring(GameTestHelper helper) {
+        Scene holder = new Scene(helper, 52);
+        Scene foreign = new Scene(helper, 60, true);
+        Scene other = new Scene(helper, 62);
+        Cow target = holder.cow(0, 6, 0);
+        Cow bystander = holder.cow(0, 3, 0);
+        holder.aim(target);
+        foreign.aim(target);
+        other.aim(bystander);
+        EntityActionInstance own = holder.press(Move.NEEDLE_PURSUIT);
+        var ability = foreign.power.getAbility(Move.NEEDLE_PURSUIT.id);
+        var input = foreign.user.getData(ModDataAttachmentTypes.ENTITY_ABILITY_INPUT.get());
+        long generation = input.latestInputGeneration(KEY) + 1;
+        ActionTarget aim = new ActionTarget(target);
+        foreign.receive(ClAbilityInputPacket.keyPress(KEY, generation, foreign.user, ability, ability,
+                InputEventType.PRESS_HOLD, 0, aim, aim));
+        EntityActionInstance armed = foreign.stand.getCurStandAction();
+        var hold = input.heldKeys.get(KEY);
+        foreign.check(armed != null && hold != null && hold.action == armed && hold.generation == generation,
+                "The C2S press did not install its Needle Pursuit hold generation");
+        EntityActionInstance gap = other.press(Move.NEEDLE_PURSUIT);
+        float fullStamina = foreign.power.getStamina();
+        float health = target.getHealth();
+        helper.runAfterDelay(25, () -> {
+            for (EntityActionInstance action : List.of(own, armed, gap)) {
+                foreign.check(action.getPhase() == ActionPhase.BUTTON_CHARGE && action.getPhaseTick() >= 20,
+                        "Each pursuit must still be armed before contact Dispel");
+            }
+            foreign.check(input.heldKeys.get(KEY) == hold,
+                    "The original Needle Pursuit generation must still be held before contact Dispel");
+            AABB holderBox = holder.user.getBoundingBox();
+            AABB targetBox = target.getBoundingBox();
+            AABB bystanderBox = bystander.getBoundingBox();
+            foreign.check(holderBox.minmax(targetBox).intersects(bystanderBox)
+                            && !holderBox.intersects(bystanderBox) && !targetBox.intersects(bystanderBox)
+                            && !targetBox.intersects(foreign.user.getBoundingBox()),
+                    "The bystander must lie in the contact gap and the foreign owner must be outside the touched body");
+
+            StandNullificationEvent.postContact(holder.user, List.of(target), TowerOfGrayAddon.id("gametest_dispel"));
+
+            foreign.check(armed.isOver(), "Contact left the foreign Needle Pursuit armed");
+            foreign.near(0, foreign.stand.getDeltaMovement().length(), "Contact stopped pursuit movement");
+            foreign.check(!own.isOver() && !gap.isOver(), "Contact ended the holder's own pursuit or the bystander's pursuit");
+            foreign.check(!AbilityInput.isHeldByKey(foreign.user, armed),
+                    "Contact left the cancelled Needle Pursuit generation held before key release");
+            foreign.check(AbilityInput.isHeldByKey(holder.user, own) && AbilityInput.isHeldByKey(other.user, gap),
+                    "Contact revoked the holder's own hold or the bystander's hold");
+            foreign.receive(ClAbilityInputPacket.releaseHold(KEY, generation));
+            foreign.check(armed.isOver() && foreign.power.getAbilityCooldown(Move.NEEDLE_PURSUIT.id) == 0,
+                    "Releasing a dispelled armed pursuit fired it or spent cooldown");
+            helper.runAfterDelay(3, () -> {
+                foreign.near(fullStamina, foreign.power.getStamina(), "Dispelled pursuit spent no stamina");
+                foreign.near(health, target.getHealth(), "Dispelled pursuit dealt no damage after release");
+                helper.succeed();
+            });
+        });
+    }
+
     // 1.16 holdType(): a move pressed under a held Dodge or Gray Swarm replaces it on that tick.
     private static void holdGivesWay(GameTestHelper helper, Move hold, Move next, int height) {
         Scene scene = new Scene(helper, height);
@@ -313,12 +423,17 @@ public final class TowerOfGrayGameTests {
         boolean closed;
 
         Scene(GameTestHelper helper, int height) {
+            this(helper, height, false);
+        }
+
+        Scene(GameTestHelper helper, int height, boolean networked) {
             this.helper = helper;
             level = helper.getLevel();
             BlockPos base = helper.absolutePos(BlockPos.ZERO);
             ChunkPos chunk = new ChunkPos(base);
             origin = new Vec3(chunk.getMiddleBlockX() + 0.5, base.getY() + height, chunk.getMiddleBlockZ() + 0.5);
-            user = new Player(level, BlockPos.ZERO, 0, new GameProfile(UUID.randomUUID(), "TowerTest")) {
+            GameProfile profile = new GameProfile(UUID.randomUUID(), "TowerTest");
+            user = networked ? new FakePlayer(level, profile) : new Player(level, BlockPos.ZERO, 0, profile) {
                 @Override public boolean isCreative() { return false; }
                 @Override public boolean isSpectator() { return false; }
             };
@@ -406,6 +521,36 @@ public final class TowerOfGrayGameTests {
         void release() {
             AbilityInput.keyRelease(KEY, user);
             AbilityInput.keyRelease(OTHER_KEY, user);
+        }
+
+        void receive(ClAbilityInputPacket packet) {
+            IPayloadContext context = (IPayloadContext) Proxy.newProxyInstance(IPayloadContext.class.getClassLoader(),
+                    new Class<?>[] {IPayloadContext.class}, (proxy, method, args) -> {
+                        if (method.getName().equals("player")) {
+                            return user;
+                        }
+                        throw new UnsupportedOperationException(method.getName());
+                    });
+            RegistryFriendlyByteBuf buffer = new RegistryFriendlyByteBuf(Unpooled.buffer(), level.registryAccess());
+            try {
+                Field type = ClAbilityInputPacket.class.getDeclaredField("type");
+                type.setAccessible(true);
+                Object previous = type.get(null);
+                try {
+                    ClAbilityInputPacket.Handler handler = new ClAbilityInputPacket.Handler(packet.type().id());
+                    handler.encode(packet, buffer);
+                    handler.handle(handler.decode(buffer), context);
+                }
+                finally {
+                    type.set(null, previous);
+                }
+            }
+            catch (ReflectiveOperationException e) {
+                throw new IllegalStateException("Could not restore the registered ability input handler", e);
+            }
+            finally {
+                buffer.release();
+            }
         }
 
         void near(double expected, double actual, String detail) {

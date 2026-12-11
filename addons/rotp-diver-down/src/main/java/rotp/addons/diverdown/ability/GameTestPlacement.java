@@ -82,7 +82,9 @@ final class GameTestPlacement {
             }
 
             @Override
-            public void testAddedForRerun(GameTestInfo oldTest, GameTestInfo newTest, GameTestRunner runner) {}
+            public void testAddedForRerun(GameTestInfo oldTest, GameTestInfo newTest, GameTestRunner runner) {
+                release();
+            }
 
             private void release() {
                 for (ChunkPos chunk : neighbours) {
@@ -94,15 +96,16 @@ final class GameTestPlacement {
     }
 
     /**
-     * The chunks other than the origin's that hold the owner, the target or the idle Stand. The Stand idles within a
-     * block of the owner, towards the origin on z, so the block columns from the origin to the target cover all three.
+     * Relative to the template, the owner starts at (1.5, 1.5). The wall-glide placement and side targets reach
+     * east of that column, and manual phasing puts a target 1.6 blocks north of the owner.
      */
     private static List<ChunkPos> neighbourChunks(BlockPos origin, int distance) {
         ChunkPos home = new ChunkPos(origin);
-        ChunkPos far = new ChunkPos(origin.offset(1, 0, 1 + distance));
+        ChunkPos near = new ChunkPos(origin.offset(0, 0, -1));
+        ChunkPos far = new ChunkPos(origin.offset(4, 0, 1 + distance));
         List<ChunkPos> chunks = new ArrayList<>();
-        for (int x = home.x; x <= far.x; x++) {
-            for (int z = home.z; z <= far.z; z++) {
+        for (int x = near.x; x <= far.x; x++) {
+            for (int z = near.z; z <= far.z; z++) {
                 if (x != home.x || z != home.z) {
                     chunks.add(new ChunkPos(x, z));
                 }

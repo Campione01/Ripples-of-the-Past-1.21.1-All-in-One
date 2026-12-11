@@ -126,7 +126,7 @@ public final class KingCrimsonEraseShiftGameTests {
             float pitch = walker.getXRot();
             Vec3 standerAt = stander.position();
             int eraserFlashes = transitions(eraser, sentBefore[0]);
-            scene.fixture.release(eraser, KingCrimsonEraseFixture.ERASE_KEY);
+            scene.fixture.endErase(eraser);
             helper.assertTrue(!KingCrimsonEraseFixture.erasing(eraser), "Setup: letting the key go did not end the erase");
             scene.rule(near(walker.position(), image), "at the end he stands at " + walker.position()
                     + ", not on the image the eraser last saw of him at " + image);
@@ -214,7 +214,7 @@ public final class KingCrimsonEraseShiftGameTests {
                             + ": the image goes with him as it is");
             Vec3 image = KingCrimsonTimeEraseShiftService.imageOf(eraser, walker);
             Vec3 riderAt = rider.position();
-            scene.fixture.release(eraser, KingCrimsonEraseFixture.ERASE_KEY);
+            scene.fixture.endErase(eraser);
             scene.rule(near(walker.position(), image), "at the end he stands at " + walker.position()
                     + ", not on his image at " + image);
             scene.rule(rider.getVehicle() == pig && near(rider.position(), riderAt)
@@ -292,7 +292,7 @@ public final class KingCrimsonEraseShiftGameTests {
             scene.rule(level(step.y, 3.0D) && Math.abs(step.x - 15.34D) < 1.0E-3D,
                     "with a step of one block ahead his image is at " + step + ", not up it at x 15.34, y 3");
             List<Vec3> images = walkers.stream().map(walker -> KingCrimsonTimeEraseShiftService.imageOf(eraser, walker)).toList();
-            scene.fixture.release(eraser, KingCrimsonEraseFixture.ERASE_KEY);
+            scene.fixture.endErase(eraser);
             for (int i = 0; i < walkers.size(); i++) {
                 ServerPlayer walker = walkers.get(i);
                 scene.rule(near(walker.position(), images.get(i)) && helper.getLevel().noCollision(walker),
@@ -356,7 +356,7 @@ public final class KingCrimsonEraseShiftGameTests {
             List<Vec3> images = moved.stream().map(player -> KingCrimsonTimeEraseShiftService.imageOf(eraser, player)).toList();
             Vec3 keeperAt = keeper.position();
             Vec3 watcherAt = watcher.position();
-            scene.fixture.release(eraser, KingCrimsonEraseFixture.ERASE_KEY);
+            scene.fixture.endErase(eraser);
             for (int i = 0; i < moved.size(); i++) {
                 scene.rule(near(moved.get(i).position(), images.get(i)), moved.get(i).getGameProfile().getName()
                         + " is not on his image in the tick the erase ended");
@@ -388,7 +388,7 @@ public final class KingCrimsonEraseShiftGameTests {
             Vec3 at = walker.position();
             scene.rule(near(offset(eraser, walker), Vec3.ZERO), "with timeEraseShiftPlayers off a player who walked is "
                     + "seen " + offset(eraser, walker) + " from where he is");
-            scene.fixture.release(eraser, KingCrimsonEraseFixture.ERASE_KEY);
+            scene.fixture.endErase(eraser);
             scene.rule(near(walker.position(), at) && moves(walker, sent[1]).isEmpty(),
                     "with timeEraseShiftPlayers off the end moved a player");
             scene.rule(KingCrimsonEraseFixture.listener(eraser).payloadsSince(sent[0], TimeEraseShiftPayload.class).isEmpty(),
@@ -623,7 +623,7 @@ public final class KingCrimsonEraseShiftGameTests {
         }
 
         private void press() {
-            helper.assertTrue(fixture.holdErase(eraser).isActionSuccess, "Setup: the held Time Erase did not start");
+            helper.assertTrue(fixture.startFullErase(eraser).isActionSuccess, "Setup: Time Erase did not start");
         }
 
         private void pressAgain() {
@@ -644,7 +644,7 @@ public final class KingCrimsonEraseShiftGameTests {
             KingCrimsonTemporalState state = KingCrimsonEraseFixture.state(eraser);
             erased = state.elapsedWorldTicks(gameTimeAtRelease);
             long day = level.getDayTime();
-            fixture.release(eraser, KingCrimsonEraseFixture.ERASE_KEY);
+            fixture.endErase(eraser);
             helper.assertTrue(!KingCrimsonEraseFixture.erasing(eraser), "Setup: letting the key go did not end the erase");
             return level.getDayTime() - day;
         }

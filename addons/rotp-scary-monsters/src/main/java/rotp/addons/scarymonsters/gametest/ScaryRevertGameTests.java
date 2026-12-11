@@ -211,7 +211,7 @@ public final class ScaryRevertGameTests {
 
     // 1.16 InitStands :77, :80-87: dynamic_vision cooldown(40) with no standRecoveryTicks and no partsRequired; dragon holdToFire(80) with
     // no cooldown, no recovery and no partsRequired; the six dinosaur actions holdToFire(5), standRecoveryTicks(20),
-    // partsRequired(ARMS) and no cooldown.
+    // partsRequired(ARMS) and no cooldown. R773 adds Dinosaurify's cooldown after its armed window.
     @GameTest(template = "empty", batch = "scary_donor_timings", timeoutTicks = 40 + GameTestChunkTickets.WAIT_TICKS)
     public static void scaryTimingsAndCooldownsFollowTheDonorAsIn116(GameTestHelper helper) {
         GameTestChunkTickets.aroundOrigin(helper)
@@ -220,7 +220,7 @@ public final class ScaryRevertGameTests {
 
     private static void scaryTimingsAndCooldownsFollowTheDonorAsIn116Body(GameTestHelper helper) {
         try (Fixture f = new Fixture(helper, "DonorTimes")) {
-            for (String name : List.of("dinosaurify", "dinosaurify_revert", "block_to_dinosaur",
+            for (String name : List.of("dinosaurify_revert", "block_to_dinosaur",
                     "revert_block_to_dinosaur", "dinosaur_form", "dinosaur_form_close", "dragon")) {
                 Ability ability = f.power.getAbility(name);
                 helper.assertTrue(ability != null, "Missing Scary Monsters ability " + name);
@@ -368,7 +368,7 @@ public final class ScaryRevertGameTests {
             cow.moveTo(stand.position().add(1.0D, 0.0D, 0.0D));
             helper.assertTrue(level.addFreshEntity(cow), "Could not add the source creature");
             spawned.add(cow);
-            ScaryMonstersService.dinosaurifyNearest(owner);
+            ScaryMonstersService.convert(owner.getUUID(), cow);
             List<ScaryDinosaurEntity> made = level.getEntitiesOfClass(ScaryDinosaurEntity.class,
                     owner.getBoundingBox().inflate(16.0D), dinosaur -> dinosaur.getSourceEntityNbt().hasUUID("UUID")
                             && cow.getUUID().equals(dinosaur.getSourceEntityNbt().getUUID("UUID")));

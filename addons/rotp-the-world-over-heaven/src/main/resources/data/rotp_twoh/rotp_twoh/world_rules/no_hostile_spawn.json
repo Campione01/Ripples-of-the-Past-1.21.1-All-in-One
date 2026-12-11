@@ -1,0 +1,12 @@
+{
+  "enabled": true,
+  "group": "protection",
+  "handler": "deny",
+  "params": {
+    "what": "spawn_hostile"
+  },
+  "base_cost": 350,
+  "scopes": ["area", "realm", "dimension", "universe"],
+  "forms": ["inscribed", "held"],
+  "wave": 3
+}

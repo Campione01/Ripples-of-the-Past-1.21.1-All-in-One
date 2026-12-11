@@ -1,0 +1,21 @@
+{
+  "vertex": "rotp_twoh:black_hole",
+  "fragment": "rotp_twoh:black_hole_composite",
+  "attributes": ["Position"],
+  "samplers": [
+    {"name": "Sampler0"},
+    {"name": "Sampler1"},
+    {"name": "Sampler2"},
+    {"name": "Sampler3"},
+    {"name": "Sampler4"},
+    {"name": "Sampler5"},
+    {"name": "Sampler6"}
+  ],
+  "uniforms": [
+    {"name": "OutSize", "type": "float", "count": 2, "values": [1.0, 1.0]},
+    {"name": "Bloom", "type": "float", "count": 4, "values": [0.12, 0.07, 0.025, 0.0]},
+    {"name": "Dof", "type": "int", "count": 1, "values": [0]},
+    {"name": "DofParams", "type": "float", "count": 4, "values": [0.0, 0.0, 0.0, 0.0]},
+    {"name": "HoleDistance", "type": "float", "count": 1, "values": [10.0]}
+  ]
+}

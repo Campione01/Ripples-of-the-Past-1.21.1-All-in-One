@@ -52,6 +52,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.AbstractArrow;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
@@ -96,6 +97,7 @@ import rotp.core.api.leap.LeapAccessPolicies;
 import rotp.core.api.leap.LeapSource;
 import rotp.core.client.entityanim.AnimationSet;
 import rotp.core.config.client.PlayerClientBroadcastedSettings;
+import rotp.core.gametest.GameTestTimeStops;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.ModGamerules;
 import rotp.core.impl.stands._entitybase.StandBearingShotAbility;
@@ -119,6 +121,7 @@ import rotp.core.powersystem.standpower.StandTuning;
 import rotp.core.powersystem.standpower.entity.EntityStandType;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.target.ActionTarget;
+import rotp.core.subsystems.timestop.TimeStopState;
 
 @GameTestHolder("rotp_echoes_pilot")
 @PrefixGameTestTemplate(false)
@@ -135,6 +138,46 @@ public final class EchoesPilotGameTests {
     private static final int SETTLE_TICKS = 3;
 
     private EchoesPilotGameTests() {}
+
+    @GameTest(template = "empty", templateNamespace = "rotp_echoes_pilot", timeoutTicks = 40,
+            batch = "rotpEchoesTimeStopView")
+    public static void onlyMaxResolveAct3CanSeeDuringTimeStop(GameTestHelper helper) {
+        ServerPlayer viewer = player(helper, "EchoesTimeView");
+        try {
+            StandPower power = PowerClass.STAND.attachGet(viewer);
+            power.setStand(EchoesStands.ECHOES_ACT2.get());
+            int act2Max = power.getMaxResolveLevel();
+            power.setResolveLevel(act2Max);
+            helper.assertTrue(power.getPowerType() == EchoesStands.ECHOES_ACT2.get()
+                            && act2Max > 0 && power.getResolveLevel() == act2Max,
+                    "Setup: the viewer needs ACT2 at maximum Resolve");
+
+            TimeStopState state = helper.getLevel().getData(ModDataAttachmentTypes.TIME_STOP.get());
+            GameTestTimeStops.hold(helper, new ChunkPos(viewer.blockPosition()), 1, 40);
+            helper.assertTrue(state.isTimeStopped(viewer), "Setup: the time stop must cover the viewer");
+            helper.assertTrue(state.shouldFreezePlayerView(viewer) && state.shouldFreeze(viewer),
+                    "ACT2 at maximum Resolve must still have frozen vision and movement");
+
+            power.setStand(EchoesStands.ECHOES_ACT3.get());
+            int act3Max = power.getMaxResolveLevel();
+            power.setResolveLevel(act3Max - 1);
+            helper.assertTrue(power.getPowerType() == EchoesStands.ECHOES_ACT3.get()
+                            && act3Max > 0 && power.getResolveLevel() == act3Max - 1,
+                    "Setup: the viewer needs ACT3 one Resolve level below maximum");
+            helper.assertTrue(state.shouldFreezePlayerView(viewer) && state.shouldFreeze(viewer),
+                    "ACT3 below maximum Resolve must still have frozen vision and movement");
+
+            power.setResolveLevel(act3Max);
+            helper.assertTrue(power.getResolveLevel() == act3Max,
+                    "Setup: the viewer needs ACT3 at maximum Resolve");
+            helper.assertTrue(!state.shouldFreezePlayerView(viewer) && state.shouldFreeze(viewer),
+                    "ACT3 at maximum Resolve must see during the stop while movement stays frozen");
+        }
+        finally {
+            remove(helper, viewer);
+        }
+        helper.succeed();
+    }
 
     // Its near pig stands outside the test's own bounds; a default-batch neighbour's succeed() discarded it.
     @GameTest(template = "empty", templateNamespace = "rotp_echoes_pilot", timeoutTicks = 40,

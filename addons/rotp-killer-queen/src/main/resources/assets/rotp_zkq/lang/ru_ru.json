@@ -1,0 +1,16 @@
+{
+  "rotp_zkq.configuration.bubbleBomb": "Пузырь-бомба",
+  "rotp_zkq.configuration.bubbleBomb.tooltip": "Настройки пузыря-бомбы, который Killer Queen выпускает с помощью Stray Cat.",
+  "rotp_zkq.configuration.visibleToOthers": "Виден тем, кто видит стенды",
+  "rotp_zkq.configuration.visibleToOthers.tooltip": "Владелец всегда видит пузырь. Если включить эту настройку, пузырь будет виден всем, кто видит стенды, в любой среде. По умолчанию настройка выключена. В этом случае другие наблюдатели, способные увидеть пузырь, видят его в жидкостях, рядом с другими частицами или внутри оседающих облаков.",
+  "rotp_zkq.configuration.visibleToOthers.hover": "",
+  "rotp_zkq.configuration.pathBreaksBlocks": "Разрушать блоки на пути",
+  "rotp_zkq.configuration.pathBreaksBlocks.tooltip": "Пузырь может разрушать блоки на своём пути. Защищённые от разрушения блоки и блоки со взрывоустойчивостью выше предела останавливают пузырь и вызывают взрыв. По умолчанию включено.",
+  "rotp_zkq.configuration.pathBreaksBlocks.hover": "",
+  "rotp_zkq.configuration.pathMaxBlastResistance": "Предел взрывоустойчивости",
+  "rotp_zkq.configuration.pathMaxBlastResistance.tooltip": "Максимальная взрывоустойчивость блоков, которые пузырь может разрушить на своём пути. Значение по умолчанию 17,033333… соответствует пределу обычного динамита.",
+  "rotp_zkq.configuration.pathMaxBlastResistance.hover": "",
+  "rotp_zkq.configuration.revealParticleRadius": "Радиус проявления рядом с частицами",
+  "rotp_zkq.configuration.revealParticleRadius.tooltip": "Расстояние до других частиц, на котором пузырь становится виден наблюдателям, способным его увидеть. По умолчанию 1,0 блока.",
+  "rotp_zkq.configuration.revealParticleRadius.hover": ""
+}

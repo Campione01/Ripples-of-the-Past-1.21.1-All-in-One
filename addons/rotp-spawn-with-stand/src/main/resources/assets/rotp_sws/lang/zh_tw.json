@@ -1,0 +1,14 @@
+{
+  "rotp_ss.stand_granted_pog": "§6一股神秘的力量在你體內覺醒了！",
+  "rotp_sws.configuration.title": "RotP 出生自帶替身設定",
+  "rotp_sws.configuration.section.rotp.sws.common.toml": "通用設定",
+  "rotp_sws.configuration.section.rotp.sws.common.toml.title": "RotP 出生自帶替身通用設定",
+  "rotp_sws.configuration.Stand Spawn Settings": "替身發放設定",
+  "rotp_sws.configuration.standChance": "獲得替身機率",
+  "rotp_sws.configuration.standChance.tooltip": "首次進入世界時獲得替身的機率（0-100%%，預設：13.0）",
+  "rotp_sws.configuration.useStandOrder": "按順序發放替身",
+  "rotp_sws.configuration.useStandOrder.tooltip": "開啟時，按 standOrder 中指定的順序發放替身；關閉時，從符合條件的替身中隨機選擇。",
+  "rotp_sws.configuration.standOrder": "替身發放順序",
+  "rotp_sws.configuration.standOrder.tooltip": "首次登入時依次發放的替身 ID。",
+  "rotp_sws.configuration.standOrder.hover": "例如 jojo_ripples:the_world。\n清單用完後改為隨機。\n無效條目佔用它的順序位置，不改發其他替身。"
+}

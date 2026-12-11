@@ -1,0 +1,46 @@
+{
+    "entities":  [
+                     "minecraft:skeleton"
+                 ],
+    "traits":  [
+                   {
+                       "type":  "water_breathing"
+                   },
+                   {
+                       "type":  "undead"
+                   }
+               ],
+    "weaknesses":  [
+                       {
+                           "type":  "sun_burn"
+                       },
+                       {
+                           "type":  "hamon"
+                       },
+                       {
+                           "type":  "fears_wolves"
+                       }
+                   ],
+    "relations":  {
+                      "allies":  [
+                                     "#minecraft:skeletons"
+                                 ],
+                      "hostile_to_him":  [
+                                             "minecraft:wolf",
+                                             "minecraft:iron_golem",
+                                             "minecraft:snow_golem"
+                                         ],
+                      "flee_from_him":  [
+
+                                        ]
+                  },
+    "abilities":  [
+                      {
+                          "slot":  "primary",
+                          "type":  "shoot_projectile",
+                          "cooldown":  30,
+                          "power":  1.6,
+                          "projectile":  "minecraft:arrow"
+                      }
+                  ]
+}

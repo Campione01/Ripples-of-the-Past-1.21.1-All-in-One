@@ -480,6 +480,12 @@ public final class StickyFingersAddon {
                     "RotP Sticky Fingers requires the core performer stun "
                             + "check (a core from the same release).");
         }
+        if (!RotpAddonApi.supportsFeature(
+                RotpAddonApi.FEATURE_STAND_NULLIFICATION_V1)) {
+            throw new IllegalStateException(
+                    "RotP Sticky Fingers requires the core's Stand "
+                            + "nullification event (stand_nullification_v1).");
+        }
 
         CarriedPassengerActionHooks.register(
                 id("detached_body_part"),

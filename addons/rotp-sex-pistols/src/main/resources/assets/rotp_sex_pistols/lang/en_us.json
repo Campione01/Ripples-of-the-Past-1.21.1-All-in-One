@@ -17,7 +17,7 @@
   "rotp_sex_pistols.configuration.Sex Pistols Settings": "Sex Pistols",
   "rotp_sex_pistols.configuration.Revolver Settings.tooltip": "Settings for Sex Pistols' Revolver bullets.",
   "rotp_sex_pistols.configuration.General Settings.tooltip": "Stand Settings",
-  "rotp_sex_pistols.configuration.Sex Pistols Settings.tooltip": "Sex Pistols lifecycle, targeting, and relay settings.",
+  "rotp_sex_pistols.configuration.Sex Pistols Settings.tooltip": "Lifecycle, targeting and relay of Sex Pistols.",
   "rotp_sex_pistols.configuration.title": "RotP: Sex Pistols Configuration",
   "rotp_sex_pistols.configuration.section.rotp.sex.pistols.common.toml": "Common Settings",
   "rotp_sex_pistols.configuration.section.rotp.sex.pistols.common.toml.title": "RotP: Sex Pistols Common Settings",

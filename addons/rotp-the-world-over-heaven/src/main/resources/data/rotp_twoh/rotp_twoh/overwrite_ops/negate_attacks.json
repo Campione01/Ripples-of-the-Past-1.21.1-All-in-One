@@ -1,0 +1,13 @@
+{
+  "group": "projectile",
+  "handler": "negate_attacks",
+  "kind": "process",
+  "wave": 2,
+  "targets": ["self"],
+  "beneficial": true,
+  "base_cost": 30,
+  "opening_cost": 30,
+  "cost_per_second": 3,
+  "voice": "release",
+  "category": "living"
+}

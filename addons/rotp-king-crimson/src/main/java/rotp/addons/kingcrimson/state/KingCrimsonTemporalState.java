@@ -13,8 +13,10 @@ import rotp.core.init.ModStatusEffects;
 import net.minecraft.core.Holder;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.DoubleTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
@@ -56,6 +58,9 @@ public final class KingCrimsonTemporalState
     private static final String ERASE_LENGTH_TAG = "EraseLength";
     private static final String WORLD_TICKS_AHEAD_TAG = "WorldTicksAhead";
     private static final String SUSPENDED_EFFECTS_TAG = "SuspendedEffects";
+    private static final String OWED_EFFECTS_TAG = "OwedEffects";
+    private static final String START_POSITION_TAG = "StartPosition";
+    private static final String START_LEVEL_TAG = "StartLevel";
     // States in an erase, on either side of this JVM. A state dropped without clear() leaves the count too high,
     // which only costs the hooks their quick way out until the next reset.
     private static final AtomicInteger ERASE_COUNT = new AtomicInteger();
@@ -70,20 +75,27 @@ public final class KingCrimsonTemporalState
     private long pausedTicks;
     private boolean erasePaused;
     private EraseKind eraseKind = EraseKind.ACTIVE;
-    // The erase key was let go for a Blood Throw and the erase goes on: from then on a press of the key ends it.
-    // Sent to the clients, never saved.
-    private boolean keyUp;
+    private transient boolean swiftErase;
+    private transient long erasePresentationId;
+    @Nullable
+    private transient KingCrimsonEraseSuspension suspension;
+    private transient long eraseFirstPress = Long.MIN_VALUE / 2;
+    private transient long eraseBufferedPress = Long.MIN_VALUE / 2;
+    private transient long eraseEndPress = Long.MIN_VALUE / 2;
+    // A harmful effect that passed its check before his erase began and landed in it, taken off at the end of the tick.
+    private transient boolean harmfulEffectLanded;
     // The erase's length as decided at its start, in the world's ticks: a running erase never reads the setting again.
     private int eraseLengthTicks;
+    // The start was paid at this length, even if an external effect later shortens the erase.
+    private transient int paidEraseLengthTicks;
     // The world's ticks beyond the plain ones that expiresAt has already been moved by (a world that accelerates).
     private long worldTicksAhead;
     private transient boolean endRequestedWhilePaused;
-    // Only for the length of a forced unsummon: KingCrimsonStandType.isRecall.
-    private transient boolean standLeaving;
     // The part of a tick of the world's time beyond the plain tick that expiresAt has not taken yet.
     private transient double worldTimeCarry;
     @Nullable
     private transient Vec3 lastPosition;
+    private transient float lastPositionMotionRate = 1.0F;
     private boolean hadPreviousInvisibility;
     private boolean previousInvisibilityInfinite;
     private int previousInvisibilityDuration;
@@ -97,6 +109,15 @@ public final class KingCrimsonTemporalState
     private UUID hiddenStandUuid;
     @Nullable
     private EffectSnapshot previousStandInvisibility;
+    // What an erase that ended inside the game's walk over his effects still owes him, given back after that walk; clear()
+    // keeps it, and it is saved: a save or a logout before the end of that server tick must not lose it (stop 35).
+    @Nullable
+    private ListTag owedEffects;
+    // Where the erase began, saved with it: a logout or a login that ends it may put him back there (stop 36).
+    @Nullable
+    private Vec3 startPosition;
+    @Nullable
+    private ResourceLocation startLevel;
     @Nullable
     private transient KingCrimsonTimeEraseProjectionService.Session
             projectionSession;
@@ -104,8 +125,12 @@ public final class KingCrimsonTemporalState
     private transient KingCrimsonTimeEraseShiftService.Session shiftSession;
     /** Whether this erase began in this run of the server: one read back from disk has nothing left to end. */
     private transient boolean live;
+    // Published only while this particular server-side segment can be operated through WorldEffects.
+    @Nullable
+    private transient UUID worldEffectId;
     // What the start of this erase really took from the bar; an erase read back from disk gives nothing back.
     private transient float startCharged;
+    private transient float unrefundableStart;
     // Whom the player last hit, himself or through his Stand, and when: his decoy's threat. Never saved.
     @Nullable
     private transient WeakReference<LivingEntity> lastHit;
@@ -184,8 +209,50 @@ public final class KingCrimsonTemporalState
         return startedAt;
     }
 
+    void noteStartPlace(Vec3 position, ResourceLocation level) {
+        startPosition = position;
+        startLevel = level;
+    }
+
+    @Nullable
+    Vec3 startPosition() {
+        return startPosition;
+    }
+
+    @Nullable
+    ResourceLocation startLevel() {
+        return startLevel;
+    }
+
     public long expiresAt() {
         return expiresAt;
+    }
+
+    void oweEffects(List<MobEffectInstance> effects) {
+        if (owedEffects == null) {
+            owedEffects = new ListTag();
+        }
+        for (MobEffectInstance effect : effects) {
+            owedEffects.add(effect.save());
+        }
+    }
+
+    /** What is owed, null when nothing is: an empty list still owes him the end of the erase's own effects. */
+    @Nullable
+    List<MobEffectInstance> takeOwedEffects() {
+        ListTag owed = owedEffects;
+        owedEffects = null;
+        if (owed == null) {
+            return null;
+        }
+        List<MobEffectInstance> effects = new ArrayList<>();
+        for (Tag saved : owed) {
+            MobEffectInstance effect = saved instanceof CompoundTag tag ? MobEffectInstance.load(tag) : null;
+            if (effect != null) {
+                effects.add(effect);
+            }
+        }
+        return effects;
     }
 
     public boolean isIdle() {
@@ -202,13 +269,50 @@ public final class KingCrimsonTemporalState
         return mode == Mode.TIME_ERASE && erasePaused;
     }
 
-    /** Whether the erase goes on with its key up (EV1105AC section 8). */
-    public boolean isKeyUp() {
-        return mode == Mode.TIME_ERASE && keyUp;
+    public boolean noteErasePress(boolean fresh, boolean heldBack, long now) {
+        int window = rotp.core.impl.stands.theworld.TimeStopAbility.DOUBLE_PRESS_WINDOW_TICKS;
+        boolean afterEnd = now - eraseEndPress <= window;
+        long first = fresh ? Math.max(eraseFirstPress, eraseBufferedPress) : eraseFirstPress;
+        boolean second = !afterEnd && now - first <= window;
+        if (heldBack) {
+            if (!second) {
+                eraseBufferedPress = afterEnd ? Long.MIN_VALUE / 2 : now;
+            }
+        } else {
+            eraseFirstPress = second || afterEnd ? Long.MIN_VALUE / 2 : now;
+            eraseBufferedPress = Long.MIN_VALUE / 2;
+        }
+        return second;
     }
 
-    void setKeyUp() {
-        keyUp = mode == Mode.TIME_ERASE;
+    /** Whether a fresh press now is a double press's second, as noteErasePress would find it, without noting it. */
+    public boolean isSecondErasePress(long now) {
+        int window = rotp.core.impl.stands.theworld.TimeStopAbility.DOUBLE_PRESS_WINDOW_TICKS;
+        return now - eraseEndPress > window && now - Math.max(eraseFirstPress, eraseBufferedPress) <= window;
+    }
+
+    public void noteManualEndPress(long now) {
+        eraseEndPress = now;
+    }
+
+    boolean hasPendingErasePress() {
+        return eraseFirstPress != Long.MIN_VALUE / 2 || eraseBufferedPress != Long.MIN_VALUE / 2;
+    }
+
+    // a break between a double press's two presses: the next press is a first one
+    void forgetErasePresses() {
+        eraseFirstPress = Long.MIN_VALUE / 2;
+        eraseBufferedPress = Long.MIN_VALUE / 2;
+    }
+
+    void noteHarmfulEffectLanded() {
+        harmfulEffectLanded = true;
+    }
+
+    boolean takeHarmfulEffectLanded() {
+        boolean landed = harmfulEffectLanded;
+        harmfulEffectLanded = false;
+        return landed;
     }
 
     /** One server tick frozen in a time stop; true when the pause starts with it. */
@@ -250,14 +354,6 @@ public final class KingCrimsonTemporalState
         return true;
     }
 
-    public boolean isStandLeaving() {
-        return standLeaving;
-    }
-
-    public void setStandLeaving(boolean leaving) {
-        standLeaving = leaving;
-    }
-
     /** A Stand summoned during the erase takes the place of the one that was hidden when it began. */
     void takeOverHiddenStand(UUID standUuid, @Nullable MobEffectInstance previous) {
         hiddenStandUuid = standUuid;
@@ -265,7 +361,17 @@ public final class KingCrimsonTemporalState
     }
 
     void notePosition(Vec3 position) {
+        notePosition(position, 1.0F);
+    }
+
+    void notePosition(Vec3 position, float motionRate) {
         lastPosition = position;
+        lastPositionMotionRate = motionRate;
+    }
+
+    /** The motion rate at the start of the interval measured by lastStepTo. */
+    public float lastPositionMotionRate() {
+        return lastPositionMotionRate;
     }
 
     /** How far the user moved since his last tick: the server has no motion of its own for a player his client moves. */
@@ -297,10 +403,12 @@ public final class KingCrimsonTemporalState
             return false;
         }
         enter(Mode.TIME_ERASE);
+        erasePresentationId++;
         startedAt = newStartedAt;
         expiresAt = newExpiresAt;
         eraseKind = kind;
         eraseLengthTicks = (int) Math.min(newExpiresAt - newStartedAt, Integer.MAX_VALUE);
+        paidEraseLengthTicks = eraseLengthTicks;
         rememberPreviousInvisibility(previousInvisibility);
         this.previousFullInvisibility =
                 EffectSnapshot.from(previousFullInvisibility);
@@ -334,9 +442,45 @@ public final class KingCrimsonTemporalState
         return eraseKind;
     }
 
-    /** The running erase's whole length, in the world's ticks, as its start decided it. */
+    public boolean isSwiftErase() {
+        return mode == Mode.TIME_ERASE && swiftErase;
+    }
+
+    public long erasePresentationId() {
+        return erasePresentationId;
+    }
+
+    void markSwiftErase(double carriedTime) {
+        swiftErase = true;
+        worldTimeCarry = carriedTime;
+    }
+
+    double worldTimeCarry() {
+        return worldTimeCarry;
+    }
+
+    @Nullable
+    KingCrimsonEraseSuspension suspension() {
+        return suspension;
+    }
+
+    void setSuspension(@Nullable KingCrimsonEraseSuspension suspension) {
+        this.suspension = suspension;
+    }
+
+    /** The running erase's current whole length, in the world's ticks. */
     public int eraseLengthTicks() {
         return mode == Mode.TIME_ERASE ? eraseLengthTicks : 0;
+    }
+
+    int paidEraseLengthTicks() {
+        return paidEraseLengthTicks;
+    }
+
+    void shortenErase(long gameTime, int ticks) {
+        int shortenedLength = elapsedWorldTicks(gameTime) + ticks;
+        expiresAt -= eraseLengthTicks - shortenedLength;
+        eraseLengthTicks = shortenedLength;
     }
 
     /**
@@ -406,6 +550,11 @@ public final class KingCrimsonTemporalState
     }
 
     public boolean clear() {
+        suspension = null;
+        return clearNativeState();
+    }
+
+    boolean clearNativeState() {
         boolean changed = mode != Mode.IDLE
                 || startedAt != 0L
                 || expiresAt != 0L
@@ -415,6 +564,7 @@ public final class KingCrimsonTemporalState
                 || previousStandInvisibility != null
                 || pausedTicks != 0L
                 || erasePaused
+                || startPosition != null
                 || !suspendedEffects.isEmpty();
         enter(Mode.IDLE);
         suspendedEffects = new ListTag();
@@ -422,10 +572,13 @@ public final class KingCrimsonTemporalState
         expiresAt = 0L;
         pausedTicks = 0L;
         erasePaused = false;
+        swiftErase = false;
         eraseKind = EraseKind.ACTIVE;
-        keyUp = false;
         eraseLengthTicks = 0;
+        paidEraseLengthTicks = 0;
         worldTicksAhead = 0L;
+        startPosition = null;
+        startLevel = null;
         endRequestedWhilePaused = false;
         worldTimeCarry = 0.0D;
         clearPreviousInvisibility();
@@ -433,7 +586,9 @@ public final class KingCrimsonTemporalState
         projectionSession = null;
         shiftSession = null;
         live = false;
+        worldEffectId = null;
         startCharged = 0.0F;
+        unrefundableStart = 0.0F;
         return changed;
     }
 
@@ -443,10 +598,6 @@ public final class KingCrimsonTemporalState
 
     boolean hasBloodFlights() {
         return !bloodFlights.isEmpty();
-    }
-
-    void dropBloodFlights() {
-        bloodFlights.clear();
     }
 
     void noteThrownOut(long gameTime) {
@@ -481,12 +632,26 @@ public final class KingCrimsonTemporalState
         return startCharged;
     }
 
-    void noteStartCharged(float charged) {
+    float unrefundableStart() {
+        return unrefundableStart;
+    }
+
+    void noteStartCharged(float charged, float unrefundable) {
         startCharged = charged;
+        unrefundableStart = unrefundable;
     }
 
     void markLive() {
         live = true;
+    }
+
+    @Nullable
+    UUID worldEffectId() {
+        return worldEffectId;
+    }
+
+    void setWorldEffectId(@Nullable UUID id) {
+        worldEffectId = id;
     }
 
     /** The other players' shifted images of this erase; null when it shifts nobody. */
@@ -532,8 +697,10 @@ public final class KingCrimsonTemporalState
             long newExpiresAt,
             boolean newErasePaused,
             int eraseKindOrdinal,
-            boolean newKeyUp) {
+            boolean newSwiftErase,
+            long newErasePresentationId) {
         clear();
+        erasePresentationId = newErasePresentationId;
         Mode newMode = Mode.byOrdinal(modeOrdinal);
         if (newMode == Mode.IDLE
                 || newStartedAt < 0L
@@ -546,8 +713,8 @@ public final class KingCrimsonTemporalState
         erasePaused = newMode == Mode.TIME_ERASE && newErasePaused;
         if (newMode == Mode.TIME_ERASE) {
             eraseKind = EraseKind.byOrdinal(eraseKindOrdinal);
+            swiftErase = newSwiftErase;
             eraseLengthTicks = (int) Math.min(newExpiresAt - newStartedAt, Integer.MAX_VALUE);
-            keyUp = newKeyUp;
         }
     }
 
@@ -564,6 +731,17 @@ public final class KingCrimsonTemporalState
         tag.putInt(ERASE_KIND_TAG, eraseKind.ordinal());
         tag.putInt(ERASE_LENGTH_TAG, eraseLengthTicks);
         tag.putLong(WORLD_TICKS_AHEAD_TAG, worldTicksAhead);
+        if (owedEffects != null) {
+            tag.put(OWED_EFFECTS_TAG, owedEffects.copy());
+        }
+        if (startPosition != null && startLevel != null) {
+            ListTag start = new ListTag();
+            start.add(DoubleTag.valueOf(startPosition.x));
+            start.add(DoubleTag.valueOf(startPosition.y));
+            start.add(DoubleTag.valueOf(startPosition.z));
+            tag.put(START_POSITION_TAG, start);
+            tag.putString(START_LEVEL_TAG, startLevel.toString());
+        }
         if (!suspendedEffects.isEmpty()) {
             tag.put(SUSPENDED_EFFECTS_TAG, suspendedEffects.copy());
         }
@@ -613,6 +791,10 @@ public final class KingCrimsonTemporalState
         if (tag.getInt(VERSION_TAG) != SERIALIZATION_VERSION) {
             return;
         }
+        // Owed when no erase runs: read whatever the mode.
+        owedEffects = tag.contains(OWED_EFFECTS_TAG, Tag.TAG_LIST)
+                ? tag.getList(OWED_EFFECTS_TAG, Tag.TAG_COMPOUND).copy()
+                : null;
         Mode loadedMode = Mode.byOrdinal(tag.getInt(MODE_TAG));
         long loadedStartedAt = tag.getLong(STARTED_AT_TAG);
         long loadedExpiresAt = tag.getLong(EXPIRES_AT_TAG);
@@ -630,6 +812,14 @@ public final class KingCrimsonTemporalState
             eraseKind = EraseKind.byOrdinal(tag.getInt(ERASE_KIND_TAG));
             suspendedEffects = tag.getList(SUSPENDED_EFFECTS_TAG, Tag.TAG_COMPOUND).copy();
             worldTicksAhead = Math.max(0L, tag.getLong(WORLD_TICKS_AHEAD_TAG));
+            ListTag start = tag.getList(START_POSITION_TAG, Tag.TAG_DOUBLE);
+            ResourceLocation level = ResourceLocation.tryParse(tag.getString(START_LEVEL_TAG));
+            Vec3 position = start.size() == 3 ? new Vec3(start.getDouble(0), start.getDouble(1), start.getDouble(2)) : null;
+            if (position != null && level != null && Double.isFinite(position.x) && Double.isFinite(position.y)
+                    && Double.isFinite(position.z)) {
+                startPosition = position;
+                startLevel = level;
+            }
             eraseLengthTicks = tag.contains(ERASE_LENGTH_TAG)
                     ? Math.max(0, tag.getInt(ERASE_LENGTH_TAG))
                     : (int) Math.min(loadedExpiresAt - loadedStartedAt, Integer.MAX_VALUE);

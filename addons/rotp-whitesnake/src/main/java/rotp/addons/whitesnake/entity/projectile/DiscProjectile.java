@@ -6,6 +6,7 @@ import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.customobjects.entity_projectile.ModdedProjectileEntity;
 import rotp.core.mechanics.standdisc.StandDiscItem;
 import rotp.core.powersystem.PowerClass;
+import rotp.core.powersystem.ability.condition.ConditionCheck;
 import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.StandUtil;
@@ -108,6 +109,14 @@ public final class DiscProjectile extends ModdedProjectileEntity {
         super.tick();
     }
 
+    /** Ends the flight as its expiry does: the disc drops where the projectile is (a Stand nullification, R773). */
+    public void endFlight() {
+        if (!level().isClientSide()) {
+            dropPayload();
+            discard();
+        }
+    }
+
     @Override
     protected boolean shouldExpire(@Nullable Entity owner) {
         return tickCount > ticksLifespan()
@@ -160,6 +169,10 @@ public final class DiscProjectile extends ModdedProjectileEntity {
             StandDiscService.Result restoration =
                     StandDiscService.restore(carrier, targetUser);
             if (!restoration.applied()) {
+                if (restoration.status()
+                        == StandDiscService.Status.STAND_HELD) {
+                    tellThrowerStandHeld(targetUser);
+                }
                 return;
             }
             finishStandHit(targetUser);
@@ -178,6 +191,10 @@ public final class DiscProjectile extends ModdedProjectileEntity {
                         .orElseGet(() -> StandPowerTransitions.insert(
                                 targetPower, replacement));
         if (!result.applied()) {
+            if (StandDiscService.heldByAnotherPlayer(result.status(),
+                    targetUser, replacement.getStandId())) {
+                tellThrowerStandHeld(targetUser);
+            }
             return;
         }
         // 1.16 giveStandFromInstance(standExistedInWorld): not counted twice
@@ -196,6 +213,19 @@ public final class DiscProjectile extends ModdedProjectileEntity {
                     ItemUtil.giveItemTo(targetUser, disc, true);
                 });
         finishStandHit(targetUser);
+    }
+
+    // The target already read the core's refusal; the thrower reads why the disc came back.
+    private void tellThrowerStandHeld(LivingEntity targetUser) {
+        LivingEntity owner = getOwner();
+        LivingEntity user = owner != null
+                ? StandUtil.getStandUser(owner)
+                : null;
+        if (user != null && user != targetUser) {
+            ConditionCheck.sendActionFailedMessage(null,
+                    ConditionCheck.createNegative("whitesnake_stand_held"),
+                    user);
+        }
     }
 
     private void finishStandHit(LivingEntity targetUser) {

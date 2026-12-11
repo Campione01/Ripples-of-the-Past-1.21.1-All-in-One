@@ -14,6 +14,7 @@ import rotp.core.item.StoneMaskItem;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
 import rotp.core.subsystems.timestop.TimeStopLearning;
 import rotp.core.subsystems.timestop.TimeStopState;
 import rotp.core.util.functions.JojoModUtil;
@@ -77,7 +78,7 @@ public final class DiegoGameEvents {
             return;
         }
 
-        int knivesThrown = player.isShiftKeyDown()
+        int knivesThrown = StandManualInput.isShiftHeld(player)
                 ? 1
                 : Math.min(stack.getCount(), 8);
         for (int i = 0; i < knivesThrown; i++) {

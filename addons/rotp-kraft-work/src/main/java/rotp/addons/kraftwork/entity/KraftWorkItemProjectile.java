@@ -54,6 +54,7 @@ public final class KraftWorkItemProjectile
     private static final double DEFAULT_BASE_DAMAGE = 2.0D / 6.0D;
     private static final String CONTROLLER_TAG = "Controller";
     private static final String ITEM_TAG = "Item";
+    private static final String PROTECTED_TRANSFER_TAG = "ProtectedTransfer";
     private static final String REMOVE_TAG = "Remove";
     private static final String REMOVE_AFTER_TAG =
             "RemoveAfterHitting";
@@ -92,6 +93,8 @@ public final class KraftWorkItemProjectile
             RELEASED_ENERGY = SynchedEntityData.defineId(
                     KraftWorkItemProjectile.class,
                     EntityDataSerializers.INT);
+
+    private boolean protectedTransfer;
 
     public KraftWorkItemProjectile(
             EntityType<? extends KraftWorkItemProjectile> type,
@@ -139,6 +142,21 @@ public final class KraftWorkItemProjectile
         ItemStack projectileItem = item.copyWithCount(1);
         entityData.set(ITEM, projectileItem);
         setPickupItemStack(projectileItem.copy());
+    }
+
+    void markProtectedTransfer() {
+        protectedTransfer = true;
+    }
+
+    public boolean isProtectedTransfer() {
+        return protectedTransfer;
+    }
+
+    @Override
+    protected void tickDespawn() {
+        if (!protectedTransfer) {
+            super.tickDespawn();
+        }
     }
 
     public ItemStack getItem() {
@@ -458,6 +476,13 @@ public final class KraftWorkItemProjectile
         }
     }
 
+    static boolean canCarryProtectedItem(ItemStack stack) {
+        return isRecoverable(stack) && !isConsumedOnImpact(stack)
+                && !stack.is(Items.TOTEM_OF_UNDYING)
+                && !(stack.getItem() instanceof BlockItem blockItem
+                        && blockItem.getBlock() instanceof InfestedBlock);
+    }
+
     private static boolean isRecoverable(ItemStack stack) {
         return stack.isDamageableItem()
                 || stack.is(Items.TRIDENT)
@@ -503,6 +528,9 @@ public final class KraftWorkItemProjectile
             setPickupItemStack(getItem().copyWithCount(1));
         }
         super.addAdditionalSaveData(tag);
+        if (protectedTransfer) {
+            tag.putBoolean(PROTECTED_TRANSFER_TAG, true);
+        }
         entityData.get(CONTROLLER_UUID).ifPresent(
                 uuid -> tag.putUUID(CONTROLLER_TAG, uuid));
         if (!getItem().isEmpty()) {
@@ -532,6 +560,7 @@ public final class KraftWorkItemProjectile
     @Override
     public void readAdditionalSaveData(CompoundTag tag) {
         super.readAdditionalSaveData(tag);
+        protectedTransfer = tag.getBoolean(PROTECTED_TRANSFER_TAG);
         entityData.set(
                 CONTROLLER_UUID,
                 tag.hasUUID(CONTROLLER_TAG)

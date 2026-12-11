@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Predicate;
 
 import javax.annotation.Nullable;
 
@@ -212,6 +213,26 @@ public final class ZipperCombatData extends SavedData {
         }
     }
 
+    /** Closes the wounds and the detached parts the predicates choose, each by the path an owner's loss of the Stand takes. */
+    public void closeMatching(
+            ServerLevel level,
+            Predicate<ZippedWoundRecord> wounds,
+            Predicate<DetachedBodyPartRecord> parts,
+            ZipperCombatCloseReason reason) {
+        for (ZippedWoundRecord record :
+                List.copyOf(woundsByTarget.values())) {
+            if (wounds.test(record)) {
+                closeWound(level, record, reason);
+            }
+        }
+        for (DetachedBodyPartRecord record :
+                List.copyOf(partsByEntity.values())) {
+            if (parts.test(record)) {
+                closePart(level, record, reason, true);
+            }
+        }
+    }
+
     public void closeTargeted(
             ServerLevel level,
             UUID targetId,
@@ -304,6 +325,11 @@ public final class ZipperCombatData extends SavedData {
             }
         }
         return false;
+    }
+
+    public boolean hasWoundOf(UUID ownerId, UUID targetId) {
+        ZippedWoundRecord record = woundsByTarget.get(targetId);
+        return record != null && record.ownerId().equals(ownerId);
     }
 
     public boolean isPartActive(UUID entityId) {

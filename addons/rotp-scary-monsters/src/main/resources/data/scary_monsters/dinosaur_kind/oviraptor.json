@@ -1,0 +1,31 @@
+{
+  "list": "living",
+  "body": "ground",
+  "sizes": [
+    "small"
+  ],
+  "model": "scary_monsters:dinosaur_oviraptor",
+  "health": 0.8,
+  "attack": 0.8,
+  "speed": 1.1,
+  "armor": 0.0,
+  "rarity": "common",
+  "habitat": "land",
+  "family": "biped_small",
+  "rideable": false,
+  "instinct": {
+    "hunts": [],
+    "targets": [],
+    "pack": false
+  },
+  "backpack": {
+    "small": 3
+  },
+  "orders": [
+    "pick_up"
+  ],
+  "dimensions": [
+    0.6875,
+    2.4556
+  ]
+}

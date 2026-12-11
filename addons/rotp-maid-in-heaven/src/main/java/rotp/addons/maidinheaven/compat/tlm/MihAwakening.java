@@ -1,0 +1,59 @@
+package rotp.addons.maidinheaven.compat.tlm;
+
+import java.util.UUID;
+
+import javax.annotation.Nullable;
+
+import rotp.addons.maidinheaven.compat.tlm.hooks.TlmHooks;
+
+import rotp.addons.maidinheaven.config.MihConfig;
+import rotp.addons.maidinheaven.ops.MihMaids;
+import rotp.core.api.stand.StandUniquenessApi;
+import rotp.core.api.stand.StandUniquenessApi.MobStandSource;
+import rotp.core.powersystem.standpower.StandUtil;
+import rotp.core.powersystem.standpower.type.StandType;
+
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.OwnableEntity;
+
+/**
+ * Revision 3 (owner, 2026-11-25): a TLM maid whose owner, online at that moment, holds one of the theWorldStands
+ * awakens as Whitesnake with probability theWorldAwakensWhitesnake when a random mob roll gives her a Stand. Every other
+ * mob, an offline owner, a banned Whitesnake or one a player holds (uniqueness rule 1) keeps the roll. Stand-bearing
+ * Creatures' roll asks it through compat.mwp.MihMwpCompat (every random mob route); discs never pass through a roll.
+ */
+public final class MihAwakening {
+    public static final ResourceLocation WHITESNAKE =
+            ResourceLocation.fromNamespaceAndPath("rotp_whitesnake", "whitesnake");
+
+    private MihAwakening() {}
+
+    /** The Stand she gets: Whitesnake when the rule holds, else {@code rolled}. */
+    @Nullable
+    public static StandType adjust(LivingEntity mob, @Nullable StandType rolled, MobStandSource source,
+            RandomSource random) {
+        if (!(mob instanceof OwnableEntity maid) || !TlmHooks.isMaid(mob) || mob.level().isClientSide()) {
+            return rolled;
+        }
+        MinecraftServer server = mob.getServer();
+        UUID ownerId = maid.getOwnerUUID();
+        ServerPlayer owner = server != null && ownerId != null ? server.getPlayerList().getPlayer(ownerId) : null;
+        if (owner == null || !MihConfig.isTheWorld(MihMaids.standIdOf(owner))) {
+            return rolled;
+        }
+        StandType whitesnake = StandType.getAllEnabledStands()
+                .filter(stand -> WHITESNAKE.equals(stand.getId()))
+                .findFirst()
+                .orElse(null);
+        if (whitesnake == null || whitesnake == rolled || StandUtil.isStandBanned(whitesnake, false)
+                || !StandUniquenessApi.canMobGain(server, WHITESNAKE, source)) {
+            return rolled;
+        }
+        double chance = MihConfig.theWorldAwakensWhitesnake();
+        return chance > 0.0D && (chance >= 1.0D || random.nextDouble() < chance) ? whitesnake : rolled;
+    }
+}

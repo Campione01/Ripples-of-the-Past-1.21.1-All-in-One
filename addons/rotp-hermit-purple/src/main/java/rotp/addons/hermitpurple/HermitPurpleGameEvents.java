@@ -1,6 +1,7 @@
 package rotp.addons.hermitpurple;
 
 import rotp.core.api.stand.AutomatedStandGrantVetoes;
+import rotp.core.api.stand.StandUniquenessApi;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.StandDamageContext;
 import rotp.core.powersystem.standpower.StandPower;
@@ -184,6 +185,12 @@ public final class HermitPurpleGameEvents {
                             >= HermitPurpleConfig
                                     .BREATHING_THRESHOLD
                                     .get()) {
+                // the core's uniqueness rule: while another player holds
+                // Hermit Purple, this one has not had his try
+                if (!StandUniquenessApi.canPlayerGain(player,
+                        HermitPurpleAddon.HERMIT_PURPLE.get().getId())) {
+                    return;
+                }
                 player.getPersistentData().putBoolean(
                         "rotp_zhp.triedHermit", true);
                 stand.setStand(HermitPurpleAddon.HERMIT_PURPLE.get());

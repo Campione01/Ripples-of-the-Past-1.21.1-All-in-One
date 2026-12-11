@@ -36,7 +36,7 @@ public abstract class TimeEraseReachLivingMixin {
 
     @Inject(method = "isPickable", at = @At("HEAD"), cancellable = true)
     private void kingCrimson$notPickable(CallbackInfoReturnable<Boolean> cir) {
-        if (KingCrimsonEraseReach.isOutOfReach((LivingEntity) (Object) this)) {
+        if (KingCrimsonEraseReach.isOutOfReachForTargeting((LivingEntity) (Object) this)) {
             cir.setReturnValue(false);
         }
     }

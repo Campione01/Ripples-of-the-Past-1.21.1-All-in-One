@@ -156,6 +156,9 @@ public final class SpinAddon {
                 || !RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_ABILITY_RESOURCE_NAMESPACE_V1)) {
             throw new IllegalStateException("RotP Spin requires ROTP ABI 1 with namespaced ability resources");
         }
+        if (!RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_STAND_NULLIFICATION_V1)) {
+            throw new IllegalStateException("RotP Spin requires the core's Stand nullification event (stand_nullification_v1).");
+        }
         ABILITIES.register(bus);
         POWERS.register(bus);
         ATTACHMENTS.register(bus);

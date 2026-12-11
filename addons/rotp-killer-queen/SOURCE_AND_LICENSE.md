@@ -2,9 +2,9 @@
 
 ## Public release
 
-- Module: `rotp-killer-queen`, mod id `rotp_zkq`, version `1.6.10-port.27`.
+- Module: `rotp-killer-queen`, mod id `rotp_zkq`, version `1.6.10-port.28`.
 - Original 1.16.5 add-on: `RotP-Killer_Queen-1.6.10b添加败者食尘修复.jar` (RotP Killer Queen, mod id `rotp_zkq`), by Makuta Zeml, StandoByte, Model by: Lanostry, StandSkins by: MlgMC; declared license: GNU GPL v3.0; SHA-256 `D4C302283C9A5CF2134EB7A4AFB154464065C30366BB2DC6AEA3620B01EB539F`.
-- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-26 to 2026-11-14); it is a modified version of the original add-on, not the original.
+- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-26 to 2026-12-06); it is a modified version of the original add-on, not the original.
 - License of this module: GPL-3.0-only (see `LICENSE`).
 - The port record below is the one kept with the port; local file-system paths in it were reduced to file names, and links into the private port workspace to their titles.
 
@@ -64,7 +64,13 @@ Bites the Dust preserves the merged donor's five registered action IDs,
 contextual mark/reset/remove/enter/quit chain, 60-tick reset charge,
 2,000-tick cooldown, 24,000-tick marker lifetime, armed victim protection,
 40-tick player-attacker delay, smoke/flame trigger cues, player-position
-rewind, day-time rewind, owner healing, and condemned-attacker death. Rewind
+rewind, day-time rewind, owner healing, and the condemned attacker's blast.
+By the owner's rule of 2026-11-18 the blast is no code kill: 80 damage past
+every defence and damage cap plus an explosion of half the target's own
+maximum health (both server settings); a totem still saves its holder, and
+time goes back only when the blast kills its target: one who survives ends
+Bites the Dust with nothing rewound, and Killer Queen returns to its user.
+Rewind
 execution is server-authoritative
 and scopes the transaction to those donor-visible mutations. It bounds the
 serialized player preimages to 256 entries and pending triggers to 128, fully
@@ -81,3 +87,15 @@ media, so OST playback has no source asset to migrate. No legacy packet,
 global player/entity map, command-driven rewind, mixin, shader, post chain,
 framebuffer access, PlayerRenderer injection, Iris mutation, or global
 renderer mutation is copied.
+
+<!-- R773 grab-series icons -->
+### Grab-series icons
+
+The release icon
+`assets/rotp_zkq/stand_skins/killer_queen/assets/rotp_zkq/textures/ability/stand_grab_release.png`
+is pixel art drawn for this port on the skin's own grab icon (`grab.png`): the same sleeve, pulled
+back, ends in an open hand in the grab hand's own colours, and the zombie drops below it under three
+fall lines; the zombie is the one of the grab icon, which comes from the grab icon of the GPLv3 RotP
+Echoes add-on by Day_GeE; the parts of it that the gripping hand hides there (its collar and hanging
+arm) are taken from the release icon of the same add-on. It replaces an earlier release icon made
+for this port that was not pixel art.

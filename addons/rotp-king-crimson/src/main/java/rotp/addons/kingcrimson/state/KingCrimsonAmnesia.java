@@ -1,5 +1,10 @@
 package rotp.addons.kingcrimson.state;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import java.util.function.Predicate;
+
 import rotp.core.api.entity.MobAiPause;
 
 import rotp.addons.kingcrimson.KingCrimsonConfig;
@@ -20,7 +25,42 @@ import net.minecraft.world.entity.Mob;
  * go (MobAiPause.pause).
  */
 public final class KingCrimsonAmnesia {
+    /** Whose erase dazed which creature, while its pause runs: the core's pause keeps no owner (Disabler row KC6). */
+    private record Dazed(Mob mob, UUID eraser) {}
+
+    private static final List<Dazed> DAZED = new ArrayList<>();
+
     private KingCrimsonAmnesia() {}
+
+    /**
+     * Disabler row KC6: the creatures this test accepts, dazed by an erase of anybody keep does not name, think again now.
+     * Returns how many woke.
+     */
+    public static int wake(Predicate<Mob> inRange, Predicate<UUID> keep) {
+        prune();
+        int woke = 0;
+        for (Dazed dazed : List.copyOf(DAZED)) {
+            if (inRange.test(dazed.mob()) && !keep.test(dazed.eraser())) {
+                MobAiPause.end(dazed.mob());
+                DAZED.remove(dazed);
+                woke++;
+            }
+        }
+        return woke;
+    }
+
+    static void forget() {
+        DAZED.clear();
+    }
+
+    private static void prune() {
+        DAZED.removeIf(dazed -> dazed.mob().isRemoved() || MobAiPause.remainingTicks(dazed.mob()) <= 0);
+    }
+
+    private static void note(Mob mob, UUID eraser) {
+        DAZED.removeIf(dazed -> dazed.mob() == mob);
+        DAZED.add(new Dazed(mob, eraser));
+    }
 
     /** The pause, in ticks, after an erase of which this much passed in the world's time. */
     public static int ticksFor(int elapsedWorldTicks) {
@@ -37,6 +77,7 @@ public final class KingCrimsonAmnesia {
         if (ticks <= 0) {
             return;
         }
+        prune();
         for (Mob mob : eraser.level().getEntitiesOfClass(
                 Mob.class,
                 eraser.getBoundingBox().inflate(KingCrimsonPhase5Spec.TIME_ERASE_AFTERIMAGE_RADIUS),
@@ -46,7 +87,9 @@ public final class KingCrimsonAmnesia {
                         // A decoy stands for a player, whom no erase dazes.
                         && !(mob instanceof KingCrimsonTimeEraseDecoyEntity))) {
             // The core refuses the types of jojo_ripples:never_ai_paused.
-            MobAiPause.restart(mob, ticks);
+            if (MobAiPause.restart(mob, ticks)) {
+                note(mob, eraser.getUUID());
+            }
         }
     }
 }

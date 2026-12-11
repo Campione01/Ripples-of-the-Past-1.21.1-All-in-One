@@ -31,9 +31,12 @@ import rotp.addons.ger.state.GerDisabledAttacks;
 import rotp.addons.ger.state.GerHitAnswerService;
 import rotp.addons.ger.state.GerLivingState;
 import rotp.addons.ger.state.GerRtzRewindService;
+import rotp.core.api.stand.StandNullificationEvent;
+import rotp.core.init.power.ModStands;
 import rotp.core.powersystem.ability.controls.InputMethod;
 import rotp.core.powersystem.ability.input.AbilityInput;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
+import rotp.core.powersystem.standpower.entity.StandEntity;
 
 /**
  * The owner, 2026-11-08, on the Disabler: it never touches its user's own
@@ -43,7 +46,7 @@ import rotp.core.powersystem.entityaction.EntityActionInstance;
 @GameTestHolder(GoldExperienceRequiemAddon.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class GerDisablerWindowGameTests {
-    private static final int MARK_CHUNK_RADIUS = 8;
+    private static final int MARK_CHUNK_RADIUS = GerMeleeGameTestScene.MARK_CHUNK_RADIUS;
 
     private GerDisablerWindowGameTests() {}
 
@@ -280,6 +283,96 @@ public final class GerDisablerWindowGameTests {
                 }
                 scene.log("creeper swelling=" + creeper.getSwelling(1.0F));
                 helper.assertTrue(creeper.isAlive(), scene.id + ": the disabled creeper blew up");
+                return true;
+            }
+        }.start();
+    }
+
+    /**
+     * R773: the press returns its box to zero first, through the core's nullification posted once by its user from where
+     * he stands over the Disabler's radius, and only then holds the box for its 9 seconds.
+     */
+    @GameTest(template = "empty",
+            timeoutTicks = GerMeleeGameTestScene.WAIT_TEST_TICKS + 300, batch = "ger_disabler_nullification")
+    public static void theDisablerReturnsItsBoxToZeroBeforeItHoldsIt(GameTestHelper helper) {
+        new Disabled(helper, "disabler/nullification", 250) {
+            private int posts;
+            private net.minecraft.world.entity.LivingEntity caster;
+            private Vec3 centre;
+            private Vec3 casterAt;
+            private double radius;
+            private net.minecraft.resources.ResourceLocation source;
+            private boolean cowHeldAtPost;
+
+            @Override
+            void prepare() {
+                scene.listen(StandNullificationEvent.Others.class, event -> {
+                    posts++;
+                    caster = event.getCaster();
+                    centre = event.getCentre();
+                    casterAt = event.getCaster().position();
+                    radius = event.getRadius();
+                    source = event.getSource();
+                    cowHeldAtPost = state(cow).disablerActive();
+                });
+            }
+
+            @Override
+            boolean disabled() {
+                helper.assertTrue(posts == 1, scene.id + ": the press posted the nullification " + posts + " times");
+                helper.assertTrue(caster == actor.user() && centre.equals(casterAt)
+                                && radius == GerDisablerAbility.LEGACY_RADIUS
+                                && GoldExperienceRequiemAddon.id("disabler").equals(source),
+                        scene.id + ": the nullification was not the user's, from where he stood, over the Disabler's "
+                                + "radius: caster " + caster + ", centre " + centre + ", radius " + radius
+                                + ", source " + source);
+                helper.assertTrue(!cowHeldAtPost,
+                        scene.id + ": the 9 seconds held the box before it was returned to zero");
+                helper.assertTrue(actor.user().getUUID().equals(state(cow).disablerCaster()),
+                        scene.id + ": the press did not hold the cow after the nullification");
+                return true;
+            }
+        }.start();
+    }
+
+    /**
+     * A Stand that answers the Disabler's nullification by going back (The Sun's answer, TheSunWorldEffects) goes: the 9
+     * seconds cut Stand actions each tick, but never a Stand's putting away, which 1.16's Disabler did not refuse.
+     */
+    @GameTest(template = "empty",
+            timeoutTicks = GerMeleeGameTestScene.WAIT_TEST_TICKS + 300, batch = "ger_disabler_recall")
+    public static void aStandRecalledByTheNullificationGoesInsideTheDisabler(GameTestHelper helper) {
+        new Disabled(helper, "disabler/recall", 250) {
+            private Actor other;
+            private StandEntity body;
+            private int recalls;
+            private int since;
+
+            @Override
+            void prepare() {
+                other = scene.standUser(scene.origin.add(-3, 0, 4), 0, ModStands.STAR_PLATINUM.get(), true);
+                body = other.stand();
+                scene.listen(StandNullificationEvent.Others.class, event -> {
+                    if (body.isAlive() && !event.isCaster(other.user().getUUID()) && event.isInRange(body)) {
+                        recalls++;
+                        body.onUnsummonUserInput();
+                    }
+                });
+            }
+
+            @Override
+            boolean disabled() {
+                if (since++ == 0) {
+                    scene.premise(recalls == 1 && state(other.user()).disablerActive() && state(body).disablerActive(),
+                            "the nullification recalled the other Stand and the Disabler holds it and its user");
+                }
+                if (since < 40) {
+                    return false;
+                }
+                scene.premise(state(other.user()).disablerActive(), "the 9 seconds still run");
+                helper.assertTrue(!other.power().isSummoned() && body.isRemoved(),
+                        scene.id + ": the recalled Stand stayed out in the Disabler: summoned "
+                                + other.power().isSummoned() + ", action " + body.getCurStandAction());
                 return true;
             }
         }.start();

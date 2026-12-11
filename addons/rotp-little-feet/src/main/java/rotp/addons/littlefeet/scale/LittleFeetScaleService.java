@@ -5,6 +5,7 @@ import java.util.Collections;
 import java.util.Set;
 import java.util.UUID;
 import java.util.WeakHashMap;
+import java.util.function.Predicate;
 
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
@@ -191,6 +192,40 @@ public final class LittleFeetScaleService {
         clearTarget(living);
         clearOwner(living);
         resetScale(living);
+    }
+
+    /**
+     * Ends the sizes another owner made, for a Stand nullification: every lease of an owner that casters does not name,
+     * and the shrink of a user who made himself small. The leases of the casters, and those a user holds on others, stay.
+     *
+     * @return whether the creature was resized by another owner and is back at its own size
+     */
+    public static boolean releaseResizedByOthers(
+            LivingEntity living, Predicate<UUID> casters) {
+        if (living.level().isClientSide()
+                || living instanceof StandEntity) {
+            return false;
+        }
+        UUID id = living.getUUID();
+        boolean released = false;
+        for (LittleFeetScaleOwnership.TargetLease lease
+                : OWNERSHIP.leases(id)) {
+            if (!casters.test(lease.ownerId())) {
+                OWNERSHIP.remove(lease.ownerId(), id);
+                released = true;
+            }
+        }
+        if (!released
+                && !OWNERSHIP.hasTarget(id)
+                && LittleFeetAddon.isLittleFeetUser(living)
+                && currentTargetScale(living) < 1.0F) {
+            released = true;
+        }
+        if (released) {
+            PENDING_JOIN_REFRESH.remove(living);
+            resetScale(living);
+        }
+        return released;
     }
 
     public static void clearRuntimeState() {

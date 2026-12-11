@@ -2,6 +2,7 @@ package rotp.addons.kingcrimson.client;
 
 import rotp.addons.kingcrimson.KingCrimsonAddon;
 import rotp.addons.kingcrimson.KingCrimsonClientConfig;
+import rotp.addons.kingcrimson.compat.voxy.KcVoxyClient;
 
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.fml.ModContainer;
@@ -19,5 +20,6 @@ public final class KingCrimsonClientMod {
                 KingCrimsonClientConfig.FILE_NAME);
         modContainer.registerExtensionPoint(
                 IConfigScreenFactory.class, ConfigurationScreen::new);
+        KcVoxyClient.register();
     }
 }

@@ -1,0 +1,56 @@
+{
+    "entities":  [
+                     "minecraft:wither"
+                 ],
+    "traits":  [
+                   {
+                       "type":  "flight"
+                   },
+                   {
+                       "type":  "water_breathing"
+                   },
+                   {
+                       "type":  "fire_immunity"
+                   },
+                   {
+                       "type":  "fall_immunity"
+                   },
+                   {
+                       "type":  "freeze_immunity"
+                   },
+                   {
+                       "type":  "effect_immunity",
+                       "effects":  [
+                                       "minecraft:wither"
+                                   ]
+                   },
+                   {
+                       "type":  "undead"
+                   }
+               ],
+    "weaknesses":  [
+                       {
+                           "type":  "hamon"
+                       }
+                   ],
+    "relations":  {
+                      "allies":  [
+                                     "#minecraft:wither_friends"
+                                 ],
+                      "hostile_to_him":  [
+                                             "minecraft:iron_golem",
+                                             "minecraft:snow_golem"
+                                         ],
+                      "flee_from_him":  [
+
+                                        ]
+                  },
+    "abilities":  [
+                      {
+                          "slot":  "primary",
+                          "type":  "shoot_projectile",
+                          "cooldown":  40,
+                          "projectile":  "minecraft:wither_skull"
+                      }
+                  ]
+}

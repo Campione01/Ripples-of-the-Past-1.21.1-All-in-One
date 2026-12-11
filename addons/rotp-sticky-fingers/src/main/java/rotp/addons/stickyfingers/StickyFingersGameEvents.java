@@ -2,6 +2,7 @@ package rotp.addons.stickyfingers;
 
 import java.util.ArrayList;
 
+import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.subsystems.entity_possessionv2.LivingComponentPossession;
 
 import rotp.addons.stickyfingers.ability.StickyFingersHideInMobAbility;
@@ -73,8 +74,7 @@ public final class StickyFingersGameEvents {
             return;
         }
         if (!StickyFingersAddon.isStickyFingersActive(player)) {
-            if (LivingComponentPossession
-                    .getEntityPossessedBy(player) != null) {
+            if (isHiddenInAMob(player)) {
                 LivingComponentPossession.setPossessionTarget(
                         player, null, null);
             }
@@ -93,6 +93,16 @@ public final class StickyFingersGameEvents {
                     false);
         }
         RecallSign.update(player);
+    }
+
+    // Only the hide this addon began is its to end here: a player another
+    // power holds (an Angelo rock, a Pillar Man host) stays held, and leaving
+    // a rock kills him as rock_broken.
+    private static boolean isHiddenInAMob(ServerPlayer player) {
+        return LivingComponentPossession.getEntityPossessedBy(player) != null
+                && StickyFingersHideInMobAbility.POSSESSION_TYPE.equals(
+                        player.getData(ModDataAttachmentTypes
+                                .ENTITY_POSSESSION.get()).possessionType);
     }
 
     @SubscribeEvent

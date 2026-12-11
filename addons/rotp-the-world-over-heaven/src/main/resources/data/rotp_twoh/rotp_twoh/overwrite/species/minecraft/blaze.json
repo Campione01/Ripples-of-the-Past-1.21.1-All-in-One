@@ -1,0 +1,47 @@
+{
+    "entities":  [
+                     "minecraft:blaze"
+                 ],
+    "traits":  [
+                   {
+                       "type":  "flight"
+                   },
+                   {
+                       "type":  "fire_immunity"
+                   },
+                   {
+                       "type":  "fall_immunity"
+                   }
+               ],
+    "weaknesses":  [
+                       {
+                           "type":  "water_damage"
+                       },
+                       {
+                           "type":  "freeze_extra"
+                       }
+                   ],
+    "relations":  {
+                      "allies":  [
+
+                                 ],
+                      "hostile_to_him":  [
+                                             "minecraft:iron_golem",
+                                             "minecraft:snow_golem"
+                                         ],
+                      "flee_from_him":  [
+
+                                        ]
+                  },
+    "abilities":  [
+                      {
+                          "slot":  "primary",
+                          "type":  "shoot_projectile",
+                          "cooldown":  20,
+                          "interval":  6,
+                          "spread":  0.3,
+                          "count":  3,
+                          "projectile":  "minecraft:small_fireball"
+                      }
+                  ]
+}

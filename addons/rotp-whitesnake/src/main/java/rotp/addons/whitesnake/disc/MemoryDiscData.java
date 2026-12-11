@@ -9,15 +9,15 @@ import com.mojang.serialization.codecs.RecordCodecBuilder;
 import net.minecraft.core.UUIDUtil;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.chat.Component;
 import net.minecraft.network.codec.StreamCodec;
 
 public record MemoryDiscData(
         UUID targetId,
         UUID extractionId,
-        String targetName) {
+        Component targetName) {
     private static final String TARGET_ID_TAG = "target_id";
     private static final String EXTRACTION_ID_TAG = "extraction_id";
-    private static final int MAX_NAME_LENGTH = 64;
 
     public static final Codec<MemoryDiscData> CODEC =
             RecordCodecBuilder.create(instance -> instance.group(
@@ -25,7 +25,7 @@ public record MemoryDiscData(
                             .forGetter(MemoryDiscData::targetId),
                     UUIDUtil.CODEC.fieldOf("extraction")
                             .forGetter(MemoryDiscData::extractionId),
-                    Codec.string(0, MAX_NAME_LENGTH)
+                    DiscDisplayName.CODEC
                             .fieldOf("target_name")
                             .forGetter(MemoryDiscData::targetName))
                     .apply(instance, MemoryDiscData::new));
@@ -39,7 +39,7 @@ public record MemoryDiscData(
                     return new MemoryDiscData(
                             buffer.readUUID(),
                             buffer.readUUID(),
-                            buffer.readUtf(MAX_NAME_LENGTH));
+                            DiscDisplayName.STREAM_CODEC.decode(buffer));
                 }
 
                 @Override
@@ -48,8 +48,7 @@ public record MemoryDiscData(
                         MemoryDiscData data) {
                     buffer.writeUUID(data.targetId());
                     buffer.writeUUID(data.extractionId());
-                    buffer.writeUtf(
-                            data.targetName(), MAX_NAME_LENGTH);
+                    DiscDisplayName.STREAM_CODEC.encode(buffer, data.targetName());
                 }
             };
 
@@ -58,10 +57,7 @@ public record MemoryDiscData(
             throw new IllegalArgumentException(
                     "Memory-disc IDs must not be null");
         }
-        targetName = targetName != null ? targetName : "";
-        if (targetName.length() > MAX_NAME_LENGTH) {
-            targetName = targetName.substring(0, MAX_NAME_LENGTH);
-        }
+        targetName = DiscDisplayName.snapshot(targetName);
     }
 
     public CompoundTag toPayloadTag() {
@@ -90,6 +86,6 @@ public record MemoryDiscData(
         return Optional.of(new MemoryDiscData(
                 tag.getUUID(TARGET_ID_TAG),
                 tag.getUUID(EXTRACTION_ID_TAG),
-                ""));
+                Component.empty()));
     }
 }

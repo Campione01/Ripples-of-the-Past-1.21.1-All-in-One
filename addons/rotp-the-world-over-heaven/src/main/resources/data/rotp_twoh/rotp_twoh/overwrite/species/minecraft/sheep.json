@@ -1,0 +1,30 @@
+{
+    "entities":  [
+                     "minecraft:sheep"
+                 ],
+    "traits":  [
+
+               ],
+    "weaknesses":  [
+
+                   ],
+    "relations":  {
+                      "allies":  [
+
+                                 ],
+                      "hostile_to_him":  [
+                                             "minecraft:wolf"
+                                         ],
+                      "flee_from_him":  [
+
+                                        ]
+                  },
+    "abilities":  [
+                      {
+                          "slot":  "primary",
+                          "type":  "graze",
+                          "cooldown":  20,
+                          "heal":  2
+                      }
+                  ]
+}

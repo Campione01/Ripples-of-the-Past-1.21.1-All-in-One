@@ -1,0 +1,15 @@
+{
+  "entity.cmoon_rm.cmoon": "新月（重製版）",
+  "stand.cmoon_rm.cmoon": "『新月（重製版）』",
+  "cmoon_rm.ability.punch": "拳擊",
+  "cmoon_rm.ability.barrage": "反轉連打",
+  "cmoon_rm.ability.heavy_punch": "重拳",
+  "cmoon_rm.ability.heavy_charged": "蓄力重拳",
+  "cmoon_rm.ability.guard": "格擋",
+  "cmoon_rm.ability.gravity_change": "重力偏轉",
+  "effect.cmoon_rm.arms_inversion": "手臂反轉",
+  "cmoon_rm.subtitle.summon": "新月顯現",
+  "cmoon_rm.subtitle.unsummon": "新月解除",
+  "cmoon_rm.subtitle.barrage": "新月發動攻擊",
+  "cmoon_rm.subtitle.gravity_shift": "重力方向改變"
+}

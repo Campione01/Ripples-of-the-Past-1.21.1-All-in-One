@@ -1,0 +1,37 @@
+{
+  "replace": false,
+  "values": [
+    {
+      "id": "irons_spellbooks:fiery_dagger",
+      "required": false
+    },
+    {
+      "id": "irons_spellbooks:fire_eruption",
+      "required": false
+    },
+    {
+      "id": "irons_spellbooks:fire_arrow",
+      "required": false
+    },
+    {
+      "id": "irons_spellbooks:magma_ball",
+      "required": false
+    },
+    {
+      "id": "irons_spellbooks:fire_field",
+      "required": false
+    },
+    {
+      "id": "irons_spellbooks:fire_breath",
+      "required": false
+    },
+    {
+      "id": "irons_spellbooks:wall_of_fire",
+      "required": false
+    },
+    {
+      "id": "irons_spellbooks:small_fireball",
+      "required": false
+    }
+  ]
+}

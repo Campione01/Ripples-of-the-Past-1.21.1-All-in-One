@@ -4,6 +4,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -21,7 +22,6 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.server.level.TicketType;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.ai.village.poi.PoiTypes;
 import net.minecraft.world.level.ChunkPos;
@@ -55,21 +55,6 @@ import net.minecraft.world.level.lighting.LightEngine;
  * whole height of the 9x9 chunks is compared and copied.
  */
 public final class D4CParallelTerrainMirror {
-    private static final TicketType<ChunkPos> MIRROR_TICKET =
-            TicketType.create(
-                    "rotp_d4c_parallel_mirror",
-                    Comparator.comparingLong(ChunkPos::toLong),
-                    100);
-    private static final TicketType<ChunkPos> PREWARM_TICKET =
-            TicketType.create(
-                    "rotp_d4c_parallel_prewarm",
-                    Comparator.comparingLong(ChunkPos::toLong),
-                    200);
-    private static final TicketType<ChunkPos> SOURCE_TICKET =
-            TicketType.create(
-                    "rotp_d4c_parallel_mirror_source",
-                    Comparator.comparingLong(ChunkPos::toLong),
-                    200);
     /** Chunks around the arrival's chunk always copied before the crossing. */
     static final int NEAR_RADIUS = 1;
     static final long CROSSING_BUDGET_NANOS = 20_000_000L;
@@ -79,40 +64,38 @@ public final class D4CParallelTerrainMirror {
     private static final List<int[]> NEAREST_FIRST = nearestFirst();
     private static final ArrayDeque<PendingCopy> PENDING = new ArrayDeque<>();
     private static final Set<UUID> PREPARED = new HashSet<>();
+    private static final Map<ServerPlayer, Prewarm> PREWARMING = new HashMap<>();
     private static CopyCount lastCopy = new CopyCount();
 
     private D4CParallelTerrainMirror() {}
 
-    /**
-     * Starts generating the parallel chunks of the copy area while the
-     * travel is charged, so the crossing finds them made.
-     */
+    /** Starts the near copy's chunks while the player charges travel. */
     public static void prewarm(ServerPlayer player) {
         MinecraftServer server = player.getServer();
-        ResourceLocation destination =
-                D4CDimensionTravelService.selectedDestinationId(player);
-        boolean createdPair = destination != null
-                && D4CParallelLevels.isCreatedPair(
-                        player.level().dimension(),
-                        D4CDimensionTargets.levelKey(destination));
-        if (server == null
-                || !(createdPair || D4CParallelMirrorRules.shouldMirror(
-                        Level.OVERWORLD.equals(player.level().dimension()),
-                        D4CDimensionTargets.PARALLEL_WORLD.equals(
-                                destination)))) {
+        ServerLevel source = player.serverLevel();
+        ResourceLocation destination = D4CDimensionTravelService.selectedDestinationId(player);
+        ServerLevel target = destination == null ? null : server.getLevel(D4CDimensionTargets.levelKey(destination));
+        if (target == null || !shouldPrepare(player, source, target)) {
             return;
         }
-        ServerLevel parallel = server.getLevel(
-                D4CDimensionTargets.levelKey(destination));
-        if (parallel != null) {
-            ChunkPos center = player.chunkPosition();
-            parallel.getChunkSource().addRegionTicket(
-                    PREWARM_TICKET,
-                    center,
-                    D4CParallelMirrorRules.CHUNK_RADIUS + 1,
-                    center);
+        cancelPrewarm(player);
+        ChunkPos center = player.chunkPosition();
+        Set<D4CTravelChunks.Position> needed = new HashSet<>();
+        D4CTravelChunks.addSquare(needed, target, center, NEAR_RADIUS);
+        D4CTravelChunks tickets = new D4CTravelChunks();
+        tickets.hold(needed);
+        PREWARMING.put(player, new Prewarm(source, target, center, source.getGameTime() + MAX_WAITS, tickets));
+    }
+
+    public static void cancelPrewarm(ServerPlayer player) {
+        Prewarm warmup = PREWARMING.remove(player);
+        if (warmup != null) {
+            warmup.tickets().close();
         }
     }
+
+    private record Prewarm(ServerLevel source, ServerLevel target, ChunkPos center, long deadline,
+            D4CTravelChunks tickets) {}
 
     /**
      * True when both levels generate the same terrain: the same noise
@@ -132,64 +115,61 @@ public final class D4CParallelTerrainMirror {
                 && source.getSeed() == target.getSeed();
     }
 
-    /** Copies the departure area before a player crosses over. */
-    public static void prepareCrossing(
-            Entity entity, ServerLevel from, ServerLevel to) {
-        if (entity instanceof ServerPlayer player
-                && D4CParallelMirrorRules.shouldMirror(
-                        Level.OVERWORLD.equals(from.dimension()),
-                        D4CDimensionTargets.PARALLEL_WORLD.equals(
-                                to.dimension().location()))
-                && copy(from, to, player.blockPosition())) {
-            PREPARED.add(player.getUUID());
-        }
-        // a ticked dimension and its made parallel, the same way
-        else if (entity instanceof ServerPlayer crosser
-                && D4CParallelLevels.isCreatedPair(
-                        from.dimension(), to.dimension())
-                && copy(from, to, crosser.blockPosition())) {
-            PREPARED.add(crosser.getUUID());
+    static boolean shouldPrepare(Entity entity, ServerLevel from, ServerLevel to) {
+        return entity instanceof ServerPlayer && (D4CParallelLevels.isCreatedPair(from.dimension(), to.dimension())
+                || D4CParallelMirrorRules.shouldMirror(Level.OVERWORLD.equals(from.dimension()), to.dimension().location()
+                        .equals(D4CDimensionTargets.PARALLEL_WORLD)));
+    }
+
+    static void addNearChunks(Set<D4CTravelChunks.Position> needed, ServerLevel from, ServerLevel to,
+            BlockPos feet) {
+        ChunkPos center = new ChunkPos(feet);
+        D4CTravelChunks.addSquare(needed, from, center, NEAR_RADIUS);
+        D4CTravelChunks.addSquare(needed, to, center, NEAR_RADIUS);
+    }
+
+    /** The crossing has both sides of the near copy ready. */
+    public static void prepareCrossing(Entity entity, ServerLevel from, ServerLevel to) {
+        if (shouldPrepare(entity, from, to) && copy(from, to, entity.blockPosition())) {
+            PREPARED.add(entity.getUUID());
         }
     }
 
-    /** Ends a prepared crossing, whether or not it happened. */
     public static void finishCrossing(Entity entity) {
         PREPARED.remove(entity.getUUID());
+        if (entity instanceof ServerPlayer player) {
+            cancelPrewarm(player);
+        }
     }
 
-    public static void onPlayerChangedDimension(
-            ServerPlayer player,
-            ResourceKey<Level> from,
-            ResourceKey<Level> to) {
-        boolean createdPair = D4CParallelLevels.isCreatedPair(from, to);
-        if (PREPARED.remove(player.getUUID())
-                || !(createdPair || D4CParallelMirrorRules.shouldMirror(
-                        Level.OVERWORLD.equals(from),
-                        D4CDimensionTargets.PARALLEL_WORLD.equals(
-                                to.location())))) {
+    public static void onPlayerChangedDimension(ServerPlayer player, ResourceKey<Level> from, ResourceKey<Level> to) {
+        if (PREPARED.remove(player.getUUID())) {
             return;
         }
         MinecraftServer server = player.getServer();
-        if (server == null) {
+        ServerLevel source = server == null ? null : server.getLevel(from);
+        ServerLevel target = player.serverLevel();
+        if (source == null || !target.dimension().equals(to) || !shouldPrepare(player, source, target)) {
             return;
         }
-        ServerLevel overworld = server.getLevel(
-                createdPair ? from : Level.OVERWORLD);
-        ServerLevel parallel = server.getLevel(to);
-        if (overworld == null
-                || parallel == null
-                || player.level() != parallel) {
-            return;
-        }
-        // entered some other way (a command): copy around the arrival
         BlockPos feet = player.blockPosition();
-        if (copy(overworld, parallel, feet)) {
-            liftIfBuried(player, parallel, feet);
-        }
+        Set<D4CTravelChunks.Position> needed = new HashSet<>();
+        addNearChunks(needed, source, target, feet);
+        D4CTravelPreparation.submit(new Object(), target, () -> needed,
+                () -> player.isAlive() && player.level() == target && D4CTravelChunks.available(source),
+                () -> {
+                    if (copy(source, target, feet) && player.blockPosition().equals(feet)) {
+                        liftIfBuried(player, target, feet);
+                    }
+                    return true;
+                }, () -> {}, false);
     }
 
     public static void clear() {
         PREPARED.clear();
+        PREWARMING.values().forEach(warmup -> warmup.tickets().close());
+        PREWARMING.clear();
+        PENDING.forEach(pending -> pending.tickets().close());
         PENDING.clear();
     }
 
@@ -202,108 +182,121 @@ public final class D4CParallelTerrainMirror {
                 || block instanceof EndGatewayBlock;
     }
 
-    /** Copies the 9x9 chunks around feet; false if none was loaded. */
+    /** Copies the loaded near area first and queues the remaining eligible chunks. */
     static boolean copy(ServerLevel source, ServerLevel target, BlockPos feet) {
-        int lowest = Math.max(
-                source.getMinBuildHeight(), target.getMinBuildHeight());
-        int highest = Math.min(
-                source.getMaxBuildHeight(), target.getMaxBuildHeight()) - 1;
+        int lowest = Math.max(source.getMinBuildHeight(), target.getMinBuildHeight());
+        int highest = Math.min(source.getMaxBuildHeight(), target.getMaxBuildHeight()) - 1;
         ChunkPos center = new ChunkPos(feet);
         int radius = D4CParallelMirrorRules.CHUNK_RADIUS;
         int side = radius * 2 + 1;
         boolean alike = generatesAlike(source, target);
         lastCopy = new CopyCount();
-        // keeps the copy loaded until the player is in and it is relit
-        target.getChunkSource().addRegionTicket(
-                MIRROR_TICKET, center, radius, center);
-        // and the origin side until a queued remainder is done
-        source.getChunkSource().addRegionTicket(
-                SOURCE_TICKET, center, radius, center);
         ChunkCopy[] copies = new ChunkCopy[side * side];
-        boolean copied = false;
         long start = System.nanoTime();
-        List<int[]> later = new ArrayList<>();
-        // R772.1: nearest chunks first; the arrival's 3x3 always now, the
-        // rest now while the crossing's budget lasts, else over the next
-        // ticks (a tall world with a large build costs more than a tick)
+        ArrayDeque<int[]> later = new ArrayDeque<>();
+        boolean copied = false;
         for (int[] offset : NEAREST_FIRST) {
             int dx = offset[0];
             int dz = offset[1];
             int cx = center.x + dx;
             int cz = center.z + dz;
-            // the player is still there, so these are loaded
-            LevelChunk from = source.getChunkSource().getChunkNow(cx, cz);
+            LevelChunk from = D4CTravelChunks.loaded(source, cx, cz);
             if (from == null) {
                 continue;
             }
-            copied = true;
-            if (Math.max(Math.abs(dx), Math.abs(dz)) > NEAR_RADIUS
+            LevelChunk to = D4CTravelChunks.loaded(target, cx, cz);
+            if (to == null || Math.max(Math.abs(dx), Math.abs(dz)) > NEAR_RADIUS
                     && System.nanoTime() - start > CROSSING_BUDGET_NANOS) {
                 later.add(offset);
                 continue;
             }
-            copyAt(copies, dx, dz, from, source, target, feet, alike, lowest, highest);
+            copyAt(copies, dx, dz, from, to, target, feet, alike, lowest, highest);
+            copied = true;
         }
         relight(target, copies, center, radius);
         lastCopy.deferredChunks = later.size();
         if (!later.isEmpty()) {
-            PENDING.add(new PendingCopy(source, target, feet, alike, lowest, highest, later));
+            Set<D4CTravelChunks.Position> needed = new HashSet<>();
+            for (int[] offset : later) {
+                ChunkPos chunk = new ChunkPos(center.x + offset[0], center.z + offset[1]);
+                needed.add(new D4CTravelChunks.Position(source, chunk));
+                needed.add(new D4CTravelChunks.Position(target, chunk));
+            }
+            D4CTravelChunks tickets = new D4CTravelChunks();
+            tickets.hold(needed);
+            PENDING.add(new PendingCopy(source, target, feet, alike, lowest, highest, later, tickets,
+                    source.getGameTime() + MAX_WAITS));
         }
         return copied;
     }
 
-    private static void copyAt(
-            ChunkCopy[] copies, int dx, int dz, LevelChunk from,
-            ServerLevel source, ServerLevel target, BlockPos feet,
-            boolean alike, int lowest, int highest) {
+    private static void copyAt(ChunkCopy[] copies, int dx, int dz, LevelChunk from, LevelChunk to,
+            ServerLevel target, BlockPos feet, boolean alike, int lowest, int highest) {
         int radius = D4CParallelMirrorRules.CHUNK_RADIUS;
         int side = radius * 2 + 1;
-        ChunkPos center = new ChunkPos(feet);
-        LevelChunk to = target.getChunk(center.x + dx, center.z + dz);
         int groundTop = alike ? highest : highestBlockY(to);
-        int minY = alike ? lowest : D4CParallelMirrorRules.lowestY(
-                feet.getY(), groundTop, lowest);
-        int maxY = alike ? highest : D4CParallelMirrorRules.highestY(
-                feet.getY(), groundTop, highest);
+        int minY = alike ? lowest : D4CParallelMirrorRules.lowestY(feet.getY(), groundTop, lowest);
+        int maxY = alike ? highest : D4CParallelMirrorRules.highestY(feet.getY(), groundTop, highest);
         if (maxY >= minY) {
-            copies[(dx + radius) * side + dz + radius] =
-                    copyChunk(from, to, target, minY, maxY);
+            copies[(dx + radius) * side + dz + radius] = copyChunk(from, to, target, minY, maxY);
         }
     }
 
-    /**
-     * Copies queued chunks of earlier crossings, nearest first, within a
-     * budget each tick and at least one chunk. A chunk is copied whole in
-     * one tick, and its client update is sent once it is.
-     */
     public static void tick() {
-        long start = System.nanoTime();
-        while (!PENDING.isEmpty()) {
-            PendingCopy pending = PENDING.peekFirst();
-            int[] offset = pending.chunks.pollFirst();
-            if (offset == null) {
-                PENDING.pollFirst();
-                continue;
+        PREWARMING.entrySet().removeIf(entry -> {
+            ServerPlayer player = entry.getKey();
+            Prewarm warmup = entry.getValue();
+            if (player.isAlive() && player.level() == warmup.source()
+                    && player.chunkPosition().equals(warmup.center())
+                    && D4CTravelChunks.available(warmup.target())
+                    && warmup.source().getGameTime() < warmup.deadline()) {
+                return false;
             }
-            int radius = D4CParallelMirrorRules.CHUNK_RADIUS;
-            ChunkPos center = new ChunkPos(pending.feet);
-            LevelChunk from = pending.source.getChunkSource().getChunkNow(
-                    center.x + offset[0], center.z + offset[1]);
-            // never a generation on this thread: a parallel chunk not ready yet waits
-            if (from != null
-                    && pending.target.getChunkSource().getChunkNow(
-                            center.x + offset[0], center.z + offset[1]) == null) {
-                if (++pending.waits[0] <= MAX_WAITS) {
-                    pending.chunks.addLast(offset);
+            warmup.tickets().close();
+            return true;
+        });
+        long start = System.nanoTime();
+        for (int jobs = PENDING.size(); jobs > 0; jobs--) {
+            PendingCopy pending = PENDING.removeFirst();
+            boolean retained = false;
+            try {
+                if (pending.source().getGameTime() < pending.deadline()
+                        && D4CTravelChunks.available(pending.source()) && D4CTravelChunks.available(pending.target())) {
+                    copyReadyChunks(pending, start);
+                    if (!pending.chunks().isEmpty()) {
+                        PENDING.addLast(pending);
+                        retained = true;
+                    }
                 }
+            } finally {
+                if (!retained) {
+                    pending.tickets().close();
+                }
+            }
+            if (System.nanoTime() - start > TICK_BUDGET_NANOS) {
                 return;
             }
-            if (from != null) {
-                ChunkCopy[] copies = new ChunkCopy[(radius * 2 + 1) * (radius * 2 + 1)];
-                copyAt(copies, offset[0], offset[1], from, pending.source, pending.target,
-                        pending.feet, pending.alike, pending.lowest, pending.highest);
-                relight(pending.target, copies, center, radius);
+        }
+    }
+
+    private static void copyReadyChunks(PendingCopy pending, long start) {
+        int radius = D4CParallelMirrorRules.CHUNK_RADIUS;
+        int side = radius * 2 + 1;
+        ChunkPos center = new ChunkPos(pending.feet());
+        for (int offsets = pending.chunks().size(); offsets > 0; offsets--) {
+            int[] offset = pending.chunks().removeFirst();
+            int dx = offset[0];
+            int dz = offset[1];
+            LevelChunk from = D4CTravelChunks.loaded(pending.source(), center.x + dx, center.z + dz);
+            LevelChunk to = D4CTravelChunks.loaded(pending.target(), center.x + dx, center.z + dz);
+            if (from == null || to == null) {
+                pending.chunks().addLast(offset);
+                continue;
             }
+            ChunkCopy[] copies = new ChunkCopy[side * side];
+            copyAt(copies, dx, dz, from, to, pending.target(), pending.feet(), pending.alike(), pending.lowest(),
+                    pending.highest());
+            relight(pending.target(), copies, center, radius);
             if (System.nanoTime() - start > TICK_BUDGET_NANOS) {
                 return;
             }
@@ -315,14 +308,8 @@ public final class D4CParallelTerrainMirror {
         return !PENDING.isEmpty();
     }
 
-    private record PendingCopy(
-            ServerLevel source, ServerLevel target, BlockPos feet,
-            boolean alike, int lowest, int highest, ArrayDeque<int[]> chunks, int[] waits) {
-        PendingCopy(ServerLevel source, ServerLevel target, BlockPos feet,
-                boolean alike, int lowest, int highest, List<int[]> chunks) {
-            this(source, target, feet, alike, lowest, highest, new ArrayDeque<>(chunks), new int[1]);
-        }
-    }
+    private record PendingCopy(ServerLevel source, ServerLevel target, BlockPos feet, boolean alike, int lowest,
+            int highest, ArrayDeque<int[]> chunks, D4CTravelChunks tickets, long deadline) {}
 
     private static List<int[]> nearestFirst() {
         int radius = D4CParallelMirrorRules.CHUNK_RADIUS;

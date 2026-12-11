@@ -2,8 +2,10 @@ package rotp.addons.echoes.state;
 
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Predicate;
 
 import javax.annotation.Nullable;
 
@@ -112,6 +114,15 @@ public final class GravityMarkSavedData extends SavedData {
         marksByPosition.remove(position);
         setDirty();
         return true;
+    }
+
+    /** Drops every mark the filter accepts, by the same bookkeeping as {@link #remove}. */
+    public int removeIf(Predicate<Mark> filter) {
+        List<Mark> doomed = marksByPosition.values().stream().filter(filter).toList();
+        for (Mark mark : doomed) {
+            remove(mark.position());
+        }
+        return doomed.size();
     }
 
     public void prune(long gameTime) {

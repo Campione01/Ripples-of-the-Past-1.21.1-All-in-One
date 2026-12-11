@@ -1,0 +1,12 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "rotp.addons.softandwet.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "LivingEntityFrictionMixin",
+    "EntitySoundPlunderMixin",
+    "AreaEffectCloudPlunderMixin"
+  ],
+  "injectors": { "defaultRequire": 1 }
+}

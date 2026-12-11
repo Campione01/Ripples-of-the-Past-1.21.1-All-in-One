@@ -33,6 +33,7 @@ import rotp.addons.cmoon.effect.InversionEffect;
 import rotp.addons.cmoon.effect.ShiftEffect;
 import rotp.addons.cmoon.entity.CMoonStandEntity;
 import rotp.addons.cmoon.field.GravityField;
+import rotp.addons.cmoon.field.GravityWorldEffects;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.core.particles.ParticleType;
 import net.minecraft.core.particles.SimpleParticleType;
@@ -123,6 +124,10 @@ public final class CMoonAddon {
                     "held_by_gravity_field",
                     () -> AttachmentType.<GravityField>builder(() -> null)
                             .sync(GravityField.CLIENT_VIEW).build());
+    public static final Supplier<AttachmentType<GravityWorldEffects>>
+            ACTIVE_GRAVITY_FIELDS = ATTACHMENT_TYPES.register(
+                    "active_gravity_fields",
+                    () -> AttachmentType.builder(GravityWorldEffects::new).build());
 
     public static final DeferredHolder<
             AbilityType<?>, AbilityType<CMoonPunchAbility>>
@@ -256,6 +261,10 @@ public final class CMoonAddon {
     public CMoonAddon(
             IEventBus modEventBus, ModContainer modContainer) {
         requireCoreApi();
+        if (!RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_STAND_NULLIFICATION_V1)) {
+            throw new IllegalStateException(
+                    "RotP C-Moon requires the core's Stand nullification event (stand_nullification_v1).");
+        }
         ABILITY_TYPES.register(modEventBus);
         ENTITY_TYPES.register(modEventBus);
         MOB_EFFECTS.register(modEventBus);
@@ -263,6 +272,7 @@ public final class CMoonAddon {
         SOUND_EVENTS.register(modEventBus);
         STAND_TYPES.register(modEventBus);
         ATTACHMENT_TYPES.register(modEventBus);
+        GravityWorldEffects.register();
         modEventBus.addListener(CMoonModEvents::registerAttributes);
         modContainer.registerConfig(
                 ModConfig.Type.COMMON, CMoonConfig.SPEC);

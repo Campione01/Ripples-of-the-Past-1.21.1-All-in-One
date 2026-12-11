@@ -100,7 +100,7 @@ public final class HeavensDoorAddon {
     public static final float STAND_HEIGHT = 1.0F;
 
     private static final int REQUIRED_CORE_ABI = 1;
-    public static final String NETWORK_PROTOCOL_VERSION = "6";
+    public static final String NETWORK_PROTOCOL_VERSION = "8";
 
     public static final DeferredRegister<AbilityType<?>> ABILITY_TYPES =
             DeferredRegister.create(JojoRegistries.ABILITY_TYPES_REG, MOD_ID);
@@ -312,6 +312,12 @@ public final class HeavensDoorAddon {
             throw new IllegalStateException(
                     "RotP Heaven's Door requires the core performer "
                             + "stun check (a core from the same release).");
+        }
+        if (!RotpAddonApi.supportsFeature(
+                RotpAddonApi.FEATURE_STAND_NULLIFICATION_V1)) {
+            throw new IllegalStateException(
+                    "RotP Heaven's Door requires the core's Stand "
+                            + "nullification event (stand_nullification_v1).");
         }
 
         HeavensDoorCoreBindings.initialize();

@@ -1,0 +1,10 @@
+{
+  "enabled": true,
+  "group": "physics",
+  "handler": "gravity",
+  "params": {},
+  "base_cost": 300,
+  "scopes": ["area"],
+  "forms": ["inscribed", "held"],
+  "wave": 3
+}

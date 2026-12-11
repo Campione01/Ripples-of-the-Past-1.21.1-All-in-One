@@ -6,13 +6,22 @@ import org.slf4j.Logger;
 
 import com.mojang.logging.LogUtils;
 
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.entity.LevelEntityGetter;
+import net.neoforged.neoforge.attachment.AttachmentHolder;
+import net.neoforged.neoforge.attachment.AttachmentType;
+import net.neoforged.neoforge.registries.NeoForgeRegistries;
 import rotp.addons.kingcrimson.epitaph.record.ActorKey;
 import rotp.addons.kingcrimson.epitaph.record.RecordedOp;
 
@@ -65,9 +74,8 @@ public final class EpitaphSandbox {
     private static int leaks;
     @Nullable
     private static String firstLeak;
-    @Nullable
-    private static Throwable firstLeakTrace;
-    private static boolean leakLogged;
+    private static final int LOGGED_KINDS_AT_MOST = 64;
+    private static final Set<String> leakKinds = new LinkedHashSet<>();
 
     private EpitaphSandbox() {}
 
@@ -185,18 +193,47 @@ public final class EpitaphSandbox {
 
     /**
      * Something reached past the barrier, or would have: a belt hook was hit, or room code was handed a real entity.
-     * Counted; the first one is kept with its stack and logged once a server run.
+     * Counted; each kind (what, and the class whose code it was) is logged once with its stack, up to a cap.
      */
     public static void leak(String what) {
         leaks++;
         if (firstLeak == null) {
             firstLeak = what;
-            firstLeakTrace = new Throwable(what);
         }
-        if (!leakLogged) {
-            leakLogged = true;
-            LOGGER.warn("Epitaph[leak] something reached past the room: {}", what, firstLeakTrace);
+        if (leakKinds.size() >= LOGGED_KINDS_AT_MOST) {
+            return;
         }
+        String kind = what + " (by " + leakOwner() + ")";
+        if (leakKinds.add(kind)) {
+            LOGGER.warn("Epitaph[leak] something reached past the room: {}; more of this kind are counted, not logged{}", kind,
+                    leakKinds.size() == LOGGED_KINDS_AT_MOST ? " (and no further kind is logged)" : "", new Throwable(kind));
+        }
+    }
+
+    // Whose code it was: the first class on the stack that is neither the barrier nor the game, its loader or Java. Met
+    // the room's own driver before any, it was the game's own (a creature's tick).
+    private static String leakOwner() {
+        return StackWalker.getInstance().walk(frames -> {
+            boolean pastBarrier = false;
+            for (var frame = frames.iterator(); frame.hasNext();) {
+                String name = frame.next().getClassName();
+                if (name.startsWith("java.") || name.startsWith("jdk.") || name.startsWith("sun.")
+                        || name.startsWith("org.spongepowered.")) {
+                    continue;
+                }
+                if (name.startsWith("rotp.addons.kingcrimson.epitaph.") || name.startsWith("rotp.addons.kingcrimson.mixin.")) {
+                    if (pastBarrier) {
+                        return "the game";
+                    }
+                    continue;
+                }
+                pastBarrier = true;
+                if (!name.startsWith("net.minecraft.") && !name.startsWith("com.mojang.") && !name.startsWith("net.neoforged.")) {
+                    return name;
+                }
+            }
+            return "the game";
+        });
     }
 
     public static int leaks() {
@@ -208,10 +245,41 @@ public final class EpitaphSandbox {
         return firstLeak;
     }
 
+    /** The kinds of leak logged since the last reset, in the order they came. */
+    public static List<String> leakKinds() {
+        return List.copyOf(leakKinds);
+    }
+
     public static void resetLeaks() {
         leaks = 0;
         firstLeak = null;
-        firstLeakTrace = null;
+        leakKinds.clear();
+    }
+
+    /**
+     * Room code handed a deferred task to the server: it runs after the room, on the real world, with whatever of the
+     * room it holds. Counted; the task is left as it is.
+     */
+    public static void deferred(Object loop) {
+        if (loop instanceof MinecraftServer) {
+            leak("room code deferred a task to the server");
+        }
+    }
+
+    /**
+     * Room code wrote data attached to something real: the level, a chunk, a block entity of a level, or a real entity.
+     * Counted; the write is left as it is. What a phantom has attached to it is its own.
+     */
+    public static void attached(Object holder, AttachmentType<?> type, String how) {
+        String on = holder instanceof Level ? "the level"
+                : holder instanceof AttachmentHolder.AsField ? "a chunk"
+                : holder instanceof BlockEntity block && block.hasLevel() ? "a block entity"
+                : holder instanceof Entity entity && room != null && room.isReal(entity)
+                        ? "a real " + BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType())
+                : null;
+        if (on != null) {
+            leak("room code " + how + " data attached to " + on + ": " + NeoForgeRegistries.ATTACHMENT_TYPES.getKey(type));
+        }
     }
 
     /** A hook of the replay went past its flag. */

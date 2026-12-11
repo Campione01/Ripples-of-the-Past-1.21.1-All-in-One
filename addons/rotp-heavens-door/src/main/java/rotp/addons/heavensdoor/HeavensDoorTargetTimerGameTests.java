@@ -1,13 +1,18 @@
 package rotp.addons.heavensdoor;
 
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 import java.util.function.Consumer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.IntArrayTag;
 import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.NbtUtils;
 import net.minecraft.nbt.Tag;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
@@ -27,6 +32,8 @@ import rotp.addons.heavensdoor.network.BookCommand;
 import rotp.addons.heavensdoor.state.BookStateRules;
 import rotp.addons.heavensdoor.state.RestrictedCommandOwners;
 import rotp.addons.heavensdoor.state.WrittenCommandService;
+import rotp.core.api.simulation.EntitySimulations;
+import rotp.core.gametest.NoGameTestChunkMargin;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.init.power.ModStands;
@@ -316,6 +323,7 @@ public final class HeavensDoorTargetTimerGameTests {
                 () -> legacyExpiredAndAbsentTimersStayGoneWhileUntimedStaysUntimedInLoadedArea(helper));
     }
 
+    @NoGameTestChunkMargin
     @GameTest(template = "empty", timeoutTicks = HeavensDoorGameTestArea.WAIT_TEST_TICKS + 40,
             batch = "hd_chunk_border")
     public static void legacyExpiredAndAbsentTimersStayGoneWhileUntimedStaysUntimedAcrossAChunkBorder(
@@ -357,6 +365,7 @@ public final class HeavensDoorTargetTimerGameTests {
                 () -> legacyOverlapUsesSurvivingHiddenLayersAndInfiniteExternalStaysExternalInLoadedArea(helper));
     }
 
+    @NoGameTestChunkMargin
     @GameTest(template = "empty", timeoutTicks = HeavensDoorGameTestArea.WAIT_TEST_TICKS + 40,
             batch = "hd_chunk_border")
     public static void legacyOverlapUsesSurvivingHiddenLayersAndInfiniteExternalStaysExternalAcrossAChunkBorder(
@@ -422,6 +431,7 @@ public final class HeavensDoorTargetTimerGameTests {
                 () -> releaseBeforeTheFirstTickKeepsTheOtherWritersLegacyCommandsInLoadedArea(helper));
     }
 
+    @NoGameTestChunkMargin
     @GameTest(template = "empty", timeoutTicks = HeavensDoorGameTestArea.WAIT_TEST_TICKS + 40,
             batch = "hd_chunk_border")
     public static void releaseBeforeTheFirstTickKeepsTheOtherWritersLegacyCommandsAcrossAChunkBorder(
@@ -488,6 +498,140 @@ public final class HeavensDoorTargetTimerGameTests {
         ListTag external = new ListTag();
         external.add(item);
         state.put("ExternalEffects", external);
+    }
+
+    /**
+     * In King Crimson's Epitaph room a written creature is a copy (EntitySimulations) and the lookup of its writer
+     * answers the writer's copy, under a UUID of its own: what the copy's tick sees of that writer goes into no saved
+     * owner record. A released writer is the case that writes: its observation moves the ledger's epoch.
+     */
+    @GameTest(template = "empty", timeoutTicks = 40, batch = "hd_timer_copy_issuer")
+    public static void aSimulatedWriterLeavesTheOwnerLedgerAlone(GameTestHelper helper) {
+        Cow writer = cow(helper, 1, 12.5D);
+        Cow target = cow(helper, 0, 4.5D);
+        ResourceLocation rule = HeavensDoorAddon.id("gametest_copy_issuer");
+        try {
+            applyTimed(helper, writer, target);
+            RestrictedCommandOwners owners = RestrictedCommandOwners.get(helper.getLevel().getServer());
+            long epoch = owners.epoch(writer.getUUID());
+            writer.setHealth(writer.getMaxHealth() * BookStateRules.COMMAND_RELEASE_HEALTH_FRACTION);
+            helper.assertTrue(owners.tracks(writer.getUUID()) && RestrictedCommandOwners.released(writer),
+                    "Setup: the writer is not tracked or not released at low health");
+            EntitySimulations.register(rule, entity -> entity == writer || entity == target);
+            try {
+                WrittenCommandService.tick(target);
+            }
+            finally {
+                EntitySimulations.unregister(rule);
+            }
+            helper.assertTrue(owners.epoch(writer.getUUID()) == epoch && owners.matches(writer.getUUID(), epoch),
+                    "A simulated writer's release went into the owner ledger: epoch " + owners.epoch(writer.getUUID())
+                            + ", was " + epoch);
+            WrittenCommandService.tick(target);
+            helper.assertTrue(owners.epoch(writer.getUUID()) == epoch + 1,
+                    "Control: the real writer's release did not reach the owner ledger");
+            helper.succeed();
+        }
+        finally {
+            EntitySimulations.unregister(rule);
+            writer.discard();
+            target.discard();
+        }
+    }
+
+    /**
+     * The copy of a written creature in King Crimson's Epitaph room (EntitySimulations) is loaded from its saved data
+     * under a UUID of its own, with its writer's UUID turned to that of the writer's copy, which the owner ledger has
+     * never seen; and the writer the room's lookups answer is a copy too. Neither ends a command: what the copy loses is
+     * taken off the real creature when the room is replayed. A creature and a writer that are no copies still lose a
+     * command the ledger does not back.
+     */
+    @GameTest(template = "empty", timeoutTicks = 40, batch = "hd_timer_copy_target")
+    public static void aSimulatedCopyKeepsTheCommandsTheLedgerCannotPlace(GameTestHelper helper) {
+        Cow writer = cow(helper, 1, 12.5D);
+        Cow target = cow(helper, 0, 4.5D);
+        ResourceLocation rule = HeavensDoorAddon.id("gametest_copy_target");
+        try {
+            RestrictedCommandOwners owners = RestrictedCommandOwners.get(helper.getLevel().getServer());
+            // A writer released once and recovered: what he writes carries an epoch the ledger has for him alone.
+            owners.observe(writer.getUUID(), true);
+            owners.observe(writer.getUUID(), false);
+            applyTimed(helper, writer, target);
+            CompoundTag saved = target.saveWithoutId(new CompoundTag());
+            UUID writerCopy = UUID.randomUUID();
+            Cow copy = loadedAs(helper, saved, Map.of(target.getUUID(), UUID.randomUUID(), writer.getUUID(), writerCopy));
+            Cow plain = loadedAs(helper, saved, Map.of(target.getUUID(), UUID.randomUUID(), writer.getUUID(), writerCopy));
+            helper.assertTrue(written(copy) && written(plain), "Setup: the loaded creatures carry no written command");
+            EntitySimulations.register(rule, entity -> entity == copy);
+            try {
+                // what the copy's effect tick runs first (WrittenCommandTimerMixin)
+                WrittenCommandService.tick(copy);
+            }
+            finally {
+                EntitySimulations.unregister(rule);
+            }
+            helper.assertTrue(written(copy),
+                    "A copy's commands ended for its writer's copy, unknown to the ledger: what it loses is replayed off the real creature");
+            WrittenCommandService.tick(plain);
+            helper.assertTrue(duration(plain, BookCommand.FREEZE) == 0 && duration(plain, BookCommand.BLINDNESS_TOGGLE) == 0,
+                    "Control: a creature that is no copy kept commands the ledger does not back");
+
+            // the writer's next release and recovery leave the commands of before behind his epoch
+            owners.observe(writer.getUUID(), true);
+            owners.observe(writer.getUUID(), false);
+            EntitySimulations.register(rule, entity -> entity == writer);
+            try {
+                WrittenCommandService.tick(target);
+            }
+            finally {
+                EntitySimulations.unregister(rule);
+            }
+            helper.assertTrue(written(target),
+                    "A command ended for a writer the lookup answered with a copy: the ledger knows only the real writers");
+            WrittenCommandService.tick(target);
+            helper.assertTrue(duration(target, BookCommand.FREEZE) == 0 && duration(target, BookCommand.BLINDNESS_TOGGLE) == 0,
+                    "Control: the commands of an earlier epoch of a writer that is no copy stayed");
+            helper.succeed();
+        }
+        finally {
+            EntitySimulations.unregister(rule);
+            writer.discard();
+            target.discard();
+        }
+    }
+
+    private static boolean written(LivingEntity target) {
+        var state = target.getData(HeavensDoorAddon.WRITTEN_COMMAND_STATE);
+        return state.has(BookCommand.FREEZE) && state.has(BookCommand.BLINDNESS_TOGGLE)
+                && duration(target, BookCommand.FREEZE) > 0 && duration(target, BookCommand.BLINDNESS_TOGGLE) > 0;
+    }
+
+    // As the room makes a copy: the creature's saved data with each UUID of the map turned to the copy's.
+    private static Cow loadedAs(GameTestHelper helper, CompoundTag saved, Map<UUID, UUID> uuids) {
+        CompoundTag data = saved.copy();
+        remap(data, uuids);
+        Cow copy = EntityType.COW.create(helper.getLevel());
+        copy.load(data);
+        return copy;
+    }
+
+    private static void remap(CompoundTag tag, Map<UUID, UUID> uuids) {
+        for (String key : List.copyOf(tag.getAllKeys())) {
+            Tag value = tag.get(key);
+            if (value instanceof CompoundTag compound) {
+                remap(compound, uuids);
+            }
+            else if (value instanceof ListTag list) {
+                for (Tag element : list) {
+                    if (element instanceof CompoundTag compound) {
+                        remap(compound, uuids);
+                    }
+                }
+            }
+            else if (value instanceof IntArrayTag ints && ints.size() == 4 && uuids.containsKey(NbtUtils.loadUUID(ints))) {
+                tag.put(key, NbtUtils.createUUID(uuids.get(NbtUtils.loadUUID(ints))));
+            }
+        }
     }
 
     private static void applyTimed(GameTestHelper helper, LivingEntity writer, LivingEntity target) {

@@ -1,0 +1,14 @@
+{
+  "replace": false,
+  "values": [
+    "minecraft:cat",
+    "minecraft:horse",
+    "minecraft:llama",
+    "minecraft:parrot",
+    "minecraft:rabbit",
+    "minecraft:axolotl",
+    "minecraft:sheep",
+    "minecraft:panda",
+    "minecraft:tropical_fish"
+  ]
+}

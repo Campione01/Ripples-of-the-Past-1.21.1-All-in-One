@@ -68,6 +68,12 @@ public final class BastetEvents {
             if (!(level.getBlockState(pos).getBlock() instanceof BastetOutletBlock)) {
                 continue;
             }
+            if (level instanceof ServerLevel world) {
+                UUID owner = BastetOutletBlock.getOwner(level, pos);
+                if (owner != null && world.getEntity(owner) instanceof Mob) {
+                    MagnetizedData.rememberCreatureOutlet(entity, owner);
+                }
+            }
             CompoundTag nbt = entity.getPersistentData();
             String key = OUTLET_HURT_PREFIX + pos.getX() + "_" + pos.getY() + "_" + pos.getZ();
             if (!nbt.getBoolean(key)) {
@@ -116,9 +122,9 @@ public final class BastetEvents {
      * 1.16 took Curse of Binding off every worn piece of armor of every player who was not magnetized, the vanilla curse
      * included; only the curse the magnetism put on comes off here.
      */
-    private static void unlockArmor(Player player) {
+    public static void unlockArmor(LivingEntity entity) {
         for (EquipmentSlot slot : ARMOR_SLOTS) {
-            ItemStack stack = player.getItemBySlot(slot);
+            ItemStack stack = entity.getItemBySlot(slot);
             if (stack.isEmpty() || !isMagnetLocked(stack)) {
                 continue;
             }
@@ -126,7 +132,7 @@ public final class BastetEvents {
             EnchantmentHelper.updateEnchantments(copy,
                     enchantments -> enchantments.removeIf(holder -> holder.is(Enchantments.BINDING_CURSE)));
             CustomData.update(DataComponents.CUSTOM_DATA, copy, tag -> tag.remove(ARMOR_LOCK_TAG));
-            player.setItemSlot(slot, copy);
+            entity.setItemSlot(slot, copy);
         }
     }
 

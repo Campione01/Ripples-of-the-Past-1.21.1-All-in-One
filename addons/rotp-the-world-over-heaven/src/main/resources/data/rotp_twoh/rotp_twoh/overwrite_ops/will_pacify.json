@@ -1,0 +1,18 @@
+{
+  "batch": true,
+  "enabled": true,
+  "group": "will",
+  "handler": "will_pacify",
+  "kind": "state",
+  "wave": 1,
+  "targets": [
+    "living"
+  ],
+  "beneficial": false,
+  "base_cost": 150,
+  "options": [],
+  "shapes": [],
+  "params": {},
+  "voice": "release",
+  "category": "living"
+}

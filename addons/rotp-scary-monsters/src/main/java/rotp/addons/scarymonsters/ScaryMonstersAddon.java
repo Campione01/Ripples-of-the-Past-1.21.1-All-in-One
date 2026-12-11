@@ -30,12 +30,40 @@ import rotp.addons.scarymonsters.ability.ScaryMonstersHeavyAbility.Kind;
 import rotp.addons.scarymonsters.ability.ScaryMonstersPunchAbility;
 import rotp.addons.scarymonsters.client.ScaryMonstersClientEvents;
 import rotp.addons.scarymonsters.effect.BleedingEffect;
+import rotp.addons.scarymonsters.effect.DinosaurInfectionEffect;
 import rotp.addons.scarymonsters.effect.DinosaurFormEffect;
 import rotp.addons.scarymonsters.effect.DragonFormEffect;
+import rotp.addons.scarymonsters.entity.AquaticScaryDinosaur;
+import rotp.addons.scarymonsters.entity.FlyingScaryDinosaur;
 import rotp.addons.scarymonsters.entity.ScaryDinosaurEntity;
 import rotp.addons.scarymonsters.entity.ScaryMonstersStandEntity;
 import rotp.addons.scarymonsters.entity.TemplatePickaxeEntity;
 import rotp.addons.scarymonsters.item.CoffeeItem;
+import rotp.addons.scarymonsters.kind.ScaryDinosaurLifeformRule;
+import rotp.addons.scarymonsters.ability.ScaryChooseDinosaurAbility;
+import rotp.addons.scarymonsters.ability.ScaryDinosaurOrdersAbility;
+import rotp.addons.scarymonsters.network.ChooseDinosaurPayload;
+import rotp.addons.scarymonsters.network.DinosaurChoicesPayload;
+import rotp.addons.scarymonsters.command.DinosaurBonds;
+import rotp.addons.scarymonsters.command.DinosaurOrders;
+import rotp.addons.scarymonsters.command.DinosaurPanels;
+import rotp.addons.scarymonsters.network.DinosaurKindsPayload;
+import rotp.addons.scarymonsters.network.DinosaurOrderPayload;
+import rotp.addons.scarymonsters.network.DinosaurRosterPayload;
+import rotp.addons.scarymonsters.network.DinosaurRosterRequestPayload;
+import rotp.addons.scarymonsters.network.ChannelPayload;
+import rotp.addons.scarymonsters.network.MakeDinosaurCostsPayload;
+import rotp.addons.scarymonsters.network.DinosaurToolTuningPayload;
+import rotp.addons.scarymonsters.network.DinosaurToolActionPayload;
+import rotp.addons.scarymonsters.network.DinosaurToolsPayload;
+import rotp.addons.scarymonsters.network.DinosaurToolsRequestPayload;
+import rotp.addons.scarymonsters.tool.DinosaurToolRepairRecipe;
+import net.minecraft.world.item.crafting.RecipeSerializer;
+import net.minecraft.world.item.crafting.SimpleCraftingRecipeSerializer;
+import rotp.addons.scarymonsters.tool.DinosaurizedTool;
+import net.minecraft.core.component.DataComponentType;
+import net.neoforged.fml.event.config.ModConfigEvent;
+import rotp.addons.scarymonsters.state.DinosaurChoices;
 import rotp.addons.scarymonsters.network.ScaryMonstersStatePayload;
 import rotp.addons.scarymonsters.stand.ScaryMonstersStandType;
 import rotp.addons.scarymonsters.state.ScaryMonstersState;
@@ -65,7 +93,7 @@ import net.neoforged.neoforge.registries.NeoForgeRegistries;
 @Mod(ScaryMonstersAddon.MOD_ID)
 public final class ScaryMonstersAddon {
     public static final String MOD_ID = "scary_monsters";
-    public static final String NETWORK_PROTOCOL_VERSION = "1";
+    public static final String NETWORK_PROTOCOL_VERSION = "10";
     public static final double EFFECTIVE_RANGE = 4.0D;
     public static final double MAX_RANGE = 4.0D;
     public static final double DRAGON_FORM_DAMAGE_REDUCTION = 0.5D;
@@ -82,9 +110,23 @@ public final class ScaryMonstersAddon {
             DeferredRegister.createItems(MOD_ID);
     public static final DeferredRegister<SoundEvent> SOUNDS =
             DeferredRegister.create(Registries.SOUND_EVENT, MOD_ID);
+    private static final DeferredRegister<DataComponentType<?>> DATA_COMPONENTS =
+            DeferredRegister.create(Registries.DATA_COMPONENT_TYPE, MOD_ID);
+    public static final DeferredHolder<DataComponentType<?>, DataComponentType<DinosaurizedTool>> DINOSAURIZED_TOOL =
+            DATA_COMPONENTS.register("dinosaurized_tool", () -> DataComponentType.<DinosaurizedTool>builder()
+                    .persistent(DinosaurizedTool.CODEC).networkSynchronized(DinosaurizedTool.STREAM_CODEC).build());
+
+    private static final DeferredRegister<RecipeSerializer<?>> TOOL_RECIPES =
+            DeferredRegister.create(Registries.RECIPE_SERIALIZER, MOD_ID);
+    public static final DeferredHolder<RecipeSerializer<?>, RecipeSerializer<DinosaurToolRepairRecipe>> DINOSAUR_TOOL_REPAIR =
+            TOOL_RECIPES.register("repair_item", () -> new SimpleCraftingRecipeSerializer<>(DinosaurToolRepairRecipe::new));
+
     public static final DeferredRegister<AttachmentType<?>> ATTACHMENTS =
             DeferredRegister.create(NeoForgeRegistries.ATTACHMENT_TYPES, MOD_ID);
 
+    /** Make Dinosaur's kind per list and size class; kept through death. */
+    public static final Supplier<AttachmentType<DinosaurChoices>> CHOICES = ATTACHMENTS.register(
+            "dinosaur_choices", () -> AttachmentType.serializable(DinosaurChoices::new).copyOnDeath().build());
     public static final Supplier<AttachmentType<ScaryMonstersState>> STATE =
             ATTACHMENTS.register(
                     "state",
@@ -99,6 +141,8 @@ public final class ScaryMonstersAddon {
             EFFECTS.register("dinosaur_form", DinosaurFormEffect::new);
     public static final DeferredHolder<MobEffect, BleedingEffect> BLEEDING =
             EFFECTS.register("bleeding", BleedingEffect::new);
+    public static final DeferredHolder<MobEffect, DinosaurInfectionEffect> DINOSAUR_INFECTION =
+            EFFECTS.register("dinosaur_infection", DinosaurInfectionEffect::new);
 
     public static final ResourceKey<JukeboxSong> DIEGO_SONG = ResourceKey.create(
             Registries.JUKEBOX_SONG, id("diego_music"));
@@ -137,6 +181,17 @@ public final class ScaryMonstersAddon {
                     .<ScaryDinosaurEntity>of(ScaryDinosaurEntity::new, MobCategory.MONSTER)
                     .sized(0.5F, 1.2F).clientTrackingRange(80).updateInterval(1)
                     .build(key.toString()));
+    /** The pterosaur and swimming bodies: navigation and movement cannot be swapped on a living mob. */
+    public static final DeferredHolder<EntityType<?>, EntityType<FlyingScaryDinosaur>> FLYING_DINOSAUR =
+            ENTITY_TYPES.register("flying_dinosaur", key -> EntityType.Builder
+                    .<FlyingScaryDinosaur>of(FlyingScaryDinosaur::new, MobCategory.MONSTER)
+                    .sized(0.5F, 1.2F).clientTrackingRange(80).updateInterval(1)
+                    .build(key.toString()));
+    public static final DeferredHolder<EntityType<?>, EntityType<AquaticScaryDinosaur>> AQUATIC_DINOSAUR =
+            ENTITY_TYPES.register("aquatic_dinosaur", key -> EntityType.Builder
+                    .<AquaticScaryDinosaur>of(AquaticScaryDinosaur::new, MobCategory.MONSTER)
+                    .sized(0.5F, 1.2F).clientTrackingRange(80).updateInterval(1)
+                    .build(key.toString()));
     public static final DeferredHolder<EntityType<?>, EntityType<TemplatePickaxeEntity>> TEMPLATE_PICKAXE =
             ENTITY_TYPES.register("example_pickaxe", key -> EntityType.Builder
                     .<TemplatePickaxeEntity>of(TemplatePickaxeEntity::new, MobCategory.MISC)
@@ -154,6 +209,8 @@ public final class ScaryMonstersAddon {
     private static final DeferredHolder<AbilityType<?>, AbilityType<StandEntityBlockAbility>> BLOCK_ABILITY =
             ABILITY_TYPES.register(BLOCK, key -> new AbilityType<>(key, StandEntityBlockAbility::new));
 
+    public static final ResourceLocation DINOSAUR_FORM_SOURCE = id("dinosaur_form");
+
     public ScaryMonstersAddon(IEventBus bus, ModContainer modContainer) {
         if (!RotpAddonApi.supportsAbi(1)
                 // stopsOnHeavyAttack and the auto-guard opt-out (R146 core)
@@ -163,6 +220,17 @@ public final class ScaryMonstersAddon {
             throw new IllegalStateException("Scary Monsters requires ROTP addon ABI 1 with entity action hooks"
                     + " (a core from the same release).");
         }
+        if (!RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_STAND_NULLIFICATION_V1)) {
+            throw new IllegalStateException("Scary Monsters requires the core's Stand nullification event (stand_nullification_v1).");
+        }
+        // the shared creature layer: bonds, orders, the disguise order, outlines, one boss set (CREATURE-AI)
+        for (String feature : new String[]{RotpAddonApi.FEATURE_CREATURE_BONDS_V1, RotpAddonApi.FEATURE_CREATURE_ORDERS_V1,
+                RotpAddonApi.FEATURE_MOB_CONTROL_V1, RotpAddonApi.FEATURE_CREATURE_DISGUISE_V1,
+                RotpAddonApi.FEATURE_CREATURE_OUTLINES_V1, RotpAddonApi.FEATURE_BOSS_LIKE_ENTITIES_V1}) {
+            if (!RotpAddonApi.supportsFeature(feature)) {
+                throw new IllegalStateException("Scary Monsters requires the core's creature layer (" + feature + ").");
+            }
+        }
         ABILITY_TYPES.register(bus);
         ENTITY_TYPES.register(bus);
         STAND_TYPES.register(bus);
@@ -170,11 +238,22 @@ public final class ScaryMonstersAddon {
         ITEMS.register(bus);
         SOUNDS.register(bus);
         ATTACHMENTS.register(bus);
+        DATA_COMPONENTS.register(bus);
+        TOOL_RECIPES.register(bus);
+        bus.addListener(ModConfigEvent.Reloading.class, ScaryMonstersEvents::onToolConfigReload);
         bus.addListener(ScaryMonstersEvents::registerAttributes);
+        bus.addListener(ScaryDinosaurLifeformRule::register);
         bus.addListener(ScaryMonstersAddon::registerPayloads);
         bus.addListener(ScaryMonstersAddon::addCreativeTabItems);
         modContainer.registerConfig(
                 ModConfig.Type.COMMON, ScaryMonstersConfig.SPEC);
+        // a dedicated server tracks but never loads a CLIENT config, and the spec class is common
+        modContainer.registerConfig(ModConfig.Type.CLIENT, ScaryMonstersClientConfig.SPEC);
+        DinosaurOrders.TYPES.register(bus);
+        DinosaurBonds.register();
+        DinosaurOrders.register();
+        DinosaurPanels.register();
+        rotp.core.api.entity.PlayerVessels.registerLethalHitHandler(ScaryPossessions.SOURCE, ScaryInfections::possessOnLethalHit);
         if (FMLEnvironment.dist.isClient()) {
             ScaryMonstersClientEvents.registerConfigScreen(modContainer);
         }
@@ -216,10 +295,32 @@ public final class ScaryMonstersAddon {
         return SOUNDS.register(id, () -> SoundEvent.createVariableRangeEvent(ScaryMonstersAddon.id(id)));
     }
     private static void registerPayloads(RegisterPayloadHandlersEvent event) {
-        event.registrar(NETWORK_PROTOCOL_VERSION).playToClient(
+        var registrar = event.registrar(NETWORK_PROTOCOL_VERSION);
+        registrar.playToClient(
                 ScaryMonstersStatePayload.TYPE,
                 ScaryMonstersStatePayload.STREAM_CODEC,
-                ScaryMonstersStatePayload::handle);
+                ScaryMonstersStatePayload::handle)
+                .playToClient(DinosaurKindsPayload.TYPE, DinosaurKindsPayload.STREAM_CODEC,
+                        DinosaurKindsPayload::handle)
+                .playToClient(DinosaurChoicesPayload.TYPE, DinosaurChoicesPayload.STREAM_CODEC,
+                        DinosaurChoicesPayload::handle)
+                .playToServer(ChooseDinosaurPayload.TYPE, ChooseDinosaurPayload.STREAM_CODEC,
+                        ChooseDinosaurPayload::handle)
+                .playToClient(DinosaurRosterPayload.TYPE, DinosaurRosterPayload.STREAM_CODEC,
+                        DinosaurRosterPayload::handle)
+                .playToServer(DinosaurOrderPayload.TYPE, DinosaurOrderPayload.STREAM_CODEC,
+                        DinosaurOrderPayload::handle)
+                .playToServer(DinosaurRosterRequestPayload.TYPE, DinosaurRosterRequestPayload.STREAM_CODEC,
+                        DinosaurRosterRequestPayload::handle)
+                .playToClient(ChannelPayload.TYPE, ChannelPayload.STREAM_CODEC, ChannelPayload::handle)
+                .playToClient(MakeDinosaurCostsPayload.TYPE, MakeDinosaurCostsPayload.STREAM_CODEC,
+                        MakeDinosaurCostsPayload::handle)
+                .playToClient(DinosaurToolTuningPayload.TYPE, DinosaurToolTuningPayload.STREAM_CODEC,
+                        DinosaurToolTuningPayload::handle)
+                .playToServer(DinosaurToolsRequestPayload.TYPE, DinosaurToolsRequestPayload.STREAM_CODEC, DinosaurToolsRequestPayload::handle)
+                .playToServer(DinosaurToolActionPayload.TYPE, DinosaurToolActionPayload.STREAM_CODEC, DinosaurToolActionPayload::handle);
+        registrar.versioned(DinosaurToolsPayload.NETWORK_VERSION)
+                .playToClient(DinosaurToolsPayload.TYPE, DinosaurToolsPayload.STREAM_CODEC, DinosaurToolsPayload::handle);
     }
 
     private static ScaryMonstersStandType createStand(ResourceLocation id) {
@@ -252,12 +353,25 @@ public final class ScaryMonstersAddon {
                         "dinosaurify",
                         InputKey.Modifier.SHIFT,
                         InputMethod.HOLD)
+                .addToHotbar("make_dinosaur", 0, InputMethod.HOLD)
+                .addHotbarSlotVariation(
+                        "choose_dinosaur",
+                        "make_dinosaur",
+                        InputKey.Modifier.SHIFT,
+                        InputMethod.CLICK)
+                .addToHotbar("dinosaurize_tool", 0, InputMethod.HOLD)
+                .addHotbarSlotVariation(
+                        "dinosaurize_tool_revert",
+                        "dinosaurize_tool",
+                        InputKey.Modifier.SHIFT,
+                        InputMethod.CLICK)
                 .addToHotbar("block_to_dinosaur", 0, InputMethod.HOLD)
                 .addHotbarSlotVariation(
                         "revert_block_to_dinosaur",
                         "block_to_dinosaur",
                         InputKey.Modifier.SHIFT,
                         InputMethod.HOLD)
+                .addToHotbar("dinosaur_orders", 0, InputMethod.CLICK)
                 .addToHotbar("dinosaur_form", 0, InputMethod.HOLD)
                 .addHotbarSlotVariation(
                         "dinosaur_form_close",
@@ -309,6 +423,13 @@ public final class ScaryMonstersAddon {
         map.put("revert_block_to_dinosaur", ability("revert_block_to_dinosaur", Mode.REVERT_BLOCK_TO_DINOSAUR));
         map.put("dinosaur_form", ability("dinosaur_form", Mode.DINOSAUR_FORM));
         map.put("dinosaur_form_close", ability("dinosaur_form_close", Mode.DINOSAUR_FORM_CLOSE));
+        map.put("make_dinosaur", ability("make_dinosaur", Mode.MAKE_DINOSAUR));
+        map.put("dinosaurize_tool", ability("dinosaurize_tool", Mode.DINOSAURIZE_TOOL));
+        map.put("dinosaurize_tool_revert", ability("dinosaurize_tool_revert", Mode.DINOSAURIZE_TOOL_REVERT));
+        map.put("choose_dinosaur", ABILITY_TYPES.register("choose_dinosaur",
+                key -> new AbilityType<>(key, ScaryChooseDinosaurAbility::new)));
+        map.put("dinosaur_orders", ABILITY_TYPES.register("dinosaur_orders",
+                key -> new AbilityType<>(key, ScaryDinosaurOrdersAbility::new)));
         return java.util.Collections.unmodifiableMap(map);
     }
 }

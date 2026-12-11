@@ -84,7 +84,8 @@ public final class TheHandEraseItemAbility extends StandEntityAbility {
 
     private static boolean isProtected(ItemStack stack) {
         return stack.is(Blocks.BEDROCK.asItem())
-                || stack.is(Blocks.BARRIER.asItem());
+                || stack.is(Blocks.BARRIER.asItem())
+                || TheHandCombat.isStandProof(stack);
     }
 
     public static final class EraseItemAction

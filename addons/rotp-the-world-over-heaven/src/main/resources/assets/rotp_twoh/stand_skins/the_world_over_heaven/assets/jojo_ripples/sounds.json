@@ -1,0 +1,142 @@
+{
+  "stand_punch_cry": {
+    "replace": true,
+    "subtitle": "rotp_twoh.subtitle.punch_voice",
+    "sounds": [
+      {
+        "name": "rotp_twoh:twoh.punch_voice",
+        "type": "event"
+      }
+    ]
+  },
+  "dio_muda": {
+    "replace": true,
+    "subtitle": "rotp_twoh.subtitle.punch_voice",
+    "sounds": [
+      {
+        "name": "rotp_twoh:twoh.punch_voice",
+        "type": "event"
+      }
+    ]
+  },
+  "stand_barrage_cry": {
+    "replace": true,
+    "subtitle": "rotp_twoh.subtitle.barrage_stand",
+    "sounds": [
+      {
+        "name": "rotp_twoh:twoh.barrage_stand",
+        "type": "event"
+      }
+    ]
+  },
+  "the_world_muda_muda_muda": {
+    "replace": true,
+    "subtitle": "rotp_twoh.subtitle.barrage_stand",
+    "sounds": [
+      {
+        "name": "rotp_twoh:twoh.barrage_stand",
+        "type": "event"
+      }
+    ]
+  },
+  "stand_summon": {
+    "replace": true,
+    "subtitle": "rotp_twoh.subtitle.summon",
+    "sounds": [
+      {
+        "name": "rotp_twoh:twoh.summon",
+        "type": "event"
+      }
+    ]
+  },
+  "the_world_summon": {
+    "replace": true,
+    "subtitle": "rotp_twoh.subtitle.summon",
+    "sounds": [
+      {
+        "name": "rotp_twoh:twoh.summon",
+        "type": "event"
+      }
+    ]
+  },
+  "time_stop": {
+    "replace": true,
+    "subtitle": "rotp_twoh.subtitle.time_stop",
+    "sounds": [
+      {
+        "name": "rotp_twoh:twoh.time_stop",
+        "type": "event"
+      }
+    ]
+  },
+  "the_world_time_stop": {
+    "replace": true,
+    "subtitle": "rotp_twoh.subtitle.time_stop",
+    "sounds": [
+      {
+        "name": "rotp_twoh:twoh.time_stop",
+        "type": "event"
+      }
+    ]
+  },
+  "time_resume": {
+    "replace": true,
+    "subtitle": "rotp_twoh.subtitle.time_resume",
+    "sounds": [
+      {
+        "name": "rotp_twoh:twoh.time_resume",
+        "type": "event"
+      }
+    ]
+  },
+  "the_world_time_resume": {
+    "replace": true,
+    "subtitle": "rotp_twoh.subtitle.time_resume",
+    "sounds": [
+      {
+        "name": "rotp_twoh:twoh.time_resume",
+        "type": "event"
+      }
+    ]
+  },
+  "stand_punch_light": {
+    "replace": true,
+    "subtitle": "jojo_ripples.subtitle.stand_attack_light",
+    "sounds": [
+      {
+        "name": "jojo_ripples:the_world_punch_light",
+        "type": "event"
+      }
+    ]
+  },
+  "stand_punch_barrage": {
+    "replace": true,
+    "subtitle": "jojo_ripples.subtitle.stand_attack_barrage",
+    "sounds": [
+      {
+        "name": "jojo_ripples:the_world_punch_light",
+        "type": "event"
+      }
+    ]
+  },
+  "stand_punch_heavy": {
+    "replace": true,
+    "subtitle": "jojo_ripples.subtitle.stand_attack_strong",
+    "sounds": [
+      {
+        "name": "jojo_ripples:the_world_punch_heavy",
+        "type": "event"
+      }
+    ]
+  },
+  "stand_punch_heavy_charged": {
+    "replace": true,
+    "subtitle": "jojo_ripples.subtitle.stand_attack_strong",
+    "sounds": [
+      {
+        "name": "jojo_ripples:the_world_punch_heavy",
+        "type": "event"
+      }
+    ]
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "batch": true,
+  "enabled": true,
+  "group": "position",
+  "handler": "position",
+  "kind": "event",
+  "wave": 2,
+  "targets": [
+    "living",
+    "item_entity",
+    "object"
+  ],
+  "beneficial": false,
+  "base_cost": 30,
+  "options": [
+    "pull"
+  ],
+  "shapes": [],
+  "params": {},
+  "voice": "release",
+  "category": "living"
+}

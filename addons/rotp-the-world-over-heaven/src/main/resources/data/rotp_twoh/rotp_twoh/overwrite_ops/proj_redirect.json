@@ -1,0 +1,11 @@
+{
+  "group": "projectile",
+  "handler": "projectile",
+  "kind": "event",
+  "wave": 2,
+  "targets": ["projectile"],
+  "base_cost": 10,
+  "options": ["redirect"],
+  "voice": "negate",
+  "category": "living"
+}

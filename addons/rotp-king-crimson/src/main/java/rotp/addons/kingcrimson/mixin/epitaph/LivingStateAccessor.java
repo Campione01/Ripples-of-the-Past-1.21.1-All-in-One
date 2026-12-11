@@ -50,6 +50,9 @@ public interface LivingStateAccessor {
     @Accessor("attackStrengthTicker")
     void kingCrimson$setAttackStrengthTicker(int ticks);
 
+    @Accessor("useItemRemaining")
+    void kingCrimson$setUseItemRemaining(int ticks);
+
     @Invoker("getDamageAfterArmorAbsorb")
     float kingCrimson$afterArmor(DamageSource source, float amount);
 

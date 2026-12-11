@@ -1,12 +1,16 @@
 package rotp.addons.purplehaze.entity;
 
+import java.util.UUID;
+
 import rotp.core.customobjects.entity_projectile.ModdedProjectileEntity;
+import rotp.core.mixin.fate.ProjectileOwnerFateAccessor;
 
 import rotp.addons.purplehaze.PurpleHazeAddon;
 import rotp.addons.purplehaze.effect.PurpleHazeVirusEffect;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.EntityHitResult;
@@ -71,8 +75,11 @@ public final class CapsuleProjectileEntity
             return;
         }
         spawnCloud(serverLevel, position());
+        LivingEntity owner = getOwner();
+        UUID ownerId = owner != null ? owner.getUUID()
+                : ((ProjectileOwnerFateAccessor) (Projectile) this).jojo_ripples$fateOwnerUuid();
         PurpleHazeVirusEffect.applyVirusUnattenuated(
-                target, 2, 240);
+                target, 2, 240, ownerId, null);
         playSound(
                 PurpleHazeAddon.CAPSULE_EXPLOSION.get(),
                 1.0F,

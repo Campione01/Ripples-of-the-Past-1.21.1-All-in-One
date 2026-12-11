@@ -375,6 +375,12 @@ public final class TicketToRideEvents {
             TicketToRideAddon.syncWoundState(player);
         }
         LoveTrainService.tick(player);
+        // manga mode: a Love Train of Ticket to Ride's own from before is
+        // gone, as its abilities are
+        if (TicketToRideMangaMode.active()) {
+            LoveTrainService.deactivate(player);
+            LoveTrainService.removeShared(player);
+        }
     }
 
     @SubscribeEvent

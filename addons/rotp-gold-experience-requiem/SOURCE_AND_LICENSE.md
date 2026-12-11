@@ -2,9 +2,9 @@
 
 ## Public release
 
-- Module: `rotp-gold-experience-requiem`, mod id `geraddon`, version `1.0.0-port.5-candidate.31`.
+- Module: `rotp-gold-experience-requiem`, mod id `geraddon`, version `1.0.0-port.5-candidate.34`.
 - Original 1.16.5 add-on: see the record below (original authors: Inza).
-- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-27 to 2026-11-14); it is a modified version of the original add-on, not the original.
+- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-27 to 2026-12-09); it is a modified version of the original add-on, not the original.
 - License of this module: GPL-3.0-only (see `LICENSE`).
 - The port record below is the one kept with the port; local file-system paths in it were reduced to file names, and links into the private port workspace to their titles.
 
@@ -23,6 +23,7 @@
 - Decompiler: CFR 0.152
 - Legacy author: Inza
 - Legacy license: GNU GPL v3
+- Visual donor author: dikiytechies (credit StandoByte), see "Visual donor credit"
 
 The gameplay donor is authoritative for registrations, mechanics, sounds,
 language, and non-model resources. The visual donor is authoritative only for
@@ -82,21 +83,30 @@ already active at the mark and a later unrelated non-intersecting instance are
 preserved. A non-positive core chunk range is global and therefore intersects
 the mark.
 
-When a new intersecting generation freezes the marked GER owner, the public
-`TimeStopLifecycleEvent.Added` hook queues one autonomous response for the next
-server tick. Execution occurs outside the core Added commit stack. Before the
-queue is consumed, the server revalidates the exact same mark, its one-tick
-maturity, the owner's dimension, life and actual frozen state, a still-active
-post-mark intersecting generation, GER identity, configured and unlocked RTZ,
-cooldown, stamina, and summoned-Stand health and stun state. It then initializes
-the existing RTZ action, performs it once, and clears that action. A failed gate
-is not retried for the same Added event and leaves the time stop and mark
-unchanged.
+Return to Zero is not answered by itself to a stop of time (the owner, R773).
+Its holder presses it, also while a stop holds him, and the press ends the stops
+and the erases that reached him only where their stopper or eraser is within
+four chunks of his Requiem (of the holder while it is not out): the same
+dimension and chunk coordinates at most four apart, taken where they stand as
+the key is pressed, before the rewind moves anyone (`GerReach`). A stop or an
+erase farther off goes on, and the event the press posts spares its user.
 
-This autonomous entry bypasses only the fact that a frozen player cannot send
-the manual input. It does not register a movement authorizer, alter stopped-time
-awareness, grant a status-effect immunity, permit manual frozen-time actions,
-or stop a pre-mark or non-intersecting instance.
+The holder of Requiem is held by a stop like anyone, has no sight in it and
+does not see an eraser. His Requiem is the exception, through the core's
+`TimeStopEntityMovementAuthorizers` and `WorldStateExemptions`: it moves and
+sees in every stop, Over Heaven's absolute one included, and a time erase does
+not move it. `GerInvasion` takes the holder into it: when a stop holds him, or
+an eraser's erase runs within four chunks of him, his Requiem is summoned if it
+is not out and his control is moved to it once, at that moment. He may then
+press the manual control key back to his body, summon again and take it again;
+the same key takes his Requiem into a stop or an erase that is running, where an
+erase is seen, kept place in and acted freely in only within four chunks of its
+eraser. While he controls his Requiem in an ordinary stop that holds him, or in
+an erase near him, the background of that time is Requiem's return to zero
+cosmos for him, the stopper and the eraser, and for no one else; under an
+absolute stop it is not, and Requiem keeps its own picture and control. When the
+stop or the erase is over, the control that was moved is handed back to his
+body, and a Requiem that was summoned stays summoned.
 
 Each selected instance is terminated through public
 `TimeStopState.removeInstance(int)`. Core time-stop cooldown settlement,
@@ -157,27 +167,28 @@ These are the project's own rules, not donor behaviour.
   handlers; vanilla's other invulnerable states hold against it, as its
   vanilla damage type cannot carry vanilla's tag.
 - Bites the Dust on a user whose Requiem is out is defused as it would go off.
-  A full Time Erase that starts within 8 chunks of a summoned Requiem's user
-  is refused, King Crimson's step within 4; an eraser who comes within 4
-  chunks in a running erase is thrown out of it. A Requiem holder sees an
-  eraser and is not moved to his shifted image.
+  A time erase is not answered by Requiem by itself: it is neither refused nor
+  is its eraser thrown out (R773). A Requiem holder is a witness of an erase
+  like anyone, except that while he controls his own Requiem within four chunks
+  of the eraser, in the eraser's dimension, he sees the eraser, is not moved to
+  his shifted image and acts freely in it.
 
 ### King Crimson's hooks and the fatigue (R772.1)
 
-When King Crimson is loaded the module registers two rules with it at
-setup, both through `GerRtzRewindService.KingCrimsonBridge` behind
+When King Crimson is loaded the module registers one rule with it at
+setup, through `GerRtzRewindService.KingCrimsonBridge` behind
 `ModList.isLoaded`: Epitaph's exemption (`EpitaphPredictions.registerExemption`,
-a Requiem holder is told of a prediction aimed at him and never walked), and
-the answer to a creature's erase (`KingCrimsonCreatureErase.registerAnswer`):
-the erase of a creature that fights a holder, or the escape of one his hit
-would kill, is returned to zero as it would begin, with Requiem's effect on
-the creature, whatever the range and with his Stand away. A press of Return to
+a Requiem holder is told of a prediction aimed at him and never walked). It
+registers no answer to a creature's erase (`KingCrimsonCreatureErase.registerAnswer`):
+Requiem returns no erase to zero (the owner, 2026-12-06), so the erase of a
+creature that fights a holder begins as it would anywhere and, within four
+chunks of him, takes Requiem to him as a player's does, and a creature his hit
+would kill escapes by its passive erase. A press of Return to
 Zero first asks `EpitaphPredictions.breakPrediction`; a press that breaks a
 prediction does nothing else (no rewind, no stamina, no cooldown, the mark
-kept). Only a key press asks it: Return to Zero's answer to a stop of time
-answers the stop and leaves a prediction aimed at him as it is. In the core's mode without cooldowns Return to Zero counts in the
-fatigue as an ordinary skill: a press and its answer to a stop of time both
-reach `setCooldownOnUse`, which records the use.
+kept). In the core's mode without cooldowns Return to Zero counts in the
+fatigue as an ordinary skill: a press reaches `setCooldownOnUse`, which records
+the use.
 
 Block recording is deliberately restricted to public NeoForge events: break,
 entity place and multi-place, fluid placement, tool modification, farmland
@@ -196,6 +207,19 @@ The design source of the new GER model (the `ger_stand` default and the
 and anime). JCraft's GER model served only as a reference for how the crest is
 laid out in blocks (structure and proportions); no JCraft file, value or
 texture is used.
+
+#### Visual donor credit: dikiytechies
+
+The visual donor, `RotP-GoldExperienceRequiem-0.2-packet-server-crash-fix.jar`
+(SHA-256 `441DBB27E1A113983EF17D656EC56538B5AD91DB257C51C103A239A8EA6833CC`, Forge
+mod id `ger`, Java package `com.dikiytechies.ger`), declares `GNU GPL v3.0`, author
+`dikiytechies`, and credit to `StandoByte`. This migration preserves that license
+and attribution. Its Gold Experience Requiem geometry, rig, clips, texture and icons
+were the base of the skins removed on 2026-11-14 and of Day_GeE's pack, which
+builds on that rig and those clips. So the `ger_pack` skin and the default skin's
+clips are modified works of this donor, and the default skin's effect and item icons
+are copies of the pack's. The default model itself and its redrawn icons are new
+work (see above) and do not use the donor's cubes.
 
 #### Day_GeE's resource pack: `ger_pack`, and the default's clips and icons
 
@@ -300,3 +324,15 @@ claim is made until the runtime evidence matrix is executed.
 
 This derivative port and copied canonical resources are distributed under GNU
 GPL v3.0 only (`GPL-3.0-only`). No warranty is provided.
+
+<!-- R773 grab-series icons -->
+### Grab-series icons
+
+The release icon
+`assets/geraddon/stand_skins/ger_pack/assets/geraddon/textures/ability/stand_grab_release.png` is
+pixel art drawn for this port on the skin's own grab icon (`grab.png`): the same sleeve, pulled
+back, ends in an open hand in the grab hand's own colours, and the zombie drops below it under three
+fall lines; the zombie is the one of the grab icon, which comes from the grab icon of the GPLv3 RotP
+Echoes add-on by Day_GeE; the parts of it that the gripping hand hides there (its collar and hanging
+arm) are taken from the release icon of the same add-on. It replaces an earlier release icon made
+for this port that was not pixel art.

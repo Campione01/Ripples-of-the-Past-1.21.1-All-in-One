@@ -1,0 +1,13 @@
+{
+  "enabled": true,
+  "group": "combat",
+  "handler": "deny",
+  "params": {
+    "what": "damage_type",
+    "damage_tag": "minecraft:is_fall"
+  },
+  "base_cost": 200,
+  "scopes": ["area", "realm", "dimension", "universe"],
+  "forms": ["inscribed", "held"],
+  "wave": 3
+}

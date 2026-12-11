@@ -1,0 +1,41 @@
+{
+    "entities":  [
+                     "minecraft:breeze"
+                 ],
+    "traits":  [
+                   {
+                       "type":  "fall_immunity"
+                   },
+                   {
+                       "type":  "projectile_deflect"
+                   },
+                   {
+                       "type":  "jump_boost",
+                       "amplifier":  2
+                   }
+               ],
+    "weaknesses":  [
+
+                   ],
+    "relations":  {
+                      "allies":  [
+
+                                 ],
+                      "hostile_to_him":  [
+                                             "minecraft:iron_golem",
+                                             "minecraft:snow_golem"
+                                         ],
+                      "flee_from_him":  [
+
+                                        ]
+                  },
+    "abilities":  [
+                      {
+                          "slot":  "primary",
+                          "type":  "shoot_projectile",
+                          "cooldown":  20,
+                          "power":  1.5,
+                          "projectile":  "minecraft:wind_charge"
+                      }
+                  ]
+}

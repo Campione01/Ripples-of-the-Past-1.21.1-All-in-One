@@ -62,5 +62,23 @@
         "stream": true
       }
     ]
+  },
+  "summon_voiceline": {
+    "sounds": []
+  },
+  "wou_ost_30": {
+    "sounds": []
+  },
+  "wou_ost_60": {
+    "sounds": []
+  },
+  "wou_ost_75": {
+    "sounds": []
+  },
+  "wou_ost_90": {
+    "sounds": []
+  },
+  "wou_ost_120": {
+    "sounds": []
   }
 }

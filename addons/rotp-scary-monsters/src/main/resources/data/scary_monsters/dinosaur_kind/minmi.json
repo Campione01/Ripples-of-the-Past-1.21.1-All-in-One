@@ -1,0 +1,28 @@
+{
+  "list": "living",
+  "body": "ground",
+  "sizes": [
+    "small"
+  ],
+  "model": "scary_monsters:dinosaur_minmi",
+  "health": 1.0,
+  "attack": 0.6,
+  "speed": 0.9,
+  "armor": 6.0,
+  "rarity": "common",
+  "habitat": "land",
+  "family": "quadruped_armored",
+  "rideable": false,
+  "instinct": {
+    "hunts": [],
+    "targets": [],
+    "pack": false
+  },
+  "backpack": {
+    "small": 0
+  },
+  "dimensions": [
+    0.875,
+    1.1687
+  ]
+}

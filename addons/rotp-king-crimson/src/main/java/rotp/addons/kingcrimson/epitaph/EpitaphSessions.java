@@ -32,10 +32,15 @@ import rotp.addons.kingcrimson.KingCrimsonEpitaphForesightSpec;
 import rotp.addons.kingcrimson.epitaph.human.ForcedWalk;
 import rotp.addons.kingcrimson.epitaph.human.PhantomPlayerPool;
 import rotp.addons.kingcrimson.epitaph.replay.ActionMirror;
+import rotp.addons.kingcrimson.epitaph.replay.OpExecutor;
 import rotp.addons.kingcrimson.epitaph.replay.PuppetBinder.Binding;
 import rotp.addons.kingcrimson.epitaph.sandbox.EpitaphSandbox;
+import rotp.addons.kingcrimson.epitaph.sandbox.FatedBeat;
 import rotp.addons.kingcrimson.epitaph.sandbox.SandboxGuards;
 import rotp.addons.kingcrimson.epitaph.sandbox.SandboxRoom;
+import rotp.addons.kingcrimson.epitaph.api.FateVisions;
+import rotp.addons.kingcrimson.epitaph.clip.EpitaphClip;
+import rotp.addons.kingcrimson.epitaph.clip.EpitaphClipFates;
 import rotp.addons.kingcrimson.epitaph.window.WindowCover;
 import rotp.core.api.time.event.RewindAppliedEvent;
 import rotp.addons.kingcrimson.epitaph.window.WindowJournal;
@@ -60,6 +65,12 @@ public final class EpitaphSessions {
     private static int lastId;
     /** Only a test sets it: the next prediction fails as it starts, as one does whose first steps throw. */
     public static boolean failNextStart;
+    /**
+     * The room of a prediction being built, before its session is among the running ones: its copies are simulated from
+     * the moment each is made, so that code an add-on runs as a copy reads its saved data already knows it (stop 34).
+     */
+    @Nullable
+    private static SandboxRoom building;
 
     private EpitaphSessions() {}
 
@@ -69,11 +80,36 @@ public final class EpitaphSessions {
      */
     @Nullable
     public static EpitaphSession begin(ServerPlayer user, @Nullable Entity crosshair) {
+        return begin(user, crosshair, List.of());
+    }
+
+    /**
+     * The same, with the nodes of a running fate that name the user: his room brings them about on his phantom at their
+     * ticks, and the foresight reaches the last of them and what it does (the Epitaph that comes ahead of a fate).
+     */
+    @Nullable
+    public static EpitaphSession begin(ServerPlayer user, @Nullable Entity crosshair, List<FatedBeat> script) {
         if (!KingCrimsonConfig.epitaphEnabled() || of(user) != null) {
             return null;
         }
+        if (KingCrimsonConfig.epitaphForm() == KingCrimsonConfig.EpitaphForm.MANGA) {
+            return predict(user, EpitaphTargeting.selectClip(user, crosshair, KingCrimsonConfig.epitaphClipRadius(),
+                    KingCrimsonConfig.epitaphClipMaxTargets(), script.isEmpty()), crosshair, script);
+        }
         return predict(user, EpitaphTargeting.select(user, crosshair, KingCrimsonConfig.epitaphRadius(),
-                KingCrimsonConfig.epitaphMaxTargets()), crosshair);
+                KingCrimsonConfig.epitaphMaxTargets()), crosshair, script);
+    }
+
+    /**
+     * How far a prediction must foresee for its room to live these beats and what the last of them does: a death is seen
+     * for its clip's ticks after it. 0 for none.
+     */
+    public static int foresightFor(List<FatedBeat> script) {
+        int last = 0;
+        for (FatedBeat beat : script) {
+            last = Math.max(last, beat.at());
+        }
+        return last == 0 ? 0 : last + EpitaphClip.DEATH_AFTER_TICKS + 1;
     }
 
     /** Starts the prediction of exactly these entities and of the user, with nothing under his crosshair. */
@@ -85,6 +121,13 @@ public final class EpitaphSessions {
     /** What a press does once it has chosen whom: the prediction of these entities and of the user begins. */
     @Nullable
     public static EpitaphSession predict(ServerPlayer user, List<Entity> targets, @Nullable Entity crosshair) {
+        return predict(user, targets, crosshair, List.of());
+    }
+
+    /** The same, with the nodes of a running fate that name the user (see {@link #begin(ServerPlayer, Entity, List)}). */
+    @Nullable
+    public static EpitaphSession predict(ServerPlayer user, List<Entity> targets, @Nullable Entity crosshair,
+            List<FatedBeat> script) {
         if (of(user) != null) {
             return null;
         }
@@ -92,20 +135,31 @@ public final class EpitaphSessions {
         int resolve = power != null ? power.getResolveLevel() : 0;
         boolean alone = playersOnline(user.server) <= 1;
         // A player under the crosshair with the pull-back switched on: real play for the phase, then everybody is put back.
-        boolean window = !alone && KingCrimsonConfig.epitaphPullBack() && WindowCover.payloads && crosshair instanceof ServerPlayer
+        boolean manga = KingCrimsonConfig.epitaphForm() == KingCrimsonConfig.EpitaphForm.MANGA;
+        boolean window = !manga && !alone && KingCrimsonConfig.epitaphPullBack() && WindowCover.payloads && crosshair instanceof ServerPlayer
                 && targets.contains(crosshair);
-        EpitaphMode mode = alone ? EpitaphMode.SOLO_SLOW : window ? EpitaphMode.MULTI_WINDOW : EpitaphMode.MULTI_BOUND;
-        int phase = alone ? KingCrimsonEpitaphForesightSpec.phaseTicks(resolve)
+        EpitaphMode mode = manga ? EpitaphMode.MANGA_CLIP
+                : alone ? EpitaphMode.SOLO_SLOW : window ? EpitaphMode.MULTI_WINDOW : EpitaphMode.MULTI_BOUND;
+        int foresight = manga ? KingCrimsonConfig.epitaphClipHorizonTicks() : KingCrimsonConfig.epitaphForesightTicks(resolve);
+        int needed = foresightFor(script);
+        if (needed > 0) {
+            // a clip about a fate is decided when its room has lived to the end of what fate does: no later than it must be
+            foresight = manga ? needed : Math.max(foresight, needed);
+        }
+        int phase = manga ? foresight : alone ? KingCrimsonEpitaphForesightSpec.phaseTicks(resolve)
                 : KingCrimsonConfig.epitaphMultiplayerPhaseTicks(resolve);
         EpitaphSession session;
         try {
-            session = new EpitaphSession(++lastId, user, mode, KingCrimsonConfig.epitaphForesightTicks(resolve), phase, targets,
-                    crosshair);
+            session = new EpitaphSession(++lastId, user, mode, foresight, phase, targets, crosshair);
         }
         catch (RuntimeException failure) {
             LOGGER.error("Epitaph[build] the prediction of {} could not be built", user.getScoreboardName(), failure);
             return null;
         }
+        finally {
+            building = null;
+        }
+        session.script(script);
         SESSIONS.add(session);
         any = true;
         try {
@@ -123,6 +177,57 @@ public final class EpitaphSessions {
             return null;
         }
         return session;
+    }
+
+    /**
+     * Begins a vision of fate (epitaph.api.FateVisions): the room is built for its first player, every root is foreseen and
+     * every player of the cluster but the exempt is walked from now. Null when it could not be built or failed as it
+     * started.
+     */
+    @Nullable
+    public static EpitaphSession foresee(FateSpec fate, List<Entity> roots, int leadTicks, int phaseTicks) {
+        ServerPlayer first = fate.players().get(0);
+        EpitaphMode mode = fate.lock() == FateVisions.Lock.SLOWED ? EpitaphMode.SOLO_SLOW : EpitaphMode.MULTI_BOUND;
+        EpitaphSession session;
+        try {
+            session = new EpitaphSession(++lastId, first, mode, leadTicks, phaseTicks, roots, null, fate);
+        }
+        catch (RuntimeException failure) {
+            LOGGER.error("Epitaph[fate] a vision of {} players could not be built", fate.players().size(), failure);
+            return null;
+        }
+        finally {
+            building = null;
+        }
+        SESSIONS.add(session);
+        any = true;
+        try {
+            session.begin();
+            session.runAhead();
+        }
+        catch (RuntimeException failure) {
+            fail(session, failure);
+            return null;
+        }
+        return session;
+    }
+
+    /** The vision of fate that walks this player now, null when none does. */
+    @Nullable
+    public static EpitaphSession fateWalking(@Nullable Entity player) {
+        EpitaphSession session = any ? walking(player) : null;
+        return session != null && session.isFate() ? session : null;
+    }
+
+    /** The vision of fate this player is shown now, walked or exempt; null when none is. */
+    @Nullable
+    public static EpitaphSession fateShownTo(@Nullable Player player) {
+        for (EpitaphSession session : SESSIONS) {
+            if (session.showsFateTo(player)) {
+                return session;
+            }
+        }
+        return null;
     }
 
     /**
@@ -165,10 +270,11 @@ public final class EpitaphSessions {
         any = !SESSIONS.isEmpty();
     }
 
+    /** The prediction of Epitaph this player foresees, null when none; a vision of fate is nobody's own. */
     @Nullable
     public static EpitaphSession of(@Nullable Player user) {
         for (EpitaphSession session : SESSIONS) {
-            if (session.user() == user) {
+            if (session.user() == user && !session.isFate()) {
                 return session;
             }
         }
@@ -191,6 +297,24 @@ public final class EpitaphSessions {
         return null;
     }
 
+    /**
+     * A blow from outside is about to kill this creature on its track (FateRules): in a prediction of Epitaph its track ends
+     * here and the blow kills it, as it would (NH-07). A vision of fate holds it to its track.
+     */
+    public static boolean releasesOnOutsideDeath(LivingEntity creature) {
+        for (EpitaphSession session : SESSIONS) {
+            if (session.binder().of(creature) != null) {
+                if (session.isFate()) {
+                    return false;
+                }
+                session.leftEarly(creature);
+                session.unbind(creature);
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** Whether the tick of this entity is held because it is on a track. Counted as a hook going past its flag. */
     public static boolean holdsTick(Entity entity) {
         EpitaphSandbox.countPass();
@@ -204,6 +328,11 @@ public final class EpitaphSessions {
      */
     public static boolean showsFaceTo(IAttachmentHolder holder, ServerPlayer to) {
         EpitaphSession session = holder instanceof ServerPlayer user ? of(user) : null;
+        // a manga vision that plays on after its prediction ended keeps the rule of its prediction
+        if (session == null && holder instanceof ServerPlayer user
+                && rotp.addons.kingcrimson.epitaph.clip.EpitaphClipFates.markHiddenFrom(user, to)) {
+            return false;
+        }
         return session == null || !session.aimsAt(to);
     }
 
@@ -224,8 +353,14 @@ public final class EpitaphSessions {
      */
     public static boolean holdsBeing(ServerPlayer player) {
         EpitaphSandbox.countPass();
-        EpitaphSession session = of(player);
-        return session != null && session.holdsBeingOfUser();
+        for (EpitaphSession session : SESSIONS) {
+            // A slowed vision of fate holds the being of its one player as a prediction holds that of its user.
+            if (session.user() == player && (!session.isFate() || session.mode() == EpitaphMode.SOLO_SLOW)
+                    && session.holdsBeingOfUser()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Whether this is a player who is being walked along his foreseen track. */
@@ -246,10 +381,13 @@ public final class EpitaphSessions {
         return null;
     }
 
-    /** Whether this player is walked by his own prediction: he is the one who foresees, and has a way out. */
+    /**
+     * Whether this player is walked by his own prediction: he is the one who foresees, and has a way out. Every player a
+     * vision of fate walks has the way out of a user.
+     */
     public static boolean walksItsUser(@Nullable Entity player) {
         EpitaphSession session = any ? walking(player) : null;
-        return session != null && session.user() == player;
+        return session != null && (session.user() == player || session.isFate());
     }
 
     /** Whether the prediction of another player is aimed at this one and holds him still. */
@@ -273,11 +411,17 @@ public final class EpitaphSessions {
 
     /** What the core asks of every entity its own state would take in: whether it is a phantom. */
     public static boolean simulates(Entity entity) {
-        if (!any) {
+        SandboxRoom made = building;
+        if (!any && made == null) {
             return false;
         }
         EpitaphSandbox.countPass();
-        return isPhantom(entity);
+        return isPhantom(entity) || made != null && made.makes(entity);
+    }
+
+    /** The room a session is building: until the session runs, its copies are simulated through it. */
+    static void building(SandboxRoom room) {
+        building = room;
     }
 
     /** Whether this very object is a phantom of a running prediction: a copy that is not in the world. */
@@ -333,7 +477,7 @@ public final class EpitaphSessions {
         }
         for (EpitaphSession session : SESSIONS) {
             if (session.mode() == EpitaphMode.SOLO_SLOW && session.clock().inPhase() && session.binder().of(entity) != null
-                    && !session.isOnOwnTime(entity)) {
+                    && !session.isOnOwnTime(entity) && !session.exemptFromSoloReplay(entity)) {
                 return (float) KingCrimsonEpitaphForesightSpec.SOLO_BODY_RATE;
             }
         }
@@ -400,6 +544,8 @@ public final class EpitaphSessions {
                     if (binding.body.isRemoved() || binding.body.level() != level) {
                         if (binding.body instanceof ServerPlayer gone) {
                             session.voidPartOf(gone);
+                        } else {
+                            session.leftEarly(binding.body);
                         }
                         session.unbind(binding.body);
                     }
@@ -410,6 +556,11 @@ public final class EpitaphSessions {
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onDeath(LivingDeathEvent event) {
+        // A decided vision's fate is bound to the caster as he was and where he was: his death, his logout and his leaving
+        // the level end it, whatever of it still waits (EP3-11).
+        if (event.getEntity() instanceof ServerPlayer caster) {
+            EpitaphClipFates.endFor(caster, KingCrimsonAddon.id("caster_died"));
+        }
         if (any && event.getEntity() instanceof ServerPlayer player) {
             EpitaphSandbox.countPass();
             EpitaphSession session = of(player);
@@ -434,9 +585,14 @@ public final class EpitaphSessions {
         if (telling != null) {
             telling.untell(player);
         }
+        for (EpitaphSession session : all()) {
+            session.dropFateViewer(player);
+        }
     }
 
     // Posted by a rewind right after it has put things back (Return to Zero of Gold Experience Requiem, and any other).
+    // A vision of fate hears Return to Zero alone, and only for the one who rewound (DESIGN D.3, I.8): Mandom and Bites
+    // the Dust do not change fate.
     @SubscribeEvent
     public static void onRewindApplied(RewindAppliedEvent event) {
         if (!any) {
@@ -444,14 +600,22 @@ public final class EpitaphSessions {
         }
         EpitaphSandbox.countPass();
         for (EpitaphSession session : all()) {
-            if (session.level() == event.getLevel()) {
+            if (session.level() != event.getLevel()) {
+                continue;
+            }
+            if (!session.isFate()) {
                 session.rewound(event.getRegion());
+            } else if (FateVisions.RETURN_TO_ZERO.equals(event.getSource()) && event.getRewinder() instanceof ServerPlayer rewinder) {
+                session.exitFate(rewinder, event.getSource());
             }
         }
     }
 
     @SubscribeEvent
     public static void onLogout(PlayerEvent.PlayerLoggedOutEvent event) {
+        if (event.getEntity() instanceof ServerPlayer caster) {
+            EpitaphClipFates.endFor(caster, KingCrimsonAddon.id("caster_logged_out"));
+        }
         EpitaphSession session = any ? of(event.getEntity()) : null;
         if (session != null) {
             session.end(EpitaphEnd.USER_LOGGED_OUT);
@@ -463,6 +627,9 @@ public final class EpitaphSessions {
 
     @SubscribeEvent
     public static void onChangedDimension(PlayerEvent.PlayerChangedDimensionEvent event) {
+        if (event.getEntity() instanceof ServerPlayer caster) {
+            EpitaphClipFates.endFor(caster, KingCrimsonAddon.id("caster_left_level"));
+        }
         EpitaphSession session = any ? of(event.getEntity()) : null;
         if (session != null) {
             session.end(EpitaphEnd.USER_LEFT_LEVEL);
@@ -484,8 +651,10 @@ public final class EpitaphSessions {
     public static void onServerStopped(ServerStoppedEvent event) {
         SESSIONS.clear();
         any = false;
+        FateSpec.reset();
         SandboxGuards.reset();
         PhantomPlayerPool.reset();
         EpitaphSandbox.resetLeaks();
+        OpExecutor.resetUncaused();
     }
 }

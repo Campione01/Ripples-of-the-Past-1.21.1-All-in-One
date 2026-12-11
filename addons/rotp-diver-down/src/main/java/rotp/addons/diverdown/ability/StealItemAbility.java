@@ -241,13 +241,16 @@ public final class StealItemAbility extends EntityActionAbility {
                 AbstractVillager merchant) {
             List<ItemStack> stock = new ArrayList<>();
             MerchantOffers offers = merchant.getOffers();
-            // :130-139 every offer with uses left gives its result and
-            // spends one use
+            // :130-139 every offer with uses left spends one use.
+            // Only unprotected results can be copied into the stolen stock.
             for (MerchantOffer offer : offers) {
                 if (offer.isOutOfStock()) {
                     continue;
                 }
-                stock.add(offer.getResult().copy());
+                ItemStack result = offer.getResult();
+                if (!result.is(DiverDownItemTags.STAND_PROOF)) {
+                    stock.add(result.copy());
+                }
                 offer.increaseUses();
             }
             if (merchant instanceof Villager villager) {

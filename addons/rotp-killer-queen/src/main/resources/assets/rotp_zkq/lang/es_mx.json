@@ -46,5 +46,19 @@
   "rotp_zkq.subtitle.killer_queen_punch_heavy": "Sonido de Gancho",
   "rotp_zkq.subtitle.killer_queen_unsummon": "Killer Queen rajandose",
   "rotp_zkq.subtitle.killer_queen_unsbomb": "Killer Queen quitando bomba",
-  "rotp_zkq.subtitle.bites_reversal_short": "Bites Za Dust"
+  "rotp_zkq.subtitle.bites_reversal_short": "Bites Za Dust",
+  "rotp_zkq.configuration.bubbleBomb": "Burbuja explosiva",
+  "rotp_zkq.configuration.bubbleBomb.tooltip": "Ajustes de la burbuja explosiva de Stray Cat que usa Killer Queen.",
+  "rotp_zkq.configuration.visibleToOthers": "Visible para quienes ven Stands",
+  "rotp_zkq.configuration.visibleToOthers.tooltip": "Quien lanzó la burbuja siempre puede verla. Al activar esta opción, cualquiera que pueda ver Stands verá la burbuja en cualquier entorno. La opción está desactivada de forma predeterminada, por lo que los demás observadores que pueden verla solo la ven en fluidos, cerca de otras partículas o en nubes persistentes.",
+  "rotp_zkq.configuration.visibleToOthers.hover": "",
+  "rotp_zkq.configuration.pathBreaksBlocks": "Romper bloques en su trayectoria",
+  "rotp_zkq.configuration.pathBreaksBlocks.tooltip": "La burbuja puede romper bloques a su paso. Los bloques protegidos o con resistencia a explosiones superior al límite detienen la burbuja y la hacen explotar. Esta opción está activada de forma predeterminada.",
+  "rotp_zkq.configuration.pathBreaksBlocks.hover": "",
+  "rotp_zkq.configuration.pathMaxBlastResistance": "Resistencia máxima a explosiones",
+  "rotp_zkq.configuration.pathMaxBlastResistance.tooltip": "Resistencia a explosiones máxima de los bloques que puede romper la burbuja a su paso. El valor predeterminado de 17,033333… coincide con el límite de la TNT del juego base.",
+  "rotp_zkq.configuration.pathMaxBlastResistance.hover": "",
+  "rotp_zkq.configuration.revealParticleRadius": "Radio de revelado por partículas",
+  "rotp_zkq.configuration.revealParticleRadius.tooltip": "Distancia a otras partículas a la que los observadores autorizados pueden ver la burbuja. El valor predeterminado es de 1,0 bloque.",
+  "rotp_zkq.configuration.revealParticleRadius.hover": ""
 }

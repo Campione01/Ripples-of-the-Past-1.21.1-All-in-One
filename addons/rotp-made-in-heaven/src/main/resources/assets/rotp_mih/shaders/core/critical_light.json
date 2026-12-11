@@ -1,0 +1,14 @@
+{
+  "vertex": "rotp_mih:universe_sky",
+  "fragment": "rotp_mih:critical_light",
+  "attributes": ["Position"],
+  "samplers": [],
+  "uniforms": [
+    {"name": "CorePos", "type": "float", "count": 2, "values": [0.5, 0.2]},
+    {"name": "CoreSeen", "type": "int", "count": 1, "values": [0]},
+    {"name": "Aspect", "type": "float", "count": 1, "values": [1.6]},
+    {"name": "Engulf", "type": "float", "count": 1, "values": [0.0]},
+    {"name": "White", "type": "float", "count": 1, "values": [0.0]},
+    {"name": "Seconds", "type": "float", "count": 1, "values": [0.0]}
+  ]
+}

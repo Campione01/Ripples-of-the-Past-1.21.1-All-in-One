@@ -8,6 +8,8 @@ import java.util.UUID;
 
 import rotp.core.client.ClientGlobals;
 import rotp.core.client.entityrender.stand.StandVisualContext;
+import rotp.core.client.input.InputHandler;
+import rotp.core.client.input.controlscheme.VariationKeyName;
 import rotp.core.client.util.functions.ClientUtil;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.powersystem.standpower.StandPower;
@@ -112,7 +114,7 @@ public final class HarvestClientGameEvents {
             return;
         }
 
-        if (player.isShiftKeyDown()
+        if (InputHandler.getInstance().isVariationKeyHeld()
                 && minecraft.getCameraEntity() == member) {
             locallySuppressedSelection = serverSelection;
             restoreOwnedCamera(minecraft);
@@ -132,7 +134,7 @@ public final class HarvestClientGameEvents {
                 player, coordinator, member);
         player.displayClientMessage(
                 Component.translatable(
-                        "message.rotp_harvest.harvesting"),
+                        "message.rotp_harvest.harvesting", VariationKeyName.get()),
                 true);
     }
 

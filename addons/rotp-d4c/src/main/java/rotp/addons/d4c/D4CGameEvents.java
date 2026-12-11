@@ -2,6 +2,7 @@ package rotp.addons.d4c;
 
 import rotp.core.api.timestop.TimeStopLifecycleEvent;
 import rotp.core.subsystems.timestop.TimeStopState;
+import rotp.addons.d4c.travel.D4CDimensionTravelService;
 import rotp.addons.d4c.travel.D4CParallelTerrainMirror;
 
 import net.minecraft.server.level.ServerPlayer;
@@ -225,6 +226,7 @@ public final class D4CGameEvents {
     @SubscribeEvent
     public static void onServerTick(ServerTickEvent.Post event) {
         D4CParallelItemService.tick(event.getServer());
+        D4CDimensionTravelService.tick();
         D4CParallelTerrainMirror.tick();
         D4CCorpseFinderService.tickServer(event.getServer());
         D4CPhase2BService.tickMarks(event.getServer());
@@ -245,6 +247,7 @@ public final class D4CGameEvents {
     public static void onServerStopped(ServerStoppedEvent event) {
         D4CParallelItemService.clearRuntimeState();
         D4CCorpseFinderService.clearRuntimeState();
+        D4CDimensionTravelService.clear();
         D4CParallelTerrainMirror.clear();
         D4CPhase2BService.clearSentMarks();
     }
@@ -268,6 +271,17 @@ public final class D4CGameEvents {
             event.setResult(
                     MobEffectEvent.Applicable.Result.DO_NOT_APPLY);
         }
+    }
+
+    // SBR 86: what crossed the Love Train draws the wall forced open (D4CLoveTrainBreach)
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public static void onLoveTrainCrossed(LivingIncomingDamageEvent event) {
+        D4CLoveTrainBreach.onIncomingDamage(event);
+    }
+
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public static void onLoveTrainHarmCrossed(MobEffectEvent.Added event) {
+        D4CLoveTrainBreach.onEffectAdded(event);
     }
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)

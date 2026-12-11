@@ -1,0 +1,19 @@
+{
+  "stand.rotp_tl.the_lock": "『心鎖』",
+  "item.rotp_tl.the_lock": "心鎖",
+  "effect.rotp_tl.lock_effect": "心鎖",
+  "action.rotp_tl.the_lock_set_lock": "設定心鎖",
+  "action.rotp_tl.the_lock_remove_lock": "解除心鎖",
+  "action.rotp_tl.the_lock_check_target": "檢查目標",
+  "rotp_tl.ability.the_lock_set_lock": "設定心鎖",
+  "rotp_tl.ability.the_lock_remove_lock": "解除心鎖",
+  "rotp_tl.ability.the_lock_check_target": "檢查目標",
+  "rotp_tl.message.no_target": "範圍內沒有生物目標",
+  "rotp_tl.message.target_locked": "該目標已經被心鎖鎖定",
+  "rotp_tl.message.no_locked_target": "範圍內沒有被鎖定的目標",
+  "rotp_tl.message.player_target_required": "檢查目標只能用於玩家",
+  "rotp_tl.message.valuable_slots": "%1$s 的物品欄中有 %2$s 個貴重物品欄位",
+  "jojo.message.action_condition.the_lock_not_summoned": "必須先召喚心鎖",
+  "death.attack.self.harm.lock": "%1$s 被自己殺死了",
+  "entity.rotp_tl.the_lock": "心鎖"
+}

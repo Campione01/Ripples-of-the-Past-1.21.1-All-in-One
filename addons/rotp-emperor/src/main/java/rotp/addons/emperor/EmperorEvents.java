@@ -1,11 +1,19 @@
 package rotp.addons.emperor;
 
+import java.util.ArrayList;
+import java.util.List;
+
+import rotp.core.api.stand.StandNullificationEvent;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
+import rotp.addons.emperor.entity.EmperorBulletEntity;
+import rotp.addons.emperor.entity.EmperorStandEntity;
 import rotp.addons.emperor.item.EmperorItem;
 import rotp.addons.emperor.state.EmperorModeState;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.neoforged.bus.api.EventPriority;
@@ -26,6 +34,31 @@ public final class EmperorEvents {
         event.put(
                 EmperorAddon.EMPEROR_STAND_ENTITY.get(),
                 StandEntity.createAttributes().build());
+    }
+
+    @SubscribeEvent
+    public static void onStandNullification(StandNullificationEvent.Others event) {
+        List<EmperorBulletEntity> ending = new ArrayList<>();
+        // The target may be in range while both Emperor and the shot are far away.
+        for (Entity entity : event.getLevel().getAllEntities()) {
+            if (entity.isRemoved()) {
+                continue;
+            }
+            if (entity instanceof EmperorStandEntity stand && stand.hasTarget()) {
+                LivingEntity user = stand.getUser();
+                if (!event.isCaster(user)
+                        && (event.isInRange(user) || event.isInRange(stand.getTargetEntity()))) {
+                    stand.clearTarget();
+                }
+            } else if (entity instanceof EmperorBulletEntity bullet && bullet.hasGuidanceTarget()
+                    && !event.isCastersOwn(bullet)) {
+                LivingEntity shooter = StandNullificationEvent.standUserOf(bullet.getOwner());
+                if (event.isInRange(shooter) || event.isInRange(bullet.getTargetEntity())) {
+                    ending.add(bullet);
+                }
+            }
+        }
+        ending.forEach(Entity::discard);
     }
 
     @SubscribeEvent

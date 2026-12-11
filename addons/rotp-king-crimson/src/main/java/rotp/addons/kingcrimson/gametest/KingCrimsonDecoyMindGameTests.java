@@ -384,7 +384,7 @@ public final class KingCrimsonDecoyMindGameTests {
         private void press() {
             power.setAbilityCooldown("kingcrimson_timeerase", 0, 0);
             power.setStamina(power.getMaxStamina());
-            helper.assertTrue(fixture.holdErase(user).isActionSuccess, "Setup: the held Time Erase did not start");
+            helper.assertTrue(fixture.startFullErase(user).isActionSuccess, "Setup: Time Erase did not start");
         }
 
         private KingCrimsonTimeEraseDecoyEntity decoyOrNull() {
@@ -429,7 +429,7 @@ public final class KingCrimsonDecoyMindGameTests {
                 helper.runAfterDelay(2 + (long) i * span + SETTLE, () -> fixture.guarded(this::press));
                 helper.runAfterDelay(2 + (long) i * span + SETTLE + ticksEach, () -> fixture.guarded(() -> {
                     check.accept(decoy());
-                    fixture.release(user, KingCrimsonEraseFixture.ERASE_KEY);
+                    fixture.endErase(user);
                 }));
             }
             helper.runAfterDelay(2 + (long) arranges.size() * span, () -> finish(title));

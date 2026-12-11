@@ -1,0 +1,19 @@
+{
+  "batch": true,
+  "enabled": true,
+  "group": "vital",
+  "handler": "cleanse",
+  "kind": "event",
+  "wave": 1,
+  "targets": [
+    "self",
+    "living"
+  ],
+  "beneficial": true,
+  "base_cost": 8,
+  "options": [],
+  "shapes": [],
+  "params": {},
+  "voice": "release",
+  "category": "living"
+}

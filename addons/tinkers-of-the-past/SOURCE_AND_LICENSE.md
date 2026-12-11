@@ -2,9 +2,9 @@
 
 ## Public release
 
-- Module: `tinkers-of-the-past`, mod id `tjojo`, version `1.16-1.0-port.2`.
+- Module: `tinkers-of-the-past`, mod id `tjojo`, version `1.16-1.0-port.3`.
 - Original 1.16.5 add-on: `Tinkers of the Past-1.16-1.0.jar` (Tinkers of the Past, mod id `tjojo`), by Zeml; declared license: LGPL3; SHA-256 `907F4953F755F225278C06492715D9D40334D9925D20501DBFD52A98ADC63199`.
-- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-27 to 2026-09-16); it is a modified version of the original add-on, not the original.
+- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-27 to 2026-12-10); it is a modified version of the original add-on, not the original.
 - License of this module: LGPL-3.0-only (see `LICENSE` and `LICENSE-GPL-3.0.txt`).
 - The port record below is the one kept with the port; local file-system paths in it were reduced to file names, and links into the private port workspace to their titles.
 

@@ -73,6 +73,8 @@ public final class KingCrimsonEpitaphViewGameTests {
     public static void phantomStreamReachesOnlyTheUser(GameTestHelper helper) {
         KingCrimsonEpitaphFixture fixture = new KingCrimsonEpitaphFixture(helper, "kc-ep-seer", 4, 24, 10);
         ServerPlayer user = fixture.user;
+        // The frames are the subject: a blow of the zombie on the walked user within the 30 ticks is a matter of the seed.
+        fixture.noReflexErase();
         // He tracks the user: what is sent to everybody who tracks the user reaches him.
         ServerPlayer beside = fixture.witness("kc-ep-beside", 0.5D, 6.5D);
         // Both further from the zombie than the user is: a zombie goes after the nearest player.

@@ -27,6 +27,7 @@
   "action.darkbluemoon.dark_blue_moon_barnacle_trap_cancel": "Cancel Barnacle Trap",
   "action.darkbluemoon.dark_blue_moon_whirlpool": "Undersea Whirlpool",
   "action.darkbluemoon.dark_blue_moon_whirlpool_cancel": "Cancel Undersea Whirlpool",
+  "action.darkbluemoon.dark_blue_moon_push": "Push",
   "action.darkbluemoon.dark_blue_moon_mini_water_tornado": "Mini Water Tornado Impact",
 
   "effect.darkbluemoon.dark_blue_moon_water_user": "Dark Blue Moon - Underwater Boost",
@@ -96,6 +97,9 @@
   "darkbluemoon.ability.dark_blue_moon_barnacle_trap_cancel": "Cancel Barnacle Trap",
   "darkbluemoon.ability.dark_blue_moon_whirlpool": "Undersea Whirlpool",
   "darkbluemoon.ability.dark_blue_moon_whirlpool_cancel": "Cancel Undersea Whirlpool",
+  "darkbluemoon.ability.dark_blue_moon_push": "Push",
+  "jojo_ripples.skill.dark_blue_moon.dark_blue_moon_push": "Push",
+  "jojo_ripples.skill.dark_blue_moon.dark_blue_moon_push.desc": "Only in water: shoves every living thing within 6 blocks of the Stand, you excepted, away from it and upward without hurting it. Costs 100 stamina.",
   "darkbluemoon.ability.heavy_charged": "Charged Heavy Punch",
   "darkbluemoon.ability.manual_control": "Manual control",
   "entity.darkbluemoon.scale_shot": "Scale Shot",
@@ -142,5 +146,10 @@
   "darkbluemoon.configuration.darkbluemoon.whirlpoolRequiredWater.tooltip": "Whirlpool - Required Water",
   "darkbluemoon.configuration.darkbluemoon.barnacleMinCost.tooltip": "Barnacle Item - Min Cost",
   "darkbluemoon.configuration.darkbluemoon.barnacleMaxCost.tooltip": "Barnacle Item - Max Cost",
-  "darkbluemoon.configuration.darkbluemoon.barnacleNecklaceCostDivisor.tooltip": "Barnacle Item - Necklace Cost Divisor"
+  "darkbluemoon.configuration.darkbluemoon.barnacleNecklaceCostDivisor.tooltip": "Barnacle Item - Necklace Cost Divisor",
+  "darkbluemoon.subtitle.summon": "Dark Blue Moon speaks",
+  "darkbluemoon.subtitle.chop_hit_water": "Chop hits underwater",
+  "darkbluemoon.subtitle.chop_hit_land": "Chop hits",
+  "darkbluemoon.subtitle.chop_use_water": "Dark Blue Moon chops underwater",
+  "darkbluemoon.subtitle.chop_use_land": "Dark Blue Moon chops"
 }

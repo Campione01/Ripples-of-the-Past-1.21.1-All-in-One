@@ -1,0 +1,30 @@
+{
+    "entities":  [
+                     "minecraft:parrot"
+                 ],
+    "traits":  [
+                   {
+                       "type":  "flight"
+                   },
+                   {
+                       "type":  "fall_immunity"
+                   }
+               ],
+    "weaknesses":  [
+
+                   ],
+    "relations":  {
+                      "allies":  [
+
+                                 ],
+                      "hostile_to_him":  [
+
+                                         ],
+                      "flee_from_him":  [
+
+                                        ]
+                  },
+    "abilities":  [
+
+                  ]
+}

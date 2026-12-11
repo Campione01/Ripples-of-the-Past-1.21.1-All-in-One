@@ -2,9 +2,9 @@
 
 ## Public release
 
-- Module: `rotp-tusk`, mod id `rotp_t`, version `1.0.2-port.28`.
+- Module: `rotp-tusk`, mod id `rotp_t`, version `1.0.2-port.29`.
 - Original 1.16.5 add-on: `RotP-牙-1.0.2.jar` (Tusk RotP Stand Addon, mod id `rotp_t`), by HK47bot, TheDoGGyS; declared license: GNU GPL v3.0; SHA-256 `7C1231E2C76903D82AE9922C00AA50DF7E616E1DF739264CCBA6A28D4BB169B1`.
-- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-26 to 2026-11-14); it is a modified version of the original add-on, not the original.
+- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-26 to 2026-12-10); it is a modified version of the original add-on, not the original.
 - License of this module: GPL-3.0-only (see `LICENSE`).
 - The port record below is the one kept with the port; local file-system paths in it were reduced to file names, and links into the private port workspace to their titles.
 
@@ -130,3 +130,44 @@ conversion to fixed Stand types, serialized Act rules, public time-stop
 awareness, current ability/input owners, and current render owners. Its donor
 bytes remain in the module archive for provenance, while its incompatible
 former root path is absent.
+
+### Love Train breakthrough (R773, our own addition)
+
+Not from the donor: after Steel Ball Run chapter 86, Act 4 crosses D4C's Love Train only with the perfect Golden Spin.
+That rule lives in RotP Spin (its optional Tusk and D4C compatibility); this module is unchanged by it. No nail of
+this Tusk carries the perfect Golden Spin, so nails stay stopped by the Love Train.
+
+### RotP Tusk 1.20.1-0.8.0 (fan port)
+
+- Source artifact `RotP-Tusk-1.20.1-0.8.0.jar` has SHA-256 `36D1F91777016F4C7ACE118500508B2A11DE1D8628C8BCCBF9893828212C5079`.
+- Vullseye ported Tusk to 1.20.1 and granted permission in a private message to the pack owner in November 2026.
+- HK47bot and TheDoGGyS created the original RotP Tusk 1.0.2, licensed under GPL-3.0.
+- The port contains assets, animation keyframes and the infinite-spin damage formula adapted from Roundabout 1.20.1 3.6.2 by Hydraheads under the Roundabout License v1.2. The license is in `META-INF/LICENSE_Roundabout`. The port claims no ownership of the Roundabout material.
+- The pack supplies its own replacements for Steel Ball Spin's seven textures.
+
+### RotP Tusk 1.20.1-0.8.1 to 0.8.2fix (fan port updates)
+
+- Source artifact `RotP-Tusk-1.20.1-0.8.2fix.jar` has SHA-256 `1D349CF1BF2529A75DE9BFBE4207B01A40A3F713DA2800A2E5E7F79C2655F86F`. Its `mods.toml` gives the version `1.20.1-0.8.3`; the file name and the changelog say 0.8.2fix.
+- Credits as for 0.8.0: Vullseye (1.20.1 port, permission as above), HK47bot and TheDoGGyS (original RotP Tusk, GPL-3.0), Hydraheads (Roundabout material under the Roundabout License v1.2).
+- Taken over from 0.8.1: with friendly fire off, a nail passes the owner's teammates, their Stands and hole bodies without a hit; Infinite Spin is shared by a Stand and its user (the record and its pulses stay on the user, the summoned Stand carries the effect and its Slowness, and clearing either clears both).
+- Taken over from 0.8.2: Tusk's horse rearings are shared leases that give the horse back its earlier stance (`compat/HorseRearing`, without the SWEM animation adapter).
+- Not needed here: the 0.8.2 fix for stale capability handles after a respawn or a change of world (this port keeps the Tusk state in a NeoForge data attachment copied on death, so no handle is cached); the 0.8.2 Star Optimized outline mixin and the SWEM rider aim (neither mod is part of this NeoForge 1.21.1 pack; the hole outlines use the vanilla glowing path); the 0.8.2fix execution finisher pose fix (this port draws the combat execution from its own scene clips and leaves the barrage stage to the core's null-safe action pose).
+
+### RotP Tusk 1.20.1-0.8.3 (fan port update)
+
+- Source artifact `RotP-Tusk-1.20.1-0.8.3.jar` has SHA-256 `1903D712A7947CDC06F38C0CD5084301979E4472710A927B71A8853972108365`. Its `mods.toml` gives the version `1.20.1-0.8.4`; the file name says 0.8.3. Against 0.8.2fix it differs in the version number and two client classes, `TuskNailLayer` and `HoleBodyRenderer`; no texture, model, sound or data file changed.
+- Credits as for 0.8.0: Vullseye (1.20.1 port, permission as above), HK47bot and TheDoGGyS (original RotP Tusk, GPL-3.0), Hydraheads (Roundabout material under the Roundabout License v1.2).
+- Taken over from 0.8.3: the drill aura on the firing arm sits 0.2 block further along the arm (translation y -0.7, was -0.5) in third-person views, on the player model (`TuskNailLayer`, both aura draws) and on the hole body (`HoleBodyRenderer`); the first-person view of the player's own hole body keeps -0.5.
+
+<!-- R773 grab-series icons -->
+### Grab-series icons
+
+The release icon
+`assets/rotp_t/stand_skins/tusk/assets/rotp_t/textures/ability/stand_grab_release.png`,
+`assets/rotp_t/stand_skins/tusk_act_4/assets/rotp_t/textures/ability/stand_grab_release.png` is
+pixel art drawn for this port on the skin's own grab icon (`grab.png`): the same sleeve, pulled
+back, ends in an open hand in the grab hand's own colours, and the zombie drops below it under three
+fall lines; the zombie is the one of the grab icon, which comes from the grab icon of the GPLv3 RotP
+Echoes add-on by Day_GeE; the parts of it that the gripping hand hides there (its collar and hanging
+arm) are taken from the release icon of the same add-on. It replaces an earlier release icon made
+for this port that was not pixel art.

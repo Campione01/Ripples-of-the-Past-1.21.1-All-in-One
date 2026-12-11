@@ -56,6 +56,7 @@ public final class SandboxDriver {
                     tick(room, phantom, false);
                 }
             }
+            SandboxFate.run(room);
             for (SandboxRoom.Phantom phantom : room.all()) {
                 if (!phantom.ended) {
                     PhantomActions.note(room, phantom, false);
@@ -152,7 +153,7 @@ public final class SandboxDriver {
     }
 
     // What the tick of this phantom left behind: who is gone, what it wears now, where it sits.
-    private static void settle(SandboxRoom room, SandboxRoom.Phantom actor) {
+    static void settle(SandboxRoom room, SandboxRoom.Phantom actor) {
         for (SandboxRoom.Phantom other : room.all()) {
             if (other.ended) {
                 continue;
@@ -214,6 +215,12 @@ public final class SandboxDriver {
             }
         }
         phantom.track.add(TrackFrame.of(phantom.entity, changed));
+        boolean using = phantom.entity instanceof LivingEntity living && living.isUsingItem();
+        if (!using) {
+            phantom.usingSince = -1;
+        } else if (phantom.usingSince < 0) {
+            phantom.usingSince = room.workingTick();
+        }
     }
 
     private static void close(SandboxRoom room, SandboxRoom.Phantom phantom, EntityTrack.End how,
@@ -278,6 +285,45 @@ public final class SandboxDriver {
      * The core's work for an entity that joins a level, for a phantom, which joins none. What it does to the world is
      * absorbed without a record: a root joined long ago, and a child joins for real when it is spawned.
      */
+    /**
+     * What the body was using at the press goes on in its copy, as far along: a bow half drawn is loosed when the real one
+     * would be (pass 4e: a skeleton's copy began its draw again, and the room loosed up to a draw later than the world).
+     * Item use is in no saved data. Its start is room work, absorbed without a record as a join is.
+     */
+    static void carryUseQuietly(SandboxRoom room, Entity real, Entity copy) {
+        // a creature's only: a player's mind chooses what his copy uses, and would not know to let go of what it was handed
+        if (!(real instanceof Mob body) || !body.isUsingItem() || !(copy instanceof LivingEntity twin) || twin.isUsingItem()) {
+            return;
+        }
+        boolean outside = EpitaphSandbox.depth == 0;
+        if (outside) {
+            EpitaphSandbox.enter(room, EpitaphSandbox.Mode.SEALED);
+        }
+        Entity acting = EpitaphSandbox.actor();
+        room.mute();
+        room.silence();
+        EpitaphSandbox.setActor(copy);
+        try {
+            twin.startUsingItem(body.getUsedItemHand());
+            if (twin.isUsingItem()) {
+                ((rotp.addons.kingcrimson.mixin.epitaph.LivingStateAccessor) twin)
+                        .kingCrimson$setUseItemRemaining(body.getUseItemRemainingTicks());
+            }
+        }
+        catch (Throwable error) {
+            SandboxGuards.fault(copy, error);
+            room.counts().phantomFaults++;
+        }
+        finally {
+            EpitaphSandbox.setActor(acting);
+            room.unsilence();
+            room.unmute();
+            if (outside) {
+                EpitaphSandbox.exit();
+            }
+        }
+    }
+
     static void joinQuietly(SandboxRoom room, Entity entity) {
         SandboxRoom.Phantom phantom = room.info(entity);
         boolean outside = EpitaphSandbox.depth == 0;

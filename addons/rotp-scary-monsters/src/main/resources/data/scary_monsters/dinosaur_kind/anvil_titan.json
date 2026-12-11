@@ -1,0 +1,35 @@
+{
+  "list": "object",
+  "body": "ground",
+  "sizes": [
+    "large"
+  ],
+  "model": "scary_monsters:dinosaur_anvil_titan",
+  "health": 1.5,
+  "attack": 1.2,
+  "speed": 0.6,
+  "armor": 6.0,
+  "rarity": "uncommon",
+  "habitat": "land",
+  "family": "sauropod",
+  "rideable": false,
+  "instinct": {
+    "hunts": [],
+    "targets": [],
+    "pack": false
+  },
+  "backpack": {
+    "large": 9
+  },
+  "classes": [
+    "workstation"
+  ],
+  "orders": [
+    "stomp",
+    "pose_as_source"
+  ],
+  "dimensions": [
+    1.9375,
+    2.6182
+  ]
+}

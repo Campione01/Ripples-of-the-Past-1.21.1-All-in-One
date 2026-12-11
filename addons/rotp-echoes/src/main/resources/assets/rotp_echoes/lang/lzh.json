@@ -23,7 +23,7 @@
   "rotp_echoes.ability.act2_finisher": "終技",
   "rotp_echoes.ability.act2_guard": "防禦",
   "rotp_echoes.ability.evolve_to_act3": "破繭成蝶",
-  "entity.rotp_echoes.echoes_act2": "『回音·二式』",
+  "entity.rotp_echoes.echoes_act2": "回音·二式",
   "rotp_echoes.tooltip.gravity_infused": "受重力所縛",
   "rotp_echoes.tooltip.gravity_infused.desc": "持之則重不可舉，行動遲緩",
   "rotp_echoes.chat.greeting": "足下安好，吾乃回音ACT3也。",

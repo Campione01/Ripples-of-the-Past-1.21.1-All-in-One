@@ -33,6 +33,7 @@ import rotp.addons.purplehaze.ability.PurpleHazePunchAbility;
 import rotp.addons.purplehaze.ability.PurpleHazeViralPunchAbility;
 import rotp.addons.purplehaze.ability.PurpleHazeVirusAuraAbility;
 import rotp.addons.purplehaze.effect.PurpleHazeVirusEffect;
+import rotp.addons.purplehaze.effect.PurpleHazeVirusField;
 import rotp.addons.purplehaze.entity.CapsuleProjectileEntity;
 import rotp.addons.purplehaze.entity.PurpleHazeCloudEntity;
 import rotp.addons.purplehaze.entity.PurpleHazeEntity;
@@ -115,6 +116,9 @@ public final class PurpleHazeAddon {
                     () -> AttachmentType.builder(() -> Boolean.TRUE)
                             .sync((holder, player) -> holder == player, ByteBufCodecs.BOOL)
                             .build());
+    public static final Supplier<AttachmentType<PurpleHazeVirusField>> RECALLED_AURA_FIELD =
+            ATTACHMENT_TYPES.register("recalled_aura_field",
+                    () -> AttachmentType.builder(() -> new PurpleHazeVirusField()).build());
 
     public static final DeferredHolder<
             AbilityType<?>,
@@ -311,6 +315,10 @@ public final class PurpleHazeAddon {
                     "RotP Purple Haze requires ROTP addon ABI 1 with "
                             + "namespaced ability resources and Stand "
                             + "visual contexts.");
+        }
+        if (!RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_STAND_NULLIFICATION_V1)) {
+            throw new IllegalStateException(
+                    "RotP Purple Haze requires the core's Stand nullification event (stand_nullification_v1).");
         }
 
         ABILITY_TYPES.register(modEventBus);

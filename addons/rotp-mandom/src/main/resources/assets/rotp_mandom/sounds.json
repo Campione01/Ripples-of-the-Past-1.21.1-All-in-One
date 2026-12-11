@@ -19,5 +19,26 @@
   },
   "rewind_start": {
     "sounds": ["rotp_mandom:rewind_start"]
+  },
+  "mandom_ost_30": {
+    "sounds": []
+  },
+  "mandom_ost_60": {
+    "sounds": []
+  },
+  "mandom_ost_75": {
+    "sounds": []
+  },
+  "mandom_ost_90": {
+    "sounds": []
+  },
+  "mandom_ost_120": {
+    "sounds": []
+  },
+  "mandom_ost_full": {
+    "sounds": []
+  },
+  "mandom_ost_cassette": {
+    "sounds": []
   }
 }

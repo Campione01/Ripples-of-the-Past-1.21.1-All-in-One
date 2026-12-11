@@ -71,7 +71,6 @@
   "whitesnake_punch_combo": {
     "subtitle": "rotp_whitesnake.subtitle.whitesnake_punch_combo",
     "sounds": [
-      "rotp_whitesnake:stand_user/whitesnake_punch_combo",
       "rotp_whitesnake:stand/whitesnake_punch_combo"
     ]
   },
@@ -96,10 +95,25 @@
       "rotp_whitesnake:stand/whitesnake_melt_heart"
     ]
   },
-  "whitesnake_ost": {
-    "subtitle": "rotp_whitesnake.subtitle.whitesnake_ost",
-    "sounds": [
-      "rotp_whitesnake:whitesnake_ost"
-    ]
+  "whitesnake_ost_30": {
+    "sounds": []
+  },
+  "whitesnake_ost_60": {
+    "sounds": []
+  },
+  "whitesnake_ost_75": {
+    "sounds": []
+  },
+  "whitesnake_ost_90": {
+    "sounds": []
+  },
+  "whitesnake_ost_120": {
+    "sounds": []
+  },
+  "whitesnake_ost_full": {
+    "sounds": []
+  },
+  "whitesnake_ost_cassette": {
+    "sounds": []
   }
 }

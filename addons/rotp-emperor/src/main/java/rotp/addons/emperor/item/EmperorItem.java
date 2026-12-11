@@ -6,6 +6,7 @@ import java.util.List;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
 import rotp.core.util.functions.JojoModUtil;
 
 import rotp.addons.emperor.EmperorAddon;
@@ -74,7 +75,7 @@ public final class EmperorItem extends Item {
             return;
         }
 
-        boolean burst = player.isShiftKeyDown();
+        boolean burst = StandManualInput.isShiftHeld(player);
         int cadence = remainingTicks % 13;
         boolean shotTick = EmperorFireRules.isShotTick(
                 burst, remainingTicks);
@@ -96,7 +97,7 @@ public final class EmperorItem extends Item {
             player.getCooldowns().addCooldown(
                     this,
                     EmperorFireRules.cooldown(
-                            player.isShiftKeyDown()));
+                            StandManualInput.isShiftHeld(player)));
         }
     }
 

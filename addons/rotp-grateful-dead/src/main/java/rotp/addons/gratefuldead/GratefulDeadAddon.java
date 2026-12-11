@@ -303,6 +303,10 @@ public final class GratefulDeadAddon {
 
     public GratefulDeadAddon(IEventBus modEventBus, ModContainer modContainer) {
         requireCoreApi();
+        if (!RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_STAND_NULLIFICATION_V1)) {
+            throw new IllegalStateException(
+                    "RotP Grateful Dead requires the core's Stand nullification event (stand_nullification_v1).");
+        }
         modContainer.registerConfig(
                 ModConfig.Type.COMMON,
                 GratefulDeadConfig.COMMON_SPEC,

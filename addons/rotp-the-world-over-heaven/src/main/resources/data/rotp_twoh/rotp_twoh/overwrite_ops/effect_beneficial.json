@@ -1,0 +1,81 @@
+{
+  "enabled": true,
+  "group": "vital",
+  "handler": "effect",
+  "kind": "state",
+  "wave": 1,
+  "targets": [
+    "self",
+    "living"
+  ],
+  "beneficial": true,
+  "base_cost": 250,
+  "magnitude": {
+    "min": 1,
+    "max": 2,
+    "step": 1,
+    "default": 1,
+    "reference": 1,
+    "exponent": 1,
+    "unit": "level"
+  },
+  "options": [
+    "minecraft:regeneration",
+    "minecraft:resistance",
+    "minecraft:strength",
+    "minecraft:speed",
+    "minecraft:fire_resistance",
+    "minecraft:water_breathing",
+    "minecraft:night_vision",
+    "minecraft:invisibility",
+    "minecraft:slow_falling",
+    "minecraft:haste"
+  ],
+  "shapes": [],
+  "params": {
+    "effects": {
+      "minecraft:regeneration": {
+        "base_cost": 250,
+        "max_level": 2
+      },
+      "minecraft:resistance": {
+        "base_cost": 300,
+        "max_level": 1
+      },
+      "minecraft:strength": {
+        "base_cost": 250,
+        "max_level": 2
+      },
+      "minecraft:speed": {
+        "base_cost": 100,
+        "max_level": 2
+      },
+      "minecraft:fire_resistance": {
+        "base_cost": 300,
+        "max_level": 2
+      },
+      "minecraft:water_breathing": {
+        "base_cost": 150,
+        "max_level": 2
+      },
+      "minecraft:night_vision": {
+        "base_cost": 60,
+        "max_level": 2
+      },
+      "minecraft:invisibility": {
+        "base_cost": 300,
+        "max_level": 2
+      },
+      "minecraft:slow_falling": {
+        "base_cost": 150,
+        "max_level": 2
+      },
+      "minecraft:haste": {
+        "base_cost": 100,
+        "max_level": 2
+      }
+    }
+  },
+  "voice": "release",
+  "category": "living"
+}

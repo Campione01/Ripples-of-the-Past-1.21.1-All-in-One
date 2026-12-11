@@ -1,0 +1,7 @@
+{
+  "type": "rotp_d4c:devil_palm",
+  "biomes": "#rotp_d4c:has_structure/devil_palm",
+  "step": "surface_structures",
+  "terrain_adaptation": "none",
+  "spawn_overrides": {}
+}

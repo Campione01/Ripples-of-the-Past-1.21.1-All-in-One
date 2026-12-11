@@ -2,7 +2,6 @@ package rotp.addons.d4c;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
 
 import javax.annotation.Nullable;
 
@@ -29,38 +28,31 @@ import top.theillusivec4.curios.api.SlotResult;
  * toggled it with a private U key; the port toggles it with the {@code saint_corpse_xray} wheel ability
  * ({@link rotp.addons.d4c.ability.D4CSaintCorpseXrayAbility}).
  *
- * <p>The switch is {@code xray_enabled} in the custom data of the carried eyes (or complete corpse), as in 1.16;
+ * <p>The switch is {@code xray_enabled} in the custom data of the carried right eye, bundle or complete corpse;
  * while it is on, every living entity within 64 blocks is outlined for that player once a second.</p>
  */
 public final class D4CSaintCorpseXrayService {
-    static final String XRAY_ENABLED = "xray_enabled";
+    public static final String XRAY_ENABLED = "xray_enabled";
     private static final double XRAY_RADIUS = 64.0D;
     private static final double XRAY_CLEAR_RADIUS = 128.0D;
 
     private D4CSaintCorpseXrayService() {}
 
-    /** Donor {@code ah.ac.ae}: the eyes or the complete corpse, carried or worn. */
+    /** X-ray needs a carried or worn stack that can store the switch. */
     public static boolean canUse(Player player) {
-        return D4CPhase2BService.hasCorpseItem(player, D4CAddon.SAINT_CORPSE_EYES.get())
-                || D4CPhase2BService.hasCorpseItem(player, D4CAddon.COMPLETE_SAINT_CORPSE.get());
+        return source(player) != null;
     }
 
     public static void toggle(ServerPlayer player) {
-        ItemStack reported = inventoryStack(player, D4CAddon.SAINT_CORPSE_EYES.get());
-        if (reported == null) {
-            reported = inventoryStack(player, D4CAddon.COMPLETE_SAINT_CORPSE.get());
-        }
-        if (reported == null) {
-            reported = curioStack(player, D4CAddon.SAINT_CORPSE_EYES.get());
-        }
-        if (reported == null) {
-            reported = curioStack(player, D4CAddon.COMPLETE_SAINT_CORPSE.get());
-        }
-        if (reported == null) {
+        ItemStack source = source(player);
+        if (source == null) {
             return;
         }
-        flip(player);
-        boolean enabled = flag(reported, XRAY_ENABLED);
+        boolean enabled = !flag(source, XRAY_ENABLED);
+        setFlag(source, XRAY_ENABLED, enabled);
+        if (!enabled) {
+            clearGlow(player);
+        }
         player.level().playSound(null, player.getX(), player.getY(), player.getZ(),
                 SoundEvents.UI_BUTTON_CLICK, SoundSource.PLAYERS, 0.5F, 1.0F);
         player.sendSystemMessage(Component.translatable(enabled
@@ -69,47 +61,28 @@ public final class D4CSaintCorpseXrayService {
                 .withStyle(enabled ? ChatFormatting.GREEN : ChatFormatting.RED));
     }
 
-    private static void flip(ServerPlayer player) {
-        Item item;
-        ItemStack current = preferredStack(player, D4CAddon.SAINT_CORPSE_EYES.get());
-        if (current != null) {
-            item = D4CAddon.SAINT_CORPSE_EYES.get();
-        }
-        else {
-            current = preferredStack(player, D4CAddon.COMPLETE_SAINT_CORPSE.get());
-            item = D4CAddon.COMPLETE_SAINT_CORPSE.get();
-        }
-        if (current == null) {
-            return;
-        }
-        boolean wasEnabled = flag(current, XRAY_ENABLED);
-        for (int slot = 0; slot < player.getInventory().getContainerSize(); slot++) {
-            ItemStack stack = player.getInventory().getItem(slot);
-            if (stack.is(item)) {
-                setFlag(stack, XRAY_ENABLED, !wasEnabled);
-            }
-        }
-        ItemStack curio = curioStack(player, item);
-        if (curio != null) {
-            setFlag(curio, XRAY_ENABLED, !wasEnabled);
-        }
-        if (wasEnabled) {
-            sendGlow(player, XRAY_CLEAR_RADIUS, false);
-        }
-    }
-
     /** Donor {@code ah.ao.am}: once a second, outline living entities within 64 blocks while the X-ray is on. */
     public static void tickPlayer(ServerPlayer player) {
         if (player.tickCount % 20 != 0) {
             return;
         }
-        ItemStack source = preferredStack(player, D4CAddon.SAINT_CORPSE_EYES.get());
-        if (source == null) {
-            source = preferredStack(player, D4CAddon.COMPLETE_SAINT_CORPSE.get());
+        ItemStack source = source(player);
+        ItemStack active = source != null && flag(source, XRAY_ENABLED) ? source : null;
+        ItemStack previous = player.getExistingDataOrNull(D4CSaintCorpse.XRAY_SOURCE);
+        if (previous != null && previous != active) {
+            clearGlow(player);
         }
-        if (source != null && flag(source, XRAY_ENABLED)) {
+        if (active != null) {
+            if (previous != active) {
+                player.setData(D4CSaintCorpse.XRAY_SOURCE, active);
+            }
             sendGlow(player, XRAY_RADIUS, true);
         }
+    }
+
+    private static void clearGlow(ServerPlayer player) {
+        player.removeData(D4CSaintCorpse.XRAY_SOURCE);
+        sendGlow(player, XRAY_CLEAR_RADIUS, false);
     }
 
     private static void sendGlow(ServerPlayer player, double radius, boolean glowing) {
@@ -125,38 +98,48 @@ public final class D4CSaintCorpseXrayService {
         }
     }
 
-    /** Donor {@code ah.ao.aa(PlayerEntity, Item)}: the equipped curio wins over the inventory copy. */
     @Nullable
-    private static ItemStack preferredStack(ServerPlayer player, Item item) {
-        ItemStack curio = curioStack(player, item);
-        return curio != null ? curio : inventoryStack(player, item);
-    }
-
-    @Nullable
-    private static ItemStack inventoryStack(ServerPlayer player, Item item) {
-        for (int slot = 0; slot < player.getInventory().getContainerSize(); slot++) {
-            ItemStack stack = player.getInventory().getItem(slot);
-            if (stack.is(item)) {
+    private static ItemStack source(Player player) {
+        for (Item item : List.of(D4CAddon.SAINT_CORPSE_RIGHT_EYE.get(), D4CAddon.SAINT_CORPSE_EYE_BUNDLE.get(),
+                D4CAddon.COMPLETE_SAINT_CORPSE.get())) {
+            ItemStack stack = preferredStack(player, item);
+            if (stack != null) {
                 return stack;
             }
         }
         return null;
     }
 
+    /** Donor {@code ah.ao.aa(PlayerEntity, Item)}: the equipped curio wins over the carried copy. */
     @Nullable
-    private static ItemStack curioStack(ServerPlayer player, Item item) {
-        Optional<ItemStack> stack = CuriosApi.getCuriosInventory(player)
-                .flatMap(handler -> handler.findFirstCurio(item))
-                .map(SlotResult::stack);
-        return stack.filter(found -> !found.isEmpty()).orElse(null);
+    private static ItemStack preferredStack(Player player, Item item) {
+        ItemStack curio = CuriosApi.getCuriosInventory(player)
+                .flatMap(handler -> handler.findFirstCurio(stack -> usable(player, stack, item)))
+                .map(SlotResult::stack).orElse(null);
+        return curio != null ? curio : inventoryStack(player, item);
     }
 
-    static boolean flag(ItemStack stack, String key) {
+    @Nullable
+    private static ItemStack inventoryStack(Player player, Item item) {
+        for (int slot = 0; slot < player.getInventory().getContainerSize(); slot++) {
+            ItemStack stack = player.getInventory().getItem(slot);
+            if (usable(player, stack, item)) {
+                return stack;
+            }
+        }
+        return null;
+    }
+
+    private static boolean usable(Player player, ItemStack stack, Item item) {
+        return stack.is(item) && D4CPhase2BService.countsAsRealCorpse(player, stack);
+    }
+
+    public static boolean flag(ItemStack stack, String key) {
         CustomData data = stack.get(DataComponents.CUSTOM_DATA);
         return data != null && data.copyTag().getBoolean(key);
     }
 
-    private static void setFlag(ItemStack stack, String key, boolean value) {
+    public static void setFlag(ItemStack stack, String key, boolean value) {
         CustomData.update(DataComponents.CUSTOM_DATA, stack, tag -> tag.putBoolean(key, value));
     }
 

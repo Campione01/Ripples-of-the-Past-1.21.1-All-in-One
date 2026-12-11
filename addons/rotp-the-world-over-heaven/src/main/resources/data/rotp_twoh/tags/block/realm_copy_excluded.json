@@ -1,0 +1,14 @@
+{
+  "replace": false,
+  "values": [
+    { "id": "rotp_d4c:parallel_world_portal", "required": false },
+    { "id": "rotp_d4c:nether_portal", "required": false },
+    { "id": "rotp_d4c:end_portal", "required": false },
+    { "id": "rotp_d4c:overworld_portal", "required": false },
+    { "id": "rotp_d4c:atum_portal", "required": false },
+    { "id": "rotp_d4c:deep_dark_portal", "required": false },
+    { "id": "rotp_d4c:lost_city_portal", "required": false },
+    { "id": "rotp_d4c:skylight_forest_portal", "required": false },
+    { "id": "rotp_d4c:twilight_forest_portal", "required": false }
+  ]
+}

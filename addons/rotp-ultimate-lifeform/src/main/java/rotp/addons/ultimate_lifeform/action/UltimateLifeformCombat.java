@@ -6,6 +6,7 @@ import java.util.List;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.time.TimeFlowMotion;
 import rotp.core.client.sound.ClientsideSoundsHelper;
 import rotp.core.client.sound.HamonSparksLoopSound;
 import rotp.core.client.sound.sounds.EntityStoppableSoundInstance;
@@ -207,13 +208,10 @@ public final class UltimateLifeformCombat {
              * the result to it.
              */
             case ULTIMATE_FLIGHT_DASH -> {
-                Vec3 motion = user instanceof ServerPlayer player
-                        ? player.getKnownMovement()
-                        : user.getDeltaMovement();
-                Vec3 dash = motion
+                Vec3 dash = TimeFlowMotion.knownMovementInVanillaUnits(user)
                         .add(user.getLookAngle())
                         .scale(0.9D);
-                user.setDeltaMovement(dash);
+                TimeFlowMotion.setImpulse(user, dash);
                 user.hurtMarked = true;
                 user.fallDistance = 0.0F;
                 if (user instanceof Player player) {
@@ -323,11 +321,10 @@ public final class UltimateLifeformCombat {
                                             -18.0F),
                                     user.getYRot())
                             .scale(1.0D
-                                    + user.getAttributeValue(
-                                            Attributes.MOVEMENT_SPEED)
+                                    + TimeFlowMotion.unscaledAttributeValue(
+                                            user, Attributes.MOVEMENT_SPEED)
                                             * 20.0D);
-                    user.setDeltaMovement(
-                            leap.x, leap.y * 0.05D, leap.z);
+                    TimeFlowMotion.setImpulse(user, leap.multiply(1.0D, 0.05D, 1.0D));
                     user.hurtMarked = true;
                     // 1.16 UltimateLifeformBladeDash.Instance tick 1
                     user.swing(InteractionHand.MAIN_HAND, true);
@@ -585,13 +582,10 @@ public final class UltimateLifeformCombat {
                                             -18.0F),
                                     user.getYRot())
                             .scale(1.0D
-                                    + user.getAttributeValue(
-                                            Attributes.MOVEMENT_SPEED)
+                                    + TimeFlowMotion.unscaledAttributeValue(
+                                            user, Attributes.MOVEMENT_SPEED)
                                             * 10.0D);
-                    user.setDeltaMovement(
-                            leap.x,
-                            leap.y * 0.75D,
-                            leap.z);
+                    TimeFlowMotion.setImpulse(user, leap.multiply(1.0D, 0.75D, 1.0D));
                     user.hurtMarked = true;
                 }
                 // 1.16 UltimateLifeformHamonKick.Instance: on the ground or in

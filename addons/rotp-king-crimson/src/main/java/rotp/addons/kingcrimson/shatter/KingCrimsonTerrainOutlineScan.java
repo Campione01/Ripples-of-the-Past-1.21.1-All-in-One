@@ -31,8 +31,9 @@ public final class KingCrimsonTerrainOutlineScan {
     // Each edge: both ends relative to the origin, then the height of the highest block it touches; a floor line carries + FLOOR_MARK.
     public static final int STRIDE = 7;
     public static final float FLOOR_MARK = 0.5F;
-    // A flat floor has no edge at all; every this many blocks of the world a faint line keeps it readable, and it stays put as the user walks.
-    public static final int FLOOR_LINE_EVERY = 4;
+    // A flat floor has no edge at all; every this many blocks of the world a line keeps it readable, and it stays put as the user walks.
+    // Two (PF6): a road's width can be counted near the feet.
+    public static final int FLOOR_LINE_EVERY = 2;
     private static final double LOWEST_PARTIAL = 0.2D;
     private static final int NO_EDGE = Integer.MIN_VALUE;
     private static final float[] NOTHING = new float[0];

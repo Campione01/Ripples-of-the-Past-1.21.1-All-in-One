@@ -1,0 +1,11 @@
+{
+  "enabled": true,
+  "group": "sky",
+  "handler": "starlight_weather_set",
+  "params": {},
+  "options": ["starlight_meteor_shower", "starlight_aurora"],
+  "base_cost": 100,
+  "scopes": ["dimension"],
+  "forms": ["inscribed"],
+  "wave": 3
+}

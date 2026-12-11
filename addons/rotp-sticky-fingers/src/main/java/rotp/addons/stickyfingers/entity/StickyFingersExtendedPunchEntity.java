@@ -6,6 +6,7 @@ import java.util.UUID;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.simulation.EntitySimulations;
 import rotp.core.customobjects.entity_projectile.OwnerBoundProjectileEntity;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.init.ModStatusEffects;
@@ -169,7 +170,10 @@ public final class StickyFingersExtendedPunchEntity
 
         LivingEntity owner = getOwner();
         if (!attached.isAlive() || owner == null) {
-            if (!level().isClientSide()) {
+            // A copy King Crimson's Epitaph room ticks (EntitySimulations) whose owner is not in the room stays on a living
+            // target: its removal would be replayed on the real punch.
+            boolean waits = attached.isAlive() && EntitySimulations.isSimulated(this);
+            if (!level().isClientSide() && !waits) {
                 discard();
             }
             return;
@@ -210,7 +214,8 @@ public final class StickyFingersExtendedPunchEntity
 
         LivingEntity owner = getOwner();
         if (owner == null) {
-            if (!level().isClientSide()) {
+            // as above: a copy whose owner is not in the room stays
+            if (!level().isClientSide() && !EntitySimulations.isSimulated(this)) {
                 discard();
             }
             return;

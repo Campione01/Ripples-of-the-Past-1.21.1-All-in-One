@@ -77,6 +77,11 @@ public final class NutKingCallAttachedNailEntity extends Entity {
         return InteractionResult.SUCCESS;
     }
 
+    /** The nail comes out of its creature as the clicks pull it: counted off the creature's state, then gone. */
+    public void pullOut() {
+        removeNail();
+    }
+
     private void removeNail() {
         if (isPinned && pinnedBlockPos != null) {
             level().destroyBlock(pinnedBlockPos, true);

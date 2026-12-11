@@ -107,6 +107,7 @@ public final class KingCrimsonEpitaphRequiemGameTests {
         boolean[] phaseSeen = new boolean[1];
         helper.runAfterDelay(PRESS_AT, () -> fixture.guarded(() -> {
             stood[0] = holder.position();
+            fixture.foe(holder);
             EpitaphSession session = EpitaphSessions.predict(user, List.of(holder, plain), holder);
             helper.assertTrue(session != null && session.mode() == EpitaphMode.MULTI_BOUND, "Setup: the press at two players began no"
                     + " prediction that binds from the press");
@@ -142,8 +143,11 @@ public final class KingCrimsonEpitaphRequiemGameTests {
             Set<Integer> all = made(user);
             helper.assertTrue(phaseSeen[0] && all.contains(holder.getId()) && all.contains(plain.getId()), "Setup: the end of the phantom"
                     + " phase was never seen, or the frames of the one who foresees make the phantoms " + all + ", not those of both players");
-            fixture.rule(his.equals(Set.of(holder.getId())), "the frames the exempt player was sent make the phantoms " + his
-                    + " on his client; his own has the number " + holder.getId());
+            // Epitaph's phantoms are the caster's alone (the owner, 2026-11-20): the exempt player is told, and shown nothing.
+            int words = KingCrimsonEraseFixture.listener(holder).payloads(EpitaphSessionPayload.class).size();
+            int frames = KingCrimsonEraseFixture.listener(holder).payloads(EpitaphPhantomFramePayload.class).size();
+            fixture.rule(his.isEmpty() && words == 0 && frames == 0, "the exempt player was sent " + words + " words and " + frames
+                    + " frames of the prediction, which make the phantoms " + his + " on his client");
             int others = 0;
             for (ServerPlayer other : List.of(plain, third)) {
                 others += KingCrimsonEraseFixture.listener(other).payloads(EpitaphSessionPayload.class).size()
@@ -207,7 +211,7 @@ public final class KingCrimsonEpitaphRequiemGameTests {
             fixture.rule(fought > 0, "the phantom of the exempt player never struck that of the one who foresees: it has no mind, and"
                     + " is no guess of what he would do");
             fixture.rule(EpitaphPredictions.isPredictedPlayer(holder) && !EpitaphPredictions.isForcedWalking(holder)
-                    && EpitaphPredictions.isForcedWalking(user), "at the press the exempt player "
+                    && !EpitaphPredictions.isForcedWalking(user), "at the press the exempt player "
                             + (EpitaphPredictions.isPredictedPlayer(holder) ? "counts" : "does not count") + " as predicted and is "
                             + (EpitaphPredictions.isForcedWalking(holder) ? "walked" : "not walked") + "; the one who foresees is "
                             + (EpitaphPredictions.isForcedWalking(user) ? "walked" : "not walked"));
@@ -231,7 +235,7 @@ public final class KingCrimsonEpitaphRequiemGameTests {
                 boolean ofUser = EpitaphPredictions.breakPrediction(user, KingCrimsonAddon.id("return_to_zero_of_a_test"));
                 fixture.rule(first && !again && !ofUser, "the break of the exempt player answered " + first + ", a second one " + again
                         + ", and one by the one who foresees " + ofUser);
-                fixture.rule(!session.ended() && EpitaphPredictions.isForcedWalking(user), "the break ended the prediction of the other ("
+                fixture.rule(!session.ended() && !EpitaphPredictions.isForcedWalking(user), "the break ended the prediction of the other ("
                         + session.endedAs() + ") or let its user go");
                 fixture.rule(wait > 0 && power.getStamina() == stamina && power.getAbilityCooldown(EPITAPH) == wait, "the break gave"
                         + " something back to the one who foresees: his stamina went from " + stamina + " to " + power.getStamina()

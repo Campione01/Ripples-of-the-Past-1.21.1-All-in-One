@@ -1,0 +1,42 @@
+{
+  "list": "object",
+  "body": "ground",
+  "sizes": [
+    "medium",
+    "large"
+  ],
+  "model": "scary_monsters:dinosaur_cart_cera",
+  "health": 1.1,
+  "attack": 1.0,
+  "speed": 1.1,
+  "armor": 6.0,
+  "rarity": "common",
+  "habitat": "land",
+  "family": "quadruped_armored",
+  "rideable": true,
+  "instinct": {
+    "hunts": [],
+    "targets": [],
+    "pack": false
+  },
+  "backpack": {
+    "medium": 9,
+    "large": 9
+  },
+  "classes": [
+    "vehicle"
+  ],
+  "orders": [
+    "ride",
+    "pose_as_source"
+  ],
+  "seat": [
+    0.0,
+    1.25,
+    0.0
+  ],
+  "dimensions": [
+    1.625,
+    2.4042
+  ]
+}

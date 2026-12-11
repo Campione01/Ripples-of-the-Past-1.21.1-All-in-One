@@ -7,5 +7,6 @@ public enum EpitaphMode {
     /** Several players, no player under the crosshair: nobody slows; the bodies follow from the press. */
     MULTI_BOUND,
     /** Several players, a player under the crosshair: real play for the phase, then the pull-back, then the walk. */
-    MULTI_WINDOW
+    MULTI_WINDOW,
+    MANGA_CLIP
 }

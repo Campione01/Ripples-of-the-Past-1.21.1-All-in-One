@@ -1,0 +1,42 @@
+{
+  "list": "living",
+  "body": "ground",
+  "sizes": [
+    "medium",
+    "large"
+  ],
+  "model": "scary_monsters:dinosaur_raptor_steed",
+  "health": 1.1,
+  "attack": 0.6,
+  "speed": 1.25,
+  "armor": 0.0,
+  "rarity": "uncommon",
+  "habitat": "land",
+  "family": "biped_raptor",
+  "rideable": true,
+  "instinct": {
+    "hunts": [],
+    "targets": [],
+    "pack": true
+  },
+  "backpack": {
+    "medium": 9,
+    "large": 18
+  },
+  "classes": [
+    "mount"
+  ],
+  "orders": [
+    "ride"
+  ],
+  "manga": "SBR ch. 68: Silver Bullet, large enough to ride",
+  "seat": [
+    0.0,
+    3.0,
+    0.25
+  ],
+  "dimensions": [
+    1.1875,
+    3.3931
+  ]
+}

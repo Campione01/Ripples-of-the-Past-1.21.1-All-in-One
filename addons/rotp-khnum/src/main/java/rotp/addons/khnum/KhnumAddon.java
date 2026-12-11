@@ -30,6 +30,8 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.MobCategory;
 import net.neoforged.bus.api.IEventBus;
+import net.neoforged.fml.ModList;
+import rotp.addons.khnum.compat.mwp.KhnumMwpCompat;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.config.ModConfig;
 import net.neoforged.fml.ModContainer;
@@ -129,6 +131,12 @@ public final class KhnumAddon {
                             + "namespaced ability resources and "
                             + "local Stand visual contexts.");
         }
+        if (!RotpAddonApi.supportsFeature(
+                RotpAddonApi.FEATURE_STAND_NULLIFICATION_V1)) {
+            throw new IllegalStateException(
+                    "RotP Khnum requires the core's Stand nullification "
+                            + "event (stand_nullification_v1).");
+        }
         KhnumScaleTypes.initialize();
         modContainer.registerConfig(
                 ModConfig.Type.COMMON, KhnumConfig.SPEC);
@@ -138,6 +146,9 @@ public final class KhnumAddon {
         STAND_TYPES.register(modEventBus);
         modEventBus.addListener(KhnumGameEvents::registerAttributes);
         modEventBus.addListener(KhnumPayloads::register);
+        if (ModList.get().isLoaded("rotp_mwp")) {
+            KhnumMwpCompat.register();
+        }
     }
 
     public static ResourceLocation id(String path) {

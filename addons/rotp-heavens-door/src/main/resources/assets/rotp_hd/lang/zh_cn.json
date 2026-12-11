@@ -1,9 +1,9 @@
 {
-  "entity.rotp_hd.heavens_door": "『天堂之门』",
+  "entity.rotp_hd.heavens_door": "天堂之门",
   "stand.rotp_hd.heavens_door": "『天堂之门』",
   "action.rotp_hd.heavens_door_punch": "拳击",
   "action.rotp_hd.heavens_door_heavy_punch": "重击",
-  "action.rotp_hd.heavens_door_finisher_punch": "书无店砸",
+  "action.rotp_hd.heavens_door_finisher_punch": "终结拳",
   "action.rotp_hd.heavens_door_barrage": "超高速连打",
   "action.rotp_hd.heavens_door_block": "格挡",
   "action.rotp_hd.heavens_door_turn_into_a_book": "变成一本书",

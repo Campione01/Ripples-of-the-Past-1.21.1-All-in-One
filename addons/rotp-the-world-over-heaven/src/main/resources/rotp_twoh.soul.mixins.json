@@ -1,0 +1,9 @@
+{
+  "required": true,
+  "package": "rotp.addons.twoh.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": ["SpawnEggSoulMixin"],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

@@ -1,8 +1,10 @@
 package rotp.addons.neo_stand.ability;
 
 import java.util.EnumSet;
+import java.util.Optional;
 
 import rotp.core.api.stand.StandPowerTransitions;
+import rotp.core.api.stand.StandUniquenessApi;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
@@ -68,6 +70,15 @@ public final class DevolutionAbility extends NoPoseStandEntityAbility {
                         NeoStandAddon.SHADOW_THE_WORLD) == null) {
             return ConditionCheck.createNegative(
                     "devolution_target_unavailable");
+        }
+        // the core's uniqueness rule, with standIdentity STAND_ID only:
+        // another player holds Shadow The World
+        if (player instanceof ServerPlayer serverPlayer) {
+            Optional<Component> held = StandUniquenessApi.refusal(
+                    serverPlayer, NeoStandAddon.SHADOW_THE_WORLD);
+            if (held.isPresent()) {
+                return ConditionCheck.createNegative(held.get());
+            }
         }
         return ConditionCheck.POSITIVE;
     }

@@ -1,0 +1,32 @@
+{
+  "list": "living",
+  "body": "ground",
+  "sizes": [
+    "medium"
+  ],
+  "model": "scary_monsters:dinosaur",
+  "health": 1.0,
+  "attack": 1.0,
+  "speed": 1.0,
+  "armor": 0.0,
+  "rarity": "common",
+  "habitat": "land",
+  "family": "biped_raptor",
+  "rideable": false,
+  "instinct": {
+    "hunts": [
+      "small",
+      "medium"
+    ],
+    "targets": [
+      "animals",
+      "monsters",
+      "players"
+    ],
+    "pack": true
+  },
+  "backpack": {
+    "medium": 3
+  },
+  "manga": "SBR ch. 28-31: Diego, the villagers, Ferdinand's mount"
+}

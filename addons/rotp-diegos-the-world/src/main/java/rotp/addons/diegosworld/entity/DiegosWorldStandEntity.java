@@ -6,6 +6,7 @@ import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
 import rotp.core.subsystems.timestop.TimeStopState;
 import rotp.core.util.functions.JojoModUtil;
 
@@ -54,7 +55,7 @@ public final class DiegosWorldStandEntity extends StandEntity {
         if (knivesThrown > 1 && timeStop.isTimeStopped(player)) {
             vars.knivesThrewTicks = 80;
         }
-        if (player.isShiftKeyDown() || knives.isEmpty()) {
+        if (StandManualInput.isShiftHeld(player) || knives.isEmpty()) {
             return;
         }
 

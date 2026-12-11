@@ -142,5 +142,10 @@
   "darkbluemoon.configuration.darkbluemoon.whirlpoolRequiredWater.tooltip": "Водоворот — требуемая вода",
   "darkbluemoon.configuration.darkbluemoon.barnacleMinCost.tooltip": "Предметы жёлудей — мин. расход",
   "darkbluemoon.configuration.darkbluemoon.barnacleMaxCost.tooltip": "Предметы жёлудей — макс. расход",
-  "darkbluemoon.configuration.darkbluemoon.barnacleNecklaceCostDivisor.tooltip": "Предметы жёлудей — делитель расхода с ожерельем"
+  "darkbluemoon.configuration.darkbluemoon.barnacleNecklaceCostDivisor.tooltip": "Предметы жёлудей — делитель расхода с ожерельем",
+  "darkbluemoon.subtitle.summon": "Тёмно-синяя луна говорит",
+  "darkbluemoon.subtitle.chop_hit_water": "Рубящий удар попадает под водой",
+  "darkbluemoon.subtitle.chop_hit_land": "Рубящий удар попадает",
+  "darkbluemoon.subtitle.chop_use_water": "Тёмно-синяя луна рубит под водой",
+  "darkbluemoon.subtitle.chop_use_land": "Тёмно-синяя луна рубит"
 }

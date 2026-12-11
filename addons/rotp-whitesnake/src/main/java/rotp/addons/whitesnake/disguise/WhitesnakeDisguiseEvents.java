@@ -44,19 +44,29 @@ public final class WhitesnakeDisguiseEvents {
         clearForUser(event.getEntity());
     }
 
-    // A recall took the Stand's own tick away: losing the Stand is seen from the user's.
+    // A recall took the Stand's own tick away: losing the Stand is seen from the user's. A disguise with no Whitesnake
+    // out is a leftover of a path that did not remove the entity.
     @SubscribeEvent
     public static void onEntityTick(EntityTickEvent.Post event) {
         if (event.getEntity() instanceof LivingEntity living
                 && !living.level().isClientSide()
                 && living.hasData(WhitesnakeAddon.DISGUISE_STATE)
-                && !WhitesnakeAddon.holdsWhitesnakeSkill(
-                        living, "disguise")) {
+                && (!WhitesnakeAddon.holdsWhitesnakeSkill(
+                        living, "disguise")
+                        || !hasWhitesnakeOut(living))) {
             clearForUser(living);
         }
     }
 
-    private static void clearForUser(LivingEntity user) {
+    private static boolean hasWhitesnakeOut(LivingEntity user) {
+        StandPower power = StandPower.get(user);
+        return power != null
+                && power.getSummonedStandEntity()
+                        instanceof WhitesnakeEntity;
+    }
+
+    /** Ends a user's disguise on his Whitesnake out, then on him. */
+    public static void clearForUser(LivingEntity user) {
         if (user == null || user.level().isClientSide()) {
             return;
         }

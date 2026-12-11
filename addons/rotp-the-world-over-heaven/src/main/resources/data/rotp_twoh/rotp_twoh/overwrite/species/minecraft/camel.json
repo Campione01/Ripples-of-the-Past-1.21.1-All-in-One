@@ -1,0 +1,31 @@
+{
+    "entities":  [
+                     "minecraft:camel"
+                 ],
+    "traits":  [
+
+               ],
+    "weaknesses":  [
+
+                   ],
+    "relations":  {
+                      "allies":  [
+
+                                 ],
+                      "hostile_to_him":  [
+
+                                         ],
+                      "flee_from_him":  [
+
+                                        ]
+                  },
+    "abilities":  [
+                      {
+                          "slot":  "primary",
+                          "type":  "dash",
+                          "cooldown":  40,
+                          "ticks":  5,
+                          "forward":  2
+                      }
+                  ]
+}

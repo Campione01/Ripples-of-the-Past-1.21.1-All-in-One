@@ -1,0 +1,34 @@
+{
+    "entities":  [
+                     "minecraft:bat"
+                 ],
+    "traits":  [
+                   {
+                       "type":  "flight"
+                   },
+                   {
+                       "type":  "fall_immunity"
+                   },
+                   {
+                       "type":  "effect",
+                       "effect":  "minecraft:night_vision"
+                   }
+               ],
+    "weaknesses":  [
+
+                   ],
+    "relations":  {
+                      "allies":  [
+
+                                 ],
+                      "hostile_to_him":  [
+
+                                         ],
+                      "flee_from_him":  [
+
+                                        ]
+                  },
+    "abilities":  [
+
+                  ]
+}

@@ -1,0 +1,18 @@
+{
+  "batch": true,
+  "enabled": true,
+  "group": "negation",
+  "handler": "recall_stand",
+  "kind": "event",
+  "wave": 1,
+  "targets": [
+    "stand_user"
+  ],
+  "beneficial": false,
+  "base_cost": 15,
+  "options": [],
+  "shapes": [],
+  "params": {},
+  "voice": "negate",
+  "category": "living"
+}

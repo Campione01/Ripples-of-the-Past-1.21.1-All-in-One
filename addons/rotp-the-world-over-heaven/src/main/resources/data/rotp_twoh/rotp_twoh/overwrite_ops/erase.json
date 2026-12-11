@@ -1,0 +1,22 @@
+{
+  "batch": true,
+  "enabled": true,
+  "group": "existence",
+  "handler": "erase",
+  "kind": "event",
+  "wave": 2,
+  "targets": [
+    "living",
+    "block",
+    "item_entity",
+    "projectile",
+    "object"
+  ],
+  "beneficial": false,
+  "base_cost": 400,
+  "options": [],
+  "shapes": [],
+  "params": {},
+  "voice": "erase",
+  "category": "living"
+}

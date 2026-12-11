@@ -1,0 +1,16 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "rotp.addons.twoh.overwrite.conversion.sounds.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "MorphAmbientAccess",
+    "MorphPlayerSoundMixin",
+    "MorphSoundAccess",
+    "MorphVolumeMixin",
+    "MorphWaterAccess"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

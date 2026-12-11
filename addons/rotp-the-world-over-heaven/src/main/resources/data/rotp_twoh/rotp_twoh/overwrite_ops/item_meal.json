@@ -1,0 +1,19 @@
+{
+  "batch": false,
+  "enabled": true,
+  "group": "item",
+  "handler": "item_meal",
+  "kind": "event",
+  "wave": 2,
+  "targets": [
+    "held_item",
+    "item_entity"
+  ],
+  "beneficial": true,
+  "base_cost": 0,
+  "options": [],
+  "shapes": [],
+  "params": {},
+  "realm_price": "none",
+  "category": "item"
+}

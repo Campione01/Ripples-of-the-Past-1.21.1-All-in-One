@@ -161,7 +161,13 @@
     "rotp_ul.configuration.section.rotp.ul.common.toml.title": "究极生物通用配置",
     "rotp_ul.configuration.global": "全局",
     "rotp_ul.configuration.skyLaunchEnergyPercent": "爆炸升空能量百分比",
-    "rotp_ul.configuration.skyLaunchEnergyPercent.tooltip": "究极生物的能量不高于此百分比时，被爆炸波及会被炸上天空（获得飘浮效果）。",
+    "rotp_ul.configuration.skyLaunchEnergyPercent.tooltip": "能量不高于此百分比时，爆炸会把究极生物炸上天空。",
+    "rotp_ul.configuration.skyLaunchEnergyPercent.hover": "获得飘浮效果。",
     "rotp_ul.configuration.ulfEssenceDropPercent": "精华掉落几率",
-    "rotp_ul.configuration.ulfEssenceDropPercent.tooltip": "究极生物死亡且未保留物品栏时，每种精华各自独立的掉落几率。"
+    "rotp_ul.configuration.ulfEssenceDropPercent.tooltip": "究极生物死亡时，每种精华各自的掉落几率。",
+    "rotp_ul.configuration.ulfEssenceDropPercent.hover": "仅在未保留物品栏时。",
+    "weakness.rotp_ul.high_altitude_freeze": "高空冻伤",
+    "weakness.rotp_ul.environmental_power_loss": "在岩浆或高空死亡时失去究极生物",
+    "weakness.rotp_ul.stone_form_pickaxe": "石化时怕镐",
+    "weakness.rotp_ul.grade.full": "完全抑制"
 }

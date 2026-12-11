@@ -80,6 +80,9 @@ public final class JusticeAddon {
                 || !RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_ABILITY_RESOURCE_NAMESPACE_V1)) {
             throw new IllegalStateException("Justice requires ROTP addon ABI 1 and namespaced ability resources.");
         }
+        if (!RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_STAND_NULLIFICATION_V1)) {
+            throw new IllegalStateException("Justice requires the core's Stand nullification event (stand_nullification_v1).");
+        }
         ABILITIES.register(bus);
         ENTITIES.register(bus);
         STANDS.register(bus);

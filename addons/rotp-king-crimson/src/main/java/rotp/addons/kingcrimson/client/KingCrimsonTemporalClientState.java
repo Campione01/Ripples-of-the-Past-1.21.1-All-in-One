@@ -23,6 +23,7 @@ public final class KingCrimsonTemporalClientState {
     private static long newestTimeSkipStartedAt = Long.MIN_VALUE;
     private static long newestTimeSkipExpiresAt = Long.MIN_VALUE;
     private static long timeEraseTransitionStartedAt = Long.MIN_VALUE;
+    private static boolean repeatTimeEraseTransition;
     private static long flashedTimeSkipStartedAt = Long.MIN_VALUE;
 
     private KingCrimsonTemporalClientState() {}
@@ -125,6 +126,13 @@ public final class KingCrimsonTemporalClientState {
 
     public static void startTimeEraseTransition() {
         timeEraseTransitionStartedAt = Util.getMillis();
+        repeatTimeEraseTransition = false;
+    }
+
+    /** The server moves the user in one tick. Play the two private ripples consecutively. */
+    public static void startBloodThrowStepTransition() {
+        startTimeEraseTransition();
+        repeatTimeEraseTransition = true;
     }
 
     public static boolean timeEraseTransitionActive() {
@@ -134,8 +142,13 @@ public final class KingCrimsonTemporalClientState {
         long elapsed = Math.max(
                 0L,
                 Util.getMillis() - timeEraseTransitionStartedAt);
-        if (elapsed >= KingCrimsonPhase5Spec
-                .TIME_ERASE_TRANSITION_MILLIS) {
+        int duration = KingCrimsonPhase5Spec.TIME_ERASE_TRANSITION_MILLIS;
+        if (elapsed >= duration && repeatTimeEraseTransition) {
+            repeatTimeEraseTransition = false;
+            timeEraseTransitionStartedAt += duration;
+            elapsed -= duration;
+        }
+        if (elapsed >= duration) {
             timeEraseTransitionStartedAt = Long.MIN_VALUE;
             return false;
         }
@@ -165,6 +178,7 @@ public final class KingCrimsonTemporalClientState {
         newestTimeSkipStartedAt = Long.MIN_VALUE;
         newestTimeSkipExpiresAt = Long.MIN_VALUE;
         timeEraseTransitionStartedAt = Long.MIN_VALUE;
+        repeatTimeEraseTransition = false;
         flashedTimeSkipStartedAt = Long.MIN_VALUE;
     }
 }

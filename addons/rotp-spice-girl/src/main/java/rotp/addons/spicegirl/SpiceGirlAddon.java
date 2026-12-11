@@ -240,6 +240,10 @@ public final class SpiceGirlAddon {
                             + "landing providers and entity action "
                             + "hooks.");
         }
+        if (!RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_STAND_NULLIFICATION_V1)) {
+            throw new IllegalStateException(
+                    "RotP Spice Girl requires the core's Stand nullification event (stand_nullification_v1).");
+        }
 
         ABILITY_TYPES.register(modEventBus);
         ATTACHMENT_TYPES.register(modEventBus);

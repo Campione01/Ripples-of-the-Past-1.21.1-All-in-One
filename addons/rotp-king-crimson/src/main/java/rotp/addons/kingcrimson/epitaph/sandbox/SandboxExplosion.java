@@ -1,6 +1,7 @@
 package rotp.addons.kingcrimson.epitaph.sandbox;
 
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 import javax.annotation.Nullable;
@@ -47,6 +48,20 @@ public final class SandboxExplosion {
         Explosion explosion = new Explosion(level, source, damageSource, calculator, x, y, z, radius, fire, blocks,
                 smallParticles, largeParticles, sound);
         Map<BlockPos, BlockState> taken = new LinkedHashMap<>();
+        // A creature that blows itself up at a player attacks him, whether or not it reaches him; an owned explosive (primed
+        // TNT, a fireball) attacks, in its owner's name, every player its blast can reach but him.
+        if (source instanceof net.minecraft.world.entity.Mob) {
+            room.attack(source, source, SandboxRoom.targetOf(source), RecordedOp.AttackKind.EXPLOSION);
+        } else if (source != null) {
+            Entity owner = source instanceof net.minecraft.world.entity.TraceableEntity traceable ? traceable.getOwner()
+                    : source instanceof net.minecraft.world.entity.projectile.Projectile shot ? shot.getOwner() : null;
+            double reach = 2.0D * radius;
+            for (var human : List.copyOf(room.players())) {
+                if (owner != null && human != owner && human.distanceToSqr(x, y, z) <= reach * reach) {
+                    room.attack(owner, source, human, RecordedOp.AttackKind.EXPLOSION);
+                }
+            }
+        }
         // Before the hits it deals, so that it is set off before they land.
         room.record(new RecordedOp.Explode(EpitaphSandbox.actorKey(), ActorKey.of(source), damageSource, calculator, x, y, z,
                 radius, fire, interaction, smallParticles, largeParticles, sound, taken));

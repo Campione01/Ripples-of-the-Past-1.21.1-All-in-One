@@ -1,0 +1,30 @@
+{
+    "entities":  [
+                     "minecraft:mule"
+                 ],
+    "traits":  [
+
+               ],
+    "weaknesses":  [
+
+                   ],
+    "relations":  {
+                      "allies":  [
+
+                                 ],
+                      "hostile_to_him":  [
+
+                                         ],
+                      "flee_from_him":  [
+
+                                        ]
+                  },
+    "abilities":  [
+                      {
+                          "slot":  "primary",
+                          "type":  "leap",
+                          "cooldown":  40,
+                          "up":  0.5
+                      }
+                  ]
+}

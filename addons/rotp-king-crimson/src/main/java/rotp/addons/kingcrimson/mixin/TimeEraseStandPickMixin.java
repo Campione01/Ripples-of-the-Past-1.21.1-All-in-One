@@ -20,7 +20,8 @@ public abstract class TimeEraseStandPickMixin {
     // The core lets the void and /kill through to a Stand before it asks anything: an eraser's Stand is asked here.
     @Inject(method = "isInvulnerableTo", at = @At("HEAD"), cancellable = true)
     private void kingCrimson$outOfReach(DamageSource source, CallbackInfoReturnable<Boolean> cir) {
-        if (KingCrimsonEraseReach.isOutOfReach((StandEntity) (Object) this) && !KingCrimsonEraseReach.pierces(source)) {
+        StandEntity stand = (StandEntity) (Object) this;
+        if (KingCrimsonEraseReach.isOutOfReach(stand) && !KingCrimsonEraseReach.allowsDamage(stand, source)) {
             cir.setReturnValue(true);
         }
     }
@@ -29,7 +30,7 @@ public abstract class TimeEraseStandPickMixin {
     private void kingCrimson$ignoreLocalProjection(CallbackInfoReturnable<Boolean> cir) {
         if (getUser() instanceof KingCrimsonTimeEraseDecoyEntity decoy
                 && decoy.getOwner() instanceof Player player && player.isLocalPlayer()
-                || KingCrimsonEraseReach.isOutOfReach((StandEntity) (Object) this)) {
+                || KingCrimsonEraseReach.isOutOfReachForTargeting((StandEntity) (Object) this)) {
             cir.setReturnValue(false);
         }
     }

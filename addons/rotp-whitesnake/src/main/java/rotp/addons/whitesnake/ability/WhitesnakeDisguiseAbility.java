@@ -36,12 +36,6 @@ public final class WhitesnakeDisguiseAbility
                 action.getPowerUser(), ABILITY_NAME);
     }
 
-    // R772.1 OQ-C04: the disguise goes on with the Stand recalled (the owner's 收回仍持續), so the HUD lights this slot
-    @Override
-    public boolean cl_runsWithStandRecalled(LivingEntity user) {
-        return WhitesnakeDisguiseState.of(user).isDisguised();
-    }
-
     @Override
     public Component getName(Power<?> context) {
         return isDisguised(context)

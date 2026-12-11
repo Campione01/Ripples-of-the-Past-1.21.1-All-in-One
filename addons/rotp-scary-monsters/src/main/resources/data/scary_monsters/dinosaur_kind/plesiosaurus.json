@@ -1,0 +1,34 @@
+{
+  "list": "living",
+  "body": "aquatic",
+  "sizes": [
+    "small",
+    "medium"
+  ],
+  "model": "scary_monsters:dinosaur_plesiosaurus",
+  "health": 1.0,
+  "attack": 0.9,
+  "speed": 0.8,
+  "armor": 0.0,
+  "rarity": "common",
+  "habitat": "water",
+  "family": "swimmer_long",
+  "rideable": false,
+  "instinct": {
+    "hunts": [
+      "small"
+    ],
+    "targets": [
+      "aquatic"
+    ],
+    "pack": false
+  },
+  "backpack": {
+    "small": 0,
+    "medium": 3
+  },
+  "dimensions": [
+    1.875,
+    1.2271
+  ]
+}

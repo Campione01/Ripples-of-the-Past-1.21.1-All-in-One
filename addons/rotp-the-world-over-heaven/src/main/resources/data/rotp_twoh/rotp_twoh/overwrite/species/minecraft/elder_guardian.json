@@ -1,0 +1,53 @@
+{
+    "entities":  [
+                     "minecraft:elder_guardian"
+                 ],
+    "traits":  [
+                   {
+                       "type":  "water_breathing"
+                   },
+                   {
+                       "type":  "aquatic",
+                       "swim":  3
+                   },
+                   {
+                       "type":  "thorns",
+                       "amount":  2
+                   }
+               ],
+    "weaknesses":  [
+                       {
+                           "type":  "land_slow"
+                       },
+                       {
+                           "ticks":  300,
+                           "type":  "dries_out"
+                       }
+                   ],
+    "relations":  {
+                      "allies":  [
+                                     "minecraft:guardian",
+                                     "minecraft:elder_guardian"
+                                 ],
+                      "hostile_to_him":  [
+                                             "minecraft:axolotl"
+                                         ],
+                      "flee_from_him":  [
+
+                                        ]
+                  },
+    "abilities":  [
+                      {
+                          "slot":  "primary",
+                          "type":  "area_effect",
+                          "cooldown":  1200,
+                          "effect":  "minecraft:mining_fatigue",
+                          "duration":  6000,
+                          "radius":  50,
+                          "amplifier":  2,
+                          "targets":  [
+                                          "minecraft:player"
+                                      ]
+                      }
+                  ]
+}

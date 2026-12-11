@@ -23,6 +23,7 @@
     "jojo.message.action_condition.whitesnake_stand_disc_already_extracted":  "The target\u0027s Stand is already extracted.",
     "jojo.message.action_condition.whitesnake_stand_disc_stale":  "That disc no longer matches the target\u0027s extracted Stand.",
     "jojo.message.action_condition.whitesnake_stand_disc_target":  "The Stand disc belongs to a different target.",
+    "jojo.message.action_condition.whitesnake_stand_held":  "Another player already holds the Stand on that disc.",
     "rotp_whitesnake.stand_disc.owner":  "Stand owner: %s",
     "rotp_whitesnake.stand_disc.bound_hint":  "Bound extracted disc; restore it with Whitesnake.",
     "rotp_whitesnake.stand_disc.bound_use":  "This extracted disc must be restored with Whitesnake.",
@@ -90,7 +91,7 @@
     "tooltip.rotp_whitesnake.disc.duration":  "Duration: %s",
     "tooltip.rotp_whitesnake.disc.effect_count":  "Effects: %s",
     "tooltip.rotp_whitesnake.disc.more":  "... %s more effects",
-    "tooltip.rotp_whitesnake.disc.shift_hint":  "Hold Shift to view all effects",
+    "tooltip.rotp_whitesnake.disc.shift_hint":  "Hold %1$s or %2$s to view all effects",
     "message.rotp_whitesnake.random_disc":  "The disc took a random effect: %s",
     "message.rotp_whitesnake.no_buff_to_extract":  "You have no buff to extract.",
     "message.rotp_whitesnake.extracted_buff":  "Extracted %s onto a disc."

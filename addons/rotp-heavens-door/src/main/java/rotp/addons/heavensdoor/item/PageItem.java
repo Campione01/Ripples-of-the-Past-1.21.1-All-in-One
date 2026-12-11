@@ -35,7 +35,8 @@ public final class PageItem extends Item {
                                 ? HeavensDoorAddon.bookState(target).pageDimension()
                                 : target.level().dimension().location(),
                         generation,
-                        target.getDisplayName().getString()));
+                        PageData.boundedTargetName(target.getDisplayName(), target.getType().getDescription(),
+                                target.registryAccess())));
         return stack;
     }
 
@@ -82,7 +83,7 @@ public final class PageItem extends Item {
         }
         tooltip.add(Component.translatable(
                         "rotp_hd.page.current_player",
-                        data.targetName())
+                        data.targetDisplayName())
                 .withStyle(ChatFormatting.DARK_PURPLE));
     }
 

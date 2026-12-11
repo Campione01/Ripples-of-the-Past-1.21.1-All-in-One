@@ -7,5 +7,26 @@
         "stream": false
       }
     ]
+  },
+  "example_stand_ost_30": {
+    "sounds": []
+  },
+  "example_stand_ost_60": {
+    "sounds": []
+  },
+  "example_stand_ost_75": {
+    "sounds": []
+  },
+  "example_stand_ost_90": {
+    "sounds": []
+  },
+  "example_stand_ost_120": {
+    "sounds": []
+  },
+  "example_stand_ost_full": {
+    "sounds": []
+  },
+  "example_stand_ost_cassette": {
+    "sounds": []
   }
 }

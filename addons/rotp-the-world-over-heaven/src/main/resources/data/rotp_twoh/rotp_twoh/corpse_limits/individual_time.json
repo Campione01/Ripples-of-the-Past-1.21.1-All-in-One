@@ -1,0 +1,39 @@
+{
+  "individual_time": {
+    "base": {
+      "rate_min": 0.5,
+      "rate_max": 2.0,
+      "entity_duration_seconds": 60,
+      "player_duration_seconds": 30,
+      "entity_freeze_seconds": 0,
+      "player_freeze_seconds": 0
+    },
+    "tiers": [
+      {
+        "require": {"minimum_parts": 3},
+        "values": {
+          "rate_min": 0.25,
+          "rate_max": 4.0,
+          "entity_duration_seconds": 120,
+          "player_duration_seconds": 60
+        }
+      },
+      {
+        "require": {"minimum_parts": 6},
+        "values": {
+          "rate_min": 0.125,
+          "rate_max": 8.0,
+          "entity_duration_seconds": 180,
+          "player_duration_seconds": 90,
+          "entity_freeze_seconds": 60
+        }
+      }
+    ],
+    "peak": {
+      "entity_duration_seconds": 300,
+      "player_duration_seconds": 120,
+      "entity_freeze_seconds": 120,
+      "player_freeze_seconds": 15
+    }
+  }
+}

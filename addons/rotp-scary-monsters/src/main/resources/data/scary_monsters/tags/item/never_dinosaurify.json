@@ -1,0 +1,53 @@
+{
+  "replace": false,
+  "values": [
+    {
+      "id": "jojo_ripples:super_aja_stone",
+      "required": false
+    },
+    {
+      "id": "jojo_ripples:breath_control_mask",
+      "required": false
+    },
+    {
+      "id": "jojo_ripples:stone_mask",
+      "required": false
+    },
+    {
+      "id": "jojo_ripples:aja_stone_mask",
+      "required": false
+    },
+    {
+      "id": "stone_legacy:aja_stone_mask_predicted_heat",
+      "required": false
+    },
+    {
+      "id": "stone_legacy:aja_stone_mask_predicted_light",
+      "required": false
+    },
+    {
+      "id": "stone_legacy:aja_stone_mask_predicted_wind",
+      "required": false
+    },
+    {
+      "id": "rotp_ul:stone_mask_ul_nostone",
+      "required": false
+    },
+    {
+      "id": "rotp_ul:stone_mask_ul_with_stone",
+      "required": false
+    },
+    {
+      "id": "rotp_mandom:ringo_clock",
+      "required": false
+    },
+    {
+      "id": "rotp_ctr:catch_the_rainbow_mask_item",
+      "required": false
+    },
+    {
+      "id": "rotp_ctr:umbrella",
+      "required": false
+    }
+  ]
+}

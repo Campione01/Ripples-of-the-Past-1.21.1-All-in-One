@@ -1,0 +1,42 @@
+{
+    "entities":  [
+                     "minecraft:axolotl"
+                 ],
+    "traits":  [
+                   {
+                       "type":  "water_breathing"
+                   },
+                   {
+                       "type":  "aquatic",
+                       "swim":  2
+                   }
+               ],
+    "weaknesses":  [
+                       {
+                           "type":  "dries_out",
+                           "ticks":  6000
+                       }
+                   ],
+    "relations":  {
+                      "allies":  [
+
+                                 ],
+                      "hostile_to_him":  [
+                                             "minecraft:guardian",
+                                             "minecraft:elder_guardian"
+                                         ],
+                      "flee_from_him":  [
+
+                                        ]
+                  },
+    "abilities":  [
+                      {
+                          "slot":  "primary",
+                          "type":  "play_dead",
+                          "cooldown":  2400,
+                          "effect":  "minecraft:regeneration",
+                          "duration":  200,
+                          "hp_below":  0.5
+                      }
+                  ]
+}

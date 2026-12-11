@@ -113,9 +113,9 @@ public final class GerUnavoidableDamageGameTests {
                                             && source.getDirectEntity() == actor.stand(),
                                     scene.id + ": the heavy punch hurt as "
                                             + (source != null ? source.typeHolder().getRegisteredName() : null));
-                            helper.assertTrue(Math.abs(lost - 20.0F) < GerMeleeGameTestScene.EPS,
+                            helper.assertTrue(Math.abs(lost - 23.0F) < GerMeleeGameTestScene.EPS,
                                     scene.id + ": the heavy punch took " + lost + " from a cow in its hurt cooldown,"
-                                            + " flagged invulnerable and under Resistance V, not its 20");
+                                            + " flagged invulnerable and under Resistance V, not its 23");
                             return true;
                         }
                     }
@@ -215,8 +215,8 @@ public final class GerUnavoidableDamageGameTests {
                         if (punch.punchedTarget != null) {
                             float lost = HEALTH - cow.getHealth();
                             scene.log("lost=" + lost);
-                            helper.assertTrue(Math.abs(lost - 20.0F) < GerMeleeGameTestScene.EPS,
-                                    scene.id + ": the capped cow lost " + lost + " to the heavy punch, not its 20");
+                            helper.assertTrue(Math.abs(lost - 23.0F) < GerMeleeGameTestScene.EPS,
+                                    scene.id + ": the capped cow lost " + lost + " to the heavy punch, not its 23");
                             return true;
                         }
                     }

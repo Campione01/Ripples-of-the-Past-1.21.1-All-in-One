@@ -24,12 +24,15 @@ import rotp.addons.frosttraveler.item.DisguiseData;
 import rotp.addons.frosttraveler.item.SprayerData;
 import rotp.addons.frosttraveler.network.AttackStrengthResetPayload;
 import rotp.addons.frosttraveler.particle.MeatParticleOptions;
+import rotp.addons.frosttraveler.state.CreamOngoingEffects;
 import rotp.addons.frosttraveler.state.CreamStarterService;
 import rotp.addons.frosttraveler.state.CreamStarterState;
 import net.minecraft.advancements.CriteriaTriggers;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.component.DataComponents;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
@@ -77,6 +80,9 @@ public final class CreamOperations {
     public static final int SELF_HEAL_MAX_TICKS = 60;
     public static final float ITEM_INJECTION_STAMINA = 100.0F;
     public static final int DISGUISE_ITEM_AMMO = 50;
+    private static final TagKey<Item> STAND_PROOF = TagKey.create(
+            Registries.ITEM,
+            ResourceLocation.fromNamespaceAndPath("jojo_ripples", "stand_proof"));
 
     private CreamOperations() {}
 
@@ -133,10 +139,11 @@ public final class CreamOperations {
                 slot < player.getInventory().getContainerSize();
                 slot++) {
             ItemStack stack = player.getInventory().getItem(slot);
-            if (stack.is(FrostTravelerTags.EXCELLENT_MEAT)
+            if ((stack.is(FrostTravelerTags.EXCELLENT_MEAT)
                     || stack.is(FrostTravelerTags.GOOD_MEAT)
                     || stack.is(FrostTravelerTags.MID_MEAT)
-                    || stack.is(FrostTravelerTags.BAD_MEAT)) {
+                    || stack.is(FrostTravelerTags.BAD_MEAT))
+                    && !isStandProof(stack)) {
                 return true;
             }
         }
@@ -214,7 +221,7 @@ public final class CreamOperations {
                 slot < player.getInventory().getContainerSize();
                 slot++) {
             ItemStack stack = player.getInventory().getItem(slot);
-            if (!stack.isEmpty() && stack.is(tag)) {
+            if (!stack.isEmpty() && stack.is(tag) && !isStandProof(stack)) {
                 stack.shrink(1);
                 state.setAmmo(state.ammo() + amount);
                 syncHeld(player);
@@ -316,10 +323,10 @@ public final class CreamOperations {
         }
         // 1.16 DeformTargetAction: ambient, visible and showIcon all false.
         if (impairment.blind()) {
-            impairment.target().addEffect(new MobEffectInstance(
+            CreamOngoingEffects.apply(impairment.target(), player, new MobEffectInstance(
                     MobEffects.BLINDNESS, 60, 0, false, false, false));
         } else if (impairment.slow()) {
-            impairment.target().addEffect(new MobEffectInstance(
+            CreamOngoingEffects.apply(impairment.target(), player, new MobEffectInstance(
                     MobEffects.MOVEMENT_SLOWDOWN, 60, 2, false, false, false));
         }
         player.level().playSound(
@@ -653,38 +660,38 @@ public final class CreamOperations {
             // stronghold the eye is still used up.
             enderEyeFlight(target, item, user);
         } else if (item.is(Items.SNOWBALL)) {
-            target.addEffect(new MobEffectInstance(
+            CreamOngoingEffects.apply(target, user, new MobEffectInstance(
                     ModStatusEffects.FREEZE, 40, 0));
         } else if (item.is(Items.SNOW)) {
-            target.addEffect(new MobEffectInstance(
+            CreamOngoingEffects.apply(target, user, new MobEffectInstance(
                     ModStatusEffects.FREEZE, 80, 0));
         } else if (item.is(Items.SNOW_BLOCK)) {
-            target.addEffect(new MobEffectInstance(
+            CreamOngoingEffects.apply(target, user, new MobEffectInstance(
                     ModStatusEffects.FREEZE, 120, 1));
         } else if (item.is(Items.ICE)) {
-            target.addEffect(new MobEffectInstance(
+            CreamOngoingEffects.apply(target, user, new MobEffectInstance(
                     ModStatusEffects.FREEZE, 200, 1));
         } else if (item.is(Items.PACKED_ICE)) {
-            target.addEffect(new MobEffectInstance(
+            CreamOngoingEffects.apply(target, user, new MobEffectInstance(
                     ModStatusEffects.FREEZE, 200, 2));
         } else if (item.is(Items.BLUE_ICE)) {
-            target.addEffect(new MobEffectInstance(
+            CreamOngoingEffects.apply(target, user, new MobEffectInstance(
                     ModStatusEffects.FREEZE, 200, 3));
         } else if (item.is(Items.FIRE_CHARGE)) {
-            DamageUtil.setOnFire(target, 5 * 20, false);
+            CreamOngoingEffects.ignite(target, user, 5 * 20);
         } else if (item.is(Items.BLAZE_POWDER)) {
-            DamageUtil.setOnFire(target, 10 * 20, false);
+            CreamOngoingEffects.ignite(target, user, 10 * 20);
         } else if (item.is(Items.LAVA_BUCKET)
                 || item.is(Items.BLAZE_ROD)) {
-            DamageUtil.setOnFire(target, 20 * 20, false);
+            CreamOngoingEffects.ignite(target, user, 20 * 20);
         } else if (item.is(Items.GLOWSTONE_DUST)) {
-            target.addEffect(new MobEffectInstance(
+            CreamOngoingEffects.apply(target, user, new MobEffectInstance(
                     MobEffects.GLOWING, 100, 0));
         } else if (item.is(Items.SPECTRAL_ARROW)) {
-            target.addEffect(new MobEffectInstance(
+            CreamOngoingEffects.apply(target, user, new MobEffectInstance(
                     MobEffects.GLOWING, 200, 0));
         } else if (item.is(Items.GLOWSTONE)) {
-            target.addEffect(new MobEffectInstance(
+            CreamOngoingEffects.apply(target, user, new MobEffectInstance(
                     MobEffects.GLOWING, 400, 0));
         } else if (item.is(Items.MILK_BUCKET)) {
             target.removeEffectsCuredBy(EffectCures.MILK);
@@ -712,7 +719,14 @@ public final class CreamOperations {
         return true;
     }
 
+    private static boolean isStandProof(ItemStack stack) {
+        return stack.is(STAND_PROOF);
+    }
+
     private static boolean isInjectableItem(ItemStack item) {
+        if (isStandProof(item)) {
+            return false;
+        }
         PotionContents potion =
                 item.get(DataComponents.POTION_CONTENTS);
         return item.is(Items.CHORUS_FRUIT)

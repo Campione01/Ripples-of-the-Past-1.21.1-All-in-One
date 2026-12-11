@@ -46,6 +46,8 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.item.Item;
 import net.neoforged.bus.api.IEventBus;
+import net.neoforged.fml.ModList;
+import rotp.addons.beachboy.compat.mwp.BeachBoyMwpCompat;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.attachment.AttachmentType;
 import net.neoforged.neoforge.event.entity.EntityAttributeCreationEvent;
@@ -118,6 +120,8 @@ public final class BeachBoyAddon {
             ability(SOUND_SENSE, (type, id) -> new BeachBoyToggleAbility(type, id, BeachBoySettings.Toggle.SOUND_SENSE));
 
     // 1.16 InitStandEffects BEACH_BOY_SETTINGS: kept on the user across summons, deaths and logouts
+    public static final Supplier<AttachmentType<Long>> PATH_SWIM_UNTIL = ATTACHMENT_TYPES.register(
+            "path_swim_until", () -> AttachmentType.builder(() -> 0L).build());
     public static final Supplier<AttachmentType<BeachBoySettings.State>> SETTINGS = ATTACHMENT_TYPES.register(
             "beach_boy_settings", () -> AttachmentType.builder(BeachBoySettings.State::new)
                     .serialize(BeachBoySettings.State.CODEC)
@@ -184,6 +188,10 @@ public final class BeachBoyAddon {
                     "RotP Beach Boy requires ROTP addon ABI 1 with namespaced ability resources, Stand visual "
                             + "contexts, Stand random weights and Stand stamina modifiers.");
         }
+        if (!RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_STAND_NULLIFICATION_V1)) {
+            throw new IllegalStateException(
+                    "RotP Beach Boy requires the core's Stand nullification event (stand_nullification_v1).");
+        }
         ABILITY_TYPES.register(modEventBus);
         ATTACHMENT_TYPES.register(modEventBus);
         DATA_COMPONENTS.register(modEventBus);
@@ -193,6 +201,9 @@ public final class BeachBoyAddon {
         STAND_TYPES.register(modEventBus);
         modEventBus.addListener(BeachBoyAddon::registerAttributes);
         modEventBus.addListener(BeachBoyPayloads::register);
+        if (ModList.get().isLoaded("rotp_mwp")) {
+            BeachBoyMwpCompat.register();
+        }
         StandStaminaModifiers.registerTickGain(id("stamina_pause"), BeachBoyStaminaPause::tickGainFactor);
     }
 

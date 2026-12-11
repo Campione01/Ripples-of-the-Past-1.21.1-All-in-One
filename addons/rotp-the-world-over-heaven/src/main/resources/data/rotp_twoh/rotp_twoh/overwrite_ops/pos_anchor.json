@@ -1,0 +1,19 @@
+{
+  "enabled": true,
+  "group": "position",
+  "handler": "position",
+  "kind": "state",
+  "wave": 2,
+  "targets": [
+    "living"
+  ],
+  "beneficial": false,
+  "base_cost": 150,
+  "options": [
+    "anchor"
+  ],
+  "shapes": [],
+  "params": {},
+  "voice": "release",
+  "category": "living"
+}

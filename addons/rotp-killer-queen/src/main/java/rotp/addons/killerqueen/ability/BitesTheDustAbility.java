@@ -40,7 +40,8 @@ import net.minecraft.world.level.Level;
 // put_dust and quit_dust were StandActions of the user
 public final class BitesTheDustAbility
         extends StandEntityAbility {
-    public static final int RESET_CHARGE_TICKS = 60;
+    // DESIGN 3.3: method 2's press, 1.2 s (1.16's ResetDay held 60)
+    public static final int RESET_CHARGE_TICKS = BitesTheDustService.PRESS_TICKS;
     public static final int RESET_RECOVERY_TICKS = 1;
     public static final int RESET_COOLDOWN_TICKS = 2_000;
     // 1.16 SelectHayato :65 (020) sent this untranslated line
@@ -143,11 +144,11 @@ public final class BitesTheDustAbility
         KillerQueenState state = KillerQueenAddon.state(player);
         String replacement = switch (operation) {
             case TIME_MARK -> {
-                if (!state.hasBitesTheDustMarker()) {
-                    yield null;
-                }
                 if (state.hasBitesTheDustVictim()) {
                     yield KillerQueenAddon.QUIT_DUST_NAME;
+                }
+                if (!state.hasBitesTheDustMarker()) {
+                    yield grabs(player) ? KillerQueenAddon.RESET_DAY_NAME : null;
                 }
                 if (StandManualInput.isShiftHeld(player)) {
                     yield aimsAtLiving(player)
@@ -188,14 +189,28 @@ public final class BitesTheDustAbility
         KillerQueenState state = KillerQueenAddon.state(player);
         return switch (operation) {
             case TIME_MARK -> true;
-            case RESET_DAY, REMOVE_MARK ->
-                    state.hasBitesTheDustMarker()
-                            && !state.hasBitesTheDustVictim();
+            case RESET_DAY -> !state.hasBitesTheDustVictim();
+            case REMOVE_MARK -> state.hasBitesTheDustMarker()
+                    && !state.hasBitesTheDustVictim();
             case PUT_DUST -> state.hasBitesTheDustMarker()
                     && !state.hasBitesTheDustVictim()
                     && aimsAtLiving(player);
             case QUIT_DUST -> state.hasBitesTheDustVictim();
         };
+    }
+
+    private static ConditionCheck pressCheck(ServerPlayer player) {
+        ResetResult result = BitesTheDustService.checkPress(player);
+        return result == ResetResult.SUCCESS
+                ? ConditionCheck.POSITIVE
+                : ConditionCheck.createNegative(result.conditionKey());
+    }
+
+    // DESIGN 3.3: method 2 needs Killer Queen's grab on a creature
+    private static boolean grabs(Player player) {
+        StandEntity stand = StandUtil.getSummonedStand(player);
+        return stand != null
+                && rotp.core.subsystems.entity_grab.LivingComponentGrab.getEntityGrabbedBy(stand) != null;
     }
 
     // 1.16 RemoveTimeMarker.replaceAction (020 :47-52): put_dust for any
@@ -222,17 +237,26 @@ public final class BitesTheDustAbility
                     ? ConditionCheck.POSITIVE
                     : ConditionCheck.createNegative(
                             "killer_queen_btd_marker_exists");
-            case RESET_DAY, REMOVE_MARK ->
+            case RESET_DAY -> player instanceof ServerPlayer serverPlayer
+                    ? pressCheck(serverPlayer)
+                    : !state.hasBitesTheDustVictim() && grabs(player)
+                            ? ConditionCheck.POSITIVE
+                            : ConditionCheck.createNegative("killer_queen_btd_needs_grab");
+            case REMOVE_MARK ->
                     state.hasBitesTheDustMarker()
                                     && !state.hasBitesTheDustVictim()
                             ? ConditionCheck.POSITIVE
                             : ConditionCheck.createNegative(
                                     "killer_queen_btd_no_marker");
-            case PUT_DUST -> state.hasBitesTheDustMarker()
-                            && !state.hasBitesTheDustVictim()
-                    ? checkAimedVictim(player)
-                    : ConditionCheck.createNegative(
-                            "killer_queen_btd_invalid_victim");
+            case PUT_DUST -> !state.hasBitesTheDustMarker()
+                            || state.hasBitesTheDustVictim()
+                    ? ConditionCheck.createNegative(
+                            "killer_queen_btd_invalid_victim")
+                    // DESIGN 3.2: Killer Queen itself goes into the host
+                    : StandUtil.getSummonedStand(player) == null
+                            ? ConditionCheck.createNegative(
+                                    "killer_queen_btd_needs_stand")
+                            : checkAimedVictim(player);
             case QUIT_DUST -> state.hasBitesTheDustVictim()
                     ? ConditionCheck.POSITIVE
                     : ConditionCheck.createNegative(
@@ -300,6 +324,12 @@ public final class BitesTheDustAbility
                 setActionTargetSnapshot(
                         BitesTheDustService.aimedTarget(user));
             }
+            // DESIGN 3.3: the charge's ticks are followed for the clips of the press's settled blast
+            if (operation == Operation.RESET_DAY
+                    && !level().isClientSide()
+                    && getPowerUser() instanceof ServerPlayer user) {
+                BitesTheDustService.pressCharging(user, StandUtil.getSummonedStand(user));
+            }
         }
 
         @Override
@@ -312,31 +342,36 @@ public final class BitesTheDustAbility
             StandPower power = StandPower.get(user);
             // 1.16 TimeMarker and ResetDay had no stamina condition: the
             // cost is paid and a short bar drops to 0
-            if (operation == Operation.TIME_MARK) {
-                StandAbilityStamina.consume(
-                        ability,
-                        power,
-                        KillerQueenPhase1Spec.BTD_MARK_STAMINA,
-                        false);
-            }
-            if (operation == Operation.RESET_DAY) {
-                StandAbilityStamina.consume(
-                        ability,
-                        power,
-                        KillerQueenPhase1Spec.BTD_RESET_STAMINA,
-                        false);
-                if (ability instanceof BitesTheDustAbility reset) {
-                    reset.setCooldownOnUse(power);
-                }
-            }
-
             switch (operation) {
-                case TIME_MARK ->
-                        BitesTheDustService.markTime(user);
+                // DESIGN 3.1: a refused open costs nothing
+                case TIME_MARK -> {
+                    if (BitesTheDustService.markTime(user)) {
+                        StandAbilityStamina.consume(
+                                ability,
+                                power,
+                                KillerQueenPhase1Spec.BTD_MARK_STAMINA,
+                                false);
+                    } else {
+                        ConditionCheck.sendActionFailedMessage(
+                                ability instanceof Ability value ? value : null,
+                                ConditionCheck.createNegative(
+                                        ResetResult.HISTORY_NOT_READY.conditionKey()),
+                                user);
+                    }
+                }
                 case RESET_DAY -> {
                     ResetResult result =
                             BitesTheDustService.resetDay(user);
-                    if (result != ResetResult.SUCCESS) {
+                    if (result == ResetResult.SUCCESS) {
+                        StandAbilityStamina.consume(
+                                ability,
+                                power,
+                                KillerQueenPhase1Spec.BTD_RESET_STAMINA,
+                                false);
+                        if (ability instanceof BitesTheDustAbility reset) {
+                            reset.setCooldownOnUse(power);
+                        }
+                    } else {
                         ConditionCheck.sendActionFailedMessage(
                                 ability instanceof Ability value
                                         ? value
@@ -366,7 +401,7 @@ public final class BitesTheDustAbility
                             BitesTheDustService
                                     .targetedVictim(user, target);
                     if (victim != null) {
-                        BitesTheDustService.selectVictim(
+                        BitesTheDustService.startLodge(
                                 user, victim);
                     }
                 }
@@ -379,6 +414,9 @@ public final class BitesTheDustAbility
         public void onButtonStopHold() {
             if (operation == Operation.RESET_DAY
                     && getPhase() == ActionPhase.BUTTON_CHARGE) {
+                if (getPowerUser() instanceof ServerPlayer user) {
+                    BitesTheDustService.pressStopped(user);
+                }
                 forceStop();
             }
         }

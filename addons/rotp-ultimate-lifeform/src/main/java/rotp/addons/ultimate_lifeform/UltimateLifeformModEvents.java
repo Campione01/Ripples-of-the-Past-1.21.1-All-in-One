@@ -34,6 +34,7 @@ public final class UltimateLifeformModEvents {
     // tracking an entity learn these effects of it
     public static void commonSetup(FMLCommonSetupEvent event) {
         event.enqueueWork(() -> {
+            UltimateLifeformWeaknesses.register();
             ModStatusEffects.TRACKED_EFFECTS.add(
                     UltimateLifeformAddon.ULTIMATE_ARMOR);
             ModStatusEffects.TRACKED_EFFECTS.add(

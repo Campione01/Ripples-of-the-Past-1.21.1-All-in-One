@@ -9,6 +9,7 @@ import net.minecraft.server.level.ServerPlayer;
 import rotp.addons.kingcrimson.KingCrimsonAddon;
 import rotp.addons.kingcrimson.state.KingCrimsonTemporalStateService;
 import rotp.core.impl.stands._entitybase.StandEntityBarrageAbility;
+import rotp.core.impl.stands._entitybase.StandEntityHeavyPunchAbility;
 import rotp.core.impl.stands._entitybase.StandEntityPunchAbility;
 import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
@@ -18,6 +19,12 @@ public abstract class TimeEraseAttackPhaseMixin {
     @Inject(method = "_onTick", at = @At("HEAD"), cancellable = true)
     private void kingCrimson$endEraseBeforeStrike(CallbackInfo ci) {
         EntityActionInstance action = (EntityActionInstance) (Object) this;
+        if (action.ability instanceof StandEntityHeavyPunchAbility && action.getPowerUser() instanceof ServerPlayer player
+                && player.hasData(KingCrimsonAddon.TEMPORAL_STATE)
+                && !KingCrimsonAddon.temporalState(player).eraseKind().isPassive()) {
+            KingCrimsonTemporalStateService.terminateOnInteraction(player);
+            return;
+        }
         if (!(action.ability instanceof StandEntityPunchAbility
                         || action.ability instanceof StandEntityBarrageAbility)
                 || !(action.getPowerUser() instanceof ServerPlayer player)) {

@@ -19,6 +19,7 @@ import rotp.addons.kingcrimson.KingCrimsonAddon;
 import rotp.addons.kingcrimson.KingCrimsonConfig;
 import rotp.addons.kingcrimson.KingCrimsonPhase3Spec;
 import rotp.addons.kingcrimson.epitaph.EpitaphEnd;
+import rotp.addons.kingcrimson.epitaph.EpitaphMode;
 import rotp.addons.kingcrimson.epitaph.EpitaphSession;
 import rotp.addons.kingcrimson.epitaph.EpitaphSessions;
 import rotp.addons.kingcrimson.epitaph.record.ActorKey;
@@ -44,6 +45,7 @@ import rotp.core.powersystem.standpower.entity.StandEntity;
 @PrefixGameTestTemplate(false)
 public final class KingCrimsonEpitaphKeyGameTests {
     private static final short EPITAPH_KEY = 31;
+    private static final short GUARD_KEY = 202;
 
     private KingCrimsonEpitaphKeyGameTests() {}
 
@@ -88,16 +90,17 @@ public final class KingCrimsonEpitaphKeyGameTests {
             fixture.rule(session.record().track(hunter.getId()) != null, "the zombie that hunts the user is not foreseen");
             fixture.rule(session.record().track(aimedAt.getId()) != null, "the cow under the crosshair is not foreseen");
             fixture.rule(session.record().track(bystander.getId()) == null, "a cow that stands by is foreseen");
+            // NH-02: nothing is paid at the press (only once its vision is decided); its plain wait guards the key
             float paid = before - power.getStamina();
-            fixture.rule(KingCrimsonGroundGameTestFixture.near(paid, KingCrimsonPhase3Spec.EPITAPH_ACTIVATION_STAMINA),
-                    "the press took " + paid + " stamina, not " + KingCrimsonPhase3Spec.EPITAPH_ACTIVATION_STAMINA + " as it is set");
+            fixture.rule(Math.abs(paid) < 0.01F, "the press took " + paid + " stamina at once");
             fixture.rule(power.getAbilityCooldown("kingcrimson_epitaph") > 0, "Epitaph is not on cooldown after its press");
-            // The press is paid before the copies are made: his phantom begins with what he has left.
+            // His phantom begins with what the press will have cost him (R10).
             SandboxRoom.Phantom own = session.room().info(ActorKey.of(user));
             StandPower copied = own != null && own.entity instanceof LivingEntity copy ? StandPower.get(copy) : null;
-            fixture.rule(copied != null && Math.abs(copied.getStamina() - power.getStamina()) < 0.01F, "after a press that took " + paid
-                    + " stamina the user has " + power.getStamina() + " and his phantom begins with "
-                    + (copied != null ? copied.getStamina() : -1.0F));
+            fixture.rule(copied != null && KingCrimsonGroundGameTestFixture.near(power.getStamina() - copied.getStamina(),
+                    KingCrimsonPhase3Spec.EPITAPH_ACTIVATION_STAMINA), "the user has " + power.getStamina()
+                    + " and his phantom begins with " + (copied != null ? copied.getStamina() : -1.0F) + ", not "
+                    + KingCrimsonPhase3Spec.EPITAPH_ACTIVATION_STAMINA + " less");
             var toUser = KingCrimsonEraseFixture.listener(user);
             var toBeside = KingCrimsonEraseFixture.listener(beside);
             fixture.rule(epitaphSounds(toUser.sentSince(fromUser)) == 1
@@ -116,9 +119,11 @@ public final class KingCrimsonEpitaphKeyGameTests {
             power.setAbilityCooldown("kingcrimson_epitaph", 0, 0);
             float held = power.getStamina();
             BufferingState again = fixture.base.press(user, "kingcrimson_epitaph", EPITAPH_KEY, InputMethod.CLICK, false);
-            fixture.rule(!again.isActionSuccess && EpitaphSessions.of(user) == session && power.getStamina() == held,
-                    "a second press while a prediction runs was not refused: success=" + again.isActionSuccess
-                            + ", stamina " + held + " -> " + power.getStamina());
+            fixture.rule(!again.isActionSuccess && EpitaphSessions.of(user) == session && power.getStamina() == held
+                    && power.getAbilityCooldown("kingcrimson_epitaph") == 0,
+                    "a second press while a prediction runs was not refused, or it cost: success=" + again.isActionSuccess
+                            + ", stamina " + held + " -> " + power.getStamina() + ", cooldown "
+                            + power.getAbilityCooldown("kingcrimson_epitaph"));
             session.end(EpitaphEnd.CANCELLED);
 
             // What a press costs is a setting.
@@ -126,8 +131,12 @@ public final class KingCrimsonEpitaphKeyGameTests {
             power.setAbilityCooldown("kingcrimson_epitaph", 0, 0);
             BufferingState cheaper = fixture.base.press(user, "kingcrimson_epitaph", EPITAPH_KEY, InputMethod.CLICK, false);
             EpitaphSession second = EpitaphSessions.of(user);
-            fixture.rule(cheaper.isActionSuccess && second != null && KingCrimsonGroundGameTestFixture.near(held - power.getStamina(), 60.0F),
-                    "with the cost of Epitaph set to 60 a press took " + (held - power.getStamina()) + " stamina");
+            SandboxRoom.Phantom twin = second != null ? second.room().info(ActorKey.of(user)) : null;
+            StandPower twinPower = twin != null && twin.entity instanceof LivingEntity copy ? StandPower.get(copy) : null;
+            fixture.rule(cheaper.isActionSuccess && second != null && twinPower != null
+                    && KingCrimsonGroundGameTestFixture.near(held - twinPower.getStamina(), 60.0F),
+                    "with the cost of Epitaph set to 60 his phantom began with " + (twinPower == null ? -1.0F : twinPower.getStamina())
+                            + " of his " + held);
             if (second != null) {
                 second.end(EpitaphEnd.CANCELLED);
             }
@@ -179,9 +188,10 @@ public final class KingCrimsonEpitaphKeyGameTests {
         }));
     }
 
-    // R4 (rulings after stages A and B): a busy Stand does not refuse the press, and the press ends what it was doing.
+    // R4 (rulings after stages A and B): a busy Stand does not refuse the press. NH-08 (the owner's rule, 2026-11-22): the
+    // press ends nothing of his; his Stand goes on with what it was doing.
     @GameTest(template = "empty", timeoutTicks = 100, batch = "kc_epitaph_press_seam")
-    public static void thePressEndsWhatTheStandWasDoing(GameTestHelper helper) {
+    public static void thePressLeavesWhatTheStandWasDoing(GameTestHelper helper) {
         KingCrimsonEpitaphFixture fixture = new KingCrimsonEpitaphFixture(helper, "kc-ep-seam", 4, 16, 8);
         ServerPlayer user = fixture.user;
         StandPower power = fixture.power;
@@ -195,11 +205,52 @@ public final class KingCrimsonEpitaphKeyGameTests {
             EpitaphSession session = EpitaphSessions.of(user);
             helper.assertTrue(pressed.isActionSuccess && session != null, "A Stand in the middle of a blow refused the press of Epitaph");
             EntityActionInstance now = LivingComponentAction.getCurEntityAction(stand);
-            fixture.rule(now == null || now.isOver(), "after the press the Stand is still in the blow it had begun");
-            fixture.rule(power.isSummoned() && power.getSummonedStandEntity() == stand && !stand.isRemoved(),
-                    "the press took the Stand away");
+            fixture.rule(now == blow && !now.isOver(), "the press ended the blow the Stand had begun");
+            fixture.rule(power.isSummoned() && power.getSummonedStandEntity() == stand && !stand.isRemoved() && session.binder().of(stand) == null,
+                    "the press took the Stand away, or put it on a track");
             session.end(EpitaphEnd.CANCELLED);
-            fixture.finish("The press of Epitaph ends what the Stand was doing");
+            fixture.finish("The press of Epitaph leaves what the Stand was doing");
+        }));
+    }
+
+    // NH-08, pass 4f A1-S21: a guard held on its key through the press of the full form stays a guard, and still blocks.
+    @GameTest(template = "empty", timeoutTicks = 100, batch = "kc_s31d_guard_through_press")
+    public static void aGuardHeldThroughThePressStaysAGuardAndBlocks(GameTestHelper helper) {
+        KingCrimsonEpitaphFixture fixture = new KingCrimsonEpitaphFixture(helper, "kc-s31d-guard", 4, 16, 8);
+        fixture.budget(0);
+        ServerPlayer user = fixture.user;
+        StandPower power = fixture.power;
+        fixture.other("kc-s31d-guard-o", 2.5D, 7.5D);
+        var zombie = fixture.mob(EntityType.ZOMBIE, 5.0D, 2.5D);
+        EntityActionInstance[] guard = new EntityActionInstance[1];
+        EpitaphSession[] running = new EpitaphSession[1];
+        helper.runAfterDelay(5, () -> fixture.guarded(() -> {
+            fixture.base.press(user, "guard", GUARD_KEY, InputMethod.HOLD, false);
+            fixture.base.onClose(() -> fixture.base.release(user, GUARD_KEY));
+        }));
+        helper.runAfterDelay(12, () -> fixture.guarded(() -> {
+            StandEntity stand = power.getSummonedStandEntity();
+            guard[0] = stand == null ? null : LivingComponentAction.getCurEntityAction(stand);
+            helper.assertTrue(guard[0] != null && !guard[0].isOver() && stand.isStandBlocking(), "Setup: King Crimson does not guard");
+            BufferingState pressed = fixture.base.press(user, "kingcrimson_epitaph", EPITAPH_KEY, InputMethod.CLICK, false);
+            running[0] = EpitaphSessions.of(user);
+            helper.assertTrue(pressed.isActionSuccess && running[0] != null && running[0].mode() == EpitaphMode.MULTI_BOUND,
+                    "Setup: the key began no prediction of the full form with two players on");
+        }));
+        helper.runAfterDelay(22, () -> fixture.guarded(() -> {
+            StandEntity stand = power.getSummonedStandEntity();
+            EntityActionInstance now = stand == null ? null : LivingComponentAction.getCurEntityAction(stand);
+            fixture.rule(now == guard[0] && !now.isOver() && stand.isStandBlocking(),
+                    "the press let go of the guard its key still held: " + now + (stand == null ? "" : ", blocking " + stand.isStandBlocking()));
+            float before = user.getHealth();
+            user.invulnerableTime = 0;
+            user.hurt(user.damageSources().mobAttack(zombie), 6.0F);
+            fixture.rule(before - user.getHealth() < 6.0F, "a blow from in front was not blocked by the guard held through the press: "
+                    + before + " -> " + user.getHealth());
+            if (!running[0].ended()) {
+                running[0].end(EpitaphEnd.CANCELLED);
+            }
+            fixture.finish("A guard held through the press stays a guard and blocks");
         }));
     }
 }

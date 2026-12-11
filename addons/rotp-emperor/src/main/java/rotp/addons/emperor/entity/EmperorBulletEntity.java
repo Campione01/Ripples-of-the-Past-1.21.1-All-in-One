@@ -103,6 +103,10 @@ public final class EmperorBulletEntity extends ModdedProjectileEntity {
         return target instanceof LivingEntity living ? living : null;
     }
 
+    public boolean hasGuidanceTarget() {
+        return entityData.get(TARGET_UUID).isPresent() && !entityData.get(IS_DEFLECTED);
+    }
+
     @Override
     public void tick() {
         super.tick();

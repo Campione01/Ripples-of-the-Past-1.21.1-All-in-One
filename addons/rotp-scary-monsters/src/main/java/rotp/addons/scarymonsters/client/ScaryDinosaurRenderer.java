@@ -1,5 +1,13 @@
 package rotp.addons.scarymonsters.client;
 
+import java.io.IOException;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Optional;
+
+import javax.annotation.Nullable;
+
+import rotp.core.api.entity.PlayerVessels;
 import rotp.core.client.entityrender.entities.SimpleEntityRenderer;
 import rotp.core.client.entityrender.parsemodel.loader.ResourceModelEntry;
 import rotp.core.client.entityrender.parsemodel.loader.RotpGeckoModelLoader;
@@ -7,12 +15,15 @@ import rotp.core.core.JojoMod;
 
 import rotp.addons.scarymonsters.ScaryMonstersAddon;
 import rotp.addons.scarymonsters.entity.ScaryDinosaurEntity;
+import rotp.addons.scarymonsters.entity.ScaryDinosaurType;
 import com.mojang.blaze3d.vertex.PoseStack;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.util.Mth;
-import net.minecraft.world.entity.player.Player;
 
 /**
  * The 1.16 renderer switched to the {@code scarymonsters} geometry, texture and clips while a
@@ -22,7 +33,7 @@ import net.minecraft.world.entity.player.Player;
 public final class ScaryDinosaurRenderer extends SimpleEntityRenderer<
         ScaryDinosaurEntity, ScaryDinosaurModel> {
     private static final ResourceLocation DINOSAUR_TEXTURE =
-            ScaryMonstersAddon.id("textures/entity/dinosaur.png");
+            ScaryDinosaurArt.texture(ScaryDinosaurType.MEDIUM);
     private static final ResourceLocation CONTROLLED_TEXTURE =
             ScaryMonstersAddon.id("textures/entity/scarymonsters.png");
     /** The 1.16 reference box (1.2 x 1.8) that maps to the 0.6 base scale, clamped to [0.3, 3]. */
@@ -36,7 +47,72 @@ public final class ScaryDinosaurRenderer extends SimpleEntityRenderer<
     /** GeckoLib's GeoEntityRenderer.render lifted every model 0.01 off the ground. */
     private static final float GECKO_LIFT = 0.01F;
 
+    /** The medium model is the renderer's own (the jojo_ripples geometry 1.16 shipped); every other one is looked up. */
+    private static final ResourceLocation DEFAULT_MODEL = ScaryDinosaurArt.modelId(ScaryDinosaurType.MEDIUM);
+    private static final Map<ResourceLocation, Optional<TypeModel>> MODELS = new HashMap<>();
+    /** Whether a texture is in the resources, asked once per texture and reload. */
+    private static final Map<ResourceLocation, Boolean> TEXTURES = new HashMap<>();
+    @Nullable private static ResourceManager resources;
     private final ResourceModelEntry controlledModel;
+
+    private record TypeModel(ScaryDinosaurModel model, ResourceLocation texture, ResourceLocation animations) {}
+
+    static void reloadTypeModels(ResourceManager manager) {
+        resources = manager;
+        MODELS.clear();
+        TEXTURES.clear();
+        DinosaurGaits.reload(manager);
+        for (ScaryDinosaurType type : ScaryDinosaurType.values()) load(ScaryDinosaurArt.modelId(type));
+    }
+
+    @Nullable
+    private static TypeModel load(ResourceLocation id) {
+        if (id.equals(DEFAULT_MODEL) || resources == null) return null;
+        return MODELS.computeIfAbsent(id, ScaryDinosaurRenderer::bake).orElse(null);
+    }
+
+    private static Optional<TypeModel> bake(ResourceLocation id) {
+        ResourceLocation texture = ScaryDinosaurArt.texture(id);
+        var geometry = resources.getResource(ScaryDinosaurArt.geometry(id));
+        if (geometry.isEmpty()) return Optional.empty();
+        try (var reader = geometry.get().openAsReader()) {
+            var model = new ScaryDinosaurModel(ScaryDinosaurArt.bakeGeometry(reader), id,
+                    ScaryDinosaurArt.legacyType(id));
+            return Optional.of(new TypeModel(model, texture, id));
+        } catch (IOException | RuntimeException error) {
+            JojoMod.getLogger().warn("Could not load Scary Monsters dinosaur model {}", id, error);
+            return Optional.empty();
+        }
+    }
+
+    /** The kind's own model, else (art not made yet) its size class's model; null means the renderer's default. */
+    @Nullable
+    private static TypeModel typeModel(ScaryDinosaurEntity entity) {
+        if (usesSelfForm(entity)) return null;
+        TypeModel model = load(entity.getKind().model());
+        if (usable(entity, model)) return model;
+        if (entity.getKind().model().equals(DEFAULT_MODEL)) return null;
+        model = load(ScaryDinosaurArt.modelId(entity.getDinosaurType()));
+        return usable(entity, model) ? model : null;
+    }
+
+    private static boolean usable(ScaryDinosaurEntity entity, @Nullable TypeModel model) {
+        return model != null && ScaryDinosaurModel.hasRequiredAnimations(model.animations())
+                && present(texture(entity, model));
+    }
+
+    private static boolean present(ResourceLocation texture) {
+        return resources != null && TEXTURES.computeIfAbsent(texture, id -> resources.getResource(id).isPresent());
+    }
+
+    /** The kind's texture on its own model (by variant or palette); a size model it falls back on wears that model's own. */
+    private static ResourceLocation texture(ScaryDinosaurEntity entity, TypeModel type) {
+        var kind = entity.getKind();
+        return type.animations().equals(kind.model())
+                ? ScaryDinosaurArt.kindTexture(type.animations(), kind.profile().variants(), kind.profile().morphs(),
+                        entity.getVariant())
+                : type.texture();
+    }
 
     public ScaryDinosaurRenderer(EntityRendererProvider.Context context) {
         super(context);
@@ -51,14 +127,28 @@ public final class ScaryDinosaurRenderer extends SimpleEntityRenderer<
                 root -> new ScaryDinosaurModel(root, ScaryDinosaurModel.CONTROLLED_ANIMS));
     }
 
-    /** A dinosaur with a player on it is drawn as a controlled one too. */
-    private static boolean isPlayerControlled(ScaryDinosaurEntity entity) {
-        return entity.isPlayerControlled() || entity.getFirstPassenger() instanceof Player;
+    private static boolean usesSelfForm(ScaryDinosaurEntity entity) {
+        return entity.isPlayerControlled() && !entity.hasPossessedPlayer();
+    }
+
+    @Override
+    protected boolean shouldRender(ScaryDinosaurEntity entity) {
+        return super.shouldRender(entity) && !hiddenFromRider(entity);
+    }
+
+    private static boolean hiddenFromRider(ScaryDinosaurEntity entity) {
+        Minecraft minecraft = Minecraft.getInstance();
+        LocalPlayer viewer = minecraft.player;
+        return viewer != null && DinosaurPresentation.hiddenFromRider(entity.hasPossessedPlayer(),
+                viewer.getVehicle() == entity, PlayerVessels.isBound(viewer), minecraft.getCameraEntity() == viewer,
+                minecraft.options.getCameraType().isFirstPerson());
     }
 
     @Override
     protected ScaryDinosaurModel getEntityModel(ScaryDinosaurEntity entity) {
-        if (isPlayerControlled(entity)) {
+        TypeModel type = typeModel(entity);
+        if (type != null) return type.model();
+        if (usesSelfForm(entity)) {
             ScaryDinosaurModel model = controlledModel.getModel();
             if (model != null) {
                 return model;
@@ -69,7 +159,9 @@ public final class ScaryDinosaurRenderer extends SimpleEntityRenderer<
 
     @Override
     public ResourceLocation getTextureLocation(ScaryDinosaurEntity entity) {
-        return isPlayerControlled(entity) ? CONTROLLED_TEXTURE : DINOSAUR_TEXTURE;
+        TypeModel type = typeModel(entity);
+        if (type != null) return texture(entity, type);
+        return usesSelfForm(entity) ? CONTROLLED_TEXTURE : DINOSAUR_TEXTURE;
     }
 
     /**
@@ -88,6 +180,7 @@ public final class ScaryDinosaurRenderer extends SimpleEntityRenderer<
     }
 
     public static float sourceScale(ScaryDinosaurEntity entity) {
+        if (!usesSelfForm(entity)) return entity.getSourceScale() * entity.getScale();
         float width = entity.getSourceWidth();
         float height = entity.getSourceHeight();
         if (width <= 0.0F || height <= 0.0F) {
@@ -105,6 +198,8 @@ public final class ScaryDinosaurRenderer extends SimpleEntityRenderer<
             PoseStack poseStack,
             MultiBufferSource buffer,
             int packedLight) {
+        EmergeSourceRenderer.render(entity, partialTick, poseStack, buffer);
+        if (entity.isCuring()) yRotation += Mth.cos(entity.tickCount * 3.25F) * (float) Math.PI * 0.4F;
         float scale = sourceScale(entity);
         if (scale == 1.0F) {
             super.render(entity, yRotation, partialTick, poseStack, buffer, packedLight);

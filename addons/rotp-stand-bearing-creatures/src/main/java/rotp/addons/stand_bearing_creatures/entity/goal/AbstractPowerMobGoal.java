@@ -64,6 +64,7 @@ abstract class AbstractPowerMobGoal<P extends Power<P>> extends Goal {
     @Nullable
     private EntityActionInstance lookAimedAction;
     private int comboResetTicks;
+    private int picksMade;
     private int blockCooldownTicks;
     private String currentCombo;
     private int currentComboStep;
@@ -95,10 +96,38 @@ abstract class AbstractPowerMobGoal<P extends Power<P>> extends Goal {
 
     protected void preparePower(P power) {}
 
+    @Nullable
+    protected LivingEntity fightTarget() {
+        return mob.getTarget();
+    }
+
+    protected boolean turnsToTarget() {
+        return true;
+    }
+
+    protected boolean thinkHolds(P power, LivingEntity target) {
+        return false;
+    }
+
+    protected void afterPick(P power, LivingEntity target) {}
+
     // Every 20th tick, before the pick (and while a hold waits).
     protected void beforePick(P power) {}
 
     protected void onTargetLost(P power) {}
+
+    /** Whether the power's own tactic claims this think (R773 STANDPOOL); a Stand goal asks MobStandTactics. */
+    protected boolean tacticClaims(P power, LivingEntity target) {
+        return false;
+    }
+
+    /** Called every tick the mob has no target in reach; a Stand goal lets a registered tactic think every 20th. */
+    protected void outOfCombatThink(P power, @Nullable LivingEntity target) {}
+
+    // the press picks this goal made (game tests read it)
+    int picksMade() {
+        return picksMade;
+    }
 
     /**
      * Whether a held charge fires when the target is lost. 1.16 NonStandAI
@@ -183,8 +212,16 @@ abstract class AbstractPowerMobGoal<P extends Power<P>> extends Goal {
             resetCombo();
         }
 
-        LivingEntity target = mob.getTarget();
+        LivingEntity target = fightTarget();
         double maxRange = maximumTargetRange(power);
+        // R773 STANDPOOL, MobStandTactics: out of combat a Stand with a registered tactic still thinks (the goal runs
+        // every tick while the mob has its power, so no tick handler or scan is added). P3 may move or gate this block.
+        if (target == null
+                || !target.isAlive()
+                || target == mob
+                || mob.distanceToSqr(target) > maxRange * maxRange) {
+            outOfCombatThink(power, target);
+        }
         if (target == null
                 || !target.isAlive()
                 || target == mob
@@ -203,7 +240,12 @@ abstract class AbstractPowerMobGoal<P extends Power<P>> extends Goal {
             return;
         }
 
-        aimAt(target);
+        if (turnsToTarget()) {
+            aimAt(target);
+        }
+        else {
+            keepAim(target);
+        }
         preparePower(power);
         actionTicks++;
         if (actionTicks % 20 != 0) {
@@ -219,16 +261,22 @@ abstract class AbstractPowerMobGoal<P extends Power<P>> extends Goal {
             return;
         }
 
-        Map<String, Ability> abilities = pool(power);
-        if (abilities.isEmpty()) {
+        // R773 STANDPOOL, MobStandTactics: the Stand's own tactic is asked first and may claim this think; before the
+        // pool, so a Stand with no move a mob can press still has its tactic. P3 may move or gate this block.
+        if (thinkHolds(power, target) || tacticClaims(power, target)) {
             return;
         }
 
-        pick(power,
-                comboData(power),
-                abilities,
-                target,
-                MobPowerConfig.USE_WIP_COMBO_SYSTEM.get());
+        Map<String, Ability> abilities = pool(power);
+        if (!abilities.isEmpty()) {
+            picksMade++;
+            pick(power,
+                    comboData(power),
+                    abilities,
+                    target,
+                    MobPowerConfig.USE_WIP_COMBO_SYSTEM.get());
+        }
+        afterPick(power, target);
     }
 
     /**
@@ -458,10 +506,15 @@ abstract class AbstractPowerMobGoal<P extends Power<P>> extends Goal {
         releaseHeldInput();
         heldLookTarget = null;
         lookAimedAction = null;
-        mob.getLookControl().setLookAt(target, 30.0F, 30.0F);
-        // 1.16 050 performAction pressed every action at
-        // AddonUtil.getActionTarget, whatever another press kept.
-        ActionTarget lookTarget = aimAlong(mob, lookTarget(mob));
+        ActionTarget lookTarget;
+        if (turnsToTarget()) {
+            mob.getLookControl().setLookAt(target, 30.0F, 30.0F);
+            // 1.16 050 performAction used the current look for every press.
+            lookTarget = aimAlong(mob, lookTarget(mob));
+        }
+        else {
+            lookTarget = aimAlong(mob, new ActionTarget(target));
+        }
         int cooldown = mobCooldown(power, ability);
         // 1.16 050 StandAI.performAction clicked through PowerBaseImpl,
         // whose checkRequirements and checkTarget refused the whole action
@@ -517,6 +570,11 @@ abstract class AbstractPowerMobGoal<P extends Power<P>> extends Goal {
         ActionTarget kept = keptAim();
         aimAlong(mob, kept != null ? kept : lookTarget(mob));
         mob.getLookControl().setLookAt(target, 30.0F, 30.0F);
+    }
+
+    private void keepAim(LivingEntity target) {
+        ActionTarget kept = keptAim();
+        aimAlong(mob, kept != null ? kept : new ActionTarget(target));
     }
 
     // 1.16 setHeldAction left the pressed target as the mob's mouse target,

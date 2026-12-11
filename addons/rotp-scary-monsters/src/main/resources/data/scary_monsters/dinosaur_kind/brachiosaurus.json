@@ -1,0 +1,53 @@
+{
+  "list": "living",
+  "body": "ground",
+  "sizes": [
+    "medium",
+    "large"
+  ],
+  "model": "scary_monsters:dinosaur_brachiosaurus",
+  "health": 1.6,
+  "attack": 0.7,
+  "speed": 0.7,
+  "armor": 3.0,
+  "rarity": "rare",
+  "habitat": "land",
+  "family": "sauropod",
+  "rideable": true,
+  "instinct": {
+    "hunts": [],
+    "targets": [],
+    "pack": false
+  },
+  "backpack": {
+    "medium": 18,
+    "large": 27
+  },
+  "orders": [
+    "ride"
+  ],
+  "morphs": [
+    "juvenile"
+  ],
+  "seat": [
+    0.0,
+    3.5,
+    0.9375
+  ],
+  "seats": [
+    [
+      0.0,
+      3.5,
+      0.9375
+    ],
+    [
+      0.0,
+      2.9375,
+      -0.375
+    ]
+  ],
+  "dimensions": [
+    2.1875,
+    5.2277
+  ]
+}

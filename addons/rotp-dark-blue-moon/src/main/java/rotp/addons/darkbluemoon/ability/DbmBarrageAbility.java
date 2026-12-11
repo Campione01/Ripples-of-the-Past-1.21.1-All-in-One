@@ -47,8 +47,9 @@ public class DbmBarrageAbility extends StandEntityBarrageAbility {
             stand.xRotO = user.xRotO;
             stand.yHeadRot = user.yHeadRot;
             stand.yHeadRotO = user.yHeadRotO;
-            stand.yBodyRot = user.yBodyRot;
-            stand.yBodyRotO = user.yBodyRotO;
+            // The look, not the user's body: a standing player's body trails the camera by up to 50 degrees.
+            stand.yBodyRot = user.getYRot();
+            stand.yBodyRotO = user.yRotO;
         }
     }
 

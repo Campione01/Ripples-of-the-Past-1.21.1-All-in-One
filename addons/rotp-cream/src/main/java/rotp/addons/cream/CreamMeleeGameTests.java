@@ -7,8 +7,10 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
@@ -16,6 +18,7 @@ import java.util.concurrent.locks.LockSupport;
 import java.util.function.Consumer;
 
 import rotp.core.JojoModConfig;
+import rotp.core.api.stand.StandNullificationEvent;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.powersystem.ability.Ability;
@@ -50,7 +53,10 @@ import io.netty.buffer.Unpooled;
 import io.netty.channel.embedded.EmbeddedChannel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.Holder;
 import net.minecraft.core.SectionPos;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestAssertException;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -63,10 +69,12 @@ import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerChunkCache;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
+import net.minecraft.tags.TagKey;
 import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.effect.MobEffectInstance;
@@ -77,7 +85,9 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.entity.animal.Wolf;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.vehicle.Boat;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ChunkPos;
@@ -90,7 +100,9 @@ import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.scores.PlayerTeam;
 import net.minecraft.world.scores.Scoreboard;
 import net.neoforged.bus.api.EventPriority;
+import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.ModList;
+import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.common.ModConfigSpec;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.PlayLevelSoundEvent;
@@ -101,12 +113,20 @@ import net.neoforged.neoforge.event.tick.EntityTickEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import net.neoforged.neoforge.network.registration.NetworkRegistry;
+import net.neoforged.neoforge.registries.RegisterEvent;
 
+
+@EventBusSubscriber(modid = CreamAddon.MOD_ID)
 @GameTestHolder(CreamAddon.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class CreamMeleeGameTests {
     // Cream's own gameTestServer run ships rotp_cream:empty.
     private static final String TEMPLATE_NAMESPACE = CreamAddon.MOD_ID;
+
+    private static final TagKey<Item> STAND_PROOF = TagKey.create(Registries.ITEM,
+            ResourceLocation.fromNamespaceAndPath("jojo_ripples", "stand_proof"));
+    private static final ResourceLocation STAND_PROOF_TEST_ITEM =
+            ResourceLocation.fromNamespaceAndPath(CreamAddon.MOD_ID, "stand_proof_test_part");
 
     private CreamMeleeGameTests() {}
 
@@ -455,9 +475,10 @@ public final class CreamMeleeGameTests {
     public static void idleCreamStandsWhereTheDonorPutIt(
             GameTestHelper helper) {
         ServerPlayer owner = makeCompatibleMockPlayer(helper, "cream-idle");
-        Vec3 ownerPos = Vec3.atBottomCenterOf(
-                helper.absolutePos(new BlockPos(1, 12, 1)));
-        owner.setPos(ownerPos.x, ownerPos.y, ownerPos.z);
+        // In the middle of the cell's chunk, so that every idle place lies in the user's own chunk: the core stands a
+        // Stand on its user when its place is in a chunk that does not tick entities, and a cell can fall at a chunk's
+        // edge.
+        owner.setPos(placementOrigin(helper));
         owner.getData(ModDataAttachmentTypes.PLAYER_BROADCASTED_SETTINGS.get())
                 .standSide = HumanoidArm.RIGHT;
         StandPower power = StandPower.get(owner);
@@ -563,9 +584,7 @@ public final class CreamMeleeGameTests {
     public static void creamActionsPlaceTheStandWhereTheDonorDid(
             GameTestHelper helper) {
         ServerPlayer owner = makeCompatibleMockPlayer(helper, "cream-actions");
-        Vec3 ownerPos = Vec3.atBottomCenterOf(
-                helper.absolutePos(new BlockPos(1, 12, 1)));
-        owner.setPos(ownerPos.x, ownerPos.y, ownerPos.z);
+        owner.setPos(placementOrigin(helper));
         owner.setXRot(0.0F);
         owner.getData(ModDataAttachmentTypes.PLAYER_BROADCASTED_SETTINGS.get())
                 .standSide = HumanoidArm.RIGHT;
@@ -2952,6 +2971,137 @@ public final class CreamMeleeGameTests {
         helper.succeed();
     }
 
+    @SubscribeEvent
+    public static void registerStandProofFixture(RegisterEvent event) {
+        if (Boolean.getBoolean("neoforge.gameTestServer")) {
+            event.register(Registries.ITEM, items ->
+                    items.register(STAND_PROOF_TEST_ITEM, new Item(new Item.Properties())));
+        }
+    }
+
+    @GameTest(
+            templateNamespace = TEMPLATE_NAMESPACE,
+            template = "empty",
+            timeoutTicks = 100)
+    public static void voidErasesOrdinaryDropsButLeavesProtectedDrops(GameTestHelper helper) {
+        TestContext context = prepareCream(helper, "proof-drop");
+        CreamEntity cream = (CreamEntity) context.stand();
+        Item part = BuiltInRegistries.ITEM.get(STAND_PROOF_TEST_ITEM);
+        boolean oldBallDelete = CreamConfig.VOID_BALL_DELETE_ITEMS.get();
+        boolean oldDashDelete = CreamConfig.VOID_DASH_DELETE_ITEMS.get();
+        Runnable restoreTags = bindStandProofFixture(part);
+        List<String> erasedProtected = new ArrayList<>();
+        try {
+            CreamConfig.VOID_BALL_DELETE_ITEMS.set(true);
+            CreamConfig.VOID_DASH_DELETE_ITEMS.set(true);
+            for (CreamEntity.VoidMode mode : List.of(CreamEntity.VoidMode.BALL, CreamEntity.VoidMode.DASH)) {
+                Vec3 position = context.owner().position().add(0.5D, 0.0D, 0.0D);
+                ItemEntity protectedDrop = new ItemEntity(helper.getLevel(),
+                        position.x, position.y, position.z, new ItemStack(part, 2));
+                ItemEntity ordinaryDrop = new ItemEntity(helper.getLevel(),
+                        position.x, position.y, position.z, new ItemStack(Items.APPLE, 2));
+                try {
+                    helper.assertTrue(!protectedDrop.getItem().isEmpty()
+                                    && protectedDrop.getItem().is(STAND_PROOF)
+                                    && !ordinaryDrop.getItem().is(STAND_PROOF),
+                            "Stand-proof drop fixture was not tagged as expected");
+                    helper.assertTrue(helper.getLevel().addFreshEntity(protectedDrop)
+                                    && helper.getLevel().addFreshEntity(ordinaryDrop),
+                            "Stand-proof item entities did not join the test level");
+                    cream.beginVoidMode(mode);
+                    cream.tick();
+                    helper.assertTrue(ordinaryDrop.isRemoved(),
+                            mode + " did not erase the ordinary drop with item deletion enabled");
+                    if (protectedDrop.isRemoved() || protectedDrop.getItem().getCount() != 2) {
+                        erasedProtected.add(mode.name());
+                    }
+                }
+                finally {
+                    cream.endVoidMode(false);
+                    protectedDrop.discard();
+                    ordinaryDrop.discard();
+                }
+            }
+            helper.assertTrue(erasedProtected.isEmpty(),
+                    "Cream void erased or changed a stand-proof drop in " + erasedProtected);
+        }
+        finally {
+            CreamConfig.VOID_BALL_DELETE_ITEMS.set(oldBallDelete);
+            CreamConfig.VOID_DASH_DELETE_ITEMS.set(oldDashDelete);
+            restoreTags.run();
+            cleanup(context, "Cream stand-proof drop GameTest done");
+        }
+        helper.succeed();
+    }
+
+    @GameTest(
+            templateNamespace = TEMPLATE_NAMESPACE,
+            template = "empty",
+            timeoutTicks = 100)
+    public static void eatRefusesProtectedOffhandBeforeConsuming(GameTestHelper helper) {
+        TestContext context = prepareCream(helper, "proof-eat");
+        Item part = BuiltInRegistries.ITEM.get(STAND_PROOF_TEST_ITEM);
+        Runnable restoreTags = bindStandProofFixture(part);
+        List<String> violations = new ArrayList<>();
+        try {
+            for (String name : List.of(CreamAddon.CREAM_EAT_ITEM_NAME, CreamAddon.CREAM_EAT_ITEM_STACK_NAME)) {
+                ItemStack ordinary = new ItemStack(Items.APPLE, 3);
+                ItemStack protectedStack = new ItemStack(part, 2);
+                helper.assertTrue(!protectedStack.isEmpty() && protectedStack.is(STAND_PROOF)
+                                && !ordinary.is(STAND_PROOF),
+                        "Stand-proof offhand fixture was not tagged as expected");
+
+                context.owner().setItemInHand(InteractionHand.OFF_HAND, ordinary);
+                Ability eating = requireAbility(helper, context, name);
+                installDirect(helper, context, eating).actionPerformStart();
+                clearAction(context.stand());
+                int expectedOrdinary = name.equals(CreamAddon.CREAM_EAT_ITEM_NAME) ? 2 : 0;
+                helper.assertTrue(context.owner().getOffhandItem().getCount() == expectedOrdinary,
+                        name + " did not eat the ordinary stack as expected");
+
+                context.owner().setItemInHand(InteractionHand.OFF_HAND, protectedStack);
+                if (eating.checkSpecificConditions(context.power()).isPositive()) {
+                    violations.add(name + " accepted the protected offhand");
+                }
+                // A player can replace the offhand between the check and the action's perform phase.
+                context.owner().setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.APPLE));
+                EntityActionInstance started = installDirect(helper, context, eating);
+                context.owner().setItemInHand(InteractionHand.OFF_HAND, protectedStack);
+                context.power().setStamina(context.power().getMaxStamina());
+                float stamina = context.power().getStamina();
+                started.actionPerformStart();
+                clearAction(context.stand());
+                if (!context.owner().getOffhandItem().is(part)
+                        || context.owner().getOffhandItem().getCount() != 2) {
+                    violations.add(name + " consumed the protected offhand");
+                }
+                if (context.power().getStamina() != stamina) {
+                    violations.add(name + " paid stamina for the protected offhand");
+                }
+            }
+            helper.assertTrue(violations.isEmpty(), String.join("; ", violations));
+        }
+        finally {
+            context.owner().setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
+            restoreTags.run();
+            cleanup(context, "Cream stand-proof offhand GameTest done");
+        }
+        helper.succeed();
+    }
+
+    private static Runnable bindStandProofFixture(Item part) {
+        Map<TagKey<Item>, List<Holder<Item>>> original = new IdentityHashMap<>();
+        BuiltInRegistries.ITEM.getTags().forEach(pair -> original.put(
+                pair.getFirst(), pair.getSecond().stream().toList()));
+        Map<TagKey<Item>, List<Holder<Item>>> modified = new IdentityHashMap<>(original);
+        List<Holder<Item>> protectedItems = new ArrayList<>(
+                original.getOrDefault(STAND_PROOF, List.of()));
+        protectedItems.add(part.builtInRegistryHolder());
+        modified.put(STAND_PROOF, protectedItems);
+        BuiltInRegistries.ITEM.bindTags(modified);
+        return () -> BuiltInRegistries.ITEM.bindTags(original);
+    }
+
     // 1.16 noAdheringToUserOffset kept Cream off its user's offset in the
     // void on every side; a client that does not know the user's power asks
     // the client fallback, which must agree.
@@ -3254,6 +3404,148 @@ public final class CreamMeleeGameTests {
         });
     }
 
+    private static final ResourceLocation DISABLER = ResourceLocation.fromNamespaceAndPath("geraddon", "disabler");
+    // high over the level: a creature let go there must be handed to the core to land
+    private static final double NULLIFY_HEIGHT = 40.0D;
+
+    // R773 CE2, CE3: another user's void ends as its running out ends it, Cream out or recalled (cooldown, flight and
+    // action given back, the user handed to the core to land); the caster's own void and one out of the box stay.
+    @GameTest(
+            templateNamespace = TEMPLATE_NAMESPACE,
+            template = "empty",
+            timeoutTicks = 120,
+            batch = "cream_nullify_void")
+    public static void anotherUsersVoidEndsByItsOwnPathAndTheCastersAndAFarUsersStay(
+            GameTestHelper helper) {
+        TestContext caster = prepareCream(helper, "nullify-caster");
+        TestContext other = prepareCream(helper, "nullify-other");
+        TestContext recalled = prepareCream(helper, "nullify-recalled");
+        TestContext far = prepareCream(helper, "nullify-far");
+        List<TestContext> users = List.of(caster, other, recalled, far);
+        try {
+            Vec3 centre = caster.owner().position().add(0.0D, NULLIFY_HEIGHT, 0.0D);
+            double chunkOffset = centre.x - Math.floor(centre.x / 16.0D) * 16.0D;
+            Vec3 farAt = new Vec3(chunkOffset < 8.0D ? centre.x + 6.0D : centre.x - 6.0D, centre.y, centre.z);
+            for (TestContext user : users) {
+                ServerPlayer owner = user.owner();
+                owner.setGameMode(GameType.SURVIVAL);
+                installDirect(helper, user, user.power().getAbility(CreamAddon.CREAM_VOID_BALL_NAME));
+                user.target().discard();
+                Vec3 at = user == far ? farAt : centre;
+                owner.setPos(at);
+                user.stand().setPos(at);
+                ((CreamEntity) user.stand()).beginVoidMode(CreamEntity.VoidMode.BALL);
+                owner.addEffect(new MobEffectInstance(CreamAddon.VOIDED, 100, 0, false, false, true));
+                owner.addEffect(new MobEffectInstance(CreamAddon.TRUE_BLINDNESS, 100, 0, false, false, true));
+            }
+            CreamEntity otherCream = (CreamEntity) other.stand();
+            CreamAddon.CREAM.get().forceUnsummon(recalled.owner(), recalled.power());
+            for (TestContext user : users) {
+                helper.assertTrue(CreamEntity.voidModeOf(user.owner()) == CreamEntity.VoidMode.BALL
+                                && user.owner().getAbilities().flying,
+                        "Fixture: " + user.owner().getGameProfile().getName() + " is not in the void: "
+                                + CreamEntity.voidModeOf(user.owner()));
+            }
+            helper.assertTrue(recalled.owner().hasData(CreamAddon.RECALLED_VOID),
+                    "Fixture: the void of the recall did not go on with Cream away");
+
+            StandNullificationEvent.post(caster.owner(), centre, 2.0D, DISABLER);
+
+            helper.assertTrue(!otherCream.isInVoidState() && !CreamEntity.isInVoidState(other.owner())
+                            && !other.owner().getAbilities().flying && !other.owner().getAbilities().mayfly,
+                    "The void of another user in range is still on: " + CreamEntity.voidModeOf(other.owner()));
+            helper.assertTrue(!other.owner().hasEffect(CreamAddon.VOIDED)
+                            && !other.owner().hasEffect(CreamAddon.TRUE_BLINDNESS),
+                    "The other user kept the effects of the void");
+            helper.assertTrue(other.power().isAbilityOnCooldown(CreamAddon.CREAM_VOID_BALL_NAME),
+                    "The void's end by its own path sets its cooldown as its running out does");
+            helper.assertTrue(otherCream.getCurStandAction() == null,
+                    "The void's action was left running: " + otherCream.getCurStandAction());
+            helper.assertTrue(other.owner().hasEffect(net.minecraft.world.effect.MobEffects.SLOW_FALLING),
+                    "A user let go high in the air must be handed to the core to land");
+
+            helper.assertTrue(!CreamEntity.isInVoidState(recalled.owner())
+                            && !recalled.owner().hasData(CreamAddon.RECALLED_VOID)
+                            && !recalled.owner().getAbilities().flying && !recalled.owner().getAbilities().mayfly,
+                    "The recalled void of another user in range is still on: "
+                            + CreamEntity.voidModeOf(recalled.owner()));
+            helper.assertTrue(recalled.power().isAbilityOnCooldown(CreamAddon.CREAM_VOID_BALL_NAME)
+                            && recalled.owner().hasEffect(net.minecraft.world.effect.MobEffects.SLOW_FALLING),
+                    "The recalled void's end gave no cooldown, or its user was not handed to the core to land");
+
+            for (TestContext stays : List.of(caster, far)) {
+                String who = stays == caster ? "The caster's own" : "A far user's";
+                helper.assertTrue(CreamEntity.voidModeOf(stays.owner()) == CreamEntity.VoidMode.BALL
+                                && stays.owner().getAbilities().flying
+                                && stays.owner().hasEffect(CreamAddon.VOIDED),
+                        who + " void ended: " + CreamEntity.voidModeOf(stays.owner()));
+                helper.assertTrue(stays.stand().getCurStandAction() != null
+                                && !stays.power().isAbilityOnCooldown(CreamAddon.CREAM_VOID_BALL_NAME),
+                        who + " void was cleared or paid its cooldown");
+            }
+        }
+        finally {
+            for (TestContext user : users) {
+                cleanup(user, "Cream nullification void GameTest done");
+            }
+        }
+        helper.succeed();
+    }
+
+    // R773 CE1, CE2: Bleeding, Weak Neck and the void's three marks leave the creature in range that is no user; the
+    // caster's own and a creature out of the box keep theirs
+    @GameTest(
+            templateNamespace = TEMPLATE_NAMESPACE,
+            template = "empty",
+            timeoutTicks = 120,
+            batch = "cream_nullify_effects")
+    public static void bleedingWeakNeckAndTheVoidsMarksLeaveCreaturesInRangeButTheCasters(
+            GameTestHelper helper) {
+        TestContext caster = prepareCream(helper, "nullify-effects");
+        Cow far = EntityType.COW.create(helper.getLevel());
+        helper.assertTrue(far != null, "Fixture: no cow");
+        try {
+            Vec3 centre = caster.owner().position();
+            Cow near = caster.target();
+            near.setPos(centre.x + 0.5D, centre.y, centre.z + 0.5D);
+            double chunkOffset = centre.x - Math.floor(centre.x / 16.0D) * 16.0D;
+            far.setPos(chunkOffset < 8.0D ? centre.x + 6.0D : centre.x - 6.0D, centre.y, centre.z);
+            far.setNoAi(true);
+            far.setNoGravity(true);
+            far.setPersistenceRequired();
+            helper.assertTrue(helper.getLevel().addFreshEntity(far), "Fixture: the far cow did not enter the level");
+            for (LivingEntity bearer : List.<LivingEntity>of(near, far, caster.owner())) {
+                bearer.addEffect(new MobEffectInstance(CreamAddon.BLEEDING, 200, 0, false, false, true));
+                bearer.addEffect(new MobEffectInstance(CreamAddon.WEAK_NECK, 200, 0, false, false, true));
+                bearer.addEffect(new MobEffectInstance(CreamAddon.VOIDED, 200, 0, false, false, true));
+                bearer.addEffect(new MobEffectInstance(CreamAddon.INSIDE_CREAM, 200, 0, false, false, true));
+                bearer.addEffect(new MobEffectInstance(CreamAddon.TRUE_BLINDNESS, 200, 0, false, false, true));
+            }
+
+            StandNullificationEvent.post(caster.owner(), centre, 2.0D, DISABLER);
+
+            helper.assertTrue(!near.hasEffect(CreamAddon.BLEEDING) && !near.hasEffect(CreamAddon.WEAK_NECK),
+                    "Bleeding or Weak Neck stayed on a creature in range");
+            helper.assertTrue(!near.hasEffect(CreamAddon.VOIDED) && !near.hasEffect(CreamAddon.INSIDE_CREAM)
+                            && !near.hasEffect(CreamAddon.TRUE_BLINDNESS),
+                    "A mark of the void stayed on a creature in range that is no user");
+            helper.assertTrue(far.hasEffect(CreamAddon.BLEEDING) && far.hasEffect(CreamAddon.WEAK_NECK)
+                            && far.hasEffect(CreamAddon.VOIDED) && far.hasEffect(CreamAddon.INSIDE_CREAM)
+                            && far.hasEffect(CreamAddon.TRUE_BLINDNESS),
+                    "A creature out of the box lost an effect");
+            ServerPlayer own = caster.owner();
+            helper.assertTrue(own.hasEffect(CreamAddon.BLEEDING) && own.hasEffect(CreamAddon.WEAK_NECK)
+                            && own.hasEffect(CreamAddon.VOIDED) && own.hasEffect(CreamAddon.INSIDE_CREAM)
+                            && own.hasEffect(CreamAddon.TRUE_BLINDNESS),
+                    "The caster's own effects were taken");
+        }
+        finally {
+            far.discard();
+            cleanup(caster, "Cream nullification effects GameTest done");
+        }
+        helper.succeed();
+    }
+
     // The entity Chomp's ability name offers (getName itself loads client
     // classes on a dedicated server).
     private static Entity hudChompTarget(LivingEntity user) {
@@ -3406,6 +3698,12 @@ public final class CreamMeleeGameTests {
         user.yHeadRotO = viewYaw;
         user.yBodyRot = bodyYaw;
         user.yBodyRotO = bodyYaw;
+    }
+
+    private static Vec3 placementOrigin(GameTestHelper helper) {
+        Vec3 cell = helper.absoluteVec(new Vec3(0.0D, 12.0D, 0.0D));
+        return new Vec3(Math.floor(cell.x / 16.0D) * 16.0D + 8.5D, cell.y,
+                Math.floor(cell.z / 16.0D) * 16.0D + 8.5D);
     }
 
     private static void assertIdleAt(GameTestHelper helper, ServerPlayer user,

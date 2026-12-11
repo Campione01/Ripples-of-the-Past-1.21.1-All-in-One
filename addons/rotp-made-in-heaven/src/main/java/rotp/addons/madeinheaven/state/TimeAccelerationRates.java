@@ -15,11 +15,8 @@ import net.minecraft.world.entity.decoration.BlockAttachedEntity;
 import net.minecraft.world.level.Level;
 
 /**
- * Made in Heaven's answers to the core's time-rate registries (A2-COMBINE:
- * the slowest rate any source gives wins). Both modes give the level's TIME
- * rate m; mode A answers for the beings it holds back (TimeLagService), mode
- * B runs the Overworld's non-living things and ticks m times faster and lets
- * the owner adapt.
+ * Legacy climbs and catch-ups still supply their original providers. The merged climb uses
+ * the field for entity and chunk ticks and keeps providing the independent day-time channel.
  */
 public final class TimeAccelerationRates {
     public static final ResourceLocation OWNER =
@@ -48,26 +45,27 @@ public final class TimeAccelerationRates {
         };
     }
 
-    // Asked for every non-living entity of every level each server tick.
+    // Asked for every non-living entity of every level each server tick. The
+    // climb runs the Overworld; a catch-up may run every level, governed.
     static float nonLivingTickRate(Entity entity) {
         Level level = entity.level();
         if (level.isClientSide()
-                || level.dimension() != Level.OVERWORLD
                 || entity instanceof LivingEntity) {
             return EntityTimeRates.NO_RATE;
         }
         TimeAccelerationState state =
                 MadeInHeavenAddon.accelerationState(level);
-        if (!state.worldAccelerates() || keepsOwnTime(entity)) {
+        if (state.isMergedClimb() || !state.worldAccelerates() || !state.covers(level)
+                || keepsOwnTime(entity)) {
             return EntityTimeRates.NO_RATE;
         }
-        return TimeLagRates.lagMultiplier(state.phase());
+        return state.worldTickMultiplier();
     }
 
     // An afterimage follows the being it echoes, in that being's time; the
     // others change nothing over time and would only spend the core's
     // budget of extra entity ticks.
-    private static boolean keepsOwnTime(Entity entity) {
+    static boolean keepsOwnTime(Entity entity) {
         return entity instanceof AfterimageEntity
                 || entity instanceof BlockAttachedEntity
                 || entity instanceof Display
@@ -76,20 +74,24 @@ public final class TimeAccelerationRates {
     }
 
     static float levelRate(Level level, LevelTimeRates.Channel channel) {
-        if (level.dimension() != Level.OVERWORLD) {
-            return LevelTimeRates.NO_RATE;
-        }
         TimeAccelerationState state =
                 MadeInHeavenAddon.accelerationState(level);
-        if (!state.active()) {
+        if (!state.active() || !state.covers(level)) {
             return LevelTimeRates.NO_RATE;
         }
-        float multiplier = TimeLagRates.lagMultiplier(state.phase());
+        float multiplier = state.multiplier();
+        if (state.isMergedClimb() && channel != LevelTimeRates.Channel.TIME) {
+            return LevelTimeRates.NO_RATE;
+        }
         return switch (channel) {
             case TIME -> multiplier;
-            case RANDOM_TICKS, FLUID_TICKS, BLOCK_TICKS, BLOCK_ENTITIES ->
+            case FLUID_TICKS, BLOCK_TICKS ->
                     state.worldAccelerates()
                             ? multiplier
+                            : LevelTimeRates.NO_RATE;
+            case RANDOM_TICKS, BLOCK_ENTITIES ->
+                    state.worldAccelerates()
+                            ? state.worldTickMultiplier()
                             : LevelTimeRates.NO_RATE;
             default -> LevelTimeRates.NO_RATE;
         };

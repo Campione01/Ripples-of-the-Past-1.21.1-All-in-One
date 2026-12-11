@@ -1,0 +1,35 @@
+{
+    "entities":  [
+                     "minecraft:bee"
+                 ],
+    "traits":  [
+                   {
+                       "type":  "flight"
+                   },
+                   {
+                       "type":  "fall_immunity"
+                   },
+                   {
+                       "type":  "attack_effect",
+                       "effect":  "minecraft:poison",
+                       "duration":  200
+                   }
+               ],
+    "weaknesses":  [
+
+                   ],
+    "relations":  {
+                      "allies":  [
+                                     "minecraft:bee"
+                                 ],
+                      "hostile_to_him":  [
+
+                                         ],
+                      "flee_from_him":  [
+
+                                        ]
+                  },
+    "abilities":  [
+
+                  ]
+}

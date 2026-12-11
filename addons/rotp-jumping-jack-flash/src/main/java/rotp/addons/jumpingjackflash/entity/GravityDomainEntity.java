@@ -8,7 +8,11 @@ import java.util.UUID;
 import rotp.addons.jumpingjackflash.JumpingJackFlashAddon;
 import rotp.addons.jumpingjackflash.state.GravityLeaseService;
 import rotp.addons.jumpingjackflash.state.GravityLeaseService.Source;
+import rotp.core.api.simulation.EntitySimulations;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.NbtUtils;
+import net.minecraft.nbt.Tag;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
@@ -50,6 +54,7 @@ public final class GravityDomainEntity extends Entity {
                     EntityDataSerializers.FLOAT);
 
     private final Set<UUID> affected = new HashSet<>();
+    private final Set<UUID> releasedTargets = new HashSet<>();
     private boolean released;
 
     public GravityDomainEntity(
@@ -129,6 +134,12 @@ public final class GravityDomainEntity extends Entity {
         releaseDomainGravity();
     }
 
+    /** A released body stays outside the effects of this particular domain. */
+    public void excludeTarget(UUID target) {
+        releasedTargets.add(target);
+        affected.remove(target);
+    }
+
     public void terminate() {
         if (!level().isClientSide()) {
             releaseDomainGravity();
@@ -148,8 +159,16 @@ public final class GravityDomainEntity extends Entity {
             return;
         }
         UUID ownerId = ownerUuid();
-        GravityLeaseService.markOwner(ownerId);
+        // The owners' markers are the real owners': a copy's owner may be a copy, under a UUID of its own.
+        if (!EntitySimulations.isSimulated(this)) {
+            GravityLeaseService.markOwner(ownerId);
+        }
         LivingEntity owner = owner(serverLevel);
+        // King Crimson's Epitaph room ticks a copy of the domain (EntitySimulations) and replays what it does on the real
+        // one: a copy whose owner is not in the room ends nothing, neither itself nor the gravity it holds.
+        if (owner == null && EntitySimulations.isSimulated(this)) {
+            return;
+        }
         if (owner == null
                 || !owner.isAlive()
                 || owner.level() != level()
@@ -184,8 +203,8 @@ public final class GravityDomainEntity extends Entity {
                 LivingEntity.class,
                 area,
                 LivingEntity::isAlive)) {
-            if (target.position().distanceToSqr(position())
-                    > MAX_RADIUS * MAX_RADIUS) {
+            if (releasedTargets.contains(target.getUUID())
+                    || target.position().distanceToSqr(position()) > MAX_RADIUS * MAX_RADIUS) {
                 continue;
             }
             current.add(target.getUUID());
@@ -240,7 +259,9 @@ public final class GravityDomainEntity extends Entity {
                 LivingEntity.class,
                 area,
                 LivingEntity::isAlive)) {
-            pull(target, 0.5D, 0.05D);
+            if (!releasedTargets.contains(target.getUUID())) {
+                pull(target, 0.5D, 0.05D);
+            }
         }
         for (ItemEntity item : serverLevel.getEntitiesOfClass(
                 ItemEntity.class,
@@ -300,6 +321,10 @@ public final class GravityDomainEntity extends Entity {
 
     @Override
     protected void readAdditionalSaveData(CompoundTag tag) {
+        releasedTargets.clear();
+        for (Tag target : tag.getList("ReleasedTargets", Tag.TAG_INT_ARRAY)) {
+            releasedTargets.add(NbtUtils.loadUUID(target));
+        }
         entityData.set(
                 OWNER_UUID,
                 tag.hasUUID("Owner")
@@ -315,6 +340,11 @@ public final class GravityDomainEntity extends Entity {
 
     @Override
     protected void addAdditionalSaveData(CompoundTag tag) {
+        if (!releasedTargets.isEmpty()) {
+            ListTag targets = new ListTag();
+            releasedTargets.forEach(target -> targets.add(NbtUtils.createUUID(target)));
+            tag.put("ReleasedTargets", targets);
+        }
         entityData.get(OWNER_UUID)
                 .ifPresent(uuid -> tag.putUUID("Owner", uuid));
         tag.putLong("StartTick", entityData.get(START_TICK));

@@ -1,6 +1,8 @@
 package rotp.addons.kingcrimson.shatter;
 
-/** How the erased space is drawn under what the player runs. */
+import rotp.core.client.cosmos.CosmosPackRoute;
+
+/** How the erased space is drawn under what the player runs: the core's routes, for King Crimson's marker. */
 public enum KingCrimsonShatterPackRoute {
     /** No shader pack: the sky renderer draws the universe. */
     NO_SHADERS,
@@ -20,11 +22,18 @@ public enum KingCrimsonShatterPackRoute {
      * keeps its own end.
      */
     public boolean fadesTheReturn() {
-        return this == UNDECLARED;
+        return cosmos().fadesTheReturn();
+    }
+
+    public CosmosPackRoute cosmos() {
+        return CosmosPackRoute.values()[ordinal()];
+    }
+
+    public static KingCrimsonShatterPackRoute of(CosmosPackRoute route) {
+        return values()[route.ordinal()];
     }
 
     public static KingCrimsonShatterPackRoute choose(boolean packInUse, int declaredId) {
-        if (!packInUse) return NO_SHADERS;
-        return declaredId == MARKER_ID ? DECLARED : UNDECLARED;
+        return of(CosmosPackRoute.choose(packInUse, declaredId, MARKER_ID));
     }
 }

@@ -1,0 +1,12 @@
+{
+  "enabled": true,
+  "group": "combat",
+  "handler": "deny",
+  "params": {
+    "what": "explosion_entity_damage"
+  },
+  "base_cost": 300,
+  "scopes": ["area", "realm", "dimension", "universe"],
+  "forms": ["inscribed", "held"],
+  "wave": 3
+}

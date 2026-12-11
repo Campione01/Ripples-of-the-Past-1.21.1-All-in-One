@@ -1,0 +1,19 @@
+{
+  "enabled": true,
+  "group": "position",
+  "handler": "position",
+  "kind": "event",
+  "wave": 1,
+  "targets": [
+    "living"
+  ],
+  "beneficial": false,
+  "base_cost": 40,
+  "options": [
+    "swap"
+  ],
+  "shapes": [],
+  "params": {},
+  "voice": "release",
+  "category": "living"
+}

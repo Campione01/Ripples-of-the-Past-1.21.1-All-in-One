@@ -1,6 +1,7 @@
 package rotp.addons.thesun;
 
 import rotp.core.api.RotpAddonApi;
+import rotp.core.api.stand.WorldEffects;
 import rotp.core.core.JojoRegistries;
 import rotp.core.powersystem.MovesetBuilder;
 import rotp.core.powersystem.standpower.StandStats;
@@ -15,6 +16,7 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.MobCategory;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
+import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredRegister;
 
@@ -66,6 +68,8 @@ public final class TheSunAddon {
         ENTITY_TYPES.register(modEventBus);
         STAND_TYPES.register(modEventBus);
         modEventBus.addListener(TheSunModEvents::registerAttributes);
+        WorldEffects.register(MOD_ID, TheSunWorldEffects::list);
+        NeoForge.EVENT_BUS.addListener(TheSunWorldEffects::onNullification);
     }
 
     public static ResourceLocation id(String path) {

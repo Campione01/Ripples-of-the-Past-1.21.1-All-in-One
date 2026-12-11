@@ -10,8 +10,6 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
 import net.neoforged.neoforge.client.event.EntityRenderersEvent;
-import net.neoforged.neoforge.client.event.RegisterGuiLayersEvent;
-import net.neoforged.neoforge.client.gui.VanillaGuiLayers;
 
 @EventBusSubscriber(
         modid = KillerQueenLionAddon.MOD_ID,
@@ -63,24 +61,8 @@ public final class KillerQueenClientEvents {
     }
 
     @SubscribeEvent
-    public static void registerGuiLayers(
-            RegisterGuiLayersEvent event) {
-        // 1.16 (BitesZaDust) drew it after the helmet overlay: under the boss bar, hotbar and chat, not over them
-        event.registerAbove(
-                VanillaGuiLayers.CAMERA_OVERLAYS,
-                KillerQueenLionAddon.id("bites_the_dust_countdown"),
-                new BitesTheDustCountdownOverlay());
-    }
-
-    @SubscribeEvent
     public static void clientSetup(FMLClientSetupEvent event) {
-        event.enqueueWork(() -> {
-                MarkerRenderer.registerMarkerRenderer(
-                        new BitesTheDustMarker(
-                                Minecraft.getInstance()));
-                MarkerRenderer.registerMarkerRenderer(
-                        new BubbleBlockMarkMarker(
-                                Minecraft.getInstance()));
-        });
+        event.enqueueWork(() -> MarkerRenderer.registerMarkerRenderer(
+                new BubbleBlockMarkMarker(Minecraft.getInstance())));
     }
 }

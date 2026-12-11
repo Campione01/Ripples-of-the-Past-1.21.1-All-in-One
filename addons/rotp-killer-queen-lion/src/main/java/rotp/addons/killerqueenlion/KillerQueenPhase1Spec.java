@@ -37,8 +37,6 @@ public final class KillerQueenPhase1Spec {
     public static final float BUBBLE_BLOCK_DETONATE_STAMINA = 125.0F;
     public static final int BUBBLE_MARK_LIFETIME_TICKS = 200;
     public static final long BUBBLE_BLOCK_MARK_LIFETIME_TICKS = 6000L;
-    public static final float BTD_MARK_STAMINA = 50.0F;
-    public static final float BTD_RESET_STAMINA = 500.0F;
     // 1.16 standPerform acts only on more stamina than these, read before
     // the Stand task pays the cost
     public static final float BLOCK_BOMB_MARK_STAMINA_FLOOR = 124.0F;

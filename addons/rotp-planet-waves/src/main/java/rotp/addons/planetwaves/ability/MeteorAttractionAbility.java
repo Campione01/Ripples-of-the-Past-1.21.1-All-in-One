@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.BiPredicate;
 
 import javax.annotation.Nullable;
 
@@ -37,6 +38,7 @@ public final class MeteorAttractionAbility extends StandEntityAbility {
     public static final int SHOWER_COOLDOWN_TICKS = 200;
     public static final float SINGLE_STAMINA_COST = 100.0F;
     public static final float SHOWER_STAMINA_COST = 175.0F;
+    private static final int LAST_SHOWER_METEOR = 3;
 
     // 1.16 PlanetWaves*MeteoriteShower.standPerform scheduled all three
     // meteors at the shower's first perform tick, off the Stand's task
@@ -133,6 +135,21 @@ public final class MeteorAttractionAbility extends StandEntityAbility {
 
     public static void clearDueShowerMeteors(ServerStoppedEvent event) {
         DUE_SHOWER_METEORS.clear();
+    }
+
+    // The nullification ends a shower by taking the meteors still due and
+    // marking the running action as done spawning, or its own ticks would
+    // call them anyway.
+    public static void endDueShowers(
+            BiPredicate<StandEntity, LivingEntity> ends) {
+        Iterator<DueShowerMeteor> pending = DUE_SHOWER_METEORS.iterator();
+        while (pending.hasNext()) {
+            DueShowerMeteor meteor = pending.next();
+            if (ends.test(meteor.stand(), meteor.user())) {
+                meteor.action().spawned = LAST_SHOWER_METEOR;
+                pending.remove();
+            }
+        }
     }
 
     public boolean shower() {

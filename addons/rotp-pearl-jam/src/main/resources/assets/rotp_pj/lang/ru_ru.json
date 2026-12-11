@@ -1,6 +1,7 @@
 {
   "stand.rotp_pj.pearl_jam": "Pearl Jam",
   "entity.rotp_pj.pearl_jam": "Pearl Jam",
+  "rotp_pj.message.mob_served_dish": "%s подаёт вам блюдо Pearl Jam",
   "rotp_pj.ability.pj_inject": "Ввести в пищу",
   "rotp_pj.ability.pj_inject.param": "Ввести в %s",
   "rotp_pj.ability.pj_unject": "Вывести из пищи",

@@ -1,0 +1,7 @@
+{
+  "parent": "block/cube_all",
+  "textures": {
+    "all": "burningdownthehouse:block/ghost_floor_a"
+  },
+  "render_type": "minecraft:translucent"
+}

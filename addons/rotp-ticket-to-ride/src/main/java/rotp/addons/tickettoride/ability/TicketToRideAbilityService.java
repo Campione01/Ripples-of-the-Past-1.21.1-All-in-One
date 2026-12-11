@@ -22,10 +22,12 @@ import rotp.core.subsystems.target.ActionTargetRange;
 import rotp.core.subsystems.target.StandPrecisionRay;
 
 import rotp.addons.tickettoride.TicketToRideAddon;
+import rotp.addons.tickettoride.TicketToRideMangaMode;
 import rotp.addons.tickettoride.ability.TicketToRideAbility.Mode;
 import rotp.addons.tickettoride.entity.DeadPhotoMementoEntity;
 import rotp.addons.tickettoride.entity.TicketToRideStandEntity;
 import rotp.addons.tickettoride.state.LoveTrainService;
+import rotp.addons.tickettoride.state.TearsHazardService;
 import rotp.addons.tickettoride.state.TearsWoundService;
 import rotp.addons.tickettoride.state.TicketToRideBehaviorService;
 import rotp.addons.tickettoride.state.TraceEnchantService;
@@ -60,6 +62,10 @@ public final class TicketToRideAbilityService {
         if (user == null) {
             return ConditionCheck.createNegative(
                     "ticket_to_ride_not_summoned");
+        }
+        // manga mode: the server refuses what the HUD hides
+        if (TicketToRideMangaMode.hides(mode)) {
+            return ConditionCheck.NEGATIVE;
         }
         return switch (mode) {
             // 1.16 ExplodAction, MobCrash, SummonTaggedMobsAction,
@@ -169,6 +175,7 @@ public final class TicketToRideAbilityService {
                         target.getZ(),
                         null);
                 tnt.setFuse(10);
+                TearsHazardService.tagHazard(tnt, user.getUUID());
                 level.addFreshEntity(tnt);
             }
             // 1.16 Explosion.Mode.BREAK from the Stand entity: its user is
@@ -188,6 +195,7 @@ public final class TicketToRideAbilityService {
                 if (creeper != null) {
                     creeper.moveTo(target.position());
                     creeper.ignite();
+                    TearsHazardService.tagHazard(creeper, user.getUUID());
                     level.addFreshEntity(creeper);
                 }
             }

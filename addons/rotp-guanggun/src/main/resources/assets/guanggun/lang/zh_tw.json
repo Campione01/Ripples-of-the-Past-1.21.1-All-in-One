@@ -1,0 +1,13 @@
+{
+  "stand.guanggun.guanggun": "『光杖』",
+  "guanggun.ability.guanggun_punch": "輕擊",
+  "guanggun.ability.guanggun_barrage": "連打",
+  "guanggun.ability.guanggun_heavy_punch": "重擊",
+  "guanggun.ability.guanggun_gun": "射擊",
+  "guanggun.ability.guanggun_block": "格擋",
+  "entity.guanggun.guanggun": "光杖",
+  "entity.guanggun.guanggun_bullet": "光杖彈體",
+  "stand.guanggun.guanggun_summon": "『光杖：召喚』",
+  "stand.guanggun.guanggun_ost": "『光杖：主題曲』",
+  "guanggun.ability.manual_control": "手動控制"
+}

@@ -1,9 +1,9 @@
 package rotp.addons.killerqueenlion;
 
-import rotp.addons.killerqueenlion.btd.BitesTheDustAwakening;
-import rotp.addons.killerqueenlion.btd.BitesTheDustService;
+import rotp.core.api.stand.StandNullificationEvent;
+
+import rotp.addons.killerqueenlion.state.KillerQueenDisablerAnswers;
 import rotp.addons.killerqueenlion.state.KillerQueenStateService;
-import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
@@ -12,14 +12,9 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.entity.EntityAttributeCreationEvent;
 import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
-import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
-import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
-import net.neoforged.neoforge.event.level.LevelEvent;
-import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
-import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
 @EventBusSubscriber(modid = KillerQueenLionAddon.MOD_ID)
 public final class KillerQueenEvents {
@@ -43,38 +38,7 @@ public final class KillerQueenEvents {
         if (event.getEntity() instanceof ServerPlayer player
                 && player.hasData(
                         KillerQueenLionAddon.KILLER_QUEEN_STATE)) {
-            BitesTheDustAwakening.enforceStandArrowGate(player);
             KillerQueenStateService.validateOwner(player);
-        }
-    }
-
-    @SubscribeEvent
-    public static void onServerTick(ServerTickEvent.Post event) {
-        BitesTheDustService.tick(event.getServer());
-    }
-
-    @SubscribeEvent(priority = EventPriority.LOW)
-    public static void onIncomingDamage(
-            LivingIncomingDamageEvent event) {
-        if (event.isCanceled()) {
-            return;
-        }
-        if (event.getEntity() instanceof ServerPlayer player) {
-            BitesTheDustAwakening.unlockFromStandArrowHit(
-                    player, event.getSource().getDirectEntity());
-        }
-        BitesTheDustService.handleIncomingDamage(event);
-    }
-
-    @SubscribeEvent(priority = EventPriority.LOW)
-    public static void onStandArrowUse(
-            PlayerInteractEvent.RightClickItem event) {
-        if (event.isCanceled()) {
-            return;
-        }
-        if (event.getEntity() instanceof ServerPlayer player) {
-            BitesTheDustAwakening.unlockFromCrouchingArrowUse(
-                    player, event.getItemStack());
         }
     }
 
@@ -85,7 +49,6 @@ public final class KillerQueenEvents {
                 || entity.getServer() == null) {
             return;
         }
-        BitesTheDustService.entityDied(entity);
         if (entity instanceof Player player) {
             KillerQueenStateService.clearAll(player);
         }
@@ -118,8 +81,6 @@ public final class KillerQueenEvents {
             PlayerEvent.PlayerLoggedInEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
             KillerQueenStateService.validateOwner(player);
-            BitesTheDustService.reconnectOwner(player);
-            BitesTheDustService.trackPlayerAcrossMarkers(player);
             if (player.hasData(
                     KillerQueenLionAddon.KILLER_QUEEN_STATE)) {
                 KillerQueenLionAddon.syncState(player);
@@ -131,12 +92,6 @@ public final class KillerQueenEvents {
     public static void onPlayerChangedDimension(
             PlayerEvent.PlayerChangedDimensionEvent event) {
         Player player = event.getEntity();
-        if (player instanceof ServerPlayer serverPlayer) {
-            BitesTheDustService.trackPlayerAcrossMarkers(
-                    serverPlayer);
-            BitesTheDustService.playerChangedDimension(
-                    serverPlayer);
-        }
         KillerQueenStateService.clearSessionState(player);
         // The client replaced its player on the respawn packet and lost its
         // copy of the state; the kept primary bomb and bubble block marks go
@@ -152,9 +107,6 @@ public final class KillerQueenEvents {
     public static void onPlayerLogout(
             PlayerEvent.PlayerLoggedOutEvent event) {
         Player player = event.getEntity();
-        if (player instanceof ServerPlayer serverPlayer) {
-            BitesTheDustService.playerLoggedOut(serverPlayer);
-        }
         KillerQueenStateService.clearSessionState(player);
     }
 
@@ -169,16 +121,9 @@ public final class KillerQueenEvents {
         }
     }
 
+    // Gold Experience Requiem's Disabler takes other owners' bombs in its range back, with no explosion
     @SubscribeEvent
-    public static void onLevelUnload(LevelEvent.Unload event) {
-        if (event.getLevel() instanceof ServerLevel level) {
-            BitesTheDustService.levelUnloaded(level);
-        }
-    }
-
-    @SubscribeEvent
-    public static void onServerStopping(
-            ServerStoppingEvent event) {
-        BitesTheDustService.clear(event.getServer());
+    public static void onNullificationOthers(StandNullificationEvent.Others event) {
+        KillerQueenDisablerAnswers.answer(event);
     }
 }

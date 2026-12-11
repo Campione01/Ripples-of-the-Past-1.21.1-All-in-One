@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
+import rotp.core.api.simulation.EntitySimulations;
 import rotp.core.impl.stands._entitybase.StandEntityBarrageAbility;
 import rotp.core.impl.stands._entitybase.StandEntityBlockAbility;
 import rotp.core.impl.stands._entitybase.StandEntityHeavyPunchAbility;
@@ -23,15 +24,19 @@ import rotp.addons.gratefuldead.state.BlockAgingData;
 import rotp.addons.gratefuldead.state.ItemAgingState;
 import rotp.addons.gratefuldead.state.LivingAgingState;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.ItemTags;
+import net.minecraft.tags.TagKey;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
@@ -41,6 +46,9 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 
 public final class AgingService {
+    private static final TagKey<Item> STAND_PROOF = TagKey.create(Registries.ITEM,
+            ResourceLocation.fromNamespaceAndPath("jojo_ripples", "stand_proof"));
+
     public static final double AURA_RADIUS = 100.0D;
     // 0.1.13 TheGratefulDeadAgingAuraEffect.EXPAND_BLOCKS_PER_TICK
     public static final double AURA_EXPAND_PER_TICK = 0.05D;
@@ -117,11 +125,16 @@ public final class AgingService {
     public static boolean isAgeableItem(
             ItemStack stack) {
         return !stack.isEmpty()
+                && !isStandProof(stack)
                 && !stack.is(Items.DIRT)
                 && !stack.is(Items.SOUL_SAND)
                 && !stack.is(Items.WITHER_ROSE)
                 && (HamonUtil.isItemLivingMatter(stack)
                         || isNaturalFood(stack));
+    }
+
+    public static boolean isStandProof(ItemStack stack) {
+        return stack.is(STAND_PROOF);
     }
 
     public static boolean hasGratefulDead(
@@ -383,24 +396,25 @@ public final class AgingService {
 
     public static ItemStack terminalItem(
             ItemStack source) {
-        int count = source.getCount();
+        if (isStandProof(source)) {
+            return source;
+        }
+        Item product;
         if (source.is(Items.GRASS_BLOCK)
                 || source.is(Items.MYCELIUM)) {
-            return new ItemStack(
-                    Items.DIRT,
-                    Math.max(1, count));
+            product = Items.DIRT;
         }
-        if (source.is(ItemTags.FLOWERS)) {
-            return new ItemStack(
-                    Items.WITHER_ROSE,
-                    Math.max(1, count));
+        else if (source.is(ItemTags.FLOWERS)) {
+            product = Items.WITHER_ROSE;
         }
-        if (source.is(ItemTags.SAPLINGS)) {
-            return new ItemStack(
-                    Items.DEAD_BUSH,
-                    Math.max(1, count));
+        else if (source.is(ItemTags.SAPLINGS)) {
+            product = Items.DEAD_BUSH;
         }
-        return ItemStack.EMPTY;
+        else {
+            return ItemStack.EMPTY;
+        }
+        ItemStack replacement = new ItemStack(product, Math.max(1, source.getCount()));
+        return isStandProof(replacement) ? source : replacement;
     }
 
     /** 0.1.13 getAuraCenter: the summoned Stand, else its user. */
@@ -545,6 +559,11 @@ public final class AgingService {
             }
         }
 
+        // An Epitaph copy of the owner (EntitySimulations) ages what is in its room; the world's block records stay
+        // the real owner's, keyed by his UUID and kept with the level.
+        if (EntitySimulations.isSimulated(owner)) {
+            return;
+        }
         int seed = Mth.floor(level.getGameTime())
                 ^ chunkX * 73428767
                 ^ chunkZ * 912931;

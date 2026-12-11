@@ -1,0 +1,90 @@
+{
+  "pos_pull": {
+    "base": {
+      "multiple_targets": 0,
+      "cross_dimension": 0
+    },
+    "parts": {
+      "legs": {
+        "multiple_targets": 1,
+        "cross_dimension": 1
+      }
+    }
+  },
+  "pos_swap": {
+    "base": {
+      "marked_pair": 0
+    },
+    "parts": {
+      "legs": {
+        "marked_pair": 1
+      }
+    }
+  },
+  "pos_banish": {
+    "base": {
+      "multiple_targets": 0,
+      "cross_dimension": 0,
+      "midair": 0,
+      "return_block_ticks": 0
+    },
+    "parts": {
+      "legs": {
+        "multiple_targets": 1,
+        "cross_dimension": 1,
+        "midair": 1,
+        "return_block_ticks": 1200
+      }
+    }
+  },
+  "pos_recall": {
+    "base": {
+      "slots": 1,
+      "same_dimension_range": 256,
+      "cross_dimension": 0,
+      "marked_target": 0
+    },
+    "parts": {
+      "legs": {
+        "slots": 4,
+        "cross_dimension": 1,
+        "marked_target": 1
+      }
+    }
+  },
+  "pos_rewind": {
+    "base": {
+      "ticks": 60,
+      "restore_motion_and_facing": 0
+    },
+    "parts": {
+      "legs": {
+        "ticks": 200,
+        "restore_motion_and_facing": 1
+      }
+    }
+  },
+  "pos_momentum": {
+    "base": {
+      "throw": 0
+    },
+    "parts": {
+      "legs": {
+        "throw": 1,
+        "throw_speed": 1.5,
+        "throw_base_cost": 20
+      }
+    }
+  },
+  "pos_anchor": {
+    "base": {
+      "radius": 6,
+      "deny_teleports": 0
+    },
+    "parts": {
+      "legs": {
+        "deny_teleports": 1
+      }
+    }
+  }
+}

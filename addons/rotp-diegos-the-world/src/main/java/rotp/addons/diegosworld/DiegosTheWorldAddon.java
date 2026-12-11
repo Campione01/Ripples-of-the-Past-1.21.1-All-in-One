@@ -328,6 +328,10 @@ public final class DiegosTheWorldAddon {
                             + "options "
                             + "(a core from the same release).");
         }
+        if (!RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_STAND_NULLIFICATION_V1)) {
+            throw new IllegalStateException(
+                    "Diego's The World requires the core's Stand nullification event (stand_nullification_v1).");
+        }
 
         ABILITY_TYPES.register(modEventBus);
         BLOCKS.register(modEventBus);

@@ -1,0 +1,8 @@
+{
+  "replace": false,
+  "values": [
+    {"id": "scary_monsters:dinosaur", "required": false},
+    {"id": "scary_monsters:flying_dinosaur", "required": false},
+    {"id": "scary_monsters:aquatic_dinosaur", "required": false}
+  ]
+}

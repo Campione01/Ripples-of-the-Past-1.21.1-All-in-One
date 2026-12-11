@@ -46,7 +46,9 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.item.Item;
 import net.neoforged.bus.api.IEventBus;
+import net.neoforged.fml.ModLoadingContext;
 import net.neoforged.fml.common.Mod;
+import net.neoforged.fml.config.ModConfig;
 import net.neoforged.neoforge.attachment.AttachmentType;
 import net.neoforged.neoforge.network.PacketDistributor;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
@@ -322,6 +324,13 @@ public final class TicketToRideAddon {
                             + "Stand effect (a core from the same "
                             + "release).");
         }
+        if (!RotpAddonApi.supportsFeature(
+                RotpAddonApi.FEATURE_STAND_NULLIFICATION_V1)) {
+            throw new IllegalStateException(
+                    "RotP Ticket to Ride requires the core's Stand "
+                            + "nullification event "
+                            + "(stand_nullification_v1).");
+        }
 
         ABILITY_TYPES.register(modEventBus);
         ENTITY_TYPES.register(modEventBus);
@@ -336,6 +345,8 @@ public final class TicketToRideAddon {
                 TicketToRideAddon::registerPayloads);
         modEventBus.addListener(
                 TicketToRideEvents::registerAttributes);
+        ModLoadingContext.get().getActiveContainer().registerConfig(
+                ModConfig.Type.COMMON, TicketToRideConfig.SPEC);
     }
 
     public static ResourceLocation id(String path) {

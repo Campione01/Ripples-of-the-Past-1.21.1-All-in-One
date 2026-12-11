@@ -1,0 +1,36 @@
+{
+    "entities":  [
+                     "minecraft:silverfish"
+                 ],
+    "traits":  [
+                   {
+                       "type":  "powder_snow_walk"
+                   },
+                   {
+                       "type":  "arthropod"
+                   }
+               ],
+    "weaknesses":  [
+
+                   ],
+    "relations":  {
+                      "allies":  [
+
+                                 ],
+                      "hostile_to_him":  [
+                                             "minecraft:iron_golem",
+                                             "minecraft:snow_golem"
+                                         ],
+                      "flee_from_him":  [
+
+                                        ]
+                  },
+    "abilities":  [
+                      {
+                          "slot":  "primary",
+                          "type":  "call_friends",
+                          "cooldown":  200,
+                          "radius":  5
+                      }
+                  ]
+}

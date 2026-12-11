@@ -16,6 +16,7 @@ import net.minecraft.gametest.framework.GameTestInfo;
 import net.minecraft.gametest.framework.GameTestListener;
 import net.minecraft.gametest.framework.GameTestRunner;
 import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.network.protocol.game.VecDeltaCodec;
 import net.minecraft.server.level.ServerLevel;
@@ -48,6 +49,7 @@ import rotp.addons.cmoon.entity.CMoonStandEntity;
 import rotp.addons.cmoon.field.GravityField;
 import rotp.core.api.gravity.DirectionalGravityApi;
 import rotp.core.api.stand.StandPowerTransitions;
+import rotp.core.api.stand.WorldEffects;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.ability.condition.ConditionCheck;
@@ -505,6 +507,97 @@ public final class CMoonGravityFieldGameTests {
         scene.finish();
     }
 
+    @GameTest(template = "empty", batch = "cmFieldWorldEffect", timeoutTicks = 100)
+    public static void worldEffectAltersFallAndCancelsOnlyTheSelectedField(GameTestHelper helper) {
+        Scene scene = new Scene(helper, "cm-field-world", GravityField.RADIUS + 8.0D);
+        scene.ceiling(12);
+        Cow near = scene.cow(scene.origin.add(2.0D, 0.0D, 0.0D));
+        Cow outside = scene.cow(scene.origin.add(GravityField.RADIUS + 6.0D, 0.0D, 0.0D));
+        ItemEntity item = scene.item(scene.origin.add(0.0D, 0.0D, 2.0D));
+        RecordingServerPlayer second = scene.other("cm-field-world-2", scene.origin.add(-2.0D, 0.0D, 0.0D));
+        StandPower secondPower = PowerClass.STAND.attachGet(second.player);
+        helper.assertTrue(StandPowerTransitions.insert(secondPower, new StandInstance(CMoonAddon.C_MOON.get())).status()
+                == StandPowerTransitions.Status.APPLIED, "Premise: the second player has C-Moon");
+
+        ServerLevel level = scene.level;
+        boolean hasIndex = level.hasData(CMoonAddon.ACTIVE_GRAVITY_FIELDS);
+        helper.assertTrue(WorldEffects.list(level).stream().noneMatch(entry -> entry.owner() == scene.user)
+                        && level.hasData(CMoonAddon.ACTIVE_GRAVITY_FIELDS) == hasIndex,
+                "C8 listing must leave the level index alone before the field starts");
+
+        GravityField.toggle(scene.user);
+        GravityField.toggle(second.player);
+        GravityField field = GravityField.of(scene.user);
+        helper.assertTrue(field != null && field.direction() == Direction.UP, "Premise: the field faces the ceiling");
+        scene.held(field, near, "the cow");
+        WorldEffects.Entry first = activeWorldField(level, scene.user);
+        WorldEffects.Entry other = activeWorldField(level, second.player);
+        helper.assertTrue(first.owner() == scene.user && first.type() == WorldEffects.Type.GRAVITY
+                        && first.name().getContents() instanceof TranslatableContents label
+                        && label.getKey().equals("rotp_cm.ability.gravity_field")
+                        && first.canAlter() && first.canCancel() && !first.key().equals(other.key())
+                        && first.magnitude().equals(new WorldEffects.Magnitude(6.0D, "multiplier"))
+                        && first.bounds().equals(new WorldEffects.Bounds(1.0D, 6.0D)),
+                "C8 must list both fields independently with their native owner, label and strength");
+        ServerLevel nether = level.getServer().getLevel(Level.NETHER);
+        helper.assertTrue(nether != null && WorldEffects.find(nether, first.key()).isEmpty(),
+                "C8 must keep the occurrence in its own dimension");
+
+        assertFieldMotion(helper, near, item, 6.0D);
+        helper.assertTrue(!first.alter(second.player, 6.01D) && !first.alter(second.player, Double.NaN),
+                "C8 must refuse strength outside its stated bounds");
+        scene.recorded.clear();
+        helper.assertTrue(first.alter(second.player, 2.0D), "C8 must accept a legal alteration");
+        helper.assertTrue(WorldEffects.find(level, first.key()).orElseThrow().magnitude().value() == 2.0D
+                        && WorldEffects.find(level, other.key()).orElseThrow().magnitude().value() == 6.0D,
+                "C8 must preserve both IDs and update only the selected field's strength");
+        assertFieldMotion(helper, near, item, 2.0D);
+        helper.assertTrue(GravityField.holding(outside) == null
+                        && DirectionalGravityApi.getEffectiveDirection(outside) == Direction.DOWN,
+                "C8 must preserve the field's native region");
+        scene.toldOf(CMoonAddon.USER_GRAVITY_FIELD.get(), Direction.UP, 2.0D, "the altered field");
+        scene.toldOf(CMoonAddon.HELD_BY_GRAVITY_FIELD.get(), Direction.UP, 2.0D, "the altered pull");
+
+        helper.assertTrue(first.cancel(second.player)
+                        && WorldEffects.find(level, first.key()).isEmpty()
+                        && WorldEffects.find(level, other.key()).isPresent()
+                        && !GravityField.isRunning(scene.user),
+                "C8 cancellation must end only the selected field through native cleanup");
+        scene.nobodyIsHeld(near, item);
+        helper.assertTrue(near.hasEffect(MobEffects.SLOW_FALLING),
+                "C8 cancellation must give the native landing protection");
+
+        GravityField.toggle(second.player);
+        GravityField.toggle(scene.user);
+        WorldEffects.Entry recast = activeWorldField(level, scene.user);
+        helper.assertTrue(!recast.key().equals(first.key()) && recast.magnitude().value() == 6.0D
+                        && !first.alter(second.player, 1.0D) && !first.cancel(second.player),
+                "C8 must reject stale handles without affecting a fresh native-strength cast");
+        GravityField.toggle(scene.user);
+        helper.assertTrue(WorldEffects.find(level, recast.key()).isEmpty(),
+                "The field's own toggle must remove its C8 occurrence");
+        scene.finish();
+    }
+
+    private static WorldEffects.Entry activeWorldField(ServerLevel level, ServerPlayer owner) {
+        return WorldEffects.list(level).stream()
+                .filter(entry -> entry.key().modId().equals(CMoonAddon.MOD_ID) && entry.owner() == owner)
+                .findFirst().orElseThrow(() -> new AssertionError("C8 did not list the active field of " + owner));
+    }
+
+    private static void assertFieldMotion(GameTestHelper helper, Cow near, ItemEntity item, double strength) {
+        near.setOnGround(false);
+        near.setDeltaMovement(new Vec3(0.0D, 0.1D, 0.0D));
+        GravityField.fallAfterTick(near);
+        helper.assertTrue(Math.abs(near.getDeltaMovement().y - 0.1D * strength) < 1.0E-8D,
+                "C8 strength must affect the living fall at " + strength + "x");
+        item.setDeltaMovement(Vec3.ZERO);
+        GravityField.pullBeforeTick(item);
+        double expected = item.getGravity() * (1.0D + strength / 6.0D);
+        helper.assertTrue(Math.abs(item.getDeltaMovement().y - expected) < 1.0E-8D,
+                "C8 strength must affect the nonliving pull at " + strength + "x");
+    }
+
     @GameTest(template = "empty", batch = "cmFieldEdge", timeoutTicks = 300)
     public static void oneWhoFallsPastTheEdgeOfHisWallFallsToTheNextSurfaceAndEveryoneTurnsWithHim(GameTestHelper helper) {
         Scene scene = new Scene(helper, "cm-field-edge", 8.0D);
@@ -811,6 +904,10 @@ public final class CMoonGravityFieldGameTests {
         }
 
         void toldOf(AttachmentType<?> type, Direction direction, String what) {
+            toldOf(type, direction, GravityField.FALL_MULTIPLIER, what);
+        }
+
+        void toldOf(AttachmentType<?> type, Direction direction, double strength, String what) {
             boolean told = false;
             for (ClientboundCustomPayloadPacket packet : recorded.packets(ClientboundCustomPayloadPacket.class)) {
                 if (packet.payload() instanceof SyncAttachmentsPayload sync
@@ -819,9 +916,9 @@ public final class CMoonGravityFieldGameTests {
                         && sync.types().equals(List.of(type))) {
                     FriendlyByteBuf buffer = new FriendlyByteBuf(Unpooled.wrappedBuffer(sync.syncPayload()));
                     boolean present = buffer.readBoolean();
-                    told = direction == null
-                            ? !present
-                            : present && GravityField.CLIENT_VIEW.decode(buffer).direction() == direction;
+                    GravityField field = present ? GravityField.CLIENT_VIEW.decode(buffer) : null;
+                    told = direction == null ? field == null
+                            : field != null && field.direction() == direction && field.strength() == strength;
                 }
             }
             helper.assertTrue(told, "The player's client was not told of " + what);

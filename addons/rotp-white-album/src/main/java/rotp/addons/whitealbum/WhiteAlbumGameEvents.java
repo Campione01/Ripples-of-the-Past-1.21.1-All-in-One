@@ -1,6 +1,7 @@
 package rotp.addons.whitealbum;
 
 import rotp.core.JojoModConfig;
+import rotp.core.api.stand.StandNullificationEvent;
 import rotp.core.customobjects.entity_projectile.ModdedProjectileEntity;
 import rotp.core.customobjects.entity_projectile.OwnerBoundProjectileEntity;
 import rotp.core.init.ModDamageTypes;
@@ -16,7 +17,6 @@ import rotp.addons.whitealbum.entity.WhiteAlbumControllerEntity;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.world.effect.MobEffectInstance;
-import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
@@ -26,6 +26,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.item.ArmorItem;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.entity.EntityTypeTest;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.EventPriority;
@@ -158,7 +159,7 @@ public final class WhiteAlbumGameEvents {
             boolean paid = power.consumeStamina(
                     hurt * WhiteAlbumSpec.GUARD_STAMINA_PER_DAMAGE);
             if (frozen != null) {
-                frozen.addEffect(new MobEffectInstance(ModStatusEffects.FREEZE, 30));
+                WhiteAlbumEffects.freeze(user, frozen, 30, 0);
             }
             // No sound per hit: 1.16 played ice_shield only as the guard's start shout.
             if (guardBreaks(hurt, livingAttacker, standAttack, multiplier) || !paid
@@ -179,10 +180,7 @@ public final class WhiteAlbumGameEvents {
             Entity direct,
             boolean dealsDamage) {
         if (frozen != null) {
-            frozen.addEffect(
-                    new MobEffectInstance(
-                            ModStatusEffects.FREEZE,
-                            20));
+            WhiteAlbumEffects.freeze(controller.getUser(), frozen, 20, 0);
         }
         EntityActionInstance action =
                 controller.getCurStandAction();
@@ -208,24 +206,17 @@ public final class WhiteAlbumGameEvents {
                 WhiteAlbumAddon.controller(user);
         // 1.16 GameplayHandler.highPlayerTick: suited with an empty main
         // hand, the user's own attacks hurt Stands; unsuited, it is removed.
-        if (WhiteAlbumAddon.isWhiteAlbumUser(user)) {
-            if (controller == null) {
-                user.removeEffect(ModStatusEffects.INTEGRATED_STAND);
-            }
-            else if (user.getMainHandItem().isEmpty()) {
-                user.addEffect(new MobEffectInstance(
-                        ModStatusEffects.INTEGRATED_STAND,
-                        20, 0, false, false, false));
-            }
-        }
         AttributeInstance armor =
                 user.getAttribute(Attributes.ARMOR);
         if (controller == null) {
-            if (armor != null) {
-                armor.removeModifier(ARMOR_MODIFIER);
-            }
+            clearInactiveSuit(user, armor);
             tickRecalledToggles(user);
             return;
+        }
+        if (user.getMainHandItem().isEmpty()) {
+            user.addEffect(new MobEffectInstance(
+                    ModStatusEffects.INTEGRATED_STAND,
+                    20, 0, false, false, false));
         }
 
         StandPower power = StandPower.get(user);
@@ -290,13 +281,55 @@ public final class WhiteAlbumGameEvents {
             float stamina = power.getStamina();
             boolean guarding = controller.isStandBlocking();
             if (stamina <= 2.0F || guarding && stamina < 2.5F) {
-                controller.setGentlyWeepsActive(false);
-                controller.setFreezeFloorActive(false);
+                stopToggles(controller);
             }
             if (guarding && stamina <= 0.0F) {
                 breakGuard(controller);
             }
         }
+    }
+
+    @SubscribeEvent
+    public static void onStandNullification(StandNullificationEvent.Others event) {
+        for (LivingEntity living : event.getLevel().getEntities(EntityTypeTest.forClass(LivingEntity.class),
+                entity -> entity.isAlive() && event.isInRange(entity))) {
+            if (!event.isCastersOwn(living)) {
+                stopWhiteAlbum(living);
+            }
+            WhiteAlbumEffects.endFreeze(living, event);
+        }
+    }
+
+    private static void stopWhiteAlbum(LivingEntity user) {
+        WhiteAlbumControllerEntity controller = WhiteAlbumAddon.controller(user);
+        WhiteAlbumControllerEntity toggles = controller != null ? controller : WhiteAlbumControllerEntity.recalled(user);
+        if (toggles == null) {
+            return;
+        }
+        // An ordinary recall keeps these switches. End them first, then use the native recall teardown.
+        stopToggles(toggles);
+        WhiteAlbumControllerEntity.forgetRecalled(user);
+        if (controller != null) {
+            WhiteAlbumAddon.WHITE_ALBUM.get().forceUnsummon(user, StandPower.get(user));
+        }
+        if (user instanceof Player player) {
+            clearInactiveSuit(player, player.getAttribute(Attributes.ARMOR));
+            WhiteAlbumEffects.endIceSpeed(player);
+        }
+    }
+
+    private static void clearInactiveSuit(Player user, AttributeInstance armor) {
+        if (WhiteAlbumAddon.isWhiteAlbumUser(user)) {
+            user.removeEffect(ModStatusEffects.INTEGRATED_STAND);
+        }
+        if (armor != null) {
+            armor.removeModifier(ARMOR_MODIFIER);
+        }
+    }
+
+    private static void stopToggles(WhiteAlbumControllerEntity controller) {
+        controller.setGentlyWeepsActive(false);
+        controller.setFreezeFloorActive(false);
     }
 
     // The suit, its armor and its guard went with the recall; what the two toggles do goes on, at the same stamina.
@@ -326,8 +359,7 @@ public final class WhiteAlbumGameEvents {
             }
         }
         if (!power.isStaminaInfinite() && power.getStamina() <= 2.0F) {
-            recalled.setGentlyWeepsActive(false);
-            recalled.setFreezeFloorActive(false);
+            stopToggles(recalled);
         }
         if (!recalled.isGentlyWeepsActive()
                 && !recalled.isFreezeFloorActive()) {
@@ -448,11 +480,7 @@ public final class WhiteAlbumGameEvents {
                 || user.level()
                         .getBlockState(user.blockPosition())
                         .is(WhiteAlbumTags.ICE_LAYER_SPEED)) {
-            user.addEffect(
-                    new MobEffectInstance(
-                            MobEffects.MOVEMENT_SPEED,
-                            20,
-                            2));
+            WhiteAlbumEffects.iceSpeed(user);
         }
     }
 
@@ -489,12 +517,7 @@ public final class WhiteAlbumGameEvents {
                                             / 5.0F)
                     : Math.round(
                             2.0F - distance / 5.0F);
-            target.addEffect(
-                    new MobEffectInstance(
-                            ModStatusEffects.FREEZE,
-                            WhiteAlbumSpec
-                                    .AURA_EFFECT_TICKS,
-                            amplifier));
+            WhiteAlbumEffects.freeze(user, target, WhiteAlbumSpec.AURA_EFFECT_TICKS, amplifier);
         }
     }
 

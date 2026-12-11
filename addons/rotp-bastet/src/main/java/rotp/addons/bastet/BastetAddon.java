@@ -33,6 +33,8 @@ import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.neoforged.bus.api.IEventBus;
+import net.neoforged.fml.ModList;
+import rotp.addons.bastet.compat.mwp.BastetMwpCompat;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.event.entity.EntityAttributeCreationEvent;
 import net.neoforged.neoforge.registries.DeferredHolder;
@@ -103,6 +105,10 @@ public final class BastetAddon {
             throw new IllegalStateException(
                     "Bastet requires ROTP addon ABI 1 with namespaced ability resources and Stand visual contexts.");
         }
+        if (!RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_STAND_NULLIFICATION_V1)) {
+            throw new IllegalStateException(
+                    "Bastet requires the core's Stand nullification event (stand_nullification_v1).");
+        }
         ABILITY_TYPES.register(modEventBus);
         ENTITY_TYPES.register(modEventBus);
         BLOCKS.register(modEventBus);
@@ -110,6 +116,9 @@ public final class BastetAddon {
         SOUND_EVENTS.register(modEventBus);
         STAND_TYPES.register(modEventBus);
         modEventBus.addListener(BastetAddon::registerAttributes);
+        if (ModList.get().isLoaded("rotp_mwp")) {
+            BastetMwpCompat.register();
+        }
     }
 
     public static ResourceLocation id(String path) {

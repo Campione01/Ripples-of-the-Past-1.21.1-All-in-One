@@ -1,6 +1,7 @@
 package rotp.addons.achtungbaby.state;
 
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 
 import net.minecraft.core.BlockPos;
@@ -39,6 +40,10 @@ public final class InvisibleBlockState
 
     public boolean remove(BlockPos pos) {
         return positions.remove(pos);
+    }
+
+    public List<BlockPos> positions() {
+        return List.copyOf(positions);
     }
 
     @Override

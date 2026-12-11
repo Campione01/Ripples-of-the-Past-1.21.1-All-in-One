@@ -1,0 +1,10 @@
+{
+  "keep_item_paths": ["Offers"],
+  "at_death_paths": [
+    "neoforge:attachments.jojo_ripples:stand_power",
+    "neoforge:attachments.jojo_ripples:player_power",
+    "neoforge:attachments.jojo_ripples:stand_slots",
+    "neoforge:attachments.rotp_twoh:overwrites"
+  ],
+  "owner_paths": {}
+}

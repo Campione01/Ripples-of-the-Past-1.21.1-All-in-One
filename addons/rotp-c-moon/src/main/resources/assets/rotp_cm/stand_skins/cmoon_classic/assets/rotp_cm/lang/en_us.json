@@ -23,7 +23,7 @@
     "rotp_cm.configuration.section.rotp.cm.common.toml":  "Common Settings",
     "rotp_cm.configuration.section.rotp.cm.common.toml.title":  "C-Moon Common Configuration",
     "rotp_cm.configuration.defaultInversionDamage":  "Inversion Amplifier",
-    "rotp_cm.configuration.defaultInversionDamage.tooltip":  "Amplifier used by ordinary C-Moon inversion hits.",
+    "rotp_cm.configuration.defaultInversionDamage.tooltip":  "Amplifier of ordinary C-Moon inversion hits.",
     "rotp_cm.configuration.defaultHeartInversionDamage":  "Heart Inversion Amplifier",
     "rotp_cm.configuration.defaultHeartInversionDamage.tooltip":  "Amplifier used by the Heart Inversion finisher."
 }

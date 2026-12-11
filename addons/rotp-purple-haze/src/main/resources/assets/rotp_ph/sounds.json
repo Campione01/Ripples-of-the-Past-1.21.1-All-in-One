@@ -98,5 +98,26 @@
     "sounds": [
       "rotp_ph:capsule_explosion"
     ]
+  },
+  "purple_haze_ost_30": {
+    "sounds": []
+  },
+  "purple_haze_ost_60": {
+    "sounds": []
+  },
+  "purple_haze_ost_75": {
+    "sounds": []
+  },
+  "purple_haze_ost_90": {
+    "sounds": []
+  },
+  "purple_haze_ost_120": {
+    "sounds": []
+  },
+  "purple_haze_ost_full": {
+    "sounds": []
+  },
+  "purple_haze_ost_cassette": {
+    "sounds": []
   }
 }

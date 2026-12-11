@@ -5,10 +5,14 @@ import java.util.List;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.stand.BlinkLanding;
+import rotp.core.api.stand.StandStaminaCostFactors;
 import rotp.core.impl.stands._entitybase.StandAbilityStamina;
 import rotp.core.init.ModParticles;
 import rotp.core.init.ModSoundEvents;
+import rotp.core.mechanics.resolve.ResolveModeEffect;
 import rotp.core.powersystem.ability.Ability;
+import rotp.core.powersystem.ability.condition.ConditionCheck;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
@@ -18,13 +22,16 @@ import rotp.addons.kingcrimson.KingCrimsonPhase5Spec;
 import rotp.addons.kingcrimson.entity.KingCrimsonDecoyRules;
 import rotp.addons.kingcrimson.entity.KingCrimsonTimeEraseDecoyEntity;
 import rotp.addons.kingcrimson.network.BloodThrowSplashPayload;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
 import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.AABB;
@@ -51,47 +58,98 @@ public final class KingCrimsonBloodThrowService {
     }
 
     /**
-     * Throws at what is under the crosshair. False, and nothing spent, with no running erase of his, no target, no
-     * stamina, a cooldown, or the skill locked.
+     * Throws at what is under the crosshair. An erase delays the splash until time returns.
      */
     public static boolean throwAtAim(ServerPlayer eraser) {
         StandPower power = StandPower.get(eraser);
         Ability ability = power != null ? power.getAbility(ABILITY) : null;
         if (ability == null || !ability.isAbilityUnlocked(power)
-                || !KingCrimsonTemporalStateService.isErasing(eraser)
+                || KingCrimsonAddon.temporalState(eraser).isSkipping(eraser.level().getGameTime())
                 // An erase frozen in someone's time stop: its user does nothing.
                 || KingCrimsonTemporalStateService.isErasePaused(eraser)
-                || power.isAbilityOnCooldown(ABILITY)
-                || !StandAbilityStamina.canPay(power, KingCrimsonConfig.bloodThrowStamina())) {
+                || power.isAbilityOnCooldown(ABILITY)) {
             return false;
         }
         LivingEntity target = aimedAt(eraser);
         if (target == null) {
             return false;
         }
-        // His own blood, straight off his health and never the last point of it: no damage event, which his erase
-        // would stop.
-        if (!eraser.getAbilities().instabuild) {
-            float health = eraser.getHealth();
-            eraser.setHealth(Math.max(Math.min(health, 1.0F), health - KingCrimsonConfig.bloodThrowHealthCost()));
+        KingCrimsonTemporalState state = KingCrimsonAddon.temporalState(eraser);
+        long now = eraser.level().getGameTime();
+        float bloodStamina = KingCrimsonConfig.bloodThrowStamina();
+        if (state.isErasing(now)) {
+            if (!StandAbilityStamina.canPay(power, bloodStamina)) {
+                return false;
+            }
+            payHealth(eraser);
+            StandAbilityStamina.consume(ability, power, bloodStamina, false);
+            ability.setCooldownOnUse(power);
+            Vec3 from = eraser.getEyePosition();
+            int flightTicks = Math.max(1,
+                    Mth.ceil(from.distanceTo(eyesOf(eraser, target)) / KingCrimsonPhase5Spec.BLOOD_THROW_SPEED));
+            // Kept with his own state so the drops can fly on after time returns.
+            state.bloodFlights().add(new Flight(target, from, now, flightTicks, state.erasePresentationId()));
+        } else if (!throwAndStep(eraser, target, power, ability, bloodStamina, state.suspension() == null)) {
+            return false;
         }
-        StandAbilityStamina.consume(ability, power, KingCrimsonConfig.bloodThrowStamina(), false);
-        ability.setCooldownOnUse(power);
-        Vec3 from = eraser.getEyePosition();
-        int flightTicks = Math.max(1,
-                Mth.ceil(from.distanceTo(eyesOf(eraser, target)) / KingCrimsonPhase5Spec.BLOOD_THROW_SPEED));
-        // Kept with his own state: the drops fly on after the erase, and go with him if he goes.
-        KingCrimsonAddon.temporalState(eraser).bloodFlights()
-                .add(new Flight(target, from, eraser.level().getGameTime(), flightTicks));
-        // In the erase only he hears the flick (the donor's event, which had no sound of its own).
+        // Only he hears the flick.
         eraser.playNotifySound(KingCrimsonAddon.KINGCRIMSON_BLOODTHROW.get(), SoundSource.PLAYERS, 1.0F, 1.0F);
         return true;
     }
 
+    private static boolean throwAndStep(ServerPlayer eraser, LivingEntity target, StandPower power, Ability ability,
+            float bloodStamina, boolean linkEraseCooldown) {
+        Vec3 landing = KingCrimsonTimeEraseStepService.bloodThrowLanding(eraser, target);
+        if (landing == null) {
+            eraser.displayClientMessage(Component.translatable("rotp_kingcrimson.message.timeerase_step_blocked"), true);
+            return false;
+        }
+        Ability step = power.getAbility(KingCrimsonTimeEraseStepService.ABILITY);
+        int ticks = BlinkLanding.impliedTicks(eraser, landing, KingCrimsonTimeEraseStepService.maxTicks(power));
+        float stepStamina = KingCrimsonTimeEraseStepService.cost(ticks)
+                * KingCrimsonConfig.bloodThrowOutsideEraseExtraStaminaFactor();
+        float cost = StandStaminaCostFactors.apply(ability, power, bloodStamina, false)
+                + StandStaminaCostFactors.apply(step, power, stepStamina, false);
+        if (!power.isStaminaInfinite() && power.getStamina() < power.getStaminaCostShare(cost)
+                && ResolveModeEffect.getResolveEffectLvl(eraser) < 0) {
+            ConditionCheck.sendActionFailedMessage(ability, ConditionCheck.createNegative("not_enough_stamina"), eraser);
+            return false;
+        }
+        power.consumeStamina(cost);
+        ability.rememberStaminaCostAsked(bloodStamina, false);
+        payHealth(eraser);
+        ability.setCooldownOnUse(power);
+        KingCrimsonTimeEraseStepService.startCooldown(power, step, ticks, linkEraseCooldown);
+
+        if (target instanceof ServerPlayer player) {
+            PacketDistributor.sendToPlayer(player,
+                    new BloodThrowSplashPayload(KingCrimsonConfig.bloodThrowOutsideErasePlayerSplashTicks()));
+        } else {
+            target.addEffect(new MobEffectInstance(MobEffects.BLINDNESS,
+                    KingCrimsonConfig.bloodThrowOutsideEraseMobBlindnessTicks(), 0, false, false, false));
+            if (target instanceof Mob mob) {
+                mob.setTarget(null);
+            }
+        }
+        splash(target);
+        KingCrimsonTimeEraseStepService.moveForBloodThrow(eraser, target, landing);
+        return true;
+    }
+
+    private static void payHealth(ServerPlayer eraser) {
+        // The user spends his own blood without taking damage or paying his last point of health.
+        if (!eraser.getAbilities().instabuild) {
+            float health = eraser.getHealth();
+            eraser.setHealth(Math.max(Math.min(health, 1.0F), health - KingCrimsonConfig.bloodThrowHealthCost()));
+        }
+    }
+
     /** Every tick of the user: the drops on their way are shown, and those that arrive after the erase land. */
     static void tick(ServerPlayer eraser) {
-        if (KingCrimsonAddon.temporalState(eraser).hasBloodFlights()) {
-            settle(eraser, KingCrimsonTemporalStateService.isErasing(eraser), true);
+        KingCrimsonTemporalState state = KingCrimsonAddon.temporalState(eraser);
+        if (state.hasBloodFlights()) {
+            long activeSegment = state.isErasing(eraser.level().getGameTime()) ? state.erasePresentationId() : 0L;
+            settle(eraser, state, activeSegment, true);
         }
     }
 
@@ -100,19 +158,21 @@ public final class KingCrimsonBloodThrowService {
      * still on its way lands when it arrives. Thrown out of his erase, the user's blood lands on nobody.
      */
     static void onEraseEnd(ServerPlayer eraser, boolean thrownOut) {
+        KingCrimsonTemporalState state = KingCrimsonAddon.temporalState(eraser);
         if (thrownOut) {
-            KingCrimsonAddon.temporalState(eraser).dropBloodFlights();
-        } else if (KingCrimsonAddon.temporalState(eraser).hasBloodFlights()) {
-            settle(eraser, false, false);
+            state.bloodFlights().removeIf(flight -> flight.eraseSegment == state.erasePresentationId());
+        } else if (state.hasBloodFlights()) {
+            settle(eraser, state, 0L, false);
         }
     }
 
-    private static void settle(ServerPlayer eraser, boolean erasing, boolean showDrops) {
-        List<Flight> flights = KingCrimsonAddon.temporalState(eraser).bloodFlights();
+    private static void settle(ServerPlayer eraser, KingCrimsonTemporalState state, long activeSegment, boolean showDrops) {
+        List<Flight> flights = state.bloodFlights();
         long now = eraser.level().getGameTime();
         for (Iterator<Flight> each = flights.iterator(); each.hasNext();) {
             Flight flight = each.next();
             LivingEntity target = flight.target;
+            boolean erasing = activeSegment != 0L && flight.eraseSegment == activeSegment;
             if (!target.isAlive() || target.level() != eraser.level()) {
                 each.remove();
             } else if (now - flight.thrownAt < flight.flightTicks) {
@@ -148,6 +208,10 @@ public final class KingCrimsonBloodThrowService {
                             : KingCrimsonAddon.HALF_BLINDNESS_RIGHT,
                     KingCrimsonPhase5Spec.BLOOD_THROW_MOB_BLINDNESS_TICKS, 0, false, false, false));
         }
+        splash(target);
+    }
+
+    private static void splash(LivingEntity target) {
         // The splash the core's own thrown blood makes.
         target.level().playSound(null, target.getX(), target.getEyeY(), target.getZ(),
                 ModSoundEvents.WATER_SPLASH.get(), SoundSource.PLAYERS, 1.0F, 1.0F);
@@ -200,5 +264,5 @@ public final class KingCrimsonBloodThrowService {
     }
 
     /** Blood on its way: at what, from where, since when and for how long. */
-    record Flight(LivingEntity target, Vec3 from, long thrownAt, int flightTicks) {}
+    record Flight(LivingEntity target, Vec3 from, long thrownAt, int flightTicks, long eraseSegment) {}
 }

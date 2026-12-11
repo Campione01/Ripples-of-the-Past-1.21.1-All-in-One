@@ -7,10 +7,14 @@
   "item.tournament.assgore_disc": "Music Disc",
   "item.tournament.assgore_disc.desc": "KennyTheLyr1c1st - truck anthem",
 
+  "weakness.tournament.spike_undead_drain": "Blood or Energy Loss on Spikes",
+  "weakness.tournament.grade.full": "Fully Suppressed",
+
   "tournament.configuration.title": "Tournament Configuration",
   "tournament.configuration.section.tournament.common.toml": "Tournament Common Settings",
   "tournament.configuration.section.tournament.common.toml.title": "Tournament Common Configuration",
   "tournament.configuration.Tournament compatibility": "Tournament Compatibility",
   "tournament.configuration.enableCorrectedRecordPlayerList": "Corrected Record List",
-  "tournament.configuration.enableCorrectedRecordPlayerList.tooltip": "Opt-in private correction for the legacy music-disc drop list. False preserves the canonical single list element exactly."
+  "tournament.configuration.enableCorrectedRecordPlayerList.tooltip": "Fix the legacy music disc drop list.",
+  "tournament.configuration.enableCorrectedRecordPlayerList.hover": "Off: the original single-entry list stays as it was."
 }

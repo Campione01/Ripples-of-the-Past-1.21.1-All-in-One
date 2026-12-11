@@ -1,88 +1,41 @@
 package rotp.addons.softandwet.ability;
 
-import rotp.core.customobjects.DamageSourceModified;
-import rotp.core.init.ModStatusEffects;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.entity.LivingEntity;
+import rotp.addons.softandwet.SoftAndWetClips;
+import rotp.addons.softandwet.encasement.Encasement;
+import rotp.core.impl.stands._entitybase.StandEntityHeavyPunchAbility;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
+import rotp.core.powersystem.entityaction.ActionAnimIdentifier;
+import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.type.EntityActionType;
 import rotp.core.powersystem.standpower.entity.StandEntity;
-import rotp.core.subsystems.target.ActionTarget;
-import rotp.core.impl.stands._entitybase.StandEntityHeavyPunchAbility;
-import rotp.core.impl.stands._entitybase.StandMeleeReach;
 
-import net.minecraft.world.damagesource.DamageSource;
-import net.minecraft.world.effect.MobEffectInstance;
-import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.level.Level;
-
-public final class SoftAndWetFinisherAbility
-        extends StandEntityHeavyPunchAbility {
-    public static final int STUN_DURATION_TICKS = 40;
-    public static final int STUN_AMPLIFIER = 0;
-    public static final float BASE_KNOCKBACK = 0.5F;
-    public static final float KNOCKBACK_X_ROT = -10.0F;
-
-    public SoftAndWetFinisherAbility(
-            AbilityType<?> abilityType, AbilityId abilityId) {
+public final class SoftAndWetFinisherAbility extends StandEntityHeavyPunchAbility {
+    public SoftAndWetFinisherAbility(AbilityType<?> abilityType, AbilityId abilityId) {
         super(abilityType, abilityId);
         createActionObj = SoftAndWetFinisher::new;
+        useAbilityTypeResourceNamespace();
     }
 
-    public static final class SoftAndWetFinisher
-            extends StandEntityHeavyPunch {
+    @Override
+    public ActionAnimIdentifier getEntityAnim(EntityActionInstance action) {
+        return SoftAndWetClips.forAbility("encasement_strike");
+    }
+
+    public static final class SoftAndWetFinisher extends StandEntityHeavyPunch {
         public SoftAndWetFinisher(EntityActionType ability) {
             super(ability);
         }
 
         @Override
-        protected void hitEntity(
-                ActionTarget target,
-                Level level,
-                StandEntity stand,
-                DamageSource damageSource,
-                float damage,
-                float explosionRadius) {
-            if (target.getMainEntity()
-                    instanceof LivingEntity living) {
-                living.addEffect(new MobEffectInstance(
-                        ModStatusEffects.STUN,
-                        stunDurationTicks(stand, living),
-                        STUN_AMPLIFIER,
-                        false,
-                        false,
-                        false));
+        protected void afterHeavyPunchHit(StandEntity stand, LivingEntity target,
+                DamageSource source, float damage, boolean hurt) {
+            super.afterHeavyPunchHit(stand, target, source, damage, hurt);
+            if (hurt && target.isAlive() && stand.getUser() != null) {
+                Encasement.encaseHostile(stand.getUser(), target);
             }
-            super.hitEntity(
-                    target,
-                    level,
-                    stand,
-                    damageSource,
-                    damage,
-                    explosionRadius);
-        }
-
-        /** Owner T2: past the base reach the stun falls with the strike's damage. */
-        static int stunDurationTicks(StandEntity stand, LivingEntity target) {
-            return Math.max(1, Math.round(STUN_DURATION_TICKS
-                    * StandMeleeReach.strikeFactor(stand, target)));
-        }
-
-        @Override
-        protected float getAdditionalHeavyPunchKnockback(
-                StandEntity stand) {
-            return BASE_KNOCKBACK + finisherValue;
-        }
-
-        @Override
-        protected void addKnockback(DamageSource damageSource) {
-            DamageSourceModified modified =
-                    (DamageSourceModified) damageSource;
-            modified.jojo_ripples$modifyKnockback(
-                    getAdditionalHeavyPunchKnockback(
-                            (StandEntity) performer),
-                    1.0F);
-            modified.jojo_ripples$knockbackXRot(
-                    KNOCKBACK_X_ROT);
         }
     }
 }

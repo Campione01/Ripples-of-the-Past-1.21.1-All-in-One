@@ -1,0 +1,43 @@
+{
+    "entities":  [
+                     "minecraft:warden"
+                 ],
+    "traits":  [
+                   {
+                       "type":  "fire_immunity"
+                   }
+               ],
+    "weaknesses":  [
+
+                   ],
+    "relations":  {
+                      "allies":  [
+                                     "minecraft:warden"
+                                 ],
+                      "hostile_to_him":  [
+
+                                         ],
+                      "flee_from_him":  [
+
+                                        ]
+                  },
+    "abilities":  [
+                      {
+                          "slot":  "primary",
+                          "type":  "sonic_boom",
+                          "cooldown":  200,
+                          "damage":  10,
+                          "range":  15,
+                          "knockback_h":  2.5,
+                          "knockback_v":  0.5
+                      },
+                      {
+                          "slot":  "secondary",
+                          "radius":  20,
+                          "duration":  260,
+                          "type":  "area_effect",
+                          "cooldown":  200,
+                          "effect":  "minecraft:darkness"
+                      }
+                  ]
+}

@@ -7,6 +7,8 @@ import net.neoforged.neoforge.event.entity.EntityAttributeCreationEvent;
 import net.neoforged.neoforge.event.entity.RegisterSpawnPlacementsEvent;
 import rotp.addons.spin.entity.GyroTeacherEntity;
 import rotp.addons.spin.world.GyroSpawns;
+import rotp.core.api.creature.LifeformKindRule;
+import rotp.core.api.creature.LifeformKindRules;
 import rotp.core.init.ModItems;
 
 public final class SpinModEvents {
@@ -14,6 +16,12 @@ public final class SpinModEvents {
 
     public static void registerAttributes(EntityAttributeCreationEvent event) {
         event.put(SpinAddon.GYRO_TEACHER.get(), GyroTeacherEntity.createAttributes().build());
+        LifeformKindRules.register(SpinAddon.GYRO_TEACHER.get(), new LifeformKindRule() {
+            @Override
+            public boolean bornWithAbility() {
+                return true;
+            }
+        });
     }
 
     public static void spawnPlacement(RegisterSpawnPlacementsEvent event) {

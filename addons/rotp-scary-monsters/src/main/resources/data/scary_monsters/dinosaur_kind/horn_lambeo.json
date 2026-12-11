@@ -1,0 +1,35 @@
+{
+  "list": "object",
+  "body": "ground",
+  "sizes": [
+    "medium"
+  ],
+  "model": "scary_monsters:dinosaur_horn_lambeo",
+  "health": 1.0,
+  "attack": 0.6,
+  "speed": 1.0,
+  "armor": 0.0,
+  "rarity": "uncommon",
+  "habitat": "land",
+  "family": "ornithopod",
+  "rideable": false,
+  "instinct": {
+    "hunts": [],
+    "targets": [],
+    "pack": false
+  },
+  "backpack": {
+    "medium": 3
+  },
+  "classes": [
+    "redstone"
+  ],
+  "orders": [
+    "rally",
+    "pose_as_source"
+  ],
+  "dimensions": [
+    1.0,
+    3.2442
+  ]
+}

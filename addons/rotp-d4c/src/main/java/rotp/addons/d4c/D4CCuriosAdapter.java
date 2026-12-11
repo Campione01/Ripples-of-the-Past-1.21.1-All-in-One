@@ -27,11 +27,14 @@ public final class D4CCuriosAdapter {
             return SAINT_CORPSE_SLOT.equals(slotContext.identifier());
         }
 
+        // Individual parts use plain use to equip. Both bundle use actions are item interactions.
         @Override
         public boolean canEquipFromUse(
                 SlotContext slotContext,
                 ItemStack stack) {
-            return canEquip(slotContext, stack);
+            return !slotContext.entity().isShiftKeyDown()
+                    && !D4CSaintCorpse.isEyeBundle(stack.getItem())
+                    && canEquip(slotContext, stack);
         }
 
     }

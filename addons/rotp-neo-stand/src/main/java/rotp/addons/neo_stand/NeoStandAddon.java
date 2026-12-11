@@ -148,6 +148,7 @@ public final class NeoStandAddon {
     private void commonSetup(FMLCommonSetupEvent event) {
         event.enqueueWork(() -> {
             BulletTimeService.registerTimeRates();
+            BulletTimeService.registerWorldEffects();
             StandMovesetExtensions.register(
                     StandMovesetExtensions.builder(
                                     STAR_PLATINUM,
@@ -311,6 +312,9 @@ public final class NeoStandAddon {
                             + "regional client time dilation, "
                             + "Stand action port slots, and action Stand "
                             + "offsets.");
+        }
+        if (!RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_STAND_NULLIFICATION_V1)) {
+            throw new IllegalStateException("NEOJOJOSTAND requires the core's Stand nullification event (stand_nullification_v1).");
         }
     }
 }

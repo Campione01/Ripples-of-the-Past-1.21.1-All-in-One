@@ -11,7 +11,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -44,6 +44,9 @@ public final class BastetOutletBlockEntity extends BlockEntity {
 
     public Direction getFacing() {
         BlockState state = getBlockState();
+        if (state.hasProperty(BastetOutletBlock.ON_FLOOR) && state.getValue(BastetOutletBlock.ON_FLOOR)) {
+            return Direction.UP;
+        }
         return state.hasProperty(BastetOutletBlock.FACING) ? state.getValue(BastetOutletBlock.FACING) : Direction.NORTH;
     }
 
@@ -61,6 +64,11 @@ public final class BastetOutletBlockEntity extends BlockEntity {
         if (!(getBlockState().getBlock() instanceof BastetOutletBlock) || ownerKeepsOutlet(level)) {
             return;
         }
+        dismantle(level);
+    }
+
+    /** The outlet's own end: it goes and frees the magnetized creatures around it. */
+    public void dismantle(Level level) {
         BlockPos pos = getBlockPos();
         level.removeBlock(pos, false);
         clearMagnetizedAround(level, pos);
@@ -71,8 +79,11 @@ public final class BastetOutletBlockEntity extends BlockEntity {
             return false;
         }
         MinecraftServer server = level.getServer();
-        ServerPlayer owner = server != null ? server.getPlayerList().getPlayer(ownerUUID) : null;
-        return owner != null && BastetAddon.isBastetUser(owner);
+        LivingEntity owner = server != null ? server.getPlayerList().getPlayer(ownerUUID) : null;
+        if (owner == null && level instanceof ServerLevel world && world.getEntity(ownerUUID) instanceof LivingEntity living) {
+            owner = living;
+        }
+        return owner != null && owner.isAlive() && BastetAddon.isBastetUser(owner);
     }
 
     private static void clearMagnetizedAround(Level level, BlockPos pos) {

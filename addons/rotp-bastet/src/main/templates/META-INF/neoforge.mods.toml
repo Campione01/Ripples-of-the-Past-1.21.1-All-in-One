@@ -31,3 +31,10 @@ type="required"
 versionRange="[${core_mod_version}]"
 ordering="AFTER"
 side="BOTH"
+
+[[dependencies.${mod_id}]]
+modId="rotp_mwp"
+type="optional"
+versionRange="*"
+ordering="AFTER"
+side="BOTH"

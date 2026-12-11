@@ -4,6 +4,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.function.Predicate;
 
+import rotp.core.api.stand.StandUniquenessApi.MobStandSource;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.Ability;
@@ -118,7 +119,7 @@ public final class MobPowerCommands {
 
     private static boolean randomStand(Mob mob) {
         MobPowerUtil.attachPowers(mob);
-        StandType stand = MobPowerUtil.randomStand(mob);
+        StandType stand = MobPowerUtil.randomStand(mob, MobStandSource.RANDOM_COMMAND);
         return MobPowerUtil.grantStand(mob, stand, true);
     }
 

@@ -1,0 +1,7 @@
+{
+  "group": "attributes", "handler": "attr_set", "kind": "state", "wave": 1,
+  "targets": ["self", "living"], "beneficial": "by_sign", "base_cost": 140,
+  "magnitude": {"min": 0, "max": 1, "step": 1, "default": 1, "reference": 1, "exponent": 1, "unit": "attribute"},
+  "params": {"attribute_input": "toggle"},
+  "voice": "release", "category": "living"
+}

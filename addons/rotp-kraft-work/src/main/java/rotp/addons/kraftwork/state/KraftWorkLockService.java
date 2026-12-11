@@ -470,6 +470,16 @@ public final class KraftWorkLockService {
         }
     }
 
+    // the release of one held thing whose owner is not asked: what releaseOwned does to each of its locks
+    public static boolean releaseHeld(Entity entity) {
+        if (!entity.hasData(KraftWorkAddon.LOCK_STATE)
+                || !state(entity).locked()) {
+            return false;
+        }
+        release(null, entity, state(entity));
+        return true;
+    }
+
     @Nullable
     public static LivingEntity resolveOwner(
             ServerLevel level, @Nullable UUID ownerUuid) {

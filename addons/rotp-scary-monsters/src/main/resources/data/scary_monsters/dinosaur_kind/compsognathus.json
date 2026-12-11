@@ -1,0 +1,30 @@
+{
+  "list": "living",
+  "body": "ground",
+  "sizes": [
+    "small"
+  ],
+  "model": "scary_monsters:dinosaur_small",
+  "health": 1.0,
+  "attack": 1.0,
+  "speed": 1.0,
+  "armor": 0.0,
+  "rarity": "common",
+  "habitat": "land",
+  "family": "biped_small",
+  "rideable": false,
+  "instinct": {
+    "hunts": [
+      "small"
+    ],
+    "targets": [
+      "animals",
+      "monsters"
+    ],
+    "pack": true
+  },
+  "backpack": {
+    "small": 0
+  },
+  "manga": "SBR ch. 30, 39, 73: the miniature dinosaurs from fleas, markers, trackers"
+}

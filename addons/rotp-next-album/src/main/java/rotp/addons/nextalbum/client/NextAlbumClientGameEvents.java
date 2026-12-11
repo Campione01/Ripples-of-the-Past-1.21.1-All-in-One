@@ -13,6 +13,7 @@ import rotp.addons.nextalbum.network.NecklaceBeamUsePayload;
 import rotp.addons.nextalbum.network.NecklaceChargeStatePayload;
 import rotp.addons.nextalbum.state.NecklaceBeamService;
 import rotp.core.client.ClientGlobals;
+import rotp.core.client.input.InputHandler;
 import rotp.addons.nextalbum.config.NextAlbumClientConfig;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -40,7 +41,7 @@ import net.neoforged.neoforge.network.PacketDistributor;
         value = Dist.CLIENT,
         bus = EventBusSubscriber.Bus.GAME)
 public final class NextAlbumClientGameEvents {
-    // Ticks after a Sneak+use press in which the server may have started
+    // Ticks after a Variation+use press in which the server may have started
     // a charge it has not confirmed yet; keepalives bridge that trip.
     private static int pendingTicks;
 
@@ -48,7 +49,7 @@ public final class NextAlbumClientGameEvents {
 
     // 1.16 AjaStoneNecklaceItem.handleRightClick took a use only on the
     // server, and only while a charge ran or the press started one. The
-    // use a Sneak press sends reaches the server's use events, which
+    // use with Variation held reaches the server's use events, which
     // decide; a confirmed charge takes the use here, as 1.16's server did.
     // Vanilla fires no use while an item is in use, so eating or drawing
     // a bow never starts one.
@@ -77,7 +78,7 @@ public final class NextAlbumClientGameEvents {
         // as RightClickEmpty), so ask; every other start goes through a
         // use event, below.
         HitResult hit = minecraft.hitResult;
-        if (player.isShiftKeyDown()
+        if (InputHandler.getInstance().isVariationKeyHeld()
                 && !isNecklaceOnCooldown(player)
                 && player.getMainHandItem().isEmpty()
                 && (hit == null || hit.getType() == HitResult.Type.MISS)) {
@@ -109,7 +110,7 @@ public final class NextAlbumClientGameEvents {
         if (event.getLevel().isClientSide()
                 && event.getEntity() instanceof LocalPlayer player
                 && !NecklaceChargeStatePayload.isChargeConfirmed()
-                && player.isShiftKeyDown()
+                && InputHandler.getInstance().isVariationKeyHeld()
                 && isNecklaceEquipped(player)
                 && !isNecklaceOnCooldown(player)) {
             pendingTicks = NecklaceBeamService.KEEPALIVE_TIMEOUT_TICKS;

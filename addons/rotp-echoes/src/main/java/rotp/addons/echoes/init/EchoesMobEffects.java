@@ -65,6 +65,15 @@ public final class EchoesMobEffects {
 
     private EchoesMobEffects() {}
 
+    /** Takes every state ACT2's words give off the entity, as each word's own removal does. */
+    public static void removeWordEffects(LivingEntity entity) {
+        for (DeferredHolder<MobEffect, ? extends MobEffect> effect : MOB_EFFECTS.getEntries()) {
+            if (effect.get() instanceof WordEffect) {
+                entity.removeEffect(effect);
+            }
+        }
+    }
+
     private static class WordEffect extends MobEffect {
         WordEffect(int color) {
             super(MobEffectCategory.HARMFUL, color);

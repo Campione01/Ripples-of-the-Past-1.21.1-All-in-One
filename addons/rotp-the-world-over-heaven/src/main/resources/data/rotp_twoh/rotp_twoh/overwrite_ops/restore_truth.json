@@ -1,0 +1,19 @@
+{
+  "enabled": true,
+  "group": "negation",
+  "handler": "restore_truth",
+  "kind": "event",
+  "wave": 1,
+  "targets": [
+    "self",
+    "living",
+    "dead"
+  , "stand"],
+  "beneficial": false,
+  "base_cost": 0,
+  "options": [],
+  "shapes": [],
+  "params": {},
+  "voice": "negate",
+  "category": "living"
+}

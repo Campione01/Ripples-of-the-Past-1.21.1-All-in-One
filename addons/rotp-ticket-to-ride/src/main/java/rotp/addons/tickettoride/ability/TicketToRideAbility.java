@@ -22,6 +22,7 @@ import rotp.core.impl.stands._entitybase.StandAbilityStamina;
 import rotp.core.init.ModSoundEvents;
 
 import rotp.addons.tickettoride.TicketToRideAddon;
+import rotp.addons.tickettoride.TicketToRideMangaMode;
 import rotp.addons.tickettoride.client.TicketToRideClientSounds;
 import rotp.addons.tickettoride.state.LoveTrainService;
 import rotp.addons.tickettoride.state.TearsWoundService;
@@ -154,6 +155,14 @@ public final class TicketToRideAbility
     public boolean shouldSetCooldownOnKeyPress(
             InputMethod inputMethod) {
         return false;
+    }
+
+    // Manga mode (with D4C): Love Train is D4C's alone, so its four
+    // slots leave the HUD and cannot be used
+    @Override
+    public boolean isAbilityAvailable(Power<?> context) {
+        return !TicketToRideMangaMode.hides(mode)
+                && super.isAbilityAvailable(context);
     }
 
     @Override

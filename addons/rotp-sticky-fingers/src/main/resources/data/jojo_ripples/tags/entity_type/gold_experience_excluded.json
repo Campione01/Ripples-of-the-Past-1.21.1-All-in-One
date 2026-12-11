@@ -1,0 +1,9 @@
+{
+  "replace": false,
+  "values": [
+    {"id": "rotp_stfn:stfn_extended_punch", "required": false},
+    {"id": "rotp_stfn:player_head", "required": false},
+    {"id": "rotp_stfn:player_arm", "required": false},
+    {"id": "rotp_stfn:player_leg", "required": false}
+  ]
+}

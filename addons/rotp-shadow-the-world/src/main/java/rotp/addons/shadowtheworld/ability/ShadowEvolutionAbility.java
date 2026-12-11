@@ -15,11 +15,14 @@ import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandInstance.StandPart;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntityAbility;
+import rotp.core.powersystem.standpower.type.StandTypePersistentData;
 
 import rotp.addons.shadowtheworld.ShadowTheWorldAddon;
 import rotp.addons.shadowtheworld.ShadowTheWorldGameEvents;
 import rotp.addons.shadowtheworld.state.ShadowEvolutionState;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
@@ -28,13 +31,16 @@ import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
 
 public final class ShadowEvolutionAbility
         extends StandEntityAbility {
     public static final int EVOLUTION_TICKS = 1160;
     public static final int FIRE_PROTECTION_TICKS = 1800;
     public static final int CHARGE_SOUND_INTERVAL = 10;
+    // The World Over Heaven's diary, looked up by id: that add-on is optional
+    public static final ResourceLocation TWOH_DIARY_ID =
+            ResourceLocation.fromNamespaceAndPath(
+                    "rotp_twoh", "dio_diary");
 
     private final Mode mode;
 
@@ -53,6 +59,32 @@ public final class ShadowEvolutionAbility
         partsRequired(StandPart.MAIN_BODY);
         resolveLevelToUnlock(mode.resolveLevel);
         cooldown(mode.cooldownTicks);
+    }
+
+    // The note page, the full note or DIO's Diary: the key is held in the
+    // offhand and never used up.
+    public static boolean isEvolutionKey(ItemStack stack) {
+        if (stack.isEmpty()) {
+            return false;
+        }
+        if (stack.is(ShadowTheWorldAddon.DIO_NOTE_PAGE.get())
+                || stack.is(ShadowTheWorldAddon.DIO_NOTE.get())) {
+            return true;
+        }
+        return BuiltInRegistries.ITEM.getOptional(TWOH_DIARY_ID)
+                .map(diary -> stack.is(diary))
+                .orElse(false);
+    }
+
+    // Owner rule (R773): the evolution asks for the Stand's top Resolve level.
+    @Override
+    protected int getRequiredResolveLevelToUnlock(Power<?> context) {
+        if (mode == Mode.EVOLVE
+                && context instanceof StandPower power
+                && power.getMaxResolveLevel() > 0) {
+            return power.getMaxResolveLevel();
+        }
+        return super.getRequiredResolveLevelToUnlock(context);
     }
 
     @Override
@@ -79,17 +111,15 @@ public final class ShadowEvolutionAbility
                     return ConditionCheck.createNegative(
                             "evolution_night_required");
                 }
-                ItemStack offhand = player.getOffhandItem();
-                if (!offhand.is(Items.NETHER_STAR)
-                        && !offhand.is(
-                                ShadowTheWorldAddon
-                                        .DIO_NOTE_PAGE.get())) {
+                if (!isEvolutionKey(player.getOffhandItem())) {
                     return ConditionCheck.createNegative(
                             "evolution_need_item");
                 }
             }
             case STABLE, UNSTABLE -> {
-                if (!state.stateConversionUnlocked()) {
+                if (!state.stateConversionUnlocked()
+                        && !isEvolutionKey(
+                                player.getOffhandItem())) {
                     return ConditionCheck.createNegative(
                             "state_conversion_locked");
                 }
@@ -168,7 +198,8 @@ public final class ShadowEvolutionAbility
     }
 
     public enum Mode {
-        EVOLVE(4, 0.0F, 0),
+        // the fallback only: getRequiredResolveLevelToUnlock asks the Stand
+        EVOLVE(StandTypePersistentData.MAX_RESOLVE_LEVEL, 0.0F, 0),
         STABLE(3, 200.0F, 300),
         UNSTABLE(3, 200.0F, 300),
         QUICK_EVOLVE(4, 500.0F, 600);
@@ -200,8 +231,8 @@ public final class ShadowEvolutionAbility
             }
         }
 
-        // 1.16 holdTick: a sound every 10 held ticks, glass for the
-        // Nether Star stage, bat wings for the note page stage
+        // 1.16 holdTick: bat wings every 10 held ticks of the note page
+        // stage; the Nether Star stage and its glass sound are gone
         @Override
         public void actionTick() {
             if (getPhase() != ActionPhase.BUTTON_CHARGE
@@ -217,30 +248,15 @@ public final class ShadowEvolutionAbility
                             .isEvolving()) {
                 return;
             }
-            boolean pageStage = player.getOffhandItem().is(
-                    ShadowTheWorldAddon.DIO_NOTE_PAGE.get());
-            if (pageStage) {
-                level.playSound(
-                        null,
-                        player.getX(),
-                        player.getY(),
-                        player.getZ(),
-                        SoundEvents.BAT_LOOP,
-                        player.getSoundSource(),
-                        2.0F,
-                        0.8F + level.random.nextFloat() * 0.4F);
-            }
-            else {
-                level.playSound(
-                        null,
-                        player.getX(),
-                        player.getY(),
-                        player.getZ(),
-                        SoundEvents.GLASS_BREAK,
-                        player.getSoundSource(),
-                        1.0F,
-                        0.5F + level.random.nextFloat() * 0.5F);
-            }
+            level.playSound(
+                    null,
+                    player.getX(),
+                    player.getY(),
+                    player.getZ(),
+                    SoundEvents.BAT_LOOP,
+                    player.getSoundSource(),
+                    2.0F,
+                    0.8F + level.random.nextFloat() * 0.4F);
         }
 
         @Override
@@ -291,38 +307,10 @@ public final class ShadowEvolutionAbility
                 ServerLevel level, ServerPlayer player) {
             ShadowEvolutionState state =
                     ShadowTheWorldAddon.state(player);
-            ItemStack offhand = player.getOffhandItem();
-            if (offhand.is(Items.NETHER_STAR)) {
-                if (!player.getAbilities().instabuild) {
-                    offhand.shrink(1);
-                }
-                ItemStack page = new ItemStack(
-                        ShadowTheWorldAddon
-                                .DIO_NOTE_PAGE.get());
-                if (offhand.isEmpty()) {
-                    player.setItemInHand(
-                            net.minecraft.world
-                                    .InteractionHand.OFF_HAND,
-                            page);
-                }
-                else if (!player.getInventory().add(page)) {
-                    player.drop(page, false);
-                }
-                // 1.16 field_188423_x: Glowing, not Absorption
-                player.addEffect(new MobEffectInstance(
-                        MobEffects.GLOWING,
-                        200,
-                        0));
-                state.setUsedNetherStar(true);
-                state.unlockStateConversion(player);
-                ShadowAbilitySupport.burst(level, player);
-                return true;
-            }
-            if (!offhand.is(
-                    ShadowTheWorldAddon.DIO_NOTE_PAGE.get())) {
+            if (!isEvolutionKey(player.getOffhandItem())) {
                 return false;
             }
-            // 1.16 kept the note page; only the Nether Star is used up
+            // 1.16 kept the note page; the key is never used up
             // 1.16 field_76421_d: Slowness III for the ritual, not Speed
             player.addEffect(new MobEffectInstance(
                     MobEffects.MOVEMENT_SLOWDOWN,
@@ -366,7 +354,16 @@ public final class ShadowEvolutionAbility
             ShadowEvolutionState state =
                     ShadowTheWorldAddon.state(player);
             if (!state.stateConversionUnlocked()) {
-                return false;
+                if (!isEvolutionKey(player.getOffhandItem())) {
+                    return false;
+                }
+                // the key takes the old Nether Star step: the conversion
+                // opens for good, 1.16 field_188423_x Glowing once
+                player.addEffect(new MobEffectInstance(
+                        MobEffects.GLOWING,
+                        200,
+                        0));
+                state.unlockStateConversion(player);
             }
             state.setUsedNetherStar(stable);
             // 1.16 StateConversion*: PLAYERS, heard by the user too

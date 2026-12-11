@@ -5,6 +5,7 @@ import java.util.UUID;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.simulation.EntitySimulations;
 import rotp.core.customobjects.entity_projectile.ModdedProjectileEntity;
 
 import rotp.addons.badcompany.BadCompanyAddon;
@@ -126,9 +127,22 @@ public final class BadCompanyMissileEntity
         if (!level().isClientSide()
                 && lifecycleProducerUuid == null
                 && (!(level() instanceof ServerLevel serverLevel)
-                || !hasValidClosure(serverLevel))) {
+                || !hasValidClosure(serverLevel)
+                        && !missesItsClosureInARoom(serverLevel))) {
             discard();
         }
+    }
+
+    // As a bullet's: a copy King Crimson's Epitaph room ticks (EntitySimulations) never finds its coordinator there, nor an
+    // owner who is not in the room; it stays, as its removal would be replayed on the real missile.
+    private boolean missesItsClosureInARoom(ServerLevel level) {
+        UUID ownerUuid = entityData.get(OWNER_UUID).orElse(null);
+        UUID coordinatorUuid = entityData.get(COORDINATOR_UUID).orElse(null);
+        return ownerUuid != null
+                && coordinatorUuid != null
+                && (level.getEntity(ownerUuid) == null
+                        || level.getEntity(coordinatorUuid) == null)
+                && EntitySimulations.isSimulated(this);
     }
 
     private boolean hasLivingLifecycleProducer(ServerLevel level) {

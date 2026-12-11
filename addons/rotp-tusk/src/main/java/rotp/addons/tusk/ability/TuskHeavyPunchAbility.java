@@ -1,37 +1,49 @@
 package rotp.addons.tusk.ability;
 
-import rotp.core.impl.stands._entitybase.StandEntityHeavyPunchAbility;
-import rotp.core.powersystem.ability.AbilityId;
-import rotp.core.powersystem.ability.AbilityType;
-import rotp.core.powersystem.entityaction.EntityActionInstance;
-
-import rotp.addons.tusk.TuskAddon;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.Level;
+import rotp.addons.tusk.TuskAddon;
+import rotp.addons.tusk.time.TuskTimeStop;
+import rotp.core.impl.stands._entitybase.StandEntityHeavyPunchAbility;
+import rotp.core.powersystem.Power;
+import rotp.core.powersystem.ability.AbilityId;
+import rotp.core.powersystem.ability.AbilityType;
+import rotp.core.powersystem.ability.condition.ConditionCheck;
+import rotp.core.powersystem.entityaction.EntityActionInstance;
 
-/**
- * 1.16 tusk_heavy_punch: .shout(JOHNNY_HEAVY_ATTACK) from the user.
- * It was a SHIFT variation of the punch, so it shouts while sneaking too.
- */
-public final class TuskHeavyPunchAbility
-        extends StandEntityHeavyPunchAbility {
-
-    public TuskHeavyPunchAbility(
-            AbilityType<?> abilityType, AbilityId abilityId) {
-        super(abilityType, abilityId);
+public final class TuskHeavyPunchAbility extends StandEntityHeavyPunchAbility {
+    public TuskHeavyPunchAbility(AbilityType<?> type, AbilityId id) {
+        super(type, id);
+        resolveLevelToUnlock(3);
         setPlaysVoiceLineOnSneak();
     }
 
     @Override
-    public void initActionFromConfig(
-            EntityActionInstance action,
-            Level level,
-            LivingEntity standUser,
-            LivingEntity standEntity) {
-        super.initActionFromConfig(
-                action, level, standUser, standEntity);
-        if (!level.isClientSide() && standUser != null) {
-            sayShout(standUser, TuskAddon.JOHNNY_HEAVY_ATTACK);
+    public boolean isAbilityAvailable(Power<?> power) {
+        return TuskAddon.isAct4User(power.getUser()) && super.isAbilityAvailable(power);
+    }
+
+    @Override
+    public boolean canUserSeeInStoppedTime(LivingEntity user, Power<?> context) {
+        return TuskAddon.isTuskUser(user);
+    }
+
+    @Override
+    public boolean canBeUsedInStoppedTime(Power<?> context) {
+        return context != null && TuskTimeStop.powered(context.getUser());
+    }
+
+    @Override
+    public ConditionCheck checkSpecificConditions(Power<?> power) {
+        return TuskAddon.isAct4User(power.getUser())
+                ? super.checkSpecificConditions(power) : ConditionCheck.NEGATIVE;
+    }
+
+    @Override
+    public void initActionFromConfig(EntityActionInstance action, Level level, LivingEntity user, LivingEntity stand) {
+        super.initActionFromConfig(action, level, user, stand);
+        if (!level.isClientSide() && user != null) {
+            sayShout(user, TuskAddon.JOHNNY_HEAVY_ATTACK);
         }
     }
 }

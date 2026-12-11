@@ -62,6 +62,7 @@ public final class ReleaseState {
                 // The entity data of the mods stays the own of the body: a load would put new objects in its place, and such
                 // an object may hold what its saved form does not (the Stand power of the core holds its Stand).
                 data.remove(AttachmentHolder.ATTACHMENTS_NBT_KEY);
+                EpitaphProtectedItems.prepareEntityState(data, now, body.registryAccess());
                 if (body instanceof LivingEntity living) {
                     data.putFloat("Health", living.getHealth());
                     dropEffectsNotIn(living, data);
@@ -76,7 +77,17 @@ public final class ReleaseState {
                         BuiltInRegistries.ENTITY_TYPE.getKey(body.getType()), failure);
             }
         }
-        if (body instanceof Mob mob) {
+        EpitaphSession.PressMind atPress = session.isFate() ? null : session.pressMind(body);
+        if (body instanceof Mob mob && atPress != null) {
+            // NH-12: what the caster's foreseen self drew on itself in the vision is not his; it is set on what it was set on
+            if (mob instanceof net.minecraft.world.entity.NeutralMob neutral) {
+                neutral.setPersistentAngerTarget(atPress.angryAt());
+                neutral.setRemainingPersistentAngerTime(atPress.angerTime());
+            }
+            LivingEntity target = atPress.target();
+            mob.setTarget(target != null && target.isAlive() && !target.isRemoved() ? target : null);
+            mob.getNavigation().stop();
+        } else if (body instanceof Mob mob) {
             Entity target = state != null ? session.bodyOf(state.target()) : null;
             // T7: one who erases time is out of reach, and his decoy stands for him.
             if (!(target instanceof ServerPlayer hunted && KingCrimsonTemporalStateService.isErasing(hunted)

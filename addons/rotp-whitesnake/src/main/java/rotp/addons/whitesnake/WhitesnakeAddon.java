@@ -374,6 +374,11 @@ public final class WhitesnakeAddon {
                             + "bounded first-person post-arm layers, and "
                             + "entity action hooks.");
         }
+        if (!RotpAddonApi.supportsFeature(
+                RotpAddonApi.FEATURE_STAND_NULLIFICATION_V1)) {
+            throw new IllegalStateException(
+                    "RotP Whitesnake requires the core's Stand nullification event (stand_nullification_v1).");
+        }
 
         DATA_COMPONENT_TYPES.register(modEventBus);
         ATTACHMENT_TYPES.register(modEventBus);

@@ -1,5 +1,6 @@
 package rotp.addons.rhcp.stand;
 
+import rotp.core.api.simulation.EntitySimulations;
 import rotp.core.powersystem.MovesetBuilder;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.PowerType;
@@ -55,10 +56,15 @@ public final class RhcpStandType extends EntityStandType {
 
     // Beta2 RHCPEntity.onAddedToWorld: without SaveRHCPData every summon is a
     // fresh RHCP at 0 energy and potency; with it the user's values carry over.
+    // King Crimson's Epitaph summons again, for the copy of a user
+    // (EntitySimulations), the RHCP its body has had out since long ago: the
+    // copy keeps the body's values, and a sync would reach the body's client
+    // under the body's id.
     @Override
     public boolean summon(LivingEntity user, StandPower standPower,
             Consumer<StandEntity> beforeTheSummon, boolean addToWorld) {
         if (!user.level().isClientSide()
+                && !EntitySimulations.isSimulated(user)
                 && standPower.canUsePower()
                 && standPower.getSummonedStandEntity() == null
                 && !RhcpConfig.saveRhcpData(false)

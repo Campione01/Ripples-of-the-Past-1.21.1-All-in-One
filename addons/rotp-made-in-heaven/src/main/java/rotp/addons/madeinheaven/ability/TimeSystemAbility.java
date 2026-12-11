@@ -17,6 +17,7 @@ import rotp.addons.madeinheaven.MadeInHeavenAddon;
 import rotp.addons.madeinheaven.MadeInHeavenClientConfig;
 import rotp.addons.madeinheaven.MadeInHeavenTimeSystemIcons;
 import rotp.addons.madeinheaven.state.TimeAccelerationService;
+import rotp.addons.madeinheaven.state.UniverseView;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.GameRules;
@@ -117,7 +118,7 @@ public final class TimeSystemAbility
                 && !user.level().isClientSide()) {
             return ConditionCheck.NEGATIVE;
         }
-        if (user.level().dimension() != Level.OVERWORLD
+        if (!mayAccelerateHere(user, false)
                 || !user.level()
                         .getGameRules()
                         .getBoolean(GameRules.RULE_DAYLIGHT)
@@ -128,6 +129,16 @@ public final class TimeSystemAbility
                     "already_time_manipulation");
         }
         return checkStamina(context);
+    }
+
+    // The climb starts in the Overworld while no reset is under way; a new
+    // universe that stopped short of T0 takes its owner's acceleration in any
+    // dimension; the owner of a running session holds his clear anywhere it runs.
+    private static boolean mayAccelerateHere(LivingEntity user, boolean sessionOwner) {
+        UniverseView universe = MadeInHeavenAddon.universe(user.level());
+        return sessionOwner
+                || universe.awaitsCatchUpBy(user.getUUID())
+                || user.level().dimension() == Level.OVERWORLD && !universe.blocksClimb();
     }
 
     // 1.16 TimeSystem.checkConditions, for starting and clearing alike:
@@ -150,14 +161,15 @@ public final class TimeSystemAbility
             return ConditionCheck.POSITIVE;
         }
         LivingEntity user = context.getUser();
-        if (user.level().dimension() != Level.OVERWORLD
+        boolean sessionOwner = TimeAccelerationService.isSessionOwner(user);
+        if (!mayAccelerateHere(user, sessionOwner)
                 || !user.level()
                         .getGameRules()
                         .getBoolean(GameRules.RULE_DAYLIGHT)
                 || MadeInHeavenAddon
                         .accelerationState(user.level())
                         .hasSession()
-                        && !TimeAccelerationService.isSessionOwner(user)) {
+                        && !sessionOwner) {
             return ConditionCheck.createNegative(
                     "already_time_manipulation");
         }

@@ -1,0 +1,19 @@
+{
+  "replace": false,
+  "values": [
+    "#minecraft:is_fall",
+    "#minecraft:is_fire",
+    "#minecraft:is_explosion",
+    "#minecraft:is_lightning",
+    "#minecraft:is_projectile",
+    "minecraft:fall",
+    "minecraft:stalagmite",
+    "minecraft:falling_block",
+    "minecraft:falling_anvil",
+    "minecraft:falling_stalactite",
+    "minecraft:cactus",
+    "minecraft:sweet_berry_bush",
+    "minecraft:fly_into_wall",
+    "jojo_ripples:entity_flew_into"
+  ]
+}

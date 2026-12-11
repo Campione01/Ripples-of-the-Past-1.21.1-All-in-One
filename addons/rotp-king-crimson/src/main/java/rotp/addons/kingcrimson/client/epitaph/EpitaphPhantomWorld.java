@@ -70,6 +70,35 @@ public final class EpitaphPhantomWorld {
         return entity != null && puppets.get(entity.getId()) == entity;
     }
 
+    /** Every phantom, as it is now. */
+    List<Entity> puppets() {
+        return List.copyOf(puppets.values());
+    }
+
+    /**
+     * Every phantom stands where the packets put it, as if it had lived there: the opening of a clip is many ticks in one,
+     * and the clip starts from its last pose, not on the way to it.
+     */
+    void snap() {
+        for (Entity puppet : List.copyOf(puppets.values())) {
+            puppet.setPos(puppet.lerpTargetX(), puppet.lerpTargetY(), puppet.lerpTargetZ());
+            puppet.setYRot(puppet.lerpTargetYRot());
+            puppet.setXRot(puppet.lerpTargetXRot());
+            puppet.setOldPosAndRot();
+        }
+    }
+
+    /** After the opening has settled: every phantom's last tick is its pose, its head and body included. */
+    void settle() {
+        for (Entity puppet : List.copyOf(puppets.values())) {
+            puppet.setOldPosAndRot();
+            if (puppet instanceof net.minecraft.world.entity.LivingEntity living) {
+                living.yHeadRotO = living.yHeadRot;
+                living.yBodyRotO = living.yBodyRot;
+            }
+        }
+    }
+
     /** An entity a packet of a frame made: it is a phantom, kept here and never added to the level. */
     void add(Entity puppet) {
         remove(puppet.getId());

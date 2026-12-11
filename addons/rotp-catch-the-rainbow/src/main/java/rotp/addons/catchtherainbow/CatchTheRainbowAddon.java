@@ -33,6 +33,7 @@ import rotp.addons.catchtherainbow.ability.RainStopAbility;
 import rotp.addons.catchtherainbow.ability.TempHealthAbility;
 import rotp.addons.catchtherainbow.effect.RainMergeEffect;
 import rotp.addons.catchtherainbow.effect.RainRedemptionEffect;
+import rotp.addons.catchtherainbow.effect.RainRedemptionWeather;
 import rotp.addons.catchtherainbow.entity.CatchTheRainbowEntity;
 import rotp.addons.catchtherainbow.entity.RainBladeEntity;
 import rotp.addons.catchtherainbow.item.CatchTheRainbowMaskItem;
@@ -308,6 +309,10 @@ public final class CatchTheRainbowAddon {
                             + "and the Stand action port slot (a core "
                             + "from the same release).");
         }
+        if (!RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_STAND_NULLIFICATION_V1)) {
+            throw new IllegalStateException(
+                    "RotP Catch the Rainbow requires the core's Stand nullification event (stand_nullification_v1).");
+        }
 
         ABILITY_TYPES.register(modEventBus);
         ARMOR_MATERIALS.register(modEventBus);
@@ -317,6 +322,7 @@ public final class CatchTheRainbowAddon {
         SOUND_EVENTS.register(modEventBus);
         STAND_TYPES.register(modEventBus);
         ATTACHMENT_TYPES.register(modEventBus);
+        RainRedemptionWeather.register();
         ResolveCounter.addAttackerResolveMultTier(
                 id("catch_the_rainbow"), ATTACKER_RESOLVE_MULT_TIER);
         modEventBus.addListener(
@@ -325,12 +331,16 @@ public final class CatchTheRainbowAddon {
                 CatchTheRainbowAddon::addCreativeTabItems);
     }
 
-    /** 1.16 listed the umbrella and the revolver in the ROTP main tab; the mask item had no tab. */
+    /**
+     * 1.16 listed the umbrella and the revolver in the ROTP main tab and left the mask out. The mask is a power item
+     * (the Stand puts it on its user), so it goes in the items section, not the clothes one.
+     */
     private static void addCreativeTabItems(
             BuildCreativeModeTabContentsEvent event) {
         if (event.getTabKey() == rotp.core.init.ModItems.MAIN_TAB.getKey()) {
             event.accept(UMBRELLA.get());
             event.accept(REVOLVER.get());
+            event.accept(MASK_ITEM.get());
         }
     }
 

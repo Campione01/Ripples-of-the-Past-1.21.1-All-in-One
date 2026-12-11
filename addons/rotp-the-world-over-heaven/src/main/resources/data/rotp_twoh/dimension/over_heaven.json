@@ -1,0 +1,16 @@
+{
+  "type": "rotp_twoh:over_heaven",
+  "generator": {
+    "type": "minecraft:flat",
+    "settings": {
+      "biome": "minecraft:the_void",
+      "features": false,
+      "lakes": false,
+      "structure_overrides": [],
+      "layers": [
+        { "height": 64, "block": "minecraft:air" },
+        { "height": 1, "block": "rotp_twoh:over_heaven_floor" }
+      ]
+    }
+  }
+}

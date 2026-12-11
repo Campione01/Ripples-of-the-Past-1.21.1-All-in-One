@@ -90,9 +90,11 @@ public final class PurpleHazeViralPunchAbility
                 // Owner T2: past the base reach the virus lasts as much
                 // shorter as the punch's damage is weaker.
                 float reach = StandMeleeReach.strikeFactor(stand, target);
+                LivingEntity owner = stand.getUser();
                 PurpleHazeVirusEffect
                         .applyVirusUnattenuated(
-                                target, 0, Math.round(200 * reach));
+                                target, 0, Math.round(200 * reach),
+                                owner != null ? owner.getUUID() : null, null);
             }
         }
 

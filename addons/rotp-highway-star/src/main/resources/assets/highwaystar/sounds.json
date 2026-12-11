@@ -7,13 +7,9 @@
     "category": "player",
     "sounds": ["highwaystar:summon2"]
   },
-  "unsummon": {
-    "category": "player",
-    "sounds": ["highwaystar:unsummon"]
-  },
   "summon_voiceline": {
     "category": "player",
-    "sounds": ["highwaystar:summon_voiceline"]
+    "sounds": []
   },
   "barrage": {
     "category": "player",

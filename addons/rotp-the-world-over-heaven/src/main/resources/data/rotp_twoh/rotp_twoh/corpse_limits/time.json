@@ -1,0 +1,53 @@
+{
+  "world_effect_cancel": {
+    "base": {
+      "max_radius": 32,
+      "whole_dimension": 0
+    },
+    "parts": {
+      "left_eye": {
+        "whole_dimension": 1
+      }
+    }
+  },
+  "seal_all": {
+    "base": {
+      "max_ticks": 0,
+      "permanent": 0
+    },
+    "parts": {
+      "right_eye": {
+        "max_ticks": 1200
+      }
+    },
+    "peak": {
+      "permanent": 1
+    },
+    "gates": {
+      "": {
+        "part": "right_eye"
+      }
+    }
+  },
+  "world_effect_alter": {
+    "gates": {
+      "": {
+        "all_nine": true
+      }
+    }
+  },
+  "stand_awakening": {
+    "gates": {
+      "": {
+        "all_nine": true
+      }
+    }
+  },
+  "stand_erase": {
+    "gates": {
+      "": {
+        "all_nine": true
+      }
+    }
+  }
+}

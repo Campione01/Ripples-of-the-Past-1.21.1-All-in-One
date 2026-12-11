@@ -4,6 +4,7 @@ import rotp.core.powersystem.standpower.entity.StandEntity;
 
 import rotp.addons.madeinheaven.state.TimeAccelerationService;
 import rotp.addons.madeinheaven.state.TimeLagService;
+import rotp.addons.madeinheaven.state.UniverseResetService;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -31,10 +32,16 @@ public final class MadeInHeavenGameEvents {
                 StandEntity.createAttributes().build());
     }
 
+    // The climb first: its end may start the cinematic in the same tick. A frozen server (/tick freeze) holds the climb,
+    // the catch-up and the crossing as it holds the world; /tick step runs them one stepped tick at a time.
     @SubscribeEvent
     public static void onServerTick(
             ServerTickEvent.Post event) {
+        if (!event.getServer().tickRateManager().runsNormally()) {
+            return;
+        }
         TimeAccelerationService.tick(event.getServer());
+        UniverseResetService.tick(event.getServer());
     }
 
     // Rule G3: a rewind between two ticks does not set the day time back.
@@ -51,14 +58,18 @@ public final class MadeInHeavenGameEvents {
                 instanceof ServerPlayer player) {
             TimeLagService.onPlayerLogin(player);
             TimeAccelerationService.syncTo(player);
+            UniverseResetService.onPlayerLogin(player);
         }
     }
 
+    // The universe first: the user's death before T0 is the second reset,
+    // and a death during the climb or the cinematic makes one of its dead.
     @SubscribeEvent
     public static void onLivingDeath(
             LivingDeathEvent event) {
         if (event.getEntity()
                 instanceof ServerPlayer player) {
+            UniverseResetService.onPlayerDeath(player);
             TimeAccelerationService.clearIfOwner(
                     player,
                     TimeAccelerationService
@@ -90,6 +101,7 @@ public final class MadeInHeavenGameEvents {
                             .ClearReason.DIMENSION_CHANGE);
             // The client starts the new level with an empty snapshot.
             TimeAccelerationService.syncTo(player);
+            UniverseResetService.syncTo(player);
         }
     }
 
@@ -99,6 +111,7 @@ public final class MadeInHeavenGameEvents {
         if (event.getEntity()
                 instanceof ServerPlayer player) {
             TimeAccelerationService.syncTo(player);
+            UniverseResetService.onPlayerRespawn(player);
         }
     }
 

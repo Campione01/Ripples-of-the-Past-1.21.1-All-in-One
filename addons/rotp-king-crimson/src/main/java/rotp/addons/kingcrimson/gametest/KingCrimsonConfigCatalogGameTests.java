@@ -76,7 +76,8 @@ public final class KingCrimsonConfigCatalogGameTests {
                 "timeEraseAmnesiaSeconds", "timeEraseAmnesiaExempt", "reflexErase", "reflexEraseThreshold",
                 "reflexEraseStamina", "reflexEraseSeconds", "reflexEraseCooldownSeconds", "lastChanceEraseHealthShare",
                 "lastChanceEraseSeconds", "lastChanceEraseCooldownSeconds", "bloodThrowHealthCost", "bloodThrowStamina",
-                "bloodThrowCooldownSeconds", "timeEraseStepMaxDistance")) {
+                "bloodThrowCooldownSeconds", "timeEraseStepMaxDistance", "maxSuspensions", "tempCancelOpenerTicks",
+                "holdWindowSeconds", "extraCooldownSeconds")) {
             if (rows.keySet().stream().noneMatch(key -> key.endsWith("." + name))) {
                 broken.add("no row is named " + name);
             }

@@ -168,7 +168,7 @@ public final class KingCrimsonEraseReachGameTests {
             MobEffectInstance strength = player.getEffect(MobEffects.DAMAGE_BOOST);
             scene.rule(strength != null && strength.getDuration() < 325 && strength.getDuration() > 305,
                     "a beneficial effect's time did not run on normally: " + strength);
-            scene.fixture.release(player, KingCrimsonEraseFixture.ERASE_KEY);
+            scene.fixture.endErase(player);
             helper.assertTrue(!KingCrimsonEraseFixture.erasing(player), "Setup: letting the key go did not end the erase");
             int ran = (int) (helper.getLevel().getGameTime() - givenAt[0]);
             for (var back : List.of(MobEffects.POISON, MobEffects.WITHER, MobEffects.MOVEMENT_SLOWDOWN)) {
@@ -564,7 +564,7 @@ public final class KingCrimsonEraseReachGameTests {
         }
 
         private void press() {
-            helper.assertTrue(fixture.holdErase(player).isActionSuccess, "Setup: the held Time Erase did not start");
+            helper.assertTrue(fixture.startFullErase(player).isActionSuccess, "Setup: Time Erase did not start");
         }
 
         private void assertErasing() {

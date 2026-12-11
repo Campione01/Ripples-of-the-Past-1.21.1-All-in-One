@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Predicate;
 
 import net.minecraft.core.Holder;
 import net.minecraft.nbt.CompoundTag;
@@ -19,6 +20,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.neoforged.neoforge.common.CommonHooks;
 import rotp.addons.heavensdoor.HeavensDoorAddon;
 import rotp.addons.heavensdoor.network.BookCommand;
+import rotp.core.api.simulation.EntitySimulations;
 
 public final class WrittenCommandService {
     private static final EnumSet<BookCommand> EFFECT_COMMANDS = EnumSet.of(
@@ -77,15 +79,22 @@ public final class WrittenCommandService {
         }
         state.migrateLegacyDeadlines(target.level().getGameTime(), command -> survivingDuration(target, command));
         RestrictedCommandOwners owners = RestrictedCommandOwners.get(target.getServer());
+        boolean simulatedTarget = EntitySimulations.isSimulated(target);
         state.prune(entry -> {
             LivingEntity issuer = BookStateService.findLoadedEntity(target.getServer(), entry.issuer());
-            if (issuer != null) {
+            // In King Crimson's Epitaph room lookups answer copies (EntitySimulations), each under a UUID of its own: the
+            // saved ledger is for the real writers.
+            if (issuer != null && !EntitySimulations.isSimulated(issuer)) {
                 owners.observe(issuer.getUUID(), RestrictedCommandOwners.released(issuer));
             }
-            return !target.isAlive() || !state.belongsTo(target.getUUID())
-                    || !owners.matches(entry.issuer(), entry.epoch())
-                    || entry.command() == BookCommand.SELF_HARM_TOGGLE
-                            && (issuer == null || issuer.level() != target.level())
+            // Nor does a copy's command end for an identity the ledger or the record cannot know, or for a writer who
+            // is not in the room: the effect the copy loses is taken off the real target when the room is replayed.
+            boolean copy = simulatedTarget || issuer != null && EntitySimulations.isSimulated(issuer);
+            return !target.isAlive()
+                    || !copy && (!state.belongsTo(target.getUUID())
+                            || !owners.matches(entry.issuer(), entry.epoch())
+                            || entry.command() == BookCommand.SELF_HARM_TOGGLE
+                                    && (issuer == null || issuer.level() != target.level()))
                     || entry.remainingTicks() == 0
                     || !target.hasEffect(effect(entry.command()));
         });
@@ -154,6 +163,20 @@ public final class WrittenCommandService {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    /** One target, the issuers the filter names: what releaseOwnedBy does for one issuer on every loaded target. */
+    public static void releaseOn(LivingEntity target, Predicate<UUID> issuers) {
+        if (target.level().isClientSide() || !target.hasData(HeavensDoorAddon.WRITTEN_COMMAND_STATE)) {
+            return;
+        }
+        WrittenCommandState state = target.getData(HeavensDoorAddon.WRITTEN_COMMAND_STATE);
+        state.migrateLegacyDeadlines(target.level().getGameTime(), command -> survivingDuration(target, command));
+        for (BookCommand command : EFFECT_COMMANDS) {
+            if (state.prune(entry -> entry.command() == command && issuers.test(entry.issuer()))) {
+                project(target, state, command, null);
             }
         }
     }

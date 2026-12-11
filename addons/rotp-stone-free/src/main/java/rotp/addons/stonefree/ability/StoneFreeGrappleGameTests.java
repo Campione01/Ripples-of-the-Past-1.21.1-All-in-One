@@ -35,6 +35,7 @@ import rotp.addons.stonefree.entity.StoneFreeStandEntity;
 import rotp.addons.stonefree.entity.StoneFreeStringEntity;
 import rotp.addons.stonefree.entity.StoneFreeStringEntity.Kind;
 import rotp.addons.stonefree.state.StoneFreeState;
+import rotp.core.gametest.NoGameTestChunkMargin;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.ModSpecialActions;
 import rotp.core.init.ModStatusEffects;
@@ -864,6 +865,7 @@ public final class StoneFreeGrappleGameTests {
 
     // 1.21 ticks an entity only inside the simulation distance, and a string that does not tick neither runs
     // out nor checks anything. This user is a mob, which the donor's bound for players does not cover.
+    @NoGameTestChunkMargin
     @GameTest(template = "empty", templateNamespace = "rotp_sf_barrier_review",
             timeoutTicks = REMOTE_CHUNK_WAIT_TEST_TICKS + 200)
     public static void userGrappleThatFliesOutOfTheEntityTickingAreaEndsThere(GameTestHelper helper) {
@@ -894,6 +896,7 @@ public final class StoneFreeGrappleGameTests {
     // 1.16 SFUGrapplingStringEntity.tick:62-64 ended a player's string level with the edge of the view
     // distance, which was then also where entities stopped ticking. With a smaller simulation distance that
     // edge is nearer.
+    @NoGameTestChunkMargin
     @GameTest(template = "empty", templateNamespace = "rotp_sf_barrier_review",
             timeoutTicks = REMOTE_CHUNK_WAIT_TEST_TICKS + 200, batch = "rotp_sf_player_grapple_distance")
     public static void playersGrappleEndsAtTheSimulationDistanceWhenThatIsBelowTheViewDistance(

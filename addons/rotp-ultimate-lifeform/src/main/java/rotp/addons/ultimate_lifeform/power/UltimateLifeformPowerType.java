@@ -5,6 +5,7 @@ import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.powersystem.playerpower.PlayerPowerType;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.addons.ultimate_lifeform.UltimateLifeformAddon;
+import rotp.addons.ultimate_lifeform.UltimateLifeformWeaknesses;
 import com.illusivesoulworks.caelus.api.CaelusApi;
 
 import net.minecraft.resources.ResourceLocation;
@@ -15,6 +16,7 @@ import net.minecraft.world.entity.player.Player;
 public final class UltimateLifeformPowerType
         extends PlayerPowerType<UltimateLifeformData> {
     public static final int COLOR = 0x756B43;
+    public static final double HIGH_ALTITUDE_LIMIT = 256.0D;
     public static final ResourceLocation FLIGHT_MODIFIER_ID =
             UltimateLifeformAddon.id("ultimate_flight");
     private static final AttributeModifier FLIGHT_MODIFIER =
@@ -37,8 +39,9 @@ public final class UltimateLifeformPowerType
     // equal), so the dimension never mattered
     @Override
     public boolean keepOnDeath(PlayerPower power) {
-        return !power.getUser().isInLava()
-                && power.getUser().getY() <= 256.0D;
+        var user = power.getUser();
+        return (!user.isInLava() && user.getY() <= HIGH_ALTITUDE_LIMIT)
+                || UltimateLifeformWeaknesses.isSuppressed(user, UltimateLifeformWeaknesses.ENVIRONMENTAL_POWER_LOSS);
     }
 
     @Override

@@ -21,6 +21,7 @@ import rotp.core.init.ModSpecialActions;
 
 import rotp.addons.purplehaze.PurpleHazeAddon;
 import rotp.addons.purplehaze.effect.PurpleHazeVirusEffect;
+import rotp.addons.purplehaze.effect.PurpleHazeVirusField;
 import rotp.addons.purplehaze.particle.PurpleHazeVirusParticleOptions;
 import net.minecraft.commands.arguments.EntityAnchorArgument;
 import net.minecraft.network.syncher.EntityDataAccessor;
@@ -76,6 +77,8 @@ public final class PurpleHazeEntity extends StandEntity {
     private int madnessRewardTicks;
     @Nullable
     private UUID rewardedTargetUuid;
+    @Nullable
+    private PurpleHazeVirusField auraField;
 
     public PurpleHazeEntity(
             EntityType<? extends PurpleHazeEntity> type,
@@ -143,6 +146,8 @@ public final class PurpleHazeEntity extends StandEntity {
         spreadVirus(
                 level,
                 getBoundingBox(),
+                user.getUUID(),
+                auraField,
                 target -> target != this
                         && (target != user || !isUnsummoning()));
 
@@ -164,6 +169,8 @@ public final class PurpleHazeEntity extends StandEntity {
     private static void spreadVirus(
             ServerLevel level,
             AABB source,
+            UUID owner,
+            PurpleHazeVirusField field,
             Predicate<LivingEntity> canCatchIt) {
         for (LivingEntity target :
                 level.getEntitiesOfClass(
@@ -171,10 +178,11 @@ public final class PurpleHazeEntity extends StandEntity {
                         source.inflate(AURA_RADIUS),
                         target -> canCatchIt.test(target)
                                 && target.isAlive()
+                                && field.canInfect(target)
                                 && !target.hasEffect(
                                         PurpleHazeAddon.PH_VIRUS))) {
             PurpleHazeVirusEffect.applyVirusUnattenuated(
-                    target, 0, AURA_VIRUS_TICKS);
+                    target, 0, AURA_VIRUS_TICKS, owner, field.id());
         }
     }
 
@@ -194,18 +202,24 @@ public final class PurpleHazeEntity extends StandEntity {
                 || power.getPowerType()
                         != PurpleHazeAddon.PURPLE_HAZE.get()
                 || !power.canUsePower()) {
-            user.removeData(PurpleHazeAddon.RECALLED_AURA);
+            endRecalledAura(user);
             return;
         }
+        PurpleHazeVirusField field = user.getData(PurpleHazeAddon.RECALLED_AURA_FIELD);
         PurpleHazeEntity stand = PurpleHazeAddon.controller(user);
         if (stand != null && !stand.isArmsOnlyMode()) {
-            user.removeData(PurpleHazeAddon.RECALLED_AURA);
+            endRecalledAura(user);
             stand.setAuraActive(true);
+            if (stand.hasAura()) {
+                stand.auraField = field;
+            }
             return;
         }
         spreadVirus(
                 level,
                 user.getBoundingBox(),
+                user.getUUID(),
+                field,
                 target -> target != user && target != stand);
         level.sendParticles(
                 new PurpleHazeVirusParticleOptions(-1, user.getUUID()),
@@ -217,6 +231,17 @@ public final class PurpleHazeEntity extends StandEntity {
                 0.02D,
                 0.02D,
                 0.0D);
+    }
+
+    public static void endRecalledAura(LivingEntity user) {
+        user.removeData(PurpleHazeAddon.RECALLED_AURA);
+        user.removeData(PurpleHazeAddon.RECALLED_AURA_FIELD);
+    }
+
+    public void releaseAuraInfection(LivingEntity target) {
+        if (auraField != null) {
+            auraField.release(target);
+        }
     }
 
     private void tickMadness(
@@ -527,7 +552,14 @@ public final class PurpleHazeEntity extends StandEntity {
 
     public void setAuraActive(boolean active) {
         if (!level().isClientSide()) {
-            entityData.set(AURA_ACTIVE, active && !isMad());
+            boolean next = active && !isMad();
+            if (next && auraField == null) {
+                auraField = new PurpleHazeVirusField();
+            }
+            else if (!next) {
+                auraField = null;
+            }
+            entityData.set(AURA_ACTIVE, next);
         }
     }
 
@@ -633,6 +665,7 @@ public final class PurpleHazeEntity extends StandEntity {
                     null, SyncType.TRACKING_AND_SELF);
         }
         entityData.set(AURA_ACTIVE, false);
+        auraField = null;
         entityData.set(MADNESS, false);
         entityData.set(MADNESS_FROM_ABILITY, false);
         setAutoAttackTarget(null);
@@ -651,6 +684,9 @@ public final class PurpleHazeEntity extends StandEntity {
                 && !user.isRemoved()
                 && user.level() == level()) {
             user.setData(PurpleHazeAddon.RECALLED_AURA, Boolean.TRUE);
+            if (auraField != null) {
+                user.setData(PurpleHazeAddon.RECALLED_AURA_FIELD, auraField);
+            }
         }
         clearRuntimeState();
         super.remove(reason);

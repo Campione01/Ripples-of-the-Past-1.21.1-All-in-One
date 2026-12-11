@@ -15,7 +15,7 @@
   "rotp_harvest.ability.remove_a_potion": "Remove Potion",
   "rotp_harvest.ability.carry_up": "Carry Up",
   "rotp_harvest.ability.control_harvest": "What do they see?",
-  "message.rotp_harvest.harvesting": "Press SHIFT to leave",
+  "message.rotp_harvest.harvesting": "Press %s to leave",
   "rotp_harvest.stand_skins.rabbit": "Harvest Rabbit",
   "rotp_harvest.stand_skins.purple": "Harvest Purple",
   "rotp_harvest.stand_skins.blue": "Harvest Blue",

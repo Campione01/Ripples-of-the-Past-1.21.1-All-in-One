@@ -1,0 +1,7 @@
+{
+  "replace": false,
+  "values": [
+    {"id": "rotp_ul:ultimate_rabbit", "required": false},
+    {"id": "rotp_ul:ultimate_phantom", "required": false}
+  ]
+}

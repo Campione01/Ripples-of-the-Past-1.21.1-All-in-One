@@ -11,8 +11,10 @@ import java.util.UUID;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.time.TimeFlowMotion;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.customobjects.AfterimageEntity;
+import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
 import rotp.core.subsystems.target.ActionTarget;
 import rotp.core.subsystems.target.ActionTarget.TargetType;
 import rotp.core.powersystem.Power;
@@ -94,7 +96,7 @@ public final class UltimateLifeformData extends PlayerPowerData {
     private boolean waterWalking;
     private boolean liquidWalkedSinceTick;
     private boolean doubleShiftPress;
-    private boolean shiftSynced;
+    private boolean variationSeen;
     private int fireDamageTaken;
     private int summonedRabbitsCount;
     private int summonedPhantomsCount;
@@ -664,11 +666,10 @@ public final class UltimateLifeformData extends PlayerPowerData {
         }
     }
 
-    // 1.16 PlayerUtilCap.setDoubleShiftPress / tickDoubleShift: a double shift
-    // press lasts until shift is let go.
+    // A double tap lasts until the Variation key is released.
     public void setDoubleShiftPress(LivingEntity user) {
         doubleShiftPress = true;
-        shiftSynced = user.isShiftKeyDown();
+        variationSeen = StandManualInput.isShiftHeld(user);
     }
 
     public boolean getDoubleShiftPress() {
@@ -679,12 +680,11 @@ public final class UltimateLifeformData extends PlayerPowerData {
         if (!doubleShiftPress) {
             return;
         }
-        if (!shiftSynced) {
-            if (user.isShiftKeyDown()) {
-                shiftSynced = true;
-            }
+        boolean variationHeld = StandManualInput.isShiftHeld(user);
+        if (!variationSeen) {
+            variationSeen = variationHeld;
         }
-        else if (!user.isShiftKeyDown()) {
+        else if (!variationHeld) {
             doubleShiftPress = false;
         }
     }
@@ -1145,7 +1145,7 @@ public final class UltimateLifeformData extends PlayerPowerData {
         if (movement == null) {
             return false;
         }
-        user.setDeltaMovement(movement);
+        TimeFlowMotion.setImpulse(user, TimeFlowMotion.velocityFromTravel(user, movement));
         user.move(MoverType.SELF, movement);
         user.calculateEntityAnimation(false);
         user.fallDistance = 0.0F;
@@ -1189,7 +1189,7 @@ public final class UltimateLifeformData extends PlayerPowerData {
         }
         wallMoving = movement.lengthSqr() > 1.0E-7D;
         wallClimbTicks++;
-        user.setDeltaMovement(movement);
+        TimeFlowMotion.setImpulse(user, TimeFlowMotion.velocityFromTravel(user, movement));
         user.hurtMarked = true;
         user.fallDistance = 0.0F;
     }
@@ -1208,8 +1208,8 @@ public final class UltimateLifeformData extends PlayerPowerData {
             stopWallClimbing(user);
             return null;
         }
-        double climbSpeed = 2.0D * user.getAttributeValue(
-                Attributes.MOVEMENT_SPEED);
+        double climbSpeed = 2.0D * TimeFlowMotion.unscaledAttributeValue(
+                user, Attributes.MOVEMENT_SPEED);
         Vec3 localMovement = new Vec3(
                 strafe * 0.5D,
                 forward > 0.0F ? forward : forward * 0.5D,
@@ -1225,8 +1225,8 @@ public final class UltimateLifeformData extends PlayerPowerData {
         }
         float climbYRot = (180.0F - wallFace.toYRot())
                 * Mth.DEG_TO_RAD;
-        Vec3 movement = localMovement.scale(climbSpeed)
-                .yRot(climbYRot);
+        Vec3 movement = TimeFlowMotion.travelDisplacement(user,
+                localMovement.scale(climbSpeed).yRot(climbYRot));
         Vec3 horizontal = new Vec3(movement.x, 0.0D, movement.z);
         // 1.16 travelWallClimb grips with the upper half of the body: a
         // descent that reaches the ground ends the climb, and the climber

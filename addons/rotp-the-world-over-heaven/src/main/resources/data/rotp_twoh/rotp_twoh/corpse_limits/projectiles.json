@@ -1,0 +1,14 @@
+{
+  "proj_redirect": {
+    "base": { "area_radius": 0 },
+    "parts": { "right_arm": { "area_radius": 4 } }
+  },
+  "proj_stasis": {
+    "base": { "max_concurrent": 8 },
+    "parts": { "right_arm": { "max_concurrent": 64 } }
+  },
+  "negate_attacks": {
+    "base": { "all_attacks": 0 },
+    "parts": { "right_arm": { "all_attacks": 1 } }
+  }
+}

@@ -6,6 +6,8 @@ import java.util.Collections;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.BoolArgumentType;
 
+import rotp.core.api.sinner.SinnerSoulLedger;
+
 import rotp.addons.waytoheaven.item.SinnerBoneItem;
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
@@ -83,12 +85,12 @@ public final class WayToHeavenCommands {
             Collection<ServerPlayer> targets,
             boolean full) {
         int sinners =
-                full ? SinnerBoneItem.MAX_SINNERS : 1;
+                full ? SinnerBoneItem.total() : 1;
         for (ServerPlayer player : targets) {
             ItemStack stack =
                     new ItemStack(
                             WayToHeavenAddon.BONE.get());
-            SinnerBoneItem.setSinners(stack, sinners);
+            SinnerSoulLedger.addWildcard(stack, sinners);
             if (!player.getInventory().add(stack)) {
                 player.drop(stack, false);
             }
@@ -105,7 +107,8 @@ public final class WayToHeavenCommands {
     private static int sendHeavenInfo(
             Collection<ServerPlayer> targets) {
         Component info = Component.translatable(
-                        "heaven.chat.command.lib.info")
+                        "heaven.chat.command.lib.info",
+                        SinnerBoneItem.total())
                 .withStyle(
                         ChatFormatting.GRAY,
                         ChatFormatting.ITALIC);

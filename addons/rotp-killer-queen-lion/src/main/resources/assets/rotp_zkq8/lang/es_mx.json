@@ -1,12 +1,10 @@
 {
-  "entity.rotp_zkq8.killer_queen": "Killer Queen",
-  "entity.rotp_zkq8.bites_za_dust": "Bites Za Dust",
+  "entity.rotp_zkq8.killer_queen": "Killer Queen (JoJolion)",
   "entity.rotp_zkq8.sheer_heart": "Sheer Heart Attack",
   "entity.rotp_zkq8.snow_bomb": "Nieve Bomba",
   "entity.rotp_zkq8.bubble_bomb": "Burbuja Bomba",
 
-  "stand.rotp_zkq8.killer_queen": "Killer Queen",
-  "stand.rotp_zkq8.bites_za_dust": "Bites Za Dust",
+  "stand.rotp_zkq8.killer_queen": "Killer Queen (JoJolion)",
 
   "action.rotp_zkq8.kq_punch": "Golpe",
   "action.rotp_zkq8.kq_heavy_punch": "Gancho",
@@ -26,12 +24,7 @@
   "action.rotp_zkq8.shear_heart_back": "Recoger Sheer Heart Attack",
   "action.rotp_zkq8.kq_combo_punch": "Gancho Explosivo",
   "action.rotp_zkq8.snow_explode": "Explotar Proyectil",
-  "action.rotp_zkq8.time_mark": "Poner punto temporal",
-  "action.rotp_zkq8.kq_reset": "Retroceder Tiempo",
-  "action.rotp_zkq8.remov_mark": "Remove Time Point",
-  "action.rotp_zkq8.put_dust": "Pner Tercera Bomba",
 
-  "action.rotp_zkq8.quit_dust": "Quitar Tercera Bomba",
 
   "rotp_zkq8.subtitle.kq_name": "\"Killer Queen\"",
   "rotp_zkq8.subtitle.shiba": "Shiba",
@@ -45,6 +38,5 @@
   "rotp_zkq8.subtitle.killer_queen_punch": "Sonido de Golpe",
   "rotp_zkq8.subtitle.killer_queen_punch_heavy": "Sonido de Gancho",
   "rotp_zkq8.subtitle.killer_queen_unsummon": "Killer Queen rajandose",
-  "rotp_zkq8.subtitle.killer_queen_unsbomb": "Killer Queen quitando bomba",
-  "rotp_zkq8.subtitle.bites_reversal_short": "Bites Za Dust"
+  "rotp_zkq8.subtitle.killer_queen_unsbomb": "Killer Queen quitando bomba"
 }

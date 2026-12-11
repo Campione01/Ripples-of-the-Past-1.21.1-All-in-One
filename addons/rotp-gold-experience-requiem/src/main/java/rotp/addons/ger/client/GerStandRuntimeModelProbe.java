@@ -109,6 +109,7 @@ public final class GerStandRuntimeModelProbe {
                 .getAsJsonObject();
         Map<String, String> parents =
                 validateSourceGeometry(model);
+        checkItemAnchors(model, "ger_stand");
 
         ModelPart canonicalRoot =
                 GerStandModelValidator.bakeAndValidate(
@@ -128,6 +129,13 @@ public final class GerStandRuntimeModelProbe {
                 parents.keySet());
         validateTexture(resources.resolve(TEXTURE));
         validateSelectableSkin(resources, "ger_manga", 72, 256, 1024);
+        checkItemAnchors(json(resources.resolve(
+                        "assets/geraddon/stand_skins/ger_manga/"
+                                + "assets/geraddon/geo/ger_stand.geo.json"))
+                        .getAsJsonArray("minecraft:geometry")
+                        .get(0)
+                        .getAsJsonObject(),
+                "ger_manga");
         validateSelectableSkin(resources, "ger_pack", 75, 128, 512);
         validateRuntimeJar(jar, geometry);
 
@@ -258,6 +266,52 @@ public final class GerStandRuntimeModelProbe {
                 pivots, "right_leg_bend", -1.9F, 7.0F, 0.0F);
         checkPivot(
                 pivots, "left_leg_bend", 1.9F, 7.0F, 0.0F);
+    }
+
+    // A held item sits on the fist: each item point lies on the front (-z) face of its
+    // forearm body (the *_arm_bend bone's largest cube), z -1.25 since the slimmer limbs
+    // of 2026-11-21 (-1.5 before), at the rig-2 hand height y 16.25.
+    private static void checkItemAnchors(JsonObject model, String id) {
+        for (String side : List.of("right", "left")) {
+            JsonObject item = null;
+            JsonObject forearm = null;
+            for (JsonElement element : model.getAsJsonArray("bones")) {
+                JsonObject bone = element.getAsJsonObject();
+                String name = bone.get("name").getAsString();
+                if (name.equals(side + "_item")) {
+                    item = bone;
+                }
+                if (name.equals(side + "_arm_bend")) {
+                    forearm = bone;
+                }
+            }
+            check(item != null && item.has("pivot") && forearm != null
+                            && forearm.has("cubes"),
+                    id + " has no " + side + " item point or forearm.");
+            double front = Double.NaN;
+            double largest = -1.0D;
+            for (JsonElement element : forearm.getAsJsonArray("cubes")) {
+                JsonArray origin = element.getAsJsonObject()
+                        .getAsJsonArray("origin");
+                JsonArray size = element.getAsJsonObject()
+                        .getAsJsonArray("size");
+                double volume = size.get(0).getAsDouble()
+                        * size.get(1).getAsDouble()
+                        * size.get(2).getAsDouble();
+                if (volume > largest) {
+                    largest = volume;
+                    front = origin.get(2).getAsDouble();
+                }
+            }
+            JsonArray pivot = item.getAsJsonArray("pivot");
+            check(pivot.get(0).getAsDouble()
+                            == ("right".equals(side) ? -6.0D : 6.0D)
+                            && pivot.get(1).getAsDouble() == 16.25D
+                            && pivot.get(2).getAsDouble() == -1.25D
+                            && pivot.get(2).getAsDouble() == front,
+                    id + " " + side + " item point is off the fist's front face: "
+                            + pivot + ", fist front z " + front);
+        }
     }
 
     private static void checkPivot(

@@ -1,0 +1,32 @@
+{
+  "list": "living",
+  "body": "flying",
+  "sizes": [
+    "small"
+  ],
+  "model": "scary_monsters:dinosaur_microraptor",
+  "health": 0.7,
+  "attack": 0.8,
+  "speed": 1.2,
+  "armor": 0.0,
+  "rarity": "uncommon",
+  "habitat": "air",
+  "family": "glider",
+  "rideable": false,
+  "instinct": {
+    "hunts": [
+      "small"
+    ],
+    "targets": [
+      "animals"
+    ],
+    "pack": false
+  },
+  "backpack": {
+    "small": 0
+  },
+  "dimensions": [
+    0.6875,
+    1.8306
+  ]
+}

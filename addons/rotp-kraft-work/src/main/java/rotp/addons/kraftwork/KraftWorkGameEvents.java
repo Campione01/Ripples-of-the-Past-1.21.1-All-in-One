@@ -25,6 +25,7 @@ import rotp.core.impl.stands.magiciansred.MRFireballEntity;
 import rotp.core.impl.stands.magiciansred.MRFlameEntity;
 import rotp.core.mechanics.standarrow.StandArrowEntity;
 import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
 import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
@@ -681,7 +682,7 @@ public final class KraftWorkGameEvents {
         StandPower power = StandPower.get(user);
         return power != null
                 && power.getResolveLevel() >= 2
-                && !user.isShiftKeyDown();
+                && !StandManualInput.isShiftHeld(user);
     }
 
     // A fast projectile is locked within 3 blocks, a slow one within 2.24.

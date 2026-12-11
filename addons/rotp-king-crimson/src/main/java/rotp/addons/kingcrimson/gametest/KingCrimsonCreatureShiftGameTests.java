@@ -98,7 +98,7 @@ public final class KingCrimsonCreatureShiftGameTests {
             List<Pig> left = new ArrayList<>(all);
             left.removeAll(shifted);
             List<Vec3> places = left.stream().map(Entity::position).toList();
-            scene.fixture.release(eraser, KingCrimsonEraseFixture.ERASE_KEY);
+            scene.fixture.endErase(eraser);
             for (int i = 0; i < shifted.size(); i++) {
                 scene.rule(KingCrimsonEraseShiftGameTests.near(shifted.get(i).position(), images.get(i)),
                         "at the end a drawn creature stands " + shifted.get(i).position().subtract(images.get(i))
@@ -119,7 +119,7 @@ public final class KingCrimsonCreatureShiftGameTests {
                 scene.rule(told.size() == 3 && ids(nearest).containsAll(told), "a later erase drew the creatures " + told
                         + ": not three of the six nearest " + ids(nearest));
                 draws.add(told);
-                scene.fixture.release(eraser, KingCrimsonEraseFixture.ERASE_KEY);
+                scene.fixture.endErase(eraser);
             }));
         }
         int last = 22 + BEGUN + 6 * 16;
@@ -159,7 +159,7 @@ public final class KingCrimsonCreatureShiftGameTests {
             scene.rule(KingCrimsonEraseFixture.listener(eraser).payloadsSince(sent[0], TimeEraseShiftPayload.class).isEmpty(),
                     "with one player online the client of the eraser is told of images");
             List<Vec3> places = pigs.stream().map(Entity::position).toList();
-            scene.fixture.release(eraser, KingCrimsonEraseFixture.ERASE_KEY);
+            scene.fixture.endErase(eraser);
             for (int i = 0; i < pigs.size(); i++) {
                 scene.rule(KingCrimsonEraseShiftGameTests.near(pigs.get(i).position(), places.get(i)),
                         "with one player online the end of an erase moved a creature");
@@ -204,7 +204,7 @@ public final class KingCrimsonCreatureShiftGameTests {
                     + (atItsPlace ? "where it is" : "not where it is"));
             Vec3 mountAt = mount.position();
             Vec3 carried = rider.position();
-            scene.fixture.release(eraser, KingCrimsonEraseFixture.ERASE_KEY);
+            scene.fixture.endErase(eraser);
             scene.rule(KingCrimsonEraseShiftGameTests.near(free.position(), image), "at the end the creature stands "
                     + free.position().subtract(image) + " from its image");
             scene.rule(rider.getVehicle() == mount && KingCrimsonEraseShiftGameTests.near(mount.position(), mountAt)
@@ -223,9 +223,8 @@ public final class KingCrimsonCreatureShiftGameTests {
         boolean reflex = KingCrimsonConfig.REFLEX_ERASE.get();
         fixture.base.onClose(() -> KingCrimsonConfig.REFLEX_ERASE.set(reflex));
         KingCrimsonConfig.REFLEX_ERASE.set(false);
-        ServerPlayer user = fixture.user;
-        // A second player, further from the zombie than the user: with him online an erase shifts creatures.
-        fixture.other("kc-creature-track-him", 24.5D, 9.5D);
+        ServerPlayer eraser = fixture.other("kc-creature-track-him", 24.5D, 9.5D);
+        fixture.base.kingCrimson(eraser, 4);
         Zombie zombie = fixture.sturdy(fixture.hunter(EntityType.ZOMBIE, 12.5D, 2.5D));
         Pig pig = fixture.mob(EntityType.PIG, 8.5D, 8.5D);
         pig.setNoAi(true);
@@ -238,7 +237,7 @@ public final class KingCrimsonCreatureShiftGameTests {
                     "Setup: the zombie that hunts the user is on no track, or the pig is on one");
         }));
         helper.runAfterDelay(28, () -> fixture.guarded(() -> {
-            helper.assertTrue(KingCrimsonTemporalStateService.beginTimeErase(user), "Setup: the erase could not begin");
+            helper.assertTrue(KingCrimsonTemporalStateService.beginTimeErase(eraser), "Setup: the other user's erase could not begin");
             from[0] = zombie.position();
         }));
         for (int tick = 0; tick < 10; tick++) {
@@ -247,16 +246,16 @@ public final class KingCrimsonCreatureShiftGameTests {
         helper.runAfterDelay(48, () -> fixture.guarded(() -> {
             EpitaphSession session = running[0];
             double went = zombie.position().distanceTo(from[0]);
-            helper.assertTrue(KingCrimsonEraseFixture.erasing(user) && !session.ended() && EpitaphSessions.isOnTrack(zombie)
+            helper.assertTrue(KingCrimsonEraseFixture.erasing(eraser) && !session.ended() && EpitaphSessions.isOnTrack(zombie)
                     && went > 0.5D, "Setup: twenty ticks into the erase the user does not erase, or the zombie is off its "
                     + "track, or it went only " + went + " blocks");
-            helper.assertTrue(KingCrimsonEraseShiftGameTests.near(offset(user, pig), new Vec3(0.0D, 0.0D, 0.6D)),
-                    "Setup: a creature no prediction holds is seen " + offset(user, pig) + " from where it is, not 0.6 south");
-            double shifted = offset(user, zombie).length();
+            helper.assertTrue(KingCrimsonEraseShiftGameTests.near(offset(eraser, pig), new Vec3(0.0D, 0.0D, 0.6D)),
+                    "Setup: a creature no prediction holds is seen " + offset(eraser, pig) + " from where it is, not 0.6 south");
+            double shifted = offset(eraser, zombie).length();
             fixture.rule(shifted < 1.0E-6D, "a creature that went " + went + " blocks on the track of a prediction is seen "
                     + shifted + " blocks from where it is by the one who erases");
             Vec3 before = zombie.position();
-            KingCrimsonTemporalStateService.terminate(user);
+            KingCrimsonTemporalStateService.terminate(eraser);
             double moved = zombie.position().distanceTo(before);
             fixture.rule(moved < 1.0E-6D, "the end of the erase moved a creature on its track " + moved + " blocks");
             session.end(EpitaphEnd.CANCELLED);
@@ -344,7 +343,7 @@ public final class KingCrimsonCreatureShiftGameTests {
         }
 
         private void press(ServerPlayer eraser) {
-            helper.assertTrue(fixture.holdErase(eraser).isActionSuccess, "Setup: the held Time Erase did not start");
+            helper.assertTrue(fixture.startFullErase(eraser).isActionSuccess, "Setup: Time Erase did not start");
         }
 
         private void pressAgain(ServerPlayer eraser) {

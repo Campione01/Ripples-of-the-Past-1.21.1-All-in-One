@@ -1,0 +1,44 @@
+{
+  "schema": 1,
+  "addon": "rotp_t",
+  "addonVersion": "1.0.2-port.29",
+  "hosts": [
+    {
+      "modId": "iris",
+      "verified": [
+        {
+          "version": "1.8.13-snapshot+mc1.21.1-local",
+          "jar": "iris-neoforge-1.8.13-snapshot+mc1.21.1-local.jar",
+          "sha256": "f7282fb0d1cb140cf055a71a0d9a9370c765429c110795ee996ba38f05b5e458",
+          "date": "2026-12-03"
+        }
+      ],
+      "hooks": [
+        {
+          "branch": "iris-tusk-hands",
+          "kind": "mixin",
+          "class": "net/irisshaders/iris/pathways/HandRenderer",
+          "method": "canRender",
+          "desc": "(Lnet/minecraft/client/Camera;Lnet/minecraft/client/renderer/GameRenderer;)Z",
+          "anchors": [
+            {
+              "type": "INVOKE",
+              "owner": "net/minecraft/client/Camera",
+              "name": "getEntity",
+              "desc": "()Lnet/minecraft/world/entity/Entity;"
+            }
+          ],
+          "members": [
+            {
+              "kind": "method",
+              "owner": "net/irisshaders/iris/pathways/HandRenderer",
+              "name": "canRender",
+              "desc": "(Lnet/minecraft/client/Camera;Lnet/minecraft/client/renderer/GameRenderer;)Z",
+              "access": ["!static"]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

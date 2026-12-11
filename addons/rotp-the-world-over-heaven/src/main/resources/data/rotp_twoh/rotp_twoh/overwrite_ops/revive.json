@@ -1,0 +1,17 @@
+{
+  "enabled": true,
+  "group": "existence",
+  "handler": "revive",
+  "kind": "event",
+  "wave": 1,
+  "targets": [
+    "dead"
+  ],
+  "beneficial": false,
+  "base_cost": 300,
+  "options": [],
+  "shapes": [],
+  "params": {},
+  "voice": "revive",
+  "category": "living"
+}

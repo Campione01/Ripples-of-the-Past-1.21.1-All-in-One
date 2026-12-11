@@ -1,0 +1,6 @@
+{
+  "replace": false,
+  "values": [
+    {"id": "rotp_spin:gyro_teacher", "required": false}
+  ]
+}

@@ -282,6 +282,18 @@ public final class WonderOfUStandEntity extends StandEntity {
         }
     }
 
+    // A recall or resummon can carry a car created under an earlier manifestation's UUID.
+    public static void releaseCarTracking(LivingEntity user, CarCalamityEntity car) {
+        StandPower power = StandPower.get(user);
+        WonderOfUStandEntity tracking = power != null
+                && power.getSummonedStandEntity() instanceof WonderOfUStandEntity summoned
+                ? summoned : carried(user);
+        if (tracking != null && tracking.getUser() == user && tracking.level() == car.level()
+                && car.getUUID().equals(tracking.getCurrentCarUuid())) {
+            tracking.onCarRemoved(car);
+        }
+    }
+
     public void bindExplosionHazard(Entity hazard) {
         LivingEntity user = getUser();
         if (level().isClientSide()

@@ -1,0 +1,31 @@
+{
+  "enabled": true,
+  "group": "attributes",
+  "handler": "attribute",
+  "kind": "state",
+  "wave": 1,
+  "targets": [
+    "self",
+    "living"
+  ],
+  "beneficial": "by_sign",
+  "base_cost": 140,
+  "magnitude": {
+    "min": 0,
+    "max": 3,
+    "step": 0.25,
+    "default": 1,
+    "reference": 0.25,
+    "exponent": 1,
+    "unit": "attribute"
+  },
+  "options": [],
+  "shapes": [],
+  "params": {
+    "attribute": "minecraft:generic.attack_knockback",
+    "operation": "add_value",
+    "good_direction": 1
+  },
+  "voice": "release",
+  "category": "living"
+}

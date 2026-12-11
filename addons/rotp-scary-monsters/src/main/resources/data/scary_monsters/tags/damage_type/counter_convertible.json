@@ -1,0 +1,64 @@
+{
+  "replace": false,
+  "values": [
+    "#minecraft:is_projectile",
+    "#scary_monsters:counter_sonic",
+    "#scary_monsters:counter_bullet",
+    {
+      "id": "irons_spellbooks:blood_cauldron",
+      "required": false
+    },
+    {
+      "id": "irons_spellbooks:blood_magic",
+      "required": false
+    },
+    {
+      "id": "irons_spellbooks:dragon_breath_pool",
+      "required": false
+    },
+    {
+      "id": "irons_spellbooks:eldritch_magic",
+      "required": false
+    },
+    {
+      "id": "irons_spellbooks:ender_magic",
+      "required": false
+    },
+    {
+      "id": "irons_spellbooks:evocation_magic",
+      "required": false
+    },
+    {
+      "id": "irons_spellbooks:fire_field",
+      "required": false
+    },
+    {
+      "id": "irons_spellbooks:fire_magic",
+      "required": false
+    },
+    {
+      "id": "irons_spellbooks:heartstop",
+      "required": false
+    },
+    {
+      "id": "irons_spellbooks:holy_magic",
+      "required": false
+    },
+    {
+      "id": "irons_spellbooks:ice_magic",
+      "required": false
+    },
+    {
+      "id": "irons_spellbooks:lightning_magic",
+      "required": false
+    },
+    {
+      "id": "irons_spellbooks:nature_magic",
+      "required": false
+    },
+    {
+      "id": "irons_spellbooks:poison_cloud",
+      "required": false
+    }
+  ]
+}

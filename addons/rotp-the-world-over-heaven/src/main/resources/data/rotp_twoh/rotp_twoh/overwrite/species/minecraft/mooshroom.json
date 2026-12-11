@@ -1,0 +1,31 @@
+{
+    "entities":  [
+                     "minecraft:mooshroom"
+                 ],
+    "traits":  [
+
+               ],
+    "weaknesses":  [
+
+                   ],
+    "relations":  {
+                      "allies":  [
+
+                                 ],
+                      "hostile_to_him":  [
+
+                                         ],
+                      "flee_from_him":  [
+
+                                        ]
+                  },
+    "abilities":  [
+                      {
+                          "slot":  "primary",
+                          "type":  "saturate",
+                          "cooldown":  300,
+                          "saturation":  0.6,
+                          "food":  6
+                      }
+                  ]
+}

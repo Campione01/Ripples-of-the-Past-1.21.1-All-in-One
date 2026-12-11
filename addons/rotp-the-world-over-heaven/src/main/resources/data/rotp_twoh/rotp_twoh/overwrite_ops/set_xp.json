@@ -1,0 +1,24 @@
+{
+  "enabled": true,
+  "group": "vital",
+  "handler": "set_xp",
+  "kind": "event",
+  "wave": 1,
+  "targets": [
+    "self",
+    "player"
+  ],
+  "beneficial": "by_sign",
+  "base_cost": 0.5,
+  "magnitude": {
+    "min": -2147483648,
+    "max": 2147483647,
+    "step": 1,
+    "default": 1,
+    "reference": 1,
+    "exponent": 1,
+    "unit": "levels"
+  },
+  "voice": "release",
+  "category": "living"
+}

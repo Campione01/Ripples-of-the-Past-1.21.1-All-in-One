@@ -1,13 +1,13 @@
 package rotp.addons.ger;
 
-import java.util.EnumSet;
+import java.util.Optional;
 
 import javax.annotation.Nullable;
 
-import rotp.core.api.stand.StandPowerTransitions;
+import rotp.core.api.stand.StandUniquenessApi;
 import rotp.core.api.time.event.BitesTheDustDetonateEvent;
+import rotp.core.api.time.event.RewindAppliedEvent;
 import rotp.core.api.time.event.TimeEraseRunningEvent;
-import rotp.core.api.time.event.TimeEraseStartEvent;
 import rotp.core.api.timestop.TimeStopLifecycleEvent;
 import rotp.core.event.RipplesAbilityKeyPressEvent;
 import rotp.core.init.ModItems;
@@ -20,8 +20,6 @@ import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.ability.condition.ConditionCheck;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
-import rotp.core.powersystem.standpower.StandInstance;
-import rotp.core.powersystem.standpower.StandInstance.StandPart;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.type.StandType;
@@ -31,22 +29,25 @@ import rotp.addons.ger.client.GerDisablerClientState;
 import rotp.addons.ger.damage.GerDamageTypes;
 import rotp.addons.ger.damage.GerUnavoidableDamage;
 import rotp.addons.ger.entity.GerFieldEntity;
+import rotp.addons.ger.evolution.GerEvolutionService;
+import rotp.addons.ger.evolution.GerEvolutionService.Interruption;
+import rotp.addons.ger.evolution.GerEvolutionTimeline;
 import rotp.addons.ger.network.GerDisablerPayloads;
 import rotp.addons.ger.network.GerUndiePayloads;
 import rotp.addons.ger.state.GerAttackOrigins;
 import rotp.addons.ger.state.GerCoreSeams;
 import rotp.addons.ger.state.GerDisabledAttacks;
 import rotp.addons.ger.state.GerHitAnswerService;
+import rotp.addons.ger.state.GerInvasion;
 import rotp.addons.ger.state.GerLivingState;
 import rotp.addons.ger.state.GerPlayerState;
 import rotp.addons.ger.state.GerRtzRewindService;
+import rotp.addons.ger.state.GerStandProof;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.sounds.SoundEvent;
-import net.minecraft.sounds.SoundSource;
 
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
@@ -88,12 +89,9 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
 @EventBusSubscriber(modid = GoldExperienceRequiemAddon.MOD_ID)
 public final class GoldExperienceRequiemGameEvents {
-    public static final int EVOLUTION_TICKS = 300;
-    /** 1.16 {@code GoldExperienceBeetleArrowLayer}: pose 1 until tick 20, pose 2 from tick 22. */
-    public static final int ARROW_POSE_START_TICK = 20;
-    public static final int ARROW_POSE_END_TICK = 22;
-    public static final int EVOLUTION_VFX_DELAY_TICKS = 22;
-    public static final int EVOLUTION_VFX_DURATION_TICKS = 278;
+    public static final int EVOLUTION_TICKS = GerEvolutionTimeline.TOTAL;
+    public static final int EVOLUTION_VFX_DELAY_TICKS = GerEvolutionTimeline.EFFECTS;
+    public static final int EVOLUTION_VFX_DURATION_TICKS = EVOLUTION_TICKS - EVOLUTION_VFX_DELAY_TICKS;
     public static final int EVOLUTION_RESOLVE_TICKS = 2900;
     public static final int MAX_UNDIE_LOOPS = 10;
     public static final int REKILL_DELAY_TICKS = 24;
@@ -142,24 +140,19 @@ public final class GoldExperienceRequiemGameEvents {
                     true);
             return;
         }
-
-        event.getItemStack().shrink(1);
-        if (!power.isSummoned()) {
-            ModStands.GOLD_EXPERIENCE.get()
-                    .summon(player, power);
+        // the core's uniqueness rule, standIdentity STAND_ID only: another
+        // player holds GER, so the arrow is not spent
+        Optional<Component> held = StandUniquenessApi.refusal(serverPlayer,
+                GoldExperienceRequiemAddon.GER_STAND.get().getId());
+        if (held.isPresent()) {
+            event.setCancellationResult(InteractionResult.FAIL);
+            player.displayClientMessage(held.get(), true);
+            return;
         }
-        state.beginEvolution(EVOLUTION_TICKS);
-        syncState(serverPlayer);
-        player.addEffect(new MobEffectInstance(
-                MobEffects.LEVITATION,
-                EVOLUTION_TICKS,
-                0,
-                false,
-                false,
-                true));
-        play(serverPlayer,
-                GoldExperienceRequiemAddon
-                        .GER_EVOLUTION_VOICELINE1.get());
+
+        if (!GerEvolutionService.start(serverPlayer, power, state, event.getItemStack())) {
+            event.setCancellationResult(InteractionResult.FAIL);
+        }
     }
 
     @SubscribeEvent
@@ -167,131 +160,13 @@ public final class GoldExperienceRequiemGameEvents {
         if (!(event.getEntity() instanceof ServerPlayer player)) {
             return;
         }
-        tickEvolution(player);
+        GerEvolutionService.tick(player);
         tickFlight(player);
     }
 
-    private static void tickEvolution(ServerPlayer player) {
-        GerPlayerState state =
-                GoldExperienceRequiemAddon.playerState(player);
-        if (!state.isEvolving()) {
-            return;
-        }
-        StandPower power = StandPower.get(player);
-        if (!player.isAlive()
-                || power == null
-                || power.getPowerType()
-                        != ModStands.GOLD_EXPERIENCE.get()) {
-            cancelEvolution(player, state);
-            return;
-        }
-
-        state.advanceEvolution();
-        if (state.evolutionElapsed() >= ARROW_POSE_START_TICK
-                && state.evolutionElapsed() <= ARROW_POSE_END_TICK) {
-            // the beetle-arrow layer eases between its two poses over these ticks
-            syncState(player);
-        }
-        switch (state.evolutionElapsed()) {
-            case 20 -> play(
-                    player,
-                    GoldExperienceRequiemAddon
-                            .GER_EVOLUTION_INSERT.get());
-            case EVOLUTION_VFX_DELAY_TICKS ->
-                    player.serverLevel().addFreshEntity(
-                            new GerFieldEntity(
-                                    player,
-                                    GerFieldEntity.EVOLUTION,
-                                    2.5F,
-                                    EVOLUTION_VFX_DURATION_TICKS));
-            case 46 -> play(
-                    player,
-                    GoldExperienceRequiemAddon
-                            .GER_EVOLUTION_VOICELINE2.get());
-            case 280 -> play(
-                    player,
-                    GoldExperienceRequiemAddon
-                            .GER_EVOLUTION_END.get());
-            default -> {
-            }
-        }
-        if (state.evolutionRemaining() > 0) {
-            return;
-        }
-
-        StandInstance current =
-                power.getStandInstance().orElse(null);
-        if (current == null
-                || current.getStandType()
-                        != ModStands.GOLD_EXPERIENCE.get()) {
-            cancelEvolution(player, state);
-            return;
-        }
-        StandInstance replacement = new StandInstance(
-                GoldExperienceRequiemAddon.GER_STAND.get());
-        EnumSet<StandPart> parts = current.getAllParts();
-        for (StandPart part : StandPart.values()) {
-            if (!parts.contains(part)) {
-                replacement.removePart(part);
-            }
-        }
-        boolean wasSummoned = power.isSummoned();
-        StandPowerTransitions.Result result =
-                StandPowerTransitions.replace(
-                        power,
-                        current.getStandId(),
-                        replacement);
-        finishMovementEffects(player);
-        state.clearEvolution();
-        syncState(player);
-        if (!result.applied()) {
-            player.displayClientMessage(
-                    Component.translatable(
-                            "geraddon.evolution.failed"),
-                    true);
-            return;
-        }
-        if (wasSummoned) {
-            GoldExperienceRequiemAddon.GER_STAND.get()
-                    .summon(player, power);
-        }
-        player.hurt(
-                player.damageSources().playerAttack(player),
-                1.0F);
-        player.addEffect(new MobEffectInstance(
-                ModStatusEffects.RESOLVE,
-                EVOLUTION_RESOLVE_TICKS,
-                5,
-                false,
-                false,
-                true));
-        player.displayClientMessage(
-                Component.translatable(
-                        "geraddon.evolution.complete"),
-                true);
-    }
-
-    private static void cancelEvolution(
-            ServerPlayer player, GerPlayerState state) {
-        finishMovementEffects(player);
-        state.clearEvolution();
-        syncState(player);
-    }
-
-    private static void syncState(ServerPlayer player) {
-        player.syncData(GoldExperienceRequiemAddon.PLAYER_STATE.get());
-    }
-
-    private static void finishMovementEffects(
-            ServerPlayer player) {
-        player.removeEffect(MobEffects.LEVITATION);
-        player.addEffect(new MobEffectInstance(
-                MobEffects.SLOW_FALLING,
-                100,
-                0,
-                false,
-                false,
-                true));
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public static void onRewindApplied(RewindAppliedEvent event) {
+        GerEvolutionService.rewind(event);
     }
 
     private static void tickFlight(ServerPlayer player) {
@@ -381,12 +256,12 @@ public final class GoldExperienceRequiemGameEvents {
                         motion.x, 0.0D, motion.z);
                 living.hasImpulse = true;
             }
-            interruptAction(living);
+            interruptAction(living, true);
             StandPower power = StandPower.get(living);
             if (power != null
                     && power.getSummonedStandEntity()
                             instanceof StandEntity stand) {
-                interruptAction(stand);
+                interruptAction(stand, true);
             }
             state.tickDisabler();
         }
@@ -602,7 +477,8 @@ public final class GoldExperienceRequiemGameEvents {
         living.clearFire();
     }
 
-    private static void leaveUndieLoop(
+    // Also another Disabler's answer (GerNullification).
+    static void leaveUndieLoop(
             LivingEntity living, GerLivingState state) {
         if (state.inUndieDeath()) {
             standUpFromUndieDeath(living);
@@ -827,10 +703,10 @@ public final class GoldExperienceRequiemGameEvents {
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onItemTossWhileUndying(ItemTossEvent event) {
         Player player = event.getPlayer();
-        if (!inUndieDeath(player)) {
+        ItemEntity item = event.getEntity();
+        if (!inUndieDeath(player) || GerStandProof.keepsStack(item.getItem())) {
             return;
         }
-        ItemEntity item = event.getEntity();
         ItemStack stack = item.getItem().copy();
         Inventory inventory = player.getInventory();
         if (inventory.getSelected().isEmpty()) {
@@ -853,17 +729,30 @@ public final class GoldExperienceRequiemGameEvents {
     // one already performing). The user's own Stand actions, the time stop
     // among them, run in its Stand-power slot, apart from its own slot.
     public static void interruptAction(LivingEntity entity) {
+        interruptAction(entity, false);
+    }
+
+    // The Disabler never refused a Stand's putting away (a recall such as
+    // The Sun's answer to the nullification), and an unsummon cut into
+    // recovery ends without putting the Stand away.
+    private static void interruptAction(
+            LivingEntity entity, boolean sparePuttingAway) {
         EntityActionInstance action =
                 LivingComponentAction.getCurEntityAction(entity);
-        if (action != null) {
+        if (action != null && !(sparePuttingAway && isPuttingAway(action))) {
             action.startRecovery();
         }
         EntityActionInstance standPowerAction =
                 LivingComponentAction.getCurEntityAction(
                         entity, PowerClass.STAND);
-        if (standPowerAction != null && standPowerAction != action) {
+        if (standPowerAction != null && standPowerAction != action
+                && !(sparePuttingAway && isPuttingAway(standPowerAction))) {
             standPowerAction.startRecovery();
         }
+    }
+
+    private static boolean isPuttingAway(EntityActionInstance action) {
+        return action.ability == ModSpecialActions.STAND_UNSUMMON.get();
     }
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
@@ -872,9 +761,8 @@ public final class GoldExperienceRequiemGameEvents {
         if (living.level().isClientSide()) {
             return;
         }
-        if (living instanceof Player player) {
-            GoldExperienceRequiemAddon.playerState(player)
-                    .clearEvolution();
+        if (living instanceof ServerPlayer player) {
+            GerEvolutionService.interrupt(player, Interruption.DEATH);
         }
 
         GerLivingState state =
@@ -950,6 +838,7 @@ public final class GoldExperienceRequiemGameEvents {
     public static void onServerTick(
             ServerTickEvent.Post event) {
         GerRtzRewindService.tick(event.getServer());
+        GerInvasion.tick(event.getServer());
         GerAttackOrigins.tick();
     }
 
@@ -967,27 +856,11 @@ public final class GoldExperienceRequiemGameEvents {
                 event.getLevel(), event.getInstance());
     }
 
-    // Requiem acts on its own will (owner Q3, Q4): no mark, no key.
-    @SubscribeEvent(priority = EventPriority.HIGH)
-    public static void onTimeEraseStart(TimeEraseStartEvent event) {
-        if (GerRtzRewindService.summonedRequiemWithin(
-                event.getLevel(),
-                event.getEraser(),
-                event.getPosition(),
-                GerCoreSeams.eraseAnswerChunks(event))) {
-            event.setCanceled(true);
-        }
-    }
-
-    // The owner, 2026-11-08: an eraser who comes near a summoned Requiem in a running erase is thrown out of it.
-    @SubscribeEvent(priority = EventPriority.HIGH)
+    // The owner, R773: Requiem no longer answers an erase on its own. Where an eraser runs is only taken note of; the
+    // holder's Requiem goes into it when its eraser comes within four chunks (GerInvasion).
+    @SubscribeEvent(priority = EventPriority.LOWEST, receiveCanceled = true)
     public static void onTimeEraseRunning(TimeEraseRunningEvent event) {
-        LivingEntity holder = GerRtzRewindService.throwsEraserOut(
-                event.getLevel(), event.getEraser(), event.getPosition());
-        if (holder != null) {
-            event.answer(
-                    GoldExperienceRequiemAddon.id("return_to_zero"), holder);
-        }
+        GerInvasion.eraseHeard(event.getEraser(), event.getPosition());
     }
 
     @SubscribeEvent(priority = EventPriority.HIGH)
@@ -1003,6 +876,7 @@ public final class GoldExperienceRequiemGameEvents {
     public static void onServerStopping(
             ServerStoppingEvent event) {
         GerRtzRewindService.clear(event.getServer());
+        GerInvasion.clear(event.getServer());
         GerAttackOrigins.clear();
     }
 
@@ -1011,6 +885,7 @@ public final class GoldExperienceRequiemGameEvents {
     public static void onServerStopped(
             ServerStoppedEvent event) {
         GerRtzRewindService.clear(event.getServer());
+        GerInvasion.clear(event.getServer());
         GerAttackOrigins.clear();
     }
 
@@ -1027,6 +902,7 @@ public final class GoldExperienceRequiemGameEvents {
             if (state.inUndieDeath()) {
                 reviveFromUndieDeath(player, state);
             }
+            GerEvolutionService.settleLogin(player);
             GerRtzRewindService.syncPlayer(player);
         }
     }
@@ -1043,7 +919,9 @@ public final class GoldExperienceRequiemGameEvents {
             if (state.inUndieDeath()) {
                 reviveFromUndieDeath(player, state);
             }
+            GerEvolutionService.interrupt(player, Interruption.LOGOUT);
             GerRtzRewindService.playerLoggedOut(player);
+            GerInvasion.playerLeft(player);
         }
     }
 
@@ -1052,7 +930,9 @@ public final class GoldExperienceRequiemGameEvents {
             PlayerEvent.PlayerChangedDimensionEvent event) {
         if (event.getEntity()
                 instanceof ServerPlayer player) {
+            GerEvolutionService.interrupt(player, Interruption.DIMENSION);
             GerRtzRewindService.syncPlayer(player);
+            GerInvasion.playerLeft(player);
         }
     }
 
@@ -1199,14 +1079,4 @@ public final class GoldExperienceRequiemGameEvents {
         }
     }
 
-    private static void play(
-            ServerPlayer player, SoundEvent sound) {
-        player.serverLevel().playSound(
-                null,
-                player.blockPosition(),
-                sound,
-                SoundSource.PLAYERS,
-                1.0F,
-                1.0F);
-    }
 }

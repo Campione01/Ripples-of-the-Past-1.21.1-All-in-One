@@ -50,5 +50,15 @@
   "rotp_zkq.subtitle.user_bites_za_dust": "Killer Snow in the Eye",
 
   "jojo.message.action_condition.bites_za_has": "This Entity already is marked by someone",
-  "jojo.message.action_condition.is_stand_user": "You can Only put the third bomb in Non-Stand users"
+  "jojo.message.action_condition.is_stand_user": "You can Only put the third bomb in Non-Stand users",
+  "rotp_zkq.configuration.bubbleBomb": "Bubble Bomb",
+  "rotp_zkq.configuration.bubbleBomb.tooltip": "Settings of the Stray Cat bubble bomb.",
+  "rotp_zkq.configuration.visibleToOthers": "Always Visible to Stand Viewers",
+  "rotp_zkq.configuration.visibleToOthers.tooltip": "Whether others see the bubble.",
+  "rotp_zkq.configuration.pathBreaksBlocks": "Break Blocks Along the Path",
+  "rotp_zkq.configuration.pathBreaksBlocks.tooltip": "The bubble breaks blocks in its path.",
+  "rotp_zkq.configuration.pathMaxBlastResistance": "Maximum Blast Resistance",
+  "rotp_zkq.configuration.pathMaxBlastResistance.tooltip": "Highest blast resistance the bubble breaks.",
+  "rotp_zkq.configuration.revealParticleRadius": "Particle Reveal Radius",
+  "rotp_zkq.configuration.revealParticleRadius.tooltip": "Particle distance that shows the bubble."
 }

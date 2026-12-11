@@ -1,0 +1,12 @@
+{
+  "enabled": true,
+  "group": "combat",
+  "handler": "deny",
+  "params": {
+    "what": "player_damage"
+  },
+  "base_cost": 1500,
+  "scopes": ["area", "realm", "dimension", "universe"],
+  "forms": ["inscribed", "held"],
+  "wave": 3
+}

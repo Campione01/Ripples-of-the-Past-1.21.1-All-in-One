@@ -1,0 +1,38 @@
+{
+    "entities":  [
+                     "minecraft:vex"
+                 ],
+    "traits":  [
+                   {
+                       "type":  "flight"
+                   },
+                   {
+                       "type":  "fire_immunity"
+                   }
+               ],
+    "weaknesses":  [
+
+                   ],
+    "relations":  {
+                      "allies":  [
+                                     "#minecraft:raiders"
+                                 ],
+                      "hostile_to_him":  [
+                                             "minecraft:iron_golem",
+                                             "minecraft:snow_golem"
+                                         ],
+                      "flee_from_him":  [
+                                            "minecraft:villager",
+                                            "minecraft:wandering_trader"
+                                        ]
+                  },
+    "abilities":  [
+                      {
+                          "slot":  "primary",
+                          "type":  "dash",
+                          "cooldown":  40,
+                          "ticks":  10,
+                          "forward":  1.5
+                      }
+                  ]
+}

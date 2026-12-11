@@ -355,6 +355,10 @@ public final class CreamAddon {
     public CreamAddon(
             IEventBus modEventBus, ModContainer modContainer) {
         requireCoreApi();
+        if (!RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_STAND_NULLIFICATION_V1)) {
+            throw new IllegalStateException(
+                    "RotP Cream requires the core's Stand nullification event (stand_nullification_v1).");
+        }
         ABILITY_TYPES.register(modEventBus);
         ATTACHMENT_TYPES.register(modEventBus);
         BLOCKS.register(modEventBus);

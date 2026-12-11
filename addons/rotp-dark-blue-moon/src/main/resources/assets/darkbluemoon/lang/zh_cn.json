@@ -1,6 +1,6 @@
 {
   "entity.darkbluemoon.dark_blue_moon": "暗蓝之月",
-  "stand.darkbluemoon.dark_blue_moon": "暗蓝之月",
+  "stand.darkbluemoon.dark_blue_moon": "『暗蓝之月』",
 
   "item.darkbluemoon.barnacle": "藤壶",
   "item.darkbluemoon.barnacle_meat": "藤壶肉",
@@ -27,6 +27,7 @@
   "action.darkbluemoon.dark_blue_moon_barnacle_trap_cancel": "取消藤壶陷阱",
   "action.darkbluemoon.dark_blue_moon_whirlpool": "海底漩涡",
   "action.darkbluemoon.dark_blue_moon_whirlpool_cancel": "取消海底漩涡",
+  "action.darkbluemoon.dark_blue_moon_push": "推开",
   "action.darkbluemoon.dark_blue_moon_mini_water_tornado": "微型水龙卷冲击",
 
   "effect.darkbluemoon.dark_blue_moon_water_user": "暗蓝之月·水下增幅",
@@ -96,6 +97,9 @@
   "darkbluemoon.ability.dark_blue_moon_barnacle_trap_cancel": "取消藤壶陷阱",
   "darkbluemoon.ability.dark_blue_moon_whirlpool": "海底漩涡",
   "darkbluemoon.ability.dark_blue_moon_whirlpool_cancel": "取消海底漩涡",
+  "darkbluemoon.ability.dark_blue_moon_push": "推开",
+  "jojo_ripples.skill.dark_blue_moon.dark_blue_moon_push": "推开",
+  "jojo_ripples.skill.dark_blue_moon.dark_blue_moon_push.desc": "仅在水中可用：将替身周围 6 格内除自己以外的所有生物向外并向上推开，不造成伤害。消耗 100 体力。",
   "darkbluemoon.ability.heavy_charged": "蓄力重拳",
   "darkbluemoon.ability.manual_control": "手动控制",
   "entity.darkbluemoon.scale_shot": "鳞片",
@@ -142,5 +146,10 @@
   "darkbluemoon.configuration.darkbluemoon.whirlpoolRequiredWater.tooltip": "海底漩涡 - 所需水量",
   "darkbluemoon.configuration.darkbluemoon.barnacleMinCost.tooltip": "藤壶物品 - 最小消耗",
   "darkbluemoon.configuration.darkbluemoon.barnacleMaxCost.tooltip": "藤壶物品 - 最大消耗",
-  "darkbluemoon.configuration.darkbluemoon.barnacleNecklaceCostDivisor.tooltip": "藤壶物品 - 项链消耗除数"
+  "darkbluemoon.configuration.darkbluemoon.barnacleNecklaceCostDivisor.tooltip": "藤壶物品 - 项链消耗除数",
+  "darkbluemoon.subtitle.summon": "暗蓝之月发声",
+  "darkbluemoon.subtitle.chop_hit_water": "手刃在水中命中",
+  "darkbluemoon.subtitle.chop_hit_land": "手刃命中",
+  "darkbluemoon.subtitle.chop_use_water": "暗蓝之月在水中挥出手刃",
+  "darkbluemoon.subtitle.chop_use_land": "暗蓝之月挥出手刃"
 }

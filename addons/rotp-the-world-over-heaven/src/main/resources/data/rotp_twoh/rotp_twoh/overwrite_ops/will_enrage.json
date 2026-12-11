@@ -1,0 +1,19 @@
+{
+  "batch": true,
+  "enabled": true,
+  "group": "will",
+  "handler": "will_enrage",
+  "kind": "state",
+  "wave": 1,
+  "targets": [
+    "mob",
+    "area"
+  ],
+  "beneficial": false,
+  "base_cost": 60,
+  "options": [],
+  "shapes": [],
+  "params": {},
+  "voice": "release",
+  "category": "living"
+}

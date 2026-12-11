@@ -1,0 +1,14 @@
+{
+  "replace": false,
+  "values": [
+    "rotp_nextalbum:mista_suit_cloth",
+    "rotp_nextalbum:mista_suit_pants",
+    "rotp_nextalbum:mista_suit_boots",
+    "rotp_nextalbum:prosciutto_suit_cloth",
+    "rotp_nextalbum:prosciutto_suit_pants",
+    "rotp_nextalbum:prosciutto_suit_boots",
+    "rotp_nextalbum:pesci_suit_cloth",
+    "rotp_nextalbum:pesci_suit_pants",
+    "rotp_nextalbum:pesci_suit_boots"
+  ]
+}

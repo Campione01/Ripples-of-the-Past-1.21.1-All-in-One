@@ -1,0 +1,17 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "rotp.addons.twoh.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "ArmamentPlayerAttackMixin",
+    "ArmamentStandAttackMixin",
+    "ArmamentKnifeMixin",
+    "EnderDragonErosionMixin",
+    "WitherErosionMixin",
+    "CommandDamageMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

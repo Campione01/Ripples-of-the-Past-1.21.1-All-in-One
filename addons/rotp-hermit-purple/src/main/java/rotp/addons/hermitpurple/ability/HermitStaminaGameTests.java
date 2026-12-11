@@ -6,14 +6,19 @@ import java.util.function.Consumer;
 import com.mojang.authlib.GameProfile;
 import com.mojang.logging.LogUtils;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestInfo;
 import net.minecraft.gametest.framework.GameTestListener;
 import net.minecraft.gametest.framework.GameTestRunner;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.AABB;
@@ -22,6 +27,7 @@ import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import rotp.addons.hermitpurple.HermitDivination;
 import rotp.addons.hermitpurple.HermitPurpleAddon;
 import rotp.addons.hermitpurple.HermitPurpleSpec;
 import rotp.addons.hermitpurple.entity.HermitGrappleVineEntity;
@@ -89,6 +95,11 @@ public final class HermitStaminaGameTests {
         begin(helper, Case.DOXX_NO_TARGET);
     }
 
+    @GameTest(template = "empty", templateNamespace = "rotp_hp_lash", timeoutTicks = 100, batch = "hp_divination_name")
+    public static void divinationMapKeepsTargetNameTranslatable(GameTestHelper helper) {
+        begin(helper, Case.DOXX_NAME);
+    }
+
     private enum Case {
         VINE_ATTACK("vine_attack", 12, HermitPurpleAddon.HP_VINE_ATTACK_NAME),
         GRAPPLE("grapple", 22, HermitPurpleAddon.HP_VINE_NAME),
@@ -96,7 +107,8 @@ public final class HermitStaminaGameTests {
         CRINGE("cringe", 42, HermitPurpleAddon.CRINGE_NAME),
         THORNS("thorns", 52, HermitPurpleAddon.HP_BLOCK_NAME),
         DOXX("doxx", 62, HermitPurpleAddon.HP_DOXX_NAME),
-        DOXX_NO_TARGET("doxx_no_target", 72, HermitPurpleAddon.HP_DOXX_NAME);
+        DOXX_NO_TARGET("doxx_no_target", 72, HermitPurpleAddon.HP_DOXX_NAME),
+        DOXX_NAME("doxx_target_name", 82, HermitPurpleAddon.HP_DOXX_NAME);
 
         final String label;
         final int height;
@@ -124,6 +136,7 @@ public final class HermitStaminaGameTests {
         HermitPurpleStandEntity stand;
         Ability ability;
         EntityActionInstance started;
+        Cow divinationTarget;
         final Consumer<EntityJoinLevelEvent> joinListener = this::joined;
         int lashesJoined;
         int heldVinesJoined;
@@ -201,14 +214,25 @@ public final class HermitStaminaGameTests {
                     admitted();
                     pass();
                 }
-                case DOXX_NO_TARGET -> {
+                case DOXX_NO_TARGET, DOXX_NAME -> {
                     player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
                     player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.MAP));
-                    stand.setTargetSelection(HermitPurpleSpec.TARGET_MODE_PLAYER, "HPStaminaNobody");
+                    if (kind == Case.DOXX_NAME) {
+                        divinationTarget = EntityType.COW.create(level);
+                        helper.assertTrue(divinationTarget != null, "The divination test cow could not be created");
+                        divinationTarget.setPos(player.getX() + 2, player.getY(), player.getZ());
+                        divinationTarget.setNoAi(true);
+                        divinationTarget.setNoGravity(true);
+                        helper.assertTrue(level.addFreshEntity(divinationTarget), "The divination test cow could not join");
+                        stand.setTargetSelection(HermitPurpleSpec.TARGET_MODE_ENTITY, "minecraft:cow");
+                    }
+                    else {
+                        stand.setTargetSelection(HermitPurpleSpec.TARGET_MODE_PLAYER, "HPStaminaNobody");
+                    }
                     power.setStamina(DOXX_BAR);
                     admitted();
                     fire(InputMethod.CLICK);
-                    later(1, this::watchDivination);
+                    later(1, kind == Case.DOXX_NAME ? this::watchNamedDivination : this::watchDivination);
                 }
             }
         }
@@ -281,6 +305,37 @@ public final class HermitStaminaGameTests {
                     "1.16 HPDoxx paid its " + HermitPurpleSpec.DOXX_STAMINA + " after every perform, also with no"
                             + " target: a " + DOXX_BAR + " bar holds " + power.getStamina());
             pass();
+        }
+
+        void watchNamedDivination() {
+            if (!player.getMainHandItem().is(Items.FILLED_MAP)) {
+                helper.assertTrue(started != null && ++waited < 40,
+                        "The divination did not create a filled map for a cow");
+                later(1, this::watchNamedDivination);
+                return;
+            }
+            verifyDivinationName();
+            pass();
+        }
+
+        void verifyDivinationName() {
+            ItemStack map = player.getMainHandItem();
+            helper.assertTrue(map.is(Items.FILLED_MAP), "The divination did not create a filled map for a cow");
+            ItemStack saved = ItemStack.parse(level.registryAccess(), map.save(level.registryAccess())).orElseThrow();
+            Component title = saved.get(DataComponents.ITEM_NAME);
+            helper.assertTrue(title != null
+                            && title.getContents() instanceof TranslatableContents root
+                            && root.getKey().equals("filled_map.divination")
+                            && title.getSiblings().stream().anyMatch(Fixture::isCowName),
+                    "V-08: divination map flattened its target translation: " + title);
+            Object targetLabel = HermitDivination.targetLabel(stand);
+            helper.assertTrue(targetLabel instanceof Component component && isCowName(component),
+                    "V-08: the shared divination label was not a translated cow component: " + targetLabel);
+        }
+
+        private static boolean isCowName(Component name) {
+            return name.getContents() instanceof TranslatableContents translated
+                    && translated.getKey().equals("entity.minecraft.cow");
         }
 
         void checkGrappleHeld() {
@@ -363,6 +418,7 @@ public final class HermitStaminaGameTests {
                 }
             }
             finally {
+                if (divinationTarget != null) divinationTarget.discard();
                 if (player != null) {
                     for (Entity vine : level.getEntities((Entity) null, player.getBoundingBox().inflate(96.0D),
                             entity -> entity instanceof HermitVineProjectileEntity

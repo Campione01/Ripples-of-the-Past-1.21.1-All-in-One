@@ -1,0 +1,12 @@
+{
+  "enabled": true,
+  "group": "combat",
+  "handler": "deny",
+  "params": {
+    "what": "pvp"
+  },
+  "base_cost": 400,
+  "scopes": ["area", "realm", "dimension", "universe"],
+  "forms": ["inscribed", "held"],
+  "wave": 3
+}

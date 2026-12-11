@@ -261,10 +261,10 @@ public final class GerUndieGameTests {
                                 InputMethod.CLICK, GerMeleeGameTestScene.SPECIAL);
                         helper.assertTrue(punch.phasesLength.getFloat(ActionPhase.WINDUP)
                                         == StandStatFormulas.getHeavyAttackWindup(actor.stand().getAttackSpeed(), 0)
-                                        && punch.phasesLength.getFloat(ActionPhase.WINDUP) == 13,
+                                        && punch.phasesLength.getFloat(ActionPhase.WINDUP) == 10,
                                 scene.id + ": the Finisher Punch winds up for "
                                         + punch.phasesLength.getFloat(ActionPhase.WINDUP)
-                                        + " ticks, not the heavy punch's 13 at speed 17.5");
+                                        + " ticks, not the heavy punch's 10 at speed 20");
                         stage = 2;
                     }
                     case 2 -> {
@@ -276,9 +276,9 @@ public final class GerUndieGameTests {
                                     + " type=" + (cow.sources.isEmpty() ? null
                                             : cow.sources.get(0).typeHolder().getRegisteredName()));
                             scene.premise(cow.isAlive(), "the cow lived");
-                            helper.assertTrue(Math.abs(lost - 20.0F) < GerMeleeGameTestScene.EPS,
+                            helper.assertTrue(Math.abs(lost - 23.0F) < GerMeleeGameTestScene.EPS,
                                     scene.id + ": the hit took " + lost + " through armour, Resistance V, the hurt"
-                                            + " cooldown and the invulnerable flag, not its whole 20");
+                                            + " cooldown and the invulnerable flag, not its whole 23");
                             helper.assertTrue(!state(cow).undieActive() && state(cow).undieCaster() == null,
                                     scene.id + ": a target the punch could not kill was marked for the loop");
                             return true;

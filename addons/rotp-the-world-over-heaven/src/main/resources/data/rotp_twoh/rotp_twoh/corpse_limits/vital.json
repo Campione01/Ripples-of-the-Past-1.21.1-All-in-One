@@ -1,0 +1,60 @@
+{
+  "heal": {"base": {}},
+  "set_food": {"base": {}},
+  "set_saturation": {"base": {}},
+  "set_air": {"base": {}},
+  "set_fire": {"base": {}},
+  "set_freeze": {"base": {}},
+  "harm": {
+    "base": {"max": 20},
+    "parts": {"heart": {"max": 40}}
+  },
+  "restore_full": {
+    "base": {"touched_targets": false},
+    "parts": {"heart": {"touched_targets": true}}
+  },
+  "cleanse": {
+    "base": {"max_effects": 2, "all_effects": false},
+    "parts": {"heart": {"all_effects": true}}
+  },
+  "purge": {
+    "base": {"max_effects": 2, "all_effects": false},
+    "parts": {"heart": {"all_effects": true}}
+  },
+  "set_health": {
+    "base": {"min_health_fraction": 0.25, "max_health_fraction": 1},
+    "parts": {"heart": {"min_health_fraction": 0}}
+  },
+  "set_absorption": {
+    "base": {"max": 4},
+    "parts": {"heart": {"max": 20}}
+  },
+  "set_xp": {
+    "base": {"min": -5, "max": 5},
+    "parts": {"heart": {"min": -30, "max": 30}}
+  },
+  "effect_beneficial": {
+    "base": {"max": 1, "max_effects": 2, "data_level_cap": false},
+    "parts": {"heart": {"max": 2147483647, "max_effects": 6, "data_level_cap": true}}
+  },
+  "effect_hostile": {
+    "base": {"max": 1, "max_effects": 2, "data_level_cap": false},
+    "parts": {"heart": {"max": 2147483647, "max_effects": 6, "data_level_cap": true}}
+  },
+  "undying": {
+    "base": {"touched_targets": false, "recovery_fraction": 0.2},
+    "parts": {"heart": {"touched_targets": true, "recovery_fraction": 0.5}}
+  },
+  "infuse": {
+    "base": {"dissolve_seconds": 40},
+    "parts": {"heart": {"dissolve_seconds": 20}}
+  },
+  "revive": {
+    "base": {"general_targets": false},
+    "parts": {"heart": {"general_targets": true}},
+    "gates": {
+      "boss": {"all_nine": true},
+      "player": {"all_nine": true}
+    }
+  }
+}

@@ -19,9 +19,6 @@
   "catch_the_rainbow_unsummon": {
     "sounds": [ "rotp_ctr:stand/catch_the_rainbow_unsummon" ]
   },
-  "catch_the_rainbow_ost": {
-    "sounds": [ "rotp_ctr:stand/catch_the_rainbow_ost" ]
-  },
   "catch_the_rainbow_rain_step": {
     "sounds": [ "rotp_ctr:stand_user/catch_the_rainbow_rain_step1",
       "rotp_ctr:stand_user/catch_the_rainbow_rain_step2",
@@ -46,5 +43,26 @@
   },
   "revolver_reload": {
     "sounds": [ "rotp_ctr:items/revolver/revolver_reload" ]
+  },
+  "catch_the_rainbow_ost_30": {
+    "sounds": []
+  },
+  "catch_the_rainbow_ost_60": {
+    "sounds": []
+  },
+  "catch_the_rainbow_ost_75": {
+    "sounds": []
+  },
+  "catch_the_rainbow_ost_90": {
+    "sounds": []
+  },
+  "catch_the_rainbow_ost_120": {
+    "sounds": []
+  },
+  "catch_the_rainbow_ost_full": {
+    "sounds": []
+  },
+  "catch_the_rainbow_ost_cassette": {
+    "sounds": []
   }
 }

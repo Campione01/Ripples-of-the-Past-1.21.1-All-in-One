@@ -1,0 +1,12 @@
+{
+  "ability/over_heaven": {
+    "base": {
+      "radius": 8
+    },
+    "parts": {
+      "head": {
+        "radius": 12
+      }
+    }
+  }
+}

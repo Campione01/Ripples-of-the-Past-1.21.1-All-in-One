@@ -1,0 +1,30 @@
+{
+    "entities":  [
+                     "minecraft:slime"
+                 ],
+    "traits":  [
+                   {
+                       "type":  "jump_boost",
+                       "amplifier":  1
+                   }
+               ],
+    "weaknesses":  [
+
+                   ],
+    "relations":  {
+                      "allies":  [
+
+                                 ],
+                      "hostile_to_him":  [
+                                             "minecraft:frog",
+                                             "minecraft:iron_golem",
+                                             "minecraft:snow_golem"
+                                         ],
+                      "flee_from_him":  [
+
+                                        ]
+                  },
+    "abilities":  [
+
+                  ]
+}

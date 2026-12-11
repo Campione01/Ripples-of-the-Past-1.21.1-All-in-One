@@ -34,8 +34,11 @@ public final class MetallicaIdleGameTests {
 
     @GameTest(template = "empty", batch = "metallica_idle", timeoutTicks = 20)
     public static void theIdleStandKeepsThe116DefaultPlace(GameTestHelper helper) {
+        // In the middle of the cell's chunk, so that every idle place lies in the user's own chunk: the core stands a Stand
+        // on its user when its place is in a chunk that does not tick entities, and a cell can fall at a chunk's edge.
+        BlockPos cell = helper.absolutePos(new BlockPos(0, 8, 0));
         ServerPlayer owner = MetallicaNoCapGameTests.makeServerPlayer(helper.getLevel(),
-                helper.absolutePos(new BlockPos(1, 8, 1)));
+                new BlockPos(Math.floorDiv(cell.getX(), 16) * 16 + 8, cell.getY(), Math.floorDiv(cell.getZ(), 16) * 16 + 8));
         StandPower power = null;
         try {
             owner.setNoGravity(true);

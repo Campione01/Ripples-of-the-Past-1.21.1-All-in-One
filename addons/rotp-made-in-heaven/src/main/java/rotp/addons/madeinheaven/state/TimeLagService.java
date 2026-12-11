@@ -12,6 +12,7 @@ import java.util.WeakHashMap;
 
 import rotp.core.api.control.LivingSwingDurationQuery;
 import rotp.core.api.time.EntityTimeRates;
+import rotp.core.api.time.TimeImmunities;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.standpower.StandPower;
@@ -102,8 +103,8 @@ public final class TimeLagService {
     public static int multiplier(Level level) {
         TimeAccelerationState state =
                 MadeInHeavenAddon.accelerationState(level);
-        return state.active()
-                ? TimeLagRates.lagMultiplier(state.phase())
+        return state.active() && state.covers(level)
+                ? state.multiplier()
                 : 1;
     }
 
@@ -131,19 +132,20 @@ public final class TimeLagService {
         TimeAccelerationState state =
                 MadeInHeavenAddon.accelerationState(level);
         UUID owner = state.ownerUuid();
-        if (!state.othersFallBehind() || owner == null) {
+        if (!state.othersFallBehind() || owner == null || state.multiplier() == 1) {
             return Mode.NONE;
         }
         return mode(entity, owner, 0);
     }
 
-    /** The owner while he accelerates time, in either mode. */
+    /** The owner while he accelerates time, in either mode, where his session runs. */
     public static boolean isAcceleratingOwner(LivingEntity entity) {
         Level level = entity.level();
-        return level.dimension() == Level.OVERWORLD
+        TimeAccelerationState state =
+                MadeInHeavenAddon.accelerationState(level);
+        return state.covers(level)
                 && entity.isAlive()
-                && MadeInHeavenAddon.accelerationState(level)
-                        .isOwner(entity.getUUID());
+                && state.isOwner(entity.getUUID());
     }
 
     /** Mode B: the owner, who adapts to the world he accelerates. */
@@ -153,10 +155,23 @@ public final class TimeLagService {
                         .worldAccelerates();
     }
 
-    // A Stand's time is its user's.
+    /** Whether this being gets the accelerator's rates and buffs in the active session. */
+    static boolean sharesActiveAcceleration(LivingEntity entity) {
+        Level level = entity.level();
+        TimeAccelerationState state = MadeInHeavenAddon.accelerationState(level);
+        return state.active() && state.covers(level) && entity.isAlive()
+                && (state.ownsSession(entity.getUUID()) || TimeImmunities.sharesAcceleration(entity));
+    }
+
+    private static boolean adaptsToWorldAcceleration(LivingEntity entity) {
+        return MadeInHeavenAddon.accelerationState(entity.level()).worldAccelerates()
+                && sharesActiveAcceleration(entity);
+    }
+
+    // A Stand follows its user's clock, unless the Stand itself shares the acceleration.
     private static LivingEntity timeSubject(LivingEntity entity) {
         return entity instanceof StandEntity stand
-                && stand.getUser() != null
+                && stand.getUser() != null && !TimeImmunities.sharesAcceleration(stand)
                 ? stand.getUser()
                 : entity;
     }
@@ -168,11 +183,14 @@ public final class TimeLagService {
      * by it), no answer for anyone else.
      */
     public static float beingRate(LivingEntity entity) {
+        if (MadeInHeavenAddon.accelerationState(entity.level()).isMergedClimb()) {
+            return EntityTimeRates.NO_RATE;
+        }
         LivingEntity subject = timeSubject(entity);
         if (lagMode(subject) != Mode.NONE) {
             return (float) TimeLagRates.rateFactor(multiplier(subject.level()));
         }
-        return isAcceleratingOwner(subject)
+        return sharesActiveAcceleration(subject)
                 ? multiplier(subject.level())
                 : EntityTimeRates.NO_RATE;
     }
@@ -187,12 +205,20 @@ public final class TimeLagService {
      * server ticks (TimeAuraAbility.TimeAuraAction.countPerformTick).
      */
     public static float standActionRate(LivingEntity user) {
+        TimeAccelerationState state = MadeInHeavenAddon.accelerationState(user.level());
+        if (state.isMergedClimb()) {
+            return adaptsToWorldAcceleration(user) && keepsWorldTime(user) ? 1.0F : EntityTimeRates.NO_RATE;
+        }
         if (mode(user) == Mode.ATTRIBUTE) {
             return (float) TimeLagRates.rateFactor(multiplier(user.level()));
         }
-        return isAdaptedOwner(user) && !keepsWorldTime(user)
+        if (!sharesActiveAcceleration(user)) {
+            return EntityTimeRates.NO_RATE;
+        }
+        // BEING also advertises the owner's acceleration immunity. Give world-time actions their actual rate.
+        return state.worldAccelerates() && !keepsWorldTime(user)
                 ? multiplier(user.level())
-                : EntityTimeRates.NO_RATE;
+                : 1.0F;
     }
 
     private static boolean keepsWorldTime(LivingEntity owner) {
@@ -236,7 +262,7 @@ public final class TimeLagService {
         if (mode(subject) != Mode.NONE) {
             return (float) TimeLagRates.rateFactor(multiplier(subject.level()));
         }
-        return isAdaptedOwner(subject)
+        return adaptsToWorldAcceleration(subject)
                 ? multiplier(subject.level())
                 : EntityTimeRates.NO_RATE;
     }
@@ -247,6 +273,7 @@ public final class TimeLagService {
                 || !entity.isAlive()
                 || entity instanceof ArmorStand
                 || owner.equals(entity.getUUID())
+                || TimeImmunities.sharesAcceleration(entity)
                 || carries(entity, owner)) {
             return Mode.NONE;
         }
@@ -278,12 +305,17 @@ public final class TimeLagService {
         return Mode.TICK;
     }
 
+    static boolean affectedByThought(Entity entity, UUID owner) {
+        return entity instanceof LivingEntity living && !TimeImmunities.exemptFromSlow(living)
+                && !TimeImmunities.exemptFromSlow(timeSubject(living)) && mode(living, owner, 0) != Mode.NONE;
+    }
+
     private static boolean carries(LivingEntity entity, UUID owner) {
         if (!entity.isVehicle()) {
             return false;
         }
         for (Entity passenger : entity.getIndirectPassengers()) {
-            if (owner.equals(passenger.getUUID())) {
+            if (owner.equals(passenger.getUUID()) || TimeImmunities.sharesAcceleration(passenger)) {
                 return true;
             }
         }
@@ -315,6 +347,14 @@ public final class TimeLagService {
                 || living.level().isClientSide()) {
             return;
         }
+        if (!(living instanceof ServerPlayer) && !(living instanceof StandEntity)) {
+            if (adaptsToWorldAcceleration(living)) {
+                reconcileAdaptation(living);
+            }
+            else if (OWNER_ADAPTED.remove(living) != null) {
+                removeOwnerAdaptation(living);
+            }
+        }
         TickTrack track = TICK_LAGGED.get(living);
         if (mode(living) != Mode.TICK) {
             if (track != null) {
@@ -345,12 +385,20 @@ public final class TimeLagService {
         if (track != null) {
             track.afterRealTick(living);
         }
+        if (!(living instanceof ServerPlayer) && !(living instanceof StandEntity)
+                && sharesActiveAcceleration(living)) {
+            TimeAccelerationService.showOwnerSpeed(living, StandPower.get(living),
+                    TimeAccelerationService.phase(living.level()));
+        }
     }
 
     public static void onEntityLeaveLevel(Entity entity) {
         if (entity instanceof LivingEntity living
                 && !entity.level().isClientSide()) {
             TICK_LAGGED.remove(living);
+            if (OWNER_ADAPTED.remove(living) != null) {
+                removeOwnerAdaptation(living);
+            }
         }
     }
 
@@ -367,7 +415,11 @@ public final class TimeLagService {
             if (player.getVehicle() instanceof LivingEntity mount) {
                 reconcile(mount, lagged);
             }
-            reconcileOwner(player, adapted);
+            if (!MadeInHeavenAddon.accelerationState(player.level()).isMergedClimb()
+                    && adaptsToWorldAcceleration(player)) {
+                reconcileAdaptation(player);
+                adapted.add(player);
+            }
         }
         Iterator<Map.Entry<LivingEntity, Integer>> iterator =
                 ATTRIBUTE_LAGGED.entrySet().iterator();
@@ -382,7 +434,7 @@ public final class TimeLagService {
                 OWNER_ADAPTED.entrySet().iterator();
         while (owners.hasNext()) {
             LivingEntity entity = owners.next().getKey();
-            if (!adapted.contains(entity)) {
+            if (entity instanceof ServerPlayer && !adapted.contains(entity)) {
                 owners.remove();
                 removeOwnerAdaptation(entity);
             }
@@ -393,11 +445,7 @@ public final class TimeLagService {
     // (onUseItemTick) uses items at the world's pace, walks at normal speed
     // and takes 1.16's phase-based speed boost only while he sprints or
     // swims, from phase 4 with the 1.16 higher step.
-    private static void reconcileOwner(
-            ServerPlayer player, Set<LivingEntity> adapted) {
-        if (!isAdaptedOwner(player)) {
-            return;
-        }
+    private static void reconcileAdaptation(LivingEntity player) {
         int multiplier = multiplier(player.level());
         // the dash's own 1.16 Speed does not stack on the boost
         boolean boosted = (player.isSprinting()
@@ -409,7 +457,6 @@ public final class TimeLagService {
         boolean step = boosted
                 && phase >= TimeAccelerationService.BUFF_PHASE;
         int key = multiplier * 1024 + (sprint + 1) * 2 + (step ? 1 : 0);
-        adapted.add(player);
         Integer applied = OWNER_ADAPTED.get(player);
         if (applied == null || applied != key) {
             applyOwnerAdaptation(player, multiplier, sprint, step);
@@ -605,6 +652,9 @@ public final class TimeLagService {
     // owner's advances m ticks a tick.
     public static void onUseItemTick(LivingEntityUseItemEvent.Tick event) {
         LivingEntity entity = event.getEntity();
+        if (MadeInHeavenAddon.accelerationState(entity.level()).isMergedClimb()) {
+            return;
+        }
         Mode mode = mode(entity);
         if (mode == Mode.ATTRIBUTE
                 || mode == Mode.TICK && entity.level().isClientSide()) {
@@ -614,7 +664,7 @@ public final class TimeLagService {
                 event.setDuration(event.getDuration() + 1);
             }
         }
-        else if (isAdaptedOwner(entity)) {
+        else if (adaptsToWorldAcceleration(entity)) {
             int multiplier = multiplier(entity.level());
             int duration = event.getDuration();
             int next = duration - (multiplier - 1);
@@ -634,7 +684,7 @@ public final class TimeLagService {
         if (mode(entity) != Mode.NONE) {
             return query.currentDuration() * multiplier(entity.level());
         }
-        return isAdaptedOwner(entity)
+        return adaptsToWorldAcceleration(entity)
                 ? Math.max(1, query.currentDuration()
                         / multiplier(entity.level()))
                 : query.currentDuration();

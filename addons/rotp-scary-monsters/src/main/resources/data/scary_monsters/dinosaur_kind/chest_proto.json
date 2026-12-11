@@ -1,0 +1,36 @@
+{
+  "list": "object",
+  "body": "ground",
+  "sizes": [
+    "small",
+    "medium"
+  ],
+  "model": "scary_monsters:dinosaur_chest_proto",
+  "health": 1.0,
+  "attack": 1.0,
+  "speed": 0.9,
+  "armor": 2.0,
+  "rarity": "uncommon",
+  "habitat": "land",
+  "family": "quadruped_armored",
+  "rideable": false,
+  "instinct": {
+    "hunts": [],
+    "targets": [],
+    "pack": false
+  },
+  "backpack": {
+    "small": 27,
+    "medium": 27
+  },
+  "classes": [
+    "container"
+  ],
+  "orders": [
+    "pose_as_source"
+  ],
+  "dimensions": [
+    1.0625,
+    1.9867
+  ]
+}

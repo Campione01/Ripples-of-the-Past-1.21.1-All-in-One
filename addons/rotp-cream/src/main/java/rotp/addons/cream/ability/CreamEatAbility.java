@@ -71,6 +71,9 @@ public final class CreamEatAbility extends StandEntityAbility {
         if (user.getOffhandItem().isEmpty()) {
             return ConditionCheck.createNegative("no_item_in_offhand_cream");
         }
+        if (CreamEntity.isStandProof(user.getOffhandItem())) {
+            return ConditionCheck.NEGATIVE;
+        }
         // 1.16 had the 80 cost but no stamina gate.
         return super.checkSpecificConditions(context);
     }
@@ -120,6 +123,10 @@ public final class CreamEatAbility extends StandEntityAbility {
                     ? StandPower.get(user)
                     : null;
             if (user == null || power == null) {
+                startRecovery();
+                return;
+            }
+            if (CreamEntity.isStandProof(user.getOffhandItem())) {
                 startRecovery();
                 return;
             }

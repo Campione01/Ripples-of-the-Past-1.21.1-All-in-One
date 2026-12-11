@@ -1,0 +1,28 @@
+{
+    "entities":  [
+                     "minecraft:armadillo"
+                 ],
+    "traits":  [
+                   {
+                       "type":  "roll_up",
+                       "factor":  0.5
+                   }
+               ],
+    "weaknesses":  [
+
+                   ],
+    "relations":  {
+                      "allies":  [
+
+                                 ],
+                      "hostile_to_him":  [
+
+                                         ],
+                      "flee_from_him":  [
+
+                                        ]
+                  },
+    "abilities":  [
+
+                  ]
+}

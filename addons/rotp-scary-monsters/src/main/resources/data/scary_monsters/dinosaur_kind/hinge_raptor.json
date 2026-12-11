@@ -1,0 +1,34 @@
+{
+  "list": "object",
+  "body": "ground",
+  "sizes": [
+    "medium"
+  ],
+  "model": "scary_monsters:dinosaur_hinge_raptor",
+  "health": 0.9,
+  "attack": 1.1,
+  "speed": 1.1,
+  "armor": 1.0,
+  "rarity": "uncommon",
+  "habitat": "land",
+  "family": "biped_raptor",
+  "rideable": false,
+  "instinct": {
+    "hunts": [],
+    "targets": [],
+    "pack": false
+  },
+  "backpack": {
+    "medium": 0
+  },
+  "classes": [
+    "redstone"
+  ],
+  "orders": [
+    "pose_as_source"
+  ],
+  "dimensions": [
+    0.9375,
+    2.9556
+  ]
+}

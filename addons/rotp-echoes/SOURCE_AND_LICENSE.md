@@ -2,9 +2,10 @@
 
 ## Public release
 
-- Module: `rotp-echoes`, mod id `rotp_echoes`, version `1.0.0-act1-3-port.18`.
+- Module: `rotp-echoes`, mod id `rotp_echoes`, version `1.0.0-act1-3-port.19`.
 - Original 1.16.5 add-on: `RotP-EchoesACT1-3Addon-1.0.jar` (Rotp-Echoes, mod id `myrotpaddon`), by Grasshopper,Day_GeE; declared license: GNU GPL v3.0; SHA-256 `C746A7304AF1515F2BD3DC3FFBBFEC6AC73D7EADEE64408EC29F255DBC1D170F`.
-- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-26 to 2026-11-14); it is a modified version of the original add-on, not the original.
+- Original 1.16.5 add-on: `RotP-EchoesAddon-5.0.jar` (Rotp-Echoes, mod id `myrotpaddon`), by 蚂蚱; declared license: GNU GPL v3.0; SHA-256 `5C8FB69533BE218859FBF0A30E7D642D0C13D4E45DD60475E946D94F0C267B40`.
+- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-26 to 2026-12-05); it is a modified version of the original add-on, not the original.
 - License of this module: GPL-3.0-only (see `LICENSE`).
 - The port record below is the one kept with the port; local file-system paths in it were reduced to file names, and links into the private port workspace to their titles.
 
@@ -130,3 +131,15 @@ The addon registers no mixin or global render takeover; since R772 it has three
 packet channels (the ACT selector's choice, ACT2's words and ACT1's sounds). Detailed source inventory, state ownership,
 input policy, rendering ownership, and runtime validation gaps are recorded
 under `migration/manifests/`.
+
+### The second donor, `RotP-EchoesAddon-5.0.jar`, was not ported (2026-11-18)
+
+A second Echoes donor exists with the same mod ID, `myrotpaddon`: `RotP-EchoesAddon-5.0.jar`, dated 2026-07-07, by
+an author tagged "蚂蚱" (Chinese for "grasshopper", apparently the first of the two authors the ported donor names).
+It holds one Stand only, `myrotpaddon:example_stand` "Echoes ACT3", with Freeze and Gravity moves. It was not ported,
+and no record of that decision was kept until now. The reasons: the ported donor is the later one (2026-09-06) and
+already holds ACT2 and ACT3 with the same two moves, so the 5.0 jar is an older implementation of a stage this module
+ships; under the owner's identity rule Echoes ACT0 to ACT3 are one Stand, so a second ACT3 would be a duplicate of it
+and not a parallel Stand; and the two jars share the mod ID `myrotpaddon`, so they cannot be loaded together as they
+are. The ACT3 gravity and freeze code in this module has since followed the author's own 1.21.1 project (see above),
+which supersedes what the 5.0 jar carries. The decision stands: keep one Echoes line, from the ported donor.

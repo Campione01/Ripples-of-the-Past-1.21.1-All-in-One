@@ -1,0 +1,9 @@
+{
+  "replace": false,
+  "values": [
+    {
+      "id": "irons_spellbooks:guiding_bolt",
+      "required": false
+    }
+  ]
+}

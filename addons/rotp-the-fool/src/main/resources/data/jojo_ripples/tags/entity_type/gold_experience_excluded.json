@@ -1,0 +1,6 @@
+{
+  "replace": false,
+  "values": [
+    {"id": "rotp_the_fool:sand_clone", "required": false}
+  ]
+}

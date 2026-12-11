@@ -1,0 +1,14 @@
+{
+  "required": false,
+  "minVersion": "0.8",
+  "package": "rotp.addons.twoh.client.iris.mixin",
+  "plugin": "rotp.addons.twoh.compat.TwohOptionalMixinGuard",
+  "compatibilityLevel": "JAVA_21",
+  "client": [
+    "HeavenIrisKeepMixin",
+    "HeavenIrisAliasMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

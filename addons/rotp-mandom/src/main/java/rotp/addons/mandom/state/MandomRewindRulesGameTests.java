@@ -27,6 +27,7 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.mandom.MandomAddon;
 import rotp.core.api.time.LevelTimeRates;
+import rotp.core.gametest.NoGameTestChunkMargin;
 import rotp.core.impl.stands.theworld.TimeStopAbility;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.powersystem.PowerClass;
@@ -50,6 +51,7 @@ public final class MandomRewindRulesGameTests {
 
     private MandomRewindRulesGameTests() {}
 
+    @NoGameTestChunkMargin
     @GameTest(template = "empty", templateNamespace = "rotp_mandom",
             batch = "mandom_rewind_rules", timeoutTicks = 240)
     public static void duringAnAccelerationTheWorldGoesBackSixSecondsOverMTheUserSixOfHisOwnAndLaterStopsEnd(

@@ -1,12 +1,16 @@
 package rotp.addons.pearljam.food;
 
 import java.util.List;
+import java.util.UUID;
+
+import javax.annotation.Nullable;
 
 import rotp.core.init.ModParticles;
 
 import rotp.addons.pearljam.PearlJamAddon;
 import rotp.addons.pearljam.state.PearlJamPlayerState;
 import net.minecraft.core.Holder;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundSource;
@@ -17,6 +21,7 @@ import net.minecraft.world.effect.MobEffectCategory;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.food.FoodProperties;
 import net.minecraft.world.item.ItemStack;
@@ -111,15 +116,15 @@ public final class PearlJamFoodService {
                     chef,
                     PearlJamDishKind.INJECTED,
                     null,
-                    "",
+                    Component.empty(),
                     PearlJamTreatment.NONE);
         }
 
         LivingEntity intended = livingByUuid(
                 chef.serverLevel(), state.targetUuid());
-        String targetName = intended != null
-                ? intended.getDisplayName().getString()
-                : state.targetUuid().toString();
+        Component targetName = intended != null
+                ? intended.getDisplayName()
+                : Component.literal(state.targetUuid().toString());
         return prepare(
                 chef,
                 PearlJamDishKind.INJECTED,
@@ -133,7 +138,7 @@ public final class PearlJamFoodService {
                 chef,
                 PearlJamDishKind.POISONED,
                 null,
-                "",
+                Component.empty(),
                 PearlJamTreatment.NONE);
     }
 
@@ -145,6 +150,15 @@ public final class PearlJamFoodService {
         }
         selected.remove(PearlJamAddon.DISH_DATA.get());
         // the ability says UNJECT_SOUND as its 1.16 .shout
+        return true;
+    }
+
+    /** Takes the dish off a stack that carries one, as the unject ability does; the food stays as plain food. */
+    public static boolean clearPrepared(ItemStack stack) {
+        if (!isPrepared(stack)) {
+            return false;
+        }
+        stack.remove(PearlJamAddon.DISH_DATA.get());
         return true;
     }
 
@@ -192,8 +206,8 @@ public final class PearlJamFoodService {
     private static boolean prepare(
             ServerPlayer chef,
             PearlJamDishKind kind,
-            java.util.UUID targetUuid,
-            String targetName,
+            @Nullable UUID targetUuid,
+            Component targetName,
             PearlJamTreatment treatment) {
         InteractionHand hand = selectedHand(chef);
         ItemStack held = chef.getItemInHand(hand);
@@ -203,20 +217,36 @@ public final class PearlJamFoodService {
         }
 
         PearlJamPlayerState state = PearlJamAddon.state(chef);
-        PearlJamDishData dish = new PearlJamDishData(
-                chef.getUUID(),
+        held.set(PearlJamAddon.DISH_DATA.get(), dishData(
+                chef,
                 state.chefSignatureHidden()
-                        ? ""
-                        : chef.getDisplayName().getString(),
+                        ? Component.empty()
+                        : chef.getDisplayName(),
                 targetUuid,
                 targetName,
                 kind,
                 treatment,
-                potency(food));
-        held.set(PearlJamAddon.DISH_DATA.get(), dish);
+                food));
 
         // the ability says INJECT_SOUND as its 1.16 .shout
         return true;
+    }
+
+    static void prepareMobDish(Mob chef, ServerPlayer owner, ItemStack stack, FoodProperties food) {
+        stack.set(PearlJamAddon.DISH_DATA.get(), dishData(
+                chef, chef.getDisplayName(), owner.getUUID(), owner.getDisplayName(),
+                PearlJamDishKind.INJECTED, diagnose(owner), food));
+    }
+
+    private static PearlJamDishData dishData(
+            LivingEntity chef,
+            Component chefName,
+            UUID targetUuid,
+            Component targetName,
+            PearlJamDishKind kind,
+            PearlJamTreatment treatment,
+            FoodProperties food) {
+        return new PearlJamDishData(chef.getUUID(), chefName, targetUuid, targetName, kind, treatment, potency(food));
     }
 
     private static boolean applyInjected(
@@ -408,7 +438,7 @@ public final class PearlJamFoodService {
     }
 
     private static LivingEntity livingByUuid(
-            ServerLevel level, java.util.UUID uuid) {
+            ServerLevel level, UUID uuid) {
         return level.getEntity(uuid)
                 instanceof LivingEntity living
                 ? living

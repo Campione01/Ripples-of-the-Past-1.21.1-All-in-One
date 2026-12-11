@@ -27,6 +27,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.levelgen.structure.Structure;
@@ -141,59 +142,32 @@ public final class HermitDivination {
         return null;
     }
 
-    /**
-     * A readable label for the currently selected divination target: the divination map's title, and now the
-     * ability names again.
-     *
-     * <p>1.16 resolved the id before showing it - {@code HPDoxx.giveString} turned an entity target into the
-     * entity type's description, a biome and a structure into their own names - and used the result for BOTH
-     * the map title and the ability name. The port kept the map title but showed the raw id, and dropped the
-     * ability-name override entirely. Resolving here fixes both from one place; a second copy of this mapping
-     * next to the two abilities is exactly the kind of duplicate that drifts.
-     *
-     * <p>Never returns null or an empty string: the ability names put it into a format argument, and an empty
-     * one reads as a truncated sentence.
-     */
-    public static String targetLabel(
-            HermitPurpleStandEntity controller) {
-        if (controller.getTargetMode()
-                == HermitPurpleSpec.TARGET_MODE_RANDOM) {
-            return "random";
+    /** A target label for the divination map and both targeting abilities. */
+    public static Component targetLabel(HermitPurpleStandEntity controller) {
+        if (controller.getTargetMode() == HermitPurpleSpec.TARGET_MODE_RANDOM) {
+            return Component.translatable("gui.hermitpurpletarget.random");
         }
         String target = controller.getTarget();
         if (target == null || target.isEmpty()) {
-            return "?";
+            return Component.literal("?");
         }
         ResourceLocation id = ResourceLocation.tryParse(target);
         if (id == null) {
-            return target;
+            return Component.literal(target);
         }
         return switch (controller.getTargetMode()) {
             case HermitPurpleSpec.TARGET_MODE_STAND ->
-                    translatedOr(
-                            "stand." + id.getNamespace() + "."
-                                    + id.getPath(),
-                            target);
+                    Component.translatableWithFallback(Util.makeDescriptionId("stand", id), target);
             case HermitPurpleSpec.TARGET_MODE_ENTITY ->
                     BuiltInRegistries.ENTITY_TYPE.getOptional(id)
-                            .map(type ->
-                                    type.getDescription().getString())
-                            .orElse(target);
+                            .map(EntityType::getDescription)
+                            .orElseGet(() -> Component.literal(target));
             case HermitPurpleSpec.TARGET_MODE_BIOME ->
-                    translatedOr(
-                            Util.makeDescriptionId("biome", id), target);
+                    Component.translatableWithFallback(Util.makeDescriptionId("biome", id), target);
             case HermitPurpleSpec.TARGET_MODE_STRUCTURE ->
-                    translatedOr(
-                            Util.makeDescriptionId("structure", id),
-                            target);
-            default -> target;
+                    Component.translatableWithFallback(Util.makeDescriptionId("structure", id), target);
+            default -> Component.literal(target);
         };
-    }
-
-    /** The translated text for a key, or the raw target when nothing translates it. */
-    private static String translatedOr(String key, String fallback) {
-        String text = Component.translatable(key).getString();
-        return text.equals(key) ? fallback : text;
     }
 
     @Nullable

@@ -1,11 +1,13 @@
 # ROTP 1.21.1 add-ons
 
 This folder holds the NeoForge 1.21.1 Ripples of the Past (ROTP) add-ons that
-may be published as open source: 83 modules, each a mod of its own. 82 were
+may be published as open source: 90 modules, each a mod of its own. 88 were
 ported from the 1.16.5 add-ons of their original authors and modified for this
-ROTP 1.21.1 core; RotP King Crimson Voxy (`rotp-king-crimson-voxy`) is this
-project's own add-on, not a port. Only the sources and the build are here; the
-port's private verification records are not.
+ROTP 1.21.1 core; RotP Maid in Heaven (`rotp-maid-in-heaven`) and RotP The World
+Over Heaven (`rotp-the-world-over-heaven`) are this project's own add-ons, not
+ports. The bundle and the all-in-one hold 89 of them; RotP Maid in Heaven ships
+only as its own jar. Only the sources and the build are here; the port's private
+verification records are not.
 
 ## Modules
 
@@ -17,8 +19,11 @@ port's private verification records are not.
 | `rotp-bastet` | `bastet` | Bastet Stand | Grasshopper | GPL-3.0-only |
 | `rotp-beach-boy` | `rotp_beach_boy` | RotP Beach Boy | Babelmoth | GPL-3.0-only |
 | `rotp-blood-bottle` | `rotp_bb` | Blood Bottle RotP Addon | dikiytechies | GPL-3.0-only |
+| `rotp-bnrwk` | `rotp_bnrwk` | RotP Boku no Rhythm wo Kiitekure | Gocimenya, inkegg | GPL-3.0-only |
+| `rotp-burning-down-the-house` | `burningdownthehouse` | RotP Burning Down the House | Gocimenya, inkegg | GPL-3.0-only |
 | `rotp-c-moon` | `rotp_cm` | RotP 新月 | Weever | GPL-3.0-only |
 | `rotp-catch-the-rainbow` | `rotp_ctr` | RotP Catch the Rainbow | ArchLunatic, StandoByte | GPL-3.0-only |
+| `rotp-cheap-trick` | `cheaptrickaddon` | Cheap Trick Addon (Ripples of the Past) | Gocimenya | GPL-3.0-only |
 | `rotp-cmoon-reimagined` | `cmoon_rm` | C-Moon Reimagined | silentevermore | GPL-3.0-only |
 | `rotp-craftable-discs` | `rotp_cds` | RotP Craftable Discs | Hello There | GPL-3.0-only |
 | `rotp-cream` | `rotp_cream` | RotP Cream | Hello There | GPL-3.0-only |
@@ -26,13 +31,13 @@ port's private verification records are not.
 | `rotp-dark-blue-moon` | `darkbluemoon` | Dark Blue Moon Stand | Grasshopper, Day_GeE | GPL-3.0-only |
 | `rotp-diegos-the-world` | `rotp_theworld` | RotP - Diego's The World | Solkree, August_dr feat.Pr1tcha, StandoByte | GPL-3.0-only |
 | `rotp-diver-down` | `rotp_dd` | RotP Diver Down | HK47bot, Agamatius (sounds), FriendlyCoop (suggestion author) | GPL-3.0-only |
-| `rotp-echoes` | `rotp_echoes` | RotP - Echoes | Grasshopper, Day_GeE | GPL-3.0-only |
+| `rotp-echoes` | `rotp_echoes` | RotP - Echoes | Grasshopper, Day_GeE, 蚂蚱 | GPL-3.0-only |
 | `rotp-emperor` | `rotp_zemperor` | RotP Emperor | Makuta Zeml, StandoByte | GPL-3.0-only |
 | `rotp-frost-traveler` | `rotp_zcs` | RotP Frost Traveler | Makuta Zeml, StandoByte | GPL-3.0-only |
 | `rotp-gold-experience-requiem` | `geraddon` | RotP - Gold Experience Requiem | Inza | GPL-3.0-only |
 | `rotp-grateful-dead` | `rotp_grateful_dead` | RotP Grateful Dead | Babelmoth | GPL-3.0-only |
 | `rotp-green-day` | `rotp_zgd` | RotP Green Day | Makuta Zeml, StandoByte | GPL-3.0-only |
-| `rotp-guanggun` | `guanggun` | RotP: Guanggun | Ultra Instinct | GPL-3.0-only |
+| `rotp-guanggun` | `guanggun` | RotP: Light Rod | Ultra Instinct | GPL-3.0-only |
 | `rotp-harvest` | `rotp_harvest` | RotP Harvest | Weever | GPL-3.0-only |
 | `rotp-heavens-door` | `rotp_hd` | RotP - Heaven's Door | YarickTT, TheDoGGyS, HK47bot | GPL-3.0-only |
 | `rotp-hermit-purple` | `rotp_zhp` | RotP Hermit Purple | Makuta Zeml, StandoByte, StandSkins and Icons by: MlgMC | GPL-3.0-only |
@@ -43,12 +48,13 @@ port's private verification records are not.
 | `rotp-killer-queen` | `rotp_zkq` | RotP Killer Queen | Makuta Zeml, StandoByte, Model by: Lanostry, StandSkins by: MlgMC | GPL-3.0-only |
 | `rotp-killer-queen-lion` | `rotp_zkq8` | RotP Killer Queen Lion | Makuta Zeml, StandoByte, Model by: Lanostry, StandSkins by: MlgMC | GPL-3.0-only |
 | `rotp-king-crimson` | `rotp_kingcrimson` | RotP King Crimson | HelloThere, DeezQuartz, StandoByte | GPL-3.0-only |
-| `rotp-king-crimson-voxy` | `rotp_kingcrimson_voxy` | RotP King Crimson Voxy | Campione01, this project's own add-on | GPL-3.0-only |
 | `rotp-kiss` | `kiss` | RotP Kiss | jiutoh, Day_GeE | GPL-3.0-only |
 | `rotp-kraft-work` | `rotp_kraft_work` | RotP Kraft Work | DanielGamer321, StandoByte | GPL-3.0-only |
 | `rotp-little-feet` | `rotp_littlefeet` | RotP Little Feet | Hello There, StandoByte, Model by: August_Deadge | GPL-3.0-only |
+| `rotp-lonesome-me` | `rotp_lonesomeme` | RotP Oh! Lonesome Me | author not stated in the original release | GPL-3.0-only |
 | `rotp-lovers` | `rotp_lovers` | RotP - Lovers | Weever | GPL-3.0-only |
 | `rotp-made-in-heaven` | `rotp_mih` | RotP Made in Heaven | Weever | GPL-3.0-only |
+| `rotp-maid-in-heaven` | `rotp_maid_in_heaven` | RotP Maid in Heaven | Campione01, this project's own add-on | GPL-3.0-only |
 | `rotp-mandom` | `rotp_mandom` | RotP Mandom | Weever | GPL-3.0-only |
 | `rotp-memory-discs` | `rotp_mds` | RotP Memory Discs | Hello There | GPL-3.0-only |
 | `rotp-metallica` | `rotp_metallica` | RotP Metallica | UncleStalin, StandoByte | GPL-3.0-only |
@@ -78,9 +84,12 @@ port's private verification records are not.
 | `rotp-stone-legacy` | `stone_legacy` | Stone Legacy | DikiyTechies, Weever | GPL-3.0-only |
 | `rotp-stone-legacy-zombie-orders` | `stone_legacy_zombie_orders` | Stone Legacy: Zombie Orders | DikiyTechies, Weever | GPL-3.0-only |
 | `rotp-survivor` | `survivor` | Survivor Stand Addon | Grasshopper | GPL-3.0-only |
+| `rotp-tempdisc` | `rotp_tempdisc` | RotP Temporary Stand Disc | author not stated in the original release | MIT |
+| `rotp-the-fool` | `rotp_the_fool` | RotP The Fool | Gocimenya, Inkegg | GPL-3.0-only |
 | `rotp-the-hand` | `rotp_the_hand` | RotP The Hand | DanielGamer321, StandoByte | GPL-3.0-only |
 | `rotp-the-lock` | `rotp_tl` | RotP The Lock | YarickTT | GPL-3.0-only |
 | `rotp-the-sun` | `rotp_the_sun` | RotP The Sun | Babelmoth | GPL-3.0-only |
+| `rotp-the-world-over-heaven` | `rotp_twoh` | RotP The World Over Heaven | Campione01, this project's own add-on | GPL-3.0-only |
 | `rotp-ticket-to-ride` | `rotp_ttr` | RotP Ticket to Ride | voidzyy, Love Train from LL | GPL-3.0-only |
 | `rotp-tog` | `rotp_tog` | RotP Tower of Gray | Where | GPL-3.0-only |
 | `rotp-tournament` | `tournament` | Tournament RotP Addon | dikiytechies | GPL-3.0-only |
@@ -106,23 +115,27 @@ The jars go in the `mods` folder of a Minecraft 1.21.1 game with NeoForge
 never nested in a ROTP jar. The all-in-one and the bundle need all four; an
 individual add-on jar needs only the ones listed for it:
 
-- [Curios API](https://modrinth.com/mod/curios), version `[9.5.1+1.21.1]` (built with 9.5.1+1.21.1, LGPL-3.0-or-later): needed by `rotp-d4c`; optional for `rotp-next-album`, `rotp-spin`
+- [Curios API](https://modrinth.com/mod/curios), version `[9.5.1,10)` (built with 9.5.1+1.21.1, LGPL-3.0-or-later): needed by `rotp-d4c`; optional for `rotp-made-in-heaven`, `rotp-next-album`, `rotp-scary-monsters`, `rotp-spin`, `rotp-the-world-over-heaven`
 - [GeckoLib](https://modrinth.com/mod/geckolib), version `[4.9.2,4.10)` (built with 4.9.2, MIT): needed by `rotp-next-album`
-- [Pehkui](https://modrinth.com/mod/pehkui), version `[3.8.3,3.9)` (built with 3.8.3+1.21-neoforge, MIT): needed by `rotp-khnum`, `rotp-little-feet`, `rotp-yellow-temperance`
+- [Pehkui](https://modrinth.com/mod/pehkui), version `[3.8.3,3.9)` (built with 3.8.3+1.21-neoforge, MIT): needed by `rotp-khnum`, `rotp-little-feet`, `rotp-the-world-over-heaven`, `rotp-yellow-temperance`
 - [Caelus API](https://modrinth.com/mod/caelus), version `[7.0.1,)` (built with 7.0.1+1.21.1, LGPL-3.0-or-later): needed by `rotp-ultimate-lifeform`
 
 Then take one of these three choices:
 
-1. The simplest: the all-in-one, `rotp-all-in-one-open-2026.11.16.jar`, and the four
+1. The simplest: the all-in-one, `rotp-all-in-one-open-2026.12.10.jar`, and the four
    libraries. It holds the ROTP core (`RipplesOfThePast-Unofficial-NeoForge-1.21.1-0.2.2.2.jar`) and
-   all 83 add-ons; NeoForge loads each nested jar as its own mod, with its own
+   89 add-ons, all but RotP Maid in Heaven; NeoForge loads each nested jar as its own mod, with its own
    mod id, configs and screens.
 2. The ROTP core, `RipplesOfThePast-Unofficial-NeoForge-1.21.1-0.2.2.2.jar`, and the bundle,
-   `rotp-addon-bundle-open-2026.11.16.jar`, which holds all 83 add-ons, and the four
+   `rotp-addon-bundle-open-2026.12.10.jar`, which holds 89 add-ons, all but RotP Maid in Heaven, and the four
    libraries.
 3. The ROTP core and the individual add-on jars of the GitHub release
    (`<module>-<version>.jar`), only the ones you want, and the libraries they
    need.
+
+RotP Maid in Heaven is not in the all-in-one or the bundle: it ships only as its
+own jar, `rotp-maid-in-heaven-<version>.jar`, which goes beside any of the three
+choices.
 
 The add-ons require core version 0.2.2.2.
 
@@ -139,7 +152,6 @@ If a library is missing, NeoForge stops at start-up and names it, for example
 `Mod rotp_all_in_one_open requires pehkui 3.8.3 or above, and below 3.9`.
 
 Add-ons that need another add-on (all present in the all-in-one and the bundle):
-- `rotp-cmoon-reimagined` needs `rotp-c-moon`
 - `rotp-neo-stand` needs `rotp-shadow-the-world`
 - `rotp-stone-legacy-zombie-orders` needs `rotp-stone-legacy`
 - `rotp-way-to-heaven` needs `rotp-whitesnake`, `rotp-c-moon` and `rotp-made-in-heaven`
@@ -148,11 +160,12 @@ Optional integrations (not needed to play):
 - [Epic Fight](https://modrinth.com/mod/epic-fight), for `rotp-white-album`
 - [Mantle](https://modrinth.com/mod/mantle), for `tinkers-of-the-past`
 - [Tinkers' Construct](https://modrinth.com/mod/tinkers-construct), for `tinkers-of-the-past`
-- [Voxy](https://modrinth.com/mod/voxy), for `rotp-king-crimson-voxy`
+- [Voxy](https://modrinth.com/mod/voxy), for `rotp-king-crimson`
+- [Touhou Little Maid](https://github.com/TartaricAcid/TouhouLittleMaid), for `rotp-maid-in-heaven`
 
 ## Config screens
 
-These 26 add-ons have a config file and a config screen: open the Mods
+These 30 add-ons have a config file and a config screen: open the Mods
 list, select the add-on (listed under the name below) and press Config.
 
 - Blood Bottle RotP Addon (`rotp-blood-bottle`)
@@ -163,9 +176,11 @@ list, select the add-on (listed under the name below) and press Config.
 - RotP Hermit Purple (`rotp-hermit-purple`)
 - Highway Star Stand (`rotp-highway-star`)
 - RotP Khnum (`rotp-khnum`)
+- RotP Killer Queen (`rotp-killer-queen`)
 - RotP King Crimson (`rotp-king-crimson`)
 - RotP - Lovers (`rotp-lovers`)
 - RotP Made in Heaven (`rotp-made-in-heaven`)
+- RotP Maid in Heaven (`rotp-maid-in-heaven`)
 - RotP:NextAlbum (`rotp-next-album`)
 - Ripples of the Past Reworked (`rotp-reworked`)
 - RotP RHCP (`rotp-rhcp`)
@@ -176,7 +191,9 @@ list, select the add-on (listed under the name below) and press Config.
 - RotP Spin (`rotp-spin`)
 - RotP Stand-Bearing Creatures (`rotp-stand-bearing-creatures`)
 - Survivor Stand Addon (`rotp-survivor`)
+- RotP Temporary Stand Disc (`rotp-tempdisc`)
 - RotP The Hand (`rotp-the-hand`)
+- RotP The World Over Heaven (`rotp-the-world-over-heaven`)
 - Tournament RotP Addon (`rotp-tournament`)
 - RotP Ultimate Lifeform (`rotp-ultimate-lifeform`)
 - RotP Whitesnake (`rotp-whitesnake`)
@@ -196,8 +213,8 @@ chmod +x gradlew
 On Windows use `gradlew.bat` instead of `./gradlew`. The first command builds
 the core (`build/libs/`); the second builds the core again as an included
 build, then every add-on (`addons/<module>/build/libs/<module>-<version>.jar`),
-the bundle (`addons/bundle/build/libs/rotp-addon-bundle-open-2026.11.16.jar`) and the
-all-in-one (`addons/all-in-one/build/libs/rotp-all-in-one-open-2026.11.16.jar`), which nests the
+the bundle (`addons/bundle/build/libs/rotp-addon-bundle-open-2026.12.10.jar`) and the
+all-in-one (`addons/all-in-one/build/libs/rotp-all-in-one-open-2026.12.10.jar`), which nests the
 core jar of the same build. The version of the bundle and of the all-in-one is
 `bundle_version` in `addons/gradle.properties`. Libraries are downloaded from
 their public Maven repositories.
@@ -205,7 +222,8 @@ their public Maven repositories.
 ## License
 
 Each module carries its own `LICENSE`: GPL-3.0-only, except `rotp-d4c` and
-`tinkers-of-the-past` (LGPL-3.0-only, as declared by their original add-ons).
+`tinkers-of-the-past` (LGPL-3.0-only, as declared by their original add-ons)
+and `rotp-tempdisc` (MIT, as declared by its original add-on).
 The bundle and the all-in-one containers are GPL-3.0-only; each nested mod
 keeps its own license (the core's license and notices are in its jar's
 `META-INF`). The libraries are not part of this repository and keep their own

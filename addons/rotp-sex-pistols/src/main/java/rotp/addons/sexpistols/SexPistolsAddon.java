@@ -23,6 +23,8 @@ import rotp.addons.sexpistols.registry.SexPistolsParticles;
 import rotp.addons.sexpistols.registry.SexPistolsSounds;
 import rotp.addons.sexpistols.registry.SexPistolsStands;
 import net.neoforged.bus.api.IEventBus;
+import net.neoforged.fml.ModList;
+import rotp.addons.sexpistols.compat.mwp.SexPistolsMwpCompat;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.config.ModConfig;
@@ -36,6 +38,13 @@ public final class SexPistolsAddon {
     public SexPistolsAddon(
             IEventBus modEventBus, ModContainer modContainer) {
         requireCoreApi();
+        if (!RotpAddonApi.supportsFeature(
+                RotpAddonApi.FEATURE_STAND_NULLIFICATION_V1)) {
+            throw new IllegalStateException(
+                    "RotP Sex Pistols requires the core's Stand "
+                            + "nullification event "
+                            + "(stand_nullification_v1).");
+        }
         modEventBus.addListener(
                 SexPistolsConfigSync::onConfigLoading);
         modEventBus.addListener(
@@ -70,6 +79,9 @@ public final class SexPistolsAddon {
         modEventBus.addListener(RevolverVisualPayloads::register);
         modEventBus.addListener(SexPistolsConfigSync::register);
         modEventBus.addListener(this::addCreativeTabContents);
+        if (ModList.get().isLoaded("rotp_mwp")) {
+            SexPistolsMwpCompat.register();
+        }
     }
 
     private void addCreativeTabContents(

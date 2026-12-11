@@ -496,7 +496,11 @@ public final class WhitesnakeRemoveStandDiscAbility
                         StandPowerTransitions.insert(
                                 targetPower, replacement);
                 if (!result.applied()) {
-                    fail(user, transitionReason(result.status()));
+                    fail(user, StandDiscService.heldByAnotherPlayer(
+                                    result.status(), targetUser,
+                                    replacement.getStandId())
+                            ? "whitesnake_stand_held"
+                            : transitionReason(result.status()));
                     return false;
                 }
                 // 1.16 giveStandFromInstance(standExistedInWorld): not counted twice
@@ -529,6 +533,7 @@ public final class WhitesnakeRemoveStandDiscAbility
                     "whitesnake_stand_already_present";
                 case STAND_MISMATCH ->
                     "whitesnake_stand_changed";
+                case STAND_HELD -> "whitesnake_stand_held";
                 case INVALID_DISC, INVALID_STAND_STATE ->
                     "whitesnake_stand_disc";
                 default -> "whitesnake_transition_failed";

@@ -225,6 +225,10 @@ public final class RhcpAddon {
                             + "action hooks (a core from the same "
                             + "release).");
         }
+        if (!RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_STAND_NULLIFICATION_V1)) {
+            throw new IllegalStateException(
+                    "RotP RHCP requires the core's Stand nullification event (stand_nullification_v1).");
+        }
         ABILITY_TYPES.register(modEventBus);
         ENTITY_TYPES.register(modEventBus);
         STAND_TYPES.register(modEventBus);
@@ -323,11 +327,12 @@ public final class RhcpAddon {
                         InputKey.RMB)
                 .bind("rhcp_block", InputMethod.HOLD, InputKey.RMB)
                 .makeHotbar(0, USE_SPECIAL, SWITCH_SPECIAL)
+                // Beta1 layout, by the owner's choice: rhcp_exit takes this
+                // slot inside a conductor (RhcpAbility.replaceWithSubAbility)
                 .addToHotbar(
                         "rhcp_getting_into_the_mechanism",
                         0,
                         InputMethod.CLICK)
-                .addToHotbar("rhcp_exit", 0, InputMethod.CLICK)
                 .addToHotbar("rhcp_recharge", 0, InputMethod.HOLD)
                 .addToHotbar("rhcp_boost", 0, InputMethod.HOLD)
                 .addHotbarSlotVariation(

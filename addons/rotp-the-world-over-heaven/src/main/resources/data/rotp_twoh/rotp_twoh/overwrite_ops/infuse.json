@@ -1,0 +1,18 @@
+{
+  "batch": true,
+  "enabled": true,
+  "group": "vital",
+  "handler": "infusion",
+  "kind": "state",
+  "wave": 1,
+  "targets": [
+    "living"
+  ],
+  "beneficial": false,
+  "base_cost": 0,
+  "options": [],
+  "shapes": [],
+  "params": {},
+  "voice": "release",
+  "category": "living"
+}

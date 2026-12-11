@@ -59,6 +59,7 @@ import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.StandStats;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.entity.StandStatFormulas;
+import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
 import rotp.core.subsystems.target.ActionTarget;
 import rotp.core.subsystems.entity_grab.LivingComponentGrab;
 
@@ -452,7 +453,9 @@ final class PunchTestSupport {
             if (pressed) {
                 if (charged() && !releasedCharge && ++heldTicks >= 3) {
                     premise(action.getPhase() == ActionPhase.BUTTON_CHARGE, "charged control natural HOLD before release");
-                    AbilityInput.keyRelease(PUNCH, caster.user); releasedCharge = true;
+                    AbilityInput.keyRelease(PUNCH, caster.user);
+                    StandManualInput.setServerVariationKey(caster.user, false);
+                    releasedCharge = true;
                 }
                 return;
             }
@@ -527,6 +530,7 @@ final class PunchTestSupport {
                 var unlocked = UNLOCKS.forceUnlock(caster.power, "heavy_charged");
                 premise(unlocked == PowerSkillUnlocks.Result.UNLOCKED || unlocked == PowerSkillUnlocks.Result.ALREADY_UNLOCKED,
                         "public registered charged skill unlocked");
+                StandManualInput.setServerVariationKey(caster.user, true);
             }
             ActionTarget aimed = empty() ? ActionTarget.EMPTY : kind == Kind.BLOCK
                     ? new ActionTarget(BlockPos.containing(caster.origin.add(0, 1, 1.5)), Direction.NORTH)
@@ -766,6 +770,7 @@ final class PunchTestSupport {
             if (closed) return;
             closed = true;
             Throwable failure = null;
+            if (charged() && caster != null) StandManualInput.clearServerVariationKey(caster.user);
             for (GravityTestSupport.Actor actor : actors) for (short key : new short[] {PUNCH, GUARD, CONTROL, SEED})
                 try { AbilityInput.keyRelease(key, actor.user); } catch (RuntimeException | Error error) { failure = preserve(failure, error); }
             for (Entity entity : targets) try { entity.discard(); } catch (RuntimeException | Error error) { failure = preserve(failure, error); }

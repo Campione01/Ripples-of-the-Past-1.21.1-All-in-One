@@ -84,8 +84,30 @@ public sealed interface RecordedOp {
     /** A phantom left the room without dying: actor is the one that left, by the one whose tick took it out. */
     record Remove(ActorKey actor, ActorKey by, Entity.RemovalReason reason) implements RecordedOp {}
 
-    /** A hit as it was passed to hurt, and the health the phantom of the victim had after it. */
-    record Damage(ActorKey actor, ActorKey victim, DamageSource source, float amount, float healthAfter) implements RecordedOp {}
+    /**
+     * A hit as it was passed to hurt, the health the phantom of the victim had after it and before it (NaN when not
+     * known), and the absorption it took from that phantom.
+     */
+    record Damage(ActorKey actor, ActorKey victim, DamageSource source, float amount, float healthAfter, float healthBefore,
+            float absorbed) implements RecordedOp {
+        public Damage(ActorKey actor, ActorKey victim, DamageSource source, float amount, float healthAfter) {
+            this(actor, victim, source, amount, healthAfter, Float.NaN, 0.0F);
+        }
+
+        public Damage(ActorKey actor, ActorKey victim, DamageSource source, float amount, float healthAfter, float healthBefore) {
+            this(actor, victim, source, amount, healthAfter, healthBefore, 0.0F);
+        }
+
+        /** The health the hit took from its victim's phantom; with no health before known, the amount passed to hurt. */
+        public float taken() {
+            return Float.isNaN(healthBefore) ? Math.max(0.0F, amount) : Math.max(0.0F, healthBefore - healthAfter);
+        }
+
+        /** All the hit really took from its victim's phantom: health and absorption, after its armour and effects. */
+        public float lost() {
+            return Float.isNaN(healthBefore) ? Math.max(0.0F, amount) : taken() + Math.max(0.0F, absorbed);
+        }
+    }
 
     /** An item a death dropped in the room: the stack, and the saved data of its phantom as it left the dying one. */
     record Drop(ActorKey child, ItemStack stack, CompoundTag data) {}
@@ -116,6 +138,21 @@ public sealed interface RecordedOp {
 
     /** Packets the room would have sent the trackers of a phantom, encoded when they were made. */
     record Packets(ActorKey actor, ActorKey about, byte[] bytes, boolean andSelf, boolean viewOnly) implements RecordedOp {}
+
+    /** How an attack was made: by a shot, by something cast on the ground or in the air, by a blast, by a blow, by a Stand. */
+    enum AttackKind { PROJECTILE, AREA, EXPLOSION, MELEE, STAND }
+
+    /**
+     * An attack made at a player in a room of the manga form, whatever came of it: attack is the shot, the cast or the
+     * Stand that carries it (none for a blow; the exploding entity for a blast), at the place it was made, after a draw of
+     * so many ticks (a bow or a crossbow held drawn; 0 for anything else); for a Stand's move, the action slot whose
+     * PERFORM phase it is (-1 otherwise). Only read by the choice of a clip; nothing is done for real.
+     */
+    record Attack(ActorKey actor, ActorKey attacker, ActorKey attack, ActorKey aimedAt, AttackKind kind, double x, double y,
+            double z, int draw, int slot) implements RecordedOp {}
+
+    /** The phantom of the one who foresees saw this entity for the first time (manga form). Nothing is done for real. */
+    record Noticed(ActorKey actor, ActorKey entity) implements RecordedOp {}
 
     /** A packet the room would have sent everybody within a radius of a place. */
     record AreaPackets(ActorKey actor, ActorKey except, double x, double y, double z, double radius, byte[] bytes)

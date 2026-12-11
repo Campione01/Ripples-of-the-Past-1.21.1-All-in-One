@@ -1,0 +1,43 @@
+{
+    "entities":  [
+                     "minecraft:dolphin"
+                 ],
+    "traits":  [
+                   {
+                       "type":  "aquatic",
+                       "swim":  3
+                   }
+               ],
+    "weaknesses":  [
+                       {
+                           "type":  "dries_out",
+                           "ticks":  2400
+                       },
+                       {
+                           "type":  "needs_air"
+                       }
+                   ],
+    "relations":  {
+                      "allies":  [
+
+                                 ],
+                      "hostile_to_him":  [
+
+                                         ],
+                      "flee_from_him":  [
+
+                                        ]
+                  },
+    "abilities":  [
+                      {
+                          "slot":  "primary",
+                          "type":  "area_effect",
+                          "cooldown":  100,
+                          "effect":  "minecraft:dolphins_grace",
+                          "radius":  5,
+                          "targets":  [
+                                          "minecraft:player"
+                                      ]
+                      }
+                  ]
+}

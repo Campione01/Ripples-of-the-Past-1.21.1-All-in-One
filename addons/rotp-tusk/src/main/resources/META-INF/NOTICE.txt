@@ -1,0 +1,7 @@
+RotP Tusk for NeoForge 1.21.1
+
+Vullseye ported RotP Tusk 0.8.0 to Forge 1.20.1 and gave the pack owner permission to use the port.
+This module follows that port up to its 0.8.3 release.
+HK47bot and TheDoGGyS created RotP Tusk 1.0.2 under the GNU General Public License v3.0.
+Assets, animation keyframes, and the Infinite Spin damage formula draw on Roundabout 1.20.1 3.6.2 by Hydraheads.
+The Roundabout material is used under the Roundabout License v1.2. See LICENSE_Roundabout and SOURCE_AND_LICENSE.md in META-INF.

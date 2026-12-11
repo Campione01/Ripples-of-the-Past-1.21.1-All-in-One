@@ -3,6 +3,7 @@ package rotp.addons.kingcrimson.network;
 import java.util.UUID;
 
 import rotp.addons.kingcrimson.KingCrimsonAddon;
+import rotp.addons.kingcrimson.KingCrimsonConfig;
 import rotp.addons.kingcrimson.state.KingCrimsonTemporalState;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
@@ -19,9 +20,14 @@ public record TemporalStateSyncPayload(
         long expiresAt,
         boolean erasePaused,
         int eraseKindOrdinal,
-        boolean eraseKeyUp) implements CustomPacketPayload {
+        boolean swiftErase,
+        long erasePresentationId,
+        boolean suspensionsOn) implements CustomPacketPayload {
     public static final Type<TemporalStateSyncPayload> TYPE =
             new Type<>(KingCrimsonAddon.id("temporal_state_sync"));
+    // The server's Temporary Cancel setting as it last told this client (KC's COMMON config is not synced); the file's
+    // own until then.
+    private static volatile Boolean toldSuspensionsOn;
 
     public static final StreamCodec<
             RegistryFriendlyByteBuf,
@@ -38,6 +44,8 @@ public record TemporalStateSyncPayload(
                             buffer.readVarLong(),
                             buffer.readBoolean(),
                             buffer.readVarInt(),
+                            buffer.readBoolean(),
+                            buffer.readVarLong(),
                             buffer.readBoolean());
                 }
 
@@ -52,7 +60,9 @@ public record TemporalStateSyncPayload(
                     buffer.writeVarLong(payload.expiresAt());
                     buffer.writeBoolean(payload.erasePaused());
                     buffer.writeVarInt(payload.eraseKindOrdinal());
-                    buffer.writeBoolean(payload.eraseKeyUp());
+                    buffer.writeBoolean(payload.swiftErase());
+                    buffer.writeVarLong(payload.erasePresentationId());
+                    buffer.writeBoolean(payload.suspensionsOn());
                 }
             };
 
@@ -66,12 +76,33 @@ public record TemporalStateSyncPayload(
                 state.expiresAt(),
                 state.isErasePaused(),
                 state.eraseKind().ordinal(),
-                state.isKeyUp());
+                state.isSwiftErase(),
+                state.erasePresentationId(),
+                serverSuspensionsOn());
+    }
+
+    public static TemporalStateSyncPayload idle(Player player) {
+        return new TemporalStateSyncPayload(player.getId(), player.getUUID(),
+                KingCrimsonTemporalState.Mode.IDLE.ordinal(), -1L, -1L, false, 0, false, 0L, serverSuspensionsOn());
+    }
+
+    public static boolean suspensionsOnAsTold() {
+        Boolean told = toldSuspensionsOn;
+        return told != null ? told : serverSuspensionsOn();
+    }
+
+    public static void forgetToldSettings() {
+        toldSuspensionsOn = null;
+    }
+
+    private static boolean serverSuspensionsOn() {
+        return KingCrimsonConfig.timeEraseSuspensionSettings().maxSuspensions() > 0;
     }
 
     public static void handle(
             TemporalStateSyncPayload payload,
             IPayloadContext context) {
+        toldSuspensionsOn = payload.suspensionsOn();
         Player localPlayer = context.player();
         Entity entity =
                 localPlayer.level().getEntity(payload.entityId());
@@ -84,7 +115,8 @@ public record TemporalStateSyncPayload(
                             payload.expiresAt(),
                             payload.erasePaused(),
                             payload.eraseKindOrdinal(),
-                            payload.eraseKeyUp());
+                            payload.swiftErase(),
+                            payload.erasePresentationId());
         }
     }
 

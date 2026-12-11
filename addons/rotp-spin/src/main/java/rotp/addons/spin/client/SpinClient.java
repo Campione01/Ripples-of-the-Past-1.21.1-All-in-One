@@ -9,7 +9,6 @@ import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.client.renderer.entity.MobRenderer;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.util.Mth;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.bus.api.EventPriority;
@@ -19,6 +18,8 @@ import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.EntityRenderersEvent;
 import net.neoforged.neoforge.client.event.RegisterGuiLayersEvent;
 import net.neoforged.neoforge.client.gui.ConfigurationScreen;
+import net.neoforged.neoforge.client.gui.ConfigurationScreen.ConfigurationSectionScreen.Context;
+import net.neoforged.neoforge.client.gui.ConfigurationScreen.ConfigurationSectionScreen.Element;
 import net.neoforged.neoforge.client.gui.IConfigScreenFactory;
 import rotp.addons.spin.SpinAddon;
 import rotp.addons.spin.breaker.BallBreakerClient;
@@ -29,7 +30,7 @@ import rotp.addons.spin.entity.GyroTeacherEntity;
 import rotp.addons.spin.entity.WreckingBall;
 import rotp.addons.spin.equipment.SpinEquipmentClient;
 import rotp.addons.spin.power.SpinData;
-import rotp.addons.spin.power.SpinPowerType;
+import rotp.core.client.input.controlscheme.VariationKeyName;
 import rotp.core.client.ui.hud_power.HudElement;
 import rotp.core.client.ui.hud_power.PowerHud;
 
@@ -39,7 +40,27 @@ public final class SpinClient {
 
     public static void register(IEventBus bus, ModContainer container) {
         SpinEquipmentClient.register(bus);
-        container.registerExtensionPoint(IConfigScreenFactory.class, ConfigurationScreen::new);
+        container.registerExtensionPoint(IConfigScreenFactory.class,
+                (mod, parent) -> new ConfigurationScreen(mod, parent, SpinClient::withConfigKeyNames));
+    }
+
+    private static Element withConfigKeyNames(Context context, String key, Element row) {
+        if (row == null || row.tooltip() == null) {
+            return row;
+        }
+        Component keyNames = switch (String.join(".", context.keylist()) + "." + key) {
+            case "zeppeli_healing.targetReach", "rope.enabled" -> VariationKeyName.get();
+            case "spin_leap.strength" -> Component.keybind("key.sneak").append(" + ").append(Component.keybind("key.jump"));
+            default -> null;
+        };
+        if (keyNames == null) {
+            return row;
+        }
+        Component tooltip = row.tooltip().copy().append("\n\n")
+                .append(Component.translatable("rotp_spin.configuration.current_key", keyNames));
+        return row.widget() != null
+                ? new Element(row.name(), tooltip, row.widget(), row.undoable())
+                : new Element(row.name(), tooltip, row.option(), row.undoable());
     }
 
     @SubscribeEvent
@@ -58,8 +79,10 @@ public final class SpinClient {
     }
 
     private static final class EnergyHud extends HudElement {
+        private static final ResourceLocation BAR = SpinAddon.id(SpinEnergyBar.TEXTURE);
+
         private EnergyHud() {
-            super("rotp_spin_energy", 81, 28, 92, 10);
+            super("rotp_spin_energy", 81, 28, SpinEnergyBar.WIDTH, SpinEnergyBar.HEIGHT);
         }
 
         @Override
@@ -76,10 +99,13 @@ public final class SpinClient {
             if (data == null || data.displayMax() <= 0.0F) return;
             int x = getX(), y = getY(), width = getWidth(), height = getHeight();
             float current = SpinData.energy(mc.player);
-            graphics.fill(x, y, x + width, y + height, 0xCC17181B);
-            graphics.fill(x + 1, y + 1, x + width - 1, y + height - 1, 0xFF4A3E43);
-            int fill = Mth.floor((width - 2) * Mth.clamp(current / data.displayMax(), 0.0F, 1.0F));
-            if (fill > 0) graphics.fill(x + 1, y + 1, x + 1 + fill, y + height - 1, 0xFF000000 | SpinPowerType.COLOR);
+            graphics.blit(BAR, x, y, 0, SpinEnergyBar.V_EMPTY, width, height,
+                    SpinEnergyBar.TEXTURE_WIDTH, SpinEnergyBar.TEXTURE_HEIGHT);
+            int fill = SpinEnergyBar.fillWidth(current, data.displayMax());
+            if (fill > 0) {
+                graphics.blit(BAR, x + 1, y, 1, SpinEnergyBar.V_FILL, fill, height,
+                        SpinEnergyBar.TEXTURE_WIDTH, SpinEnergyBar.TEXTURE_HEIGHT);
+            }
             graphics.drawCenteredString(mc.font, Math.round(current) + " / " + Math.round(data.displayMax()),
                     x + width / 2, y + 1, 0xFFF0E6D2);
         }

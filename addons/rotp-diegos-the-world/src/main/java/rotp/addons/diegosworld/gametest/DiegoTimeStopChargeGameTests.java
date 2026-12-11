@@ -1,7 +1,11 @@
 package rotp.addons.diegosworld.gametest;
 
 import java.lang.reflect.Field;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
 import java.util.UUID;
 import java.util.function.Consumer;
 
@@ -12,6 +16,9 @@ import rotp.addons.diegosworld.DiegosTheWorldAddon;
 import rotp.core.JojoModConfig;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.api.timestop.TimeStopLifecycleEvent;
+import rotp.core.core.JojoMod;
+import rotp.core.core.JojoRegistries;
+import rotp.core.impl.stands.theworld.TimeStopAbility;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.PowerClass;
@@ -29,6 +36,7 @@ import rotp.core.powersystem.entityaction.netcode.SyncType;
 import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.powersystem.standpower.type.StandType;
 import rotp.core.subsystems.timestop.TimeStopState;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
@@ -37,6 +45,7 @@ import net.minecraft.network.Connection;
 import net.minecraft.network.PacketSendListener;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ClientInformation;
 import net.minecraft.server.level.ServerLevel;
@@ -49,14 +58,12 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.neoforge.common.ModConfigSpec;
 import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
- * The owner's rule for every time stop (2026-11-05 and 2026-11-06): the charge is the core's setting, 1.5 s unless a
- * player changes it; let go before half of it and nothing happens; a quick double press stops time at once. The donor's
- * THEWORLDTimeStop had no charge, and its press stopped time at once. Pressed by the key as the server takes a press, the
- * charge ticked by hand inside one game tick, the stop moved far off so it freezes nothing here.
+ * Uses server key presses to check Diego's time stop without freezing the other fixtures.
  */
 @GameTestHolder("rotp_theworld_bleeding")
 @PrefixGameTestTemplate(false)
@@ -71,26 +78,26 @@ public final class DiegoTimeStopChargeGameTests {
         try {
             s.power.setResolveLevel(3);
             EntityActionInstance held = s.press(JojoModConfig.TIME_STOP_CHARGE_SECONDS_DEFAULT);
-            helper.assertTrue(held != null && held.getPhase() == ActionPhase.BUTTON_CHARGE && held.getCurPhaseLength() == 30.0F,
-                    "The time stop must charge for the core's 1.5 s, 30 ticks: " + describe(held));
+            helper.assertTrue(held != null && held.getPhase() == ActionPhase.BUTTON_CHARGE && held.getCurPhaseLength() == 15.0F,
+                    "The default charge must be 15 ticks: " + describe(held));
             s.release();
             s.restart();
             // a changed setting reaches the next press
             held = s.press(2.5D);
-            helper.assertTrue(held != null && held.getCurPhaseLength() == 50.0F,
-                    "At 2.5 s the charge must be 50 ticks: " + describe(held));
-            s.tick(24);
+            helper.assertTrue(held != null && held.getCurPhaseLength() == 25.0F,
+                    "At 2.5 s Diego's charge must be 25 ticks: " + describe(held));
+            s.tick(12);
             s.release();
             helper.assertTrue(s.instance() == null, "A release a tick under half of the charge stopped time: " + s.instance());
             s.restart();
             s.press(2.5D);
-            s.tick(25);
+            s.tick(13);
             s.release();
             helper.assertTrue(s.instance() != null, "A release at half of the charge must stop time");
             s.endStop();
-            // The World keeps two thirds of the charge from Resolve 4
+            // Diego takes half of the rounded Resolve 4 charge.
             s.power.setResolveLevel(4);
-            for (double[] row : new double[][] { { 1.5D, 20.0D }, { 2.5D, 33.0D } }) {
+            for (double[] row : new double[][] { { 1.5D, 10.0D }, { 2.5D, 16.5D } }) {
                 s.restart();
                 held = s.press(row[0]);
                 helper.assertTrue(held != null && held.getCurPhaseLength() == (float) row[1],
@@ -102,6 +109,68 @@ public final class DiegoTimeStopChargeGameTests {
             s.close();
         }
         helper.succeed();
+    }
+
+    @GameTest(template = "empty", batch = "rotpDiegoTimeStopRanking")
+    public static void diegoChargesFasterThanEveryRegisteredTimeStop(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var user = new FakePlayer(level, new GameProfile(UUID.randomUUID(), "DiegoChargeRank"));
+        user.moveTo(Vec3.atBottomCenterOf(helper.absolutePos(new BlockPos(1, 2, 1))));
+        StandPower power = PowerClass.STAND.attachGet(user);
+        ModConfigSpec.DoubleValue setting = JojoModConfig.COMMON_SPEC.getValues()
+                .get(List.of("Stand settings", "Time Stop", "timeStopChargeSeconds"));
+        double previous = setting.get();
+        try {
+            setting.set(JojoModConfig.TIME_STOP_CHARGE_SECONDS_DEFAULT);
+            for (int resolve : new int[] {0, 4}) {
+                Map<String, Float> timings = new TreeMap<>();
+                Set<ResourceLocation> compared = new HashSet<>();
+                Float diego = null;
+                for (StandType stand : JojoRegistries.DEFAULT_STANDS_REG) {
+                    power.setStand(stand);
+                    power.setResolveLevel(resolve);
+                    for (Ability ability : power.getMoveset().abilities.values()) {
+                        if (ability instanceof TimeStopAbility stop) {
+                            float charge = chargeTicks(stop, user);
+                            timings.put(stand.getId() + "/" + stop.abilityType.registryKey, charge);
+                            compared.add(stop.abilityType.registryKey);
+                            if (stand == DiegosTheWorldAddon.THE_WORLD.get()
+                                    && stop.abilityType == DiegosTheWorldAddon.THE_WORLD_TIME_STOP_ABILITY.get()) {
+                                diego = charge;
+                            }
+                        }
+                    }
+                }
+                // A registered replacement can be inactive in the current moveset.
+                power.setStand(rotp.core.init.power.ModStands.THE_WORLD.get());
+                power.setResolveLevel(resolve);
+                for (var type : JojoRegistries.ABILITY_TYPES_REG) {
+                    if (type._defaultAbilityInstance instanceof TimeStopAbility stop && compared.add(type.registryKey)) {
+                        timings.put(type.registryKey.toString(), chargeTicks(stop, user));
+                    }
+                }
+                float expected = resolve == 0 ? 15.0F : 10.0F;
+                String diegoKey = DiegosTheWorldAddon.THE_WORLD.get().getId() + "/"
+                        + DiegosTheWorldAddon.THE_WORLD_TIME_STOP_ABILITY.get().registryKey;
+                helper.assertTrue(diego != null && diego == expected && timings.size() >= 3,
+                        "Missing Diego or an ordinary Time Stop at Resolve " + resolve + ": " + timings);
+                helper.assertTrue(timings.entrySet().stream().allMatch(row -> row.getKey().equals(diegoKey)
+                                || row.getValue() > expected),
+                        "Diego is not strictly fastest at Resolve " + resolve + ": " + timings);
+                JojoMod.LOGGER.info("Diego charge Resolve {}: {}", resolve, timings);
+            }
+        }
+        finally {
+            setting.set(previous);
+            user.discard();
+        }
+        helper.succeed();
+    }
+
+    private static float chargeTicks(TimeStopAbility ability, ServerPlayer user) {
+        var action = new TimeStopAbility.TimeStopAction(ability);
+        ability.initActionFromConfig(action, user.level(), user, user);
+        return action.phasesLength.getFloat(ActionPhase.BUTTON_CHARGE);
     }
 
     @GameTest(template = "empty", timeoutTicks = 40, batch = "rotpDiegoTimeStopDouble")

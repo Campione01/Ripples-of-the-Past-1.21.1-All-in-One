@@ -1,0 +1,13 @@
+{
+  "enabled": true,
+  "group": "negation",
+  "handler": "stand_erase",
+  "kind": "state",
+  "wave": 4,
+  "targets": ["stand"],
+  "beneficial": false,
+  "base_cost": 800,
+  "realm_price": "none",
+  "voice": "erase",
+  "category": "living"
+}

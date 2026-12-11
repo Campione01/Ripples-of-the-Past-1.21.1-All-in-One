@@ -23,6 +23,7 @@
     "jojo.message.action_condition.whitesnake_stand_disc_already_extracted":  "Стенд цели уже извлечён.",
     "jojo.message.action_condition.whitesnake_stand_disc_stale":  "Этот диск больше не соответствует извлечённому стенду цели.",
     "jojo.message.action_condition.whitesnake_stand_disc_target":  "Диск стенда принадлежит другой цели.",
+    "jojo.message.action_condition.whitesnake_stand_held":  "Стенд с этого диска уже есть у другого игрока.",
     "rotp_whitesnake.stand_disc.owner":  "Владелец стенда: %s",
     "rotp_whitesnake.stand_disc.bound_hint":  "Извлечённый диск привязан; восстановите его с помощью Whitesnake.",
     "rotp_whitesnake.stand_disc.bound_use":  "Этот извлечённый диск необходимо восстановить с помощью Whitesnake.",
@@ -90,7 +91,7 @@
     "tooltip.rotp_whitesnake.disc.duration":  "Длительность: %s",
     "tooltip.rotp_whitesnake.disc.effect_count":  "Эффектов: %s",
     "tooltip.rotp_whitesnake.disc.more":  "... ещё %s эффектов",
-    "tooltip.rotp_whitesnake.disc.shift_hint":  "Нажми Shift для просмотра всех",
+    "tooltip.rotp_whitesnake.disc.shift_hint":  "Удерживай %1$s или %2$s, чтобы увидеть все эффекты",
     "message.rotp_whitesnake.random_disc":  "Диск получил случайный эффект: %s",
     "message.rotp_whitesnake.no_buff_to_extract":  "Нет баффа для извлечения.",
     "message.rotp_whitesnake.extracted_buff":  "%s извлечён на диск."

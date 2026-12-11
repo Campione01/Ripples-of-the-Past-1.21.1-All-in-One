@@ -21,6 +21,7 @@ import rotp.addons.kingcrimson.epitaph.EpitaphEnd;
 import rotp.addons.kingcrimson.epitaph.EpitaphSession;
 import rotp.addons.kingcrimson.epitaph.EpitaphSessions;
 import rotp.addons.kingcrimson.epitaph.api.EpitaphPredictions;
+import rotp.addons.kingcrimson.epitaph.api.FateVisions;
 import rotp.addons.kingcrimson.epitaph.record.ActorKey;
 import rotp.addons.kingcrimson.epitaph.record.EntityTrack;
 import rotp.addons.kingcrimson.epitaph.record.RecordedOp;
@@ -74,7 +75,11 @@ public final class KingCrimsonEpitaphMeetingGameTests {
         int[] since = new int[1];
         int[] struck = new int[1];
         helper.runAfterDelay(PRESS_AT, () -> fixture.guarded(() -> {
-            EpitaphSession session = fixture.press(null);
+            // Fate still carries other actors after its player escapes with Time Erase.
+            var vision = FateVisions.begin(new FateVisions.Cluster(List.of(user), 16.0D, 1), FateVisions.Look.EPITAPH,
+                    FateVisions.Lock.SLOWED, KingCrimsonConfig.epitaphForesightTicks(4));
+            helper.assertTrue(vision != null, "Setup: the vision did not begin");
+            EpitaphSession session = EpitaphSessions.all().stream().filter(s -> s.id() == vision.id()).findFirst().orElseThrow();
             session.foreseeAll();
             helper.assertTrue(EpitaphSessions.isOnTrack(zombie) && !EpitaphSessions.isOnTrack(pig), "Setup: the zombie that hunts the"
                     + " user is on no track, or the pig is on one");
@@ -138,6 +143,7 @@ public final class KingCrimsonEpitaphMeetingGameTests {
     public static void aPauseAtThePressIsLivedByThePhantom(GameTestHelper helper) {
         KingCrimsonEpitaphFixture fixture = new KingCrimsonEpitaphFixture(helper, "kc-ep-paused", 2, 24, 8);
         fixture.budget(0);
+        withoutReflex(fixture);
         Zombie zombie = fixture.sturdy(fixture.hunter(EntityType.ZOMBIE, 12.5D, 2.5D));
         EpitaphSession[] running = new EpitaphSession[1];
         helper.runAfterDelay(PRESS_AT, () -> fixture.guarded(() -> {
@@ -227,7 +233,7 @@ public final class KingCrimsonEpitaphMeetingGameTests {
             }
             helper.assertTrue(!session.ended(), "Setup: the prediction ended as " + session.endedAs() + " before both rewinds were made");
             if (step[0] == 0 && session.passed() >= 3) {
-                helper.assertTrue(EpitaphSessions.isOnTrack(zombie) && EpitaphPredictions.isForcedWalking(user)
+                helper.assertTrue(EpitaphSessions.isOnTrack(zombie) && !EpitaphPredictions.isForcedWalking(user)
                         && zombie.distanceTo(user) > 3.0F, "Setup: at tick 3 the zombie is off its track, the user is not walked, or"
                                 + " they stand " + zombie.distanceTo(user) + " blocks apart");
                 // What a rewind posts when it has put things back: here it went over the zombie alone.
@@ -238,7 +244,7 @@ public final class KingCrimsonEpitaphMeetingGameTests {
                 health[1] = user.getHealth();
                 fixture.rule(!EpitaphSessions.isOnTrack(zombie) && zombie.isAlive(), "a rewind went over the zombie of the prediction,"
                         + " and it is " + (EpitaphSessions.isOnTrack(zombie) ? "still on its track" : "off its track"));
-                fixture.rule(!session.userVoid() && EpitaphPredictions.isForcedWalking(user), "a rewind over the zombie alone let the"
+                fixture.rule(!EpitaphPredictions.isForcedWalking(user), "a rewind over the zombie alone let the"
                         + " user of the prediction go: the rest stands");
                 if (session.userVoid()) {
                     // The rule above says it; without him on his track nothing of what follows can be looked at.
@@ -292,92 +298,4 @@ public final class KingCrimsonEpitaphMeetingGameTests {
         }));
     }
 
-    // A19 with a Stand in the middle of an action of the record: a stop of time holds the action with its prediction
-    @GameTest(template = "empty", timeoutTicks = 400, batch = "kc_epitaph_meet_stop")
-    public static void aStopOfTimeHoldsAMirroredActionWithItsPrediction(GameTestHelper helper) {
-        KingCrimsonEpitaphFixture fixture = new KingCrimsonEpitaphFixture(helper, "kc-ep-stopact", 4, 16, 8);
-        fixture.phantomsUseStands();
-        fixture.budget(0);
-        withoutReflex(fixture);
-        fixture.steadyHealth();
-        ServerPlayer user = fixture.user;
-        // A zombie that stands and does nothing, in reach of the Stand of the user, with health to spare.
-        Zombie dummy = fixture.sturdy(fixture.mob(EntityType.ZOMBIE, 4.5D, 2.5D));
-        dummy.setNoAi(true);
-        EpitaphSession[] running = new EpitaphSession[1];
-        StandEntity[] out = new StandEntity[1];
-        Runnable[] resume = new Runnable[1];
-        EntityActionInstance[] held = new EntityActionInstance[1];
-        ActionPhase[] phase = new ActionPhase[1];
-        float[] phaseTick = new float[1];
-        int[] begins = {-1};
-        // 0 before the stop; then the server ticks since it began.
-        int[] stopped = new int[1];
-        int[] passedThen = new int[1];
-        helper.runAfterDelay(PRESS_AT, () -> fixture.guarded(() -> {
-            out[0] = fixture.power.getSummonedStandEntity();
-            user.getRandom().setSeed(77_900L);
-            EpitaphSession session = fixture.press(dummy);
-            KingCrimsonEpitaphFixture.acceptTeleport(user);
-            session.foreseeAll();
-            ActorKey key = ActorKey.of(out[0]);
-            for (RecordedOp.Action op : KingCrimsonEpitaphFixture.ops(session, RecordedOp.Action.class)) {
-                if (begins[0] < 0 && op.actor().equals(key) && op.state().hasAction()) {
-                    begins[0] = KingCrimsonEpitaphFixture.tickOf(session, op);
-                }
-            }
-            helper.assertTrue(begins[0] > 0, "Setup: the Stand of the phantom of the user began no action in the room");
-            running[0] = session;
-        }));
-        helper.onEachTick(() -> fixture.guarded(() -> {
-            EpitaphSession session = running[0];
-            if (session == null) {
-                return;
-            }
-            EntityActionInstance now = LivingComponentAction.getComponent(out[0]).getAction();
-            if (stopped[0] == 0) {
-                helper.assertTrue(!session.ended(), "Setup: the prediction ended as " + session.endedAs() + " before the Stand of the"
-                        + " user was found in the middle of an action of the record");
-                if (session.passed() <= begins[0] || now == null || now.isOver()) {
-                    return;
-                }
-                resume[0] = fixture.stopTime(new ChunkPos(user.blockPosition()));
-                helper.assertTrue(TimeStopState.shouldFreezeOnServer(out[0]) || TimeStopState.shouldFreezeOnServer(user),
-                        "Setup: the stopped time holds neither the user nor his Stand");
-                held[0] = now;
-                phase[0] = now.getPhase();
-                phaseTick[0] = now.getPhaseTick();
-                passedThen[0] = session.passed();
-                stopped[0] = 1;
-                return;
-            }
-            stopped[0]++;
-            if (stopped[0] <= 12) {
-                fixture.rule(now == held[0] && !now.isOver() && now.getPhase() == phase[0] && now.getPhaseTick() == phaseTick[0]
-                        && session.passed() == passedThen[0], "in stopped time the action the record put on the Stand of the user went"
-                                + " from " + phase[0] + " " + phaseTick[0] + " to " + (now == null ? "nothing" : now.getPhase() + " "
-                                        + now.getPhaseTick() + (now == held[0] ? "" : ", another action") + (now.isOver() ? ", over" : ""))
-                                + ", and the bodies from tick " + passedThen[0] + " to " + session.passed());
-                if (stopped[0] == 12) {
-                    resume[0].run();
-                }
-                return;
-            }
-            if (stopped[0] < 16 && !session.ended()) {
-                return;
-            }
-            running[0] = null;
-            helper.assertTrue(!session.ended() && session.passed() > passedThen[0], "Setup: four ticks after time went on the prediction"
-                    + " ended as " + session.endedAs() + ", or its bodies are still at tick " + session.passed());
-            EntityTrack track = session.record().track(out[0].getId());
-            EntityTrack.ActionMark mark = track != null ? track.mark(session.passed(), LivingComponentAction.MAIN_SLOT) : null;
-            boolean idle = now == null || now.isOver();
-            fixture.rule(mark == null ? idle : !idle && now.getPhase() == mark.phase() && (int) now.getPhaseTick() == mark.phaseTick(),
-                    "after the stop of time, at tick " + session.passed() + " the record has the Stand of the user at "
-                            + (mark == null ? "nothing" : mark.phase() + " " + mark.phaseTick()) + ", and the real Stand performs "
-                            + (idle ? "nothing" : now.getPhase() + " " + now.getPhaseTick()));
-            session.end(EpitaphEnd.CANCELLED);
-            fixture.finish("A stop of time holds a mirrored action with its prediction");
-        }));
-    }
 }

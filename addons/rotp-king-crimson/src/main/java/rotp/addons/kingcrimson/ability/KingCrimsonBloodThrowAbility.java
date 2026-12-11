@@ -1,5 +1,10 @@
 package rotp.addons.kingcrimson.ability;
 
+import java.util.List;
+
+import javax.annotation.Nullable;
+
+import rotp.core.client.input.controlscheme.VariationKeyName;
 import rotp.core.impl.stands._entitybase.StandAbilityStamina;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.Ability;
@@ -13,7 +18,7 @@ import rotp.core.powersystem.entityaction.HeldInput;
 import rotp.addons.kingcrimson.KingCrimsonConfig;
 import rotp.addons.kingcrimson.KingCrimsonPhase5Spec;
 import rotp.addons.kingcrimson.state.KingCrimsonBloodThrowService;
-import rotp.addons.kingcrimson.state.KingCrimsonTemporalStateService;
+import rotp.addons.kingcrimson.KingCrimsonAddon;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
@@ -21,13 +26,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 
-/**
- * Blood Throw (以血蒙眼), the variation of Time Erase's slot (owner 2026-11-07: "在時刪時可以通過時刪結束這個鍵的變體操作來...釋放以血矇眼").
- * Time Erase is held, so its key is down for as long as the erase lasts: letting it go with the variation key down
- * throws and leaves the erase running with its key up (KingCrimsonTimeEraseAbility), and from then on the erase key
- * with the variation key throws again through this ability, while the plain key ends the erase. Outside an erase it
- * does not exist: the slot is Time Erase alone, whatever the variation key does.
- */
+/** Blood Throw is the Variation press on the Time Erase Step slot. */
 public final class KingCrimsonBloodThrowAbility extends Ability {
     public KingCrimsonBloodThrowAbility(AbilityType<?> abilityType, AbilityId abilityId) {
         super(abilityType, abilityId);
@@ -46,17 +45,26 @@ public final class KingCrimsonBloodThrowAbility extends Ability {
         return false;
     }
 
-    // On a key of its own it is thrown with the erase key still held, and must not end that hold.
     @Override
     public boolean endsOtherHoldOnPress() {
         return false;
     }
 
     @Override
+    public boolean canSelectHotbarSlotAsVariation() {
+        return true;
+    }
+
+    @Override
+    public void appendWarnings(List<Component> tooltip, @Nullable Power<?> context, Player user) {
+        tooltip.add(Component.translatable(getTranslationKey(".desc"), VariationKeyName.get()));
+    }
+
+    @Override
     public boolean isAbilityAvailable(Power<?> context) {
         return super.isAbilityAvailable(context)
                 && context.getUser() instanceof Player player
-                && KingCrimsonTemporalStateService.isErasing(player);
+                && !KingCrimsonAddon.temporalState(player).isSkipping(player.level().getGameTime());
     }
 
     @Override

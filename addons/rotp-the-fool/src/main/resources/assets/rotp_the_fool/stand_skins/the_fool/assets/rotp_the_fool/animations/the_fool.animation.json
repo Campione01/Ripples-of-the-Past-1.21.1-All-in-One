@@ -1,0 +1,50 @@
+{
+	"format_version": "1.8.0",
+	"animations": {
+		"summon1": {
+			"loop": "hold_on_last_frame",
+			"animation_length": 1,
+			"bones": {
+				"body": {
+					"rotation": {
+						"0.0": {"vector": [15, 0, 0]},
+						"0.75": {"vector": [15, 0, 0]},
+						"1.0": {"vector": [0, 0, 0]}
+					}
+				},
+				"head": {
+					"rotation": {
+						"0.0": {"vector": [-15, 0, 0]},
+						"0.75": {"vector": [-15, 0, 0]},
+						"1.0": {"vector": [0, 0, 0]}
+					}
+				},
+				"head_rot": {
+					"rotation": {
+						"0.0": {"vector": ["query.head_x_rotation", "query.head_y_rotation", 0]},
+						"0.75": {"vector": ["query.head_x_rotation", "query.head_y_rotation", 0]},
+						"1.0": {"vector": ["query.head_x_rotation", "query.head_y_rotation", 0]}
+					}
+				}
+			}
+		},
+		"summon2": {
+			"loop": "hold_on_last_frame",
+			"animation_length": 1,
+			"bones": {
+				"body": {
+					"rotation": {
+						"0.0": {"vector": [0, 0, 0]},
+						"1.0": {"vector": [0, 0, 0]}
+					}
+				},
+				"head_rot": {
+					"rotation": {
+						"0.0": {"vector": ["query.head_x_rotation", "query.head_y_rotation", 0]},
+						"1.0": {"vector": ["query.head_x_rotation", "query.head_y_rotation", 0]}
+					}
+				}
+			}
+		}
+	}
+}

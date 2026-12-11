@@ -1,0 +1,11 @@
+{
+  "enabled": true,
+  "group": "sky",
+  "handler": "ecliptic_season_set",
+  "params": {},
+  "options": ["ecliptic_spring", "ecliptic_summer", "ecliptic_autumn", "ecliptic_winter"],
+  "base_cost": 150,
+  "scopes": ["dimension"],
+  "forms": ["inscribed"],
+  "wave": 3
+}

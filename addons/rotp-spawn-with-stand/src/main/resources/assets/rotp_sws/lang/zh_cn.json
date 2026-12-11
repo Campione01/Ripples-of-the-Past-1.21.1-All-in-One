@@ -9,5 +9,6 @@
   "rotp_sws.configuration.useStandOrder":  "按顺序发放替身",
   "rotp_sws.configuration.useStandOrder.tooltip":  "开启时，按 standOrder 中指定的顺序发放替身；关闭时，从符合条件的替身中随机选择。",
   "rotp_sws.configuration.standOrder":  "替身发放顺序",
-  "rotp_sws.configuration.standOrder.tooltip":  "首次登录判定成功时依次发放的替身 ID，例如 [\"jojo_ripples:the_world\", \"rotp_kingcrimson:kingcrimson\"]。列表用完后改为随机选择。无效条目会占用它的顺序位置，且不会改发其他替身。"
+  "rotp_sws.configuration.standOrder.tooltip":  "首次登录时依次发放的替身 ID。",
+  "rotp_sws.configuration.standOrder.hover":  "例如 jojo_ripples:the_world。\n列表用完后改为随机。\n无效条目占用它的顺序位置，不改发其他替身。"
 }

@@ -1,0 +1,9 @@
+{
+  "replace": false,
+  "values": [
+    "minecraft:bad_omen",
+    "minecraft:raid_omen",
+    "minecraft:trial_omen",
+    "minecraft:hero_of_the_village"
+  ]
+}

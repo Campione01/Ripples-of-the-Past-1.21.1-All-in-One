@@ -1,0 +1,95 @@
+{
+  "erase": {
+    "base": {
+      "max_radius": 0,
+      "max_targets": 1,
+      "boss": 0,
+      "player": 0
+    },
+    "parts": {
+      "spine": {
+        "max_radius": 8,
+        "max_targets": 2147483647
+      }
+    },
+    "tiers": [
+      {
+        "require": {
+          "part": "spine",
+          "minimum_parts": 3
+        },
+        "values": {
+          "boss": 1
+        }
+      }
+    ],
+    "peak": {
+      "player": 1
+    },
+    "gates": {
+      "boss": {
+        "part": "spine",
+        "minimum_parts": 3
+      },
+      "player": {
+        "all_nine": true
+      }
+    }
+  },
+  "form": {
+    "base": {
+      "max_side": 0,
+      "create_from_nothing": 0,
+      "entity_non_entity": 0,
+      "transform_player": 0,
+      "max_count": 16,
+      "max_scarcity": 40,
+      "common_only": 1,
+      "previously_owned": 1
+    },
+    "parts": {
+      "left_arm": {"max_count": 64, "max_scarcity": 2147483647, "common_only": 0}
+    },
+    "tiers": [
+      {
+        "require": {
+          "part": "spine",
+          "minimum_parts": 3
+        },
+        "values": {
+          "max_side": 3
+        }
+      },
+      {
+        "require": {
+          "part": "spine",
+          "minimum_parts": 6
+        },
+        "values": {
+          "max_side": 5
+        }
+      }
+    ],
+    "peak": {
+      "max_side": 7,
+      "create_from_nothing": 1,
+      "entity_non_entity": 1,
+      "transform_player": 1
+    },
+    "gates": {
+      "change": {
+        "part": "spine",
+        "minimum_parts": 3
+      },
+      "creation": {
+        "all_nine": true
+      },
+      "cross_category": {
+        "all_nine": true
+      },
+      "player": {
+        "all_nine": true
+      }
+    }
+  }
+}

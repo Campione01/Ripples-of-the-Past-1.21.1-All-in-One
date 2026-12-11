@@ -128,8 +128,7 @@ public final class KingCrimsonShatterFarSurface {
 
     /** The emitted ceiling is an inclusive block Y, not the surface height of that block. */
     public static float knownGroundTop(float groundTop, int highestEmittedBlockY) {
-        return Float.isFinite(groundTop) && highestEmittedBlockY < Math.ceil(groundTop)
-                ? groundTop : Float.POSITIVE_INFINITY;
+        return rotp.core.client.cosmos.CosmosNearFootprint.knownGroundTop(groundTop, highestEmittedBlockY);
     }
 
     /** NativeImage pixels are ABGR in a Java int; transparent pixels contribute no weight. */

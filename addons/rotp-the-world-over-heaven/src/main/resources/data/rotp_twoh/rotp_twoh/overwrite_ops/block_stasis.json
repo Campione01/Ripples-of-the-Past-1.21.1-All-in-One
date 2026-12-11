@@ -1,0 +1,27 @@
+{
+  "enabled": true,
+  "group": "block",
+  "handler": "block_property",
+  "kind": "state",
+  "wave": 2,
+  "targets": [
+    "block"
+  ],
+  "beneficial": true,
+  "base_cost": 20,
+  "options": [
+    "stasis"
+  ],
+  "shapes": [
+    "single",
+    "vein",
+    "cube1",
+    "cube2",
+    "cube3"
+  ],
+  "params": {},
+  "voice": "release",
+  "category": "block",
+  "realm_price": "none",
+  "batch": true
+}

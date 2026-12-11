@@ -291,6 +291,13 @@ public final class HermitPurpleAddon {
                             + "and the Stand user guard opt-out "
                             + "(a core from the same release).");
         }
+        if (!RotpAddonApi.supportsFeature(
+                RotpAddonApi.FEATURE_STAND_NULLIFICATION_V1)) {
+            throw new IllegalStateException(
+                    "RotP Hermit Purple requires the core's Stand "
+                            + "nullification event "
+                            + "(stand_nullification_v1).");
+        }
 
         StandDamageAuthorizers.register(
                 id("hermit_hamon"),

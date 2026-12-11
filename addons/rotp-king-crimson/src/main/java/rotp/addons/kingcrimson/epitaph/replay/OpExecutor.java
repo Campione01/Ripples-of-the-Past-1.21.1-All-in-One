@@ -1,6 +1,8 @@
 package rotp.addons.kingcrimson.epitaph.replay;
 
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 
 import javax.annotation.Nullable;
 
@@ -9,6 +11,7 @@ import org.slf4j.Logger;
 import com.mojang.logging.LogUtils;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.server.level.ServerLevel;
@@ -16,7 +19,9 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.ExperienceOrb;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Explosion;
 import net.minecraft.world.level.block.state.BlockState;
@@ -47,13 +52,22 @@ import rotp.core.powersystem.standpower.entity.StandEntity;
 public final class OpExecutor {
     private static final Logger LOGGER = LogUtils.getLogger();
     private static boolean failureLogged;
+    private static final int UNCAUSED_KINDS_AT_MOST = 64;
+    private static final Set<String> UNCAUSED_KINDS = new LinkedHashSet<>();
+    private static int uncaused;
     // The explosion of the record that is being set off: its blocks and its hold on bound bodies are the record's.
     @Nullable
     private static RecordedOp.Explode exploding;
     @Nullable
     private static EpitaphSession explodingIn;
+    @Nullable
+    private static EpitaphSession replaying;
 
     private OpExecutor() {}
+
+    public static boolean isReplaying(EpitaphSession session) {
+        return replaying == session;
+    }
 
     public static void run(EpitaphSession session, int tick) {
         List<RecordedOp> ops = session.record().ops(tick);
@@ -61,6 +75,7 @@ public final class OpExecutor {
             return;
         }
         EpitaphSandbox.setReplaying(true);
+        replaying = session;
         try {
             for (int i = 0; i < ops.size(); i++) {
                 RecordedOp op = ops.get(i);
@@ -73,7 +88,6 @@ public final class OpExecutor {
                     if (!carryOut(session, tick, ops, i, op)) {
                         session.record().countSkipped();
                     }
-                    // T2: a foreseen hit may have set off his reflex, and an erase voids his part from that moment.
                     if (session.touchesWalked(op)) {
                         session.checkErase();
                     }
@@ -86,10 +100,14 @@ public final class OpExecutor {
                         LOGGER.error("Epitaph[op] a foreseen {} could not be carried out", op.getClass().getSimpleName(), failure);
                     }
                 }
+                if (session.ended() || session.endForTimeErase()) {
+                    return;
+                }
             }
         }
         finally {
             EpitaphSandbox.setReplaying(false);
+            replaying = null;
             exploding = null;
             explodingIn = null;
         }
@@ -146,8 +164,9 @@ public final class OpExecutor {
                 session.record().countSkipped();
             }
         }
-        // Their hurt and their flight are ops and track.
-        event.getAffectedEntities().removeIf(entity -> session.binder().of(entity) != null);
+        // Their hurt and their flight are ops and track. In a prediction of Epitaph no player on no track, and no creature
+        // of the caster's, is touched by a blast it replays (R4-01): nothing foreseen happens to them.
+        event.getAffectedEntities().removeIf(entity -> session.binder().of(entity) != null || session.sparedByReplay(entity));
     }
 
     // False when the op found nothing to act on.
@@ -182,6 +201,11 @@ public final class OpExecutor {
                 }
             }
             case RecordedOp.Explode blast -> {
+                if (!session.isFate() && !blast.origin().isNone() && (session.isGone(blast.origin())
+                        || session.bodyOf(blast.origin()) instanceof LivingEntity source && source.isDeadOrDying())) {
+                    // its source died or went before it (R4-01): it does not go off
+                    return false;
+                }
                 exploding = blast;
                 explodingIn = session;
                 level.explode(session.bodyOf(blast.origin()), blast.source() != null ? rebuild(session, blast.source()) : null,
@@ -191,7 +215,7 @@ public final class OpExecutor {
                 explodingIn = null;
             }
             case RecordedOp.Spawn spawn -> {
-                return spawn(session, tick, spawn);
+                return spawn(session, tick, ops, index, spawn);
             }
             case RecordedOp.StandSummon summon -> {
                 return ActionMirror.summon(session, tick, summon);
@@ -207,6 +231,13 @@ public final class OpExecutor {
                 if (body == null) {
                     // Gone already: the action that took it away in the room has just run on its body.
                     return session.isGone(remove.actor());
+                }
+                if (EpitaphProtectedItems.protectsCarrier(body)
+                        || body instanceof ItemEntity && protectsPickup(session, ops, index, remove)) {
+                    return false;
+                }
+                if (!(body instanceof ItemEntity || body instanceof ExperienceOrb || body instanceof StandEntity)) {
+                    warnIfUncaused(session, tick, ops, remove.actor(), body, "removal");
                 }
                 session.unbind(body);
                 // A Stand is taken back by its power, which then knows that it has none out.
@@ -267,6 +298,7 @@ public final class OpExecutor {
                 if (!(session.bodyOf(gone.victim()) instanceof LivingEntity victim)) {
                     return false;
                 }
+                warnIfUncaused(session, tick, ops, gone.victim(), victim, "taking off of " + gone.effect().getRegisteredName());
                 victim.removeEffect(gone.effect());
             }
             case RecordedOp.Equip equip -> {
@@ -291,37 +323,134 @@ public final class OpExecutor {
         return true;
     }
 
-    private static boolean spawn(EpitaphSession session, int tick, RecordedOp.Spawn spawn) {
+    /**
+     * A net for copies that acted on stale state (a record of an add-on keyed by the real one, an owner missing from the
+     * room): a full-form replay takes a body that was there at the press, or an effect of it, with no death or hit of the
+     * room behind it. Warned once per kind; carried out all the same.
+     */
+    private static void warnIfUncaused(EpitaphSession session, int tick, List<RecordedOp> ops, ActorKey key, Entity body,
+            String what) {
+        EntityTrack track = session.record().track(key);
+        if (session.room().clipForm() || track == null || track.isChild() || causedInRoom(session, tick, ops, key)) {
+            return;
+        }
+        uncaused++;
+        String kind = what + " of a real " + BuiltInRegistries.ENTITY_TYPE.getKey(body.getType());
+        if (UNCAUSED_KINDS.size() < UNCAUSED_KINDS_AT_MOST && UNCAUSED_KINDS.add(kind)) {
+            LOGGER.warn("Epitaph[replay-uncaused] a foreseen {} has no death or hit behind it in the room: its copy may have"
+                    + " acted on stale state; carried out as foreseen, more of this kind are counted, not logged", kind);
+        }
+    }
+
+    // A hit it took or dealt, a blast it set off or a block it set (a falling block that lands), at this tick; or its
+    // death up to it.
+    private static boolean causedInRoom(EpitaphSession session, int tick, List<RecordedOp> ops, ActorKey key) {
+        for (RecordedOp op : ops) {
+            boolean cause = switch (op) {
+                case RecordedOp.Damage hit -> key.equals(hit.victim()) || key.equals(hit.actor())
+                        || key.equals(ActorKey.of(hit.source().getDirectEntity()));
+                case RecordedOp.Death death -> key.equals(death.victim());
+                case RecordedOp.Explode blast -> key.equals(blast.origin()) || key.equals(blast.actor());
+                case RecordedOp.SetBlock set -> key.equals(set.actor());
+                default -> false;
+            };
+            if (cause) {
+                return true;
+            }
+        }
+        for (int earlier = 0; earlier < tick; earlier++) {
+            for (RecordedOp op : session.record().ops(earlier)) {
+                if (op instanceof RecordedOp.Death death && key.equals(death.victim())) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /** How many replayed removals and effect removals had no cause in the room, and their kinds as logged. */
+    public static int uncaused() {
+        return uncaused;
+    }
+
+    public static List<String> uncausedKinds() {
+        return List.copyOf(UNCAUSED_KINDS);
+    }
+
+    public static void resetUncaused() {
+        uncaused = 0;
+        UNCAUSED_KINDS.clear();
+    }
+
+    private static boolean spawn(EpitaphSession session, int tick, List<RecordedOp> ops, int index,
+            RecordedOp.Spawn spawn) {
         ServerLevel level = session.level();
         Entity entity = spawn.type().create(level);
         if (entity == null) {
             return false;
         }
+        if (entity instanceof LivingEntity && session.bodyOf(spawn.actor()) instanceof LivingEntity source
+                && EpitaphProtectedItems.protectsCarrier(source)
+                && removesItsSource(ops, index, spawn.actor())) {
+            return false;
+        }
         CompoundTag data = spawn.data().copy();
         data.remove("Passengers");
         session.room().uuids().toReals(data);
+        if (entity instanceof ItemEntity && EpitaphProtectedItems.protectsSavedStack(
+                data.getCompound("Item"), level.registryAccess())) {
+            return false;
+        }
+        EpitaphProtectedItems.prepareEntityState(data, new CompoundTag(), level.registryAccess());
         entity.load(data);
         // The id and the UUID its phantom has: neither was ever in the world.
         entity.setId(spawn.child().id());
         if (!level.addFreshEntity(entity)) {
             return false;
         }
-        EntityTrack track = session.record().track(spawn.child());
-        if (spawn.free() || track == null) {
-            session.registerFree(entity);
-        } else {
-            PuppetTick.place(level, session.bind(entity, track), tick);
-        }
+        session.bindNewBody(entity, spawn.free() ? null : session.record().track(spawn.child()), tick);
         return true;
+    }
+
+    // A conversion spawns its successor, then records the source discarding itself.
+    private static boolean removesItsSource(List<RecordedOp> ops, int index, ActorKey source) {
+        for (int i = index + 1; i < ops.size(); i++) {
+            if (ops.get(i) instanceof RecordedOp.Remove remove && remove.actor().equals(source)
+                    && remove.by().equals(source) && remove.reason() == Entity.RemovalReason.DISCARDED) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // The room records the source removal before the equip. Decide whether the whole pickup is allowed before either.
+    private static boolean protectsPickup(EpitaphSession session, List<RecordedOp> ops, int index,
+            RecordedOp.Remove remove) {
+        for (int i = index + 1; i < ops.size(); i++) {
+            if (ops.get(i) instanceof RecordedOp.Equip equip && equip.actor().equals(remove.by())
+                    && equip.taken().contains(remove.actor())
+                    && session.bodyOf(equip.actor()) instanceof LivingEntity wearer
+                    && protectsEquip(session, equip, wearer)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean protectsEquip(EpitaphSession session, RecordedOp.Equip equip, LivingEntity wearer) {
+        return EpitaphProtectedItems.protects(wearer.getItemBySlot(equip.slot()))
+                || EpitaphProtectedItems.protects(equip.stack())
+                || equip.taken().stream().map(session::bodyOf).anyMatch(EpitaphProtectedItems::protectsDrop);
     }
 
     // What the actor took from the ground for this slot must still lie there: else it wears nothing new.
     private static boolean equip(EpitaphSession session, RecordedOp.Equip equip) {
-        if (!(session.bodyOf(equip.actor()) instanceof LivingEntity wearer) || !wearer.isAlive()) {
+        if (!(session.bodyOf(equip.actor()) instanceof LivingEntity wearer) || !wearer.isAlive()
+                || protectsEquip(session, equip, wearer)) {
             return false;
         }
         for (ActorKey taken : equip.taken()) {
-            if (session.bodyOf(taken) == null) {
+            if (!(session.bodyOf(taken) instanceof ItemEntity)) {
                 return false;
             }
         }

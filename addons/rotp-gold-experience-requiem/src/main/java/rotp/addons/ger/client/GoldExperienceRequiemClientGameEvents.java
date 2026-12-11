@@ -1,6 +1,10 @@
 package rotp.addons.ger.client;
 
 import rotp.addons.ger.GoldExperienceRequiemAddon;
+import rotp.addons.ger.client.evolution.GerEvolutionClient;
+import rotp.addons.ger.client.evolution.GerEvolutionPreviewCommand;
+import rotp.addons.ger.client.evolution.GerEvolutionScreenFx;
+import rotp.addons.ger.client.evolution.GerEvolutionWorldFx;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -25,11 +29,15 @@ public final class GoldExperienceRequiemClientGameEvents {
         if (net.minecraft.client.Minecraft
                         .getInstance().level == null) {
             GerRtzClientState.reset();
+            GerInvasionClientState.reset();
+            GerEvolutionClient.reset();
             return;
         }
         GerRtzClientState.tick();
+        GerInvasionClientState.tick();
         GerReturnToZeroPostEffect.tick();
         GerAnswerClientState.tick();
+        GerEvolutionClient.tick();
     }
 
     @SubscribeEvent
@@ -60,6 +68,13 @@ public final class GoldExperienceRequiemClientGameEvents {
         GerRtzNormalRenderer.render(event);
         GerRtzGhostTrailRenderer.render(event);
         GerAnswerClientState.render(event);
+        GerEvolutionWorldFx.render(event);
+    }
+
+    @SubscribeEvent
+    public static void shakeEvolutionCamera(
+            ViewportEvent.ComputeCameraAngles event) {
+        GerEvolutionScreenFx.shakeCamera(event);
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
@@ -78,15 +93,19 @@ public final class GoldExperienceRequiemClientGameEvents {
     public static void onLogout(
             ClientPlayerNetworkEvent.LoggingOut event) {
         GerRtzClientState.reset();
+        GerInvasionClientState.reset();
         GerRtzVoidShell.close();
         GerDisablerClientState.clear();
         GerAnswerClientState.reset();
+        GerEvolutionClient.reset();
     }
 
     @SubscribeEvent
     public static void onLevelUnload(LevelEvent.Unload event) {
         if (event.getLevel().isClientSide()) {
             GerRtzClientState.reset();
+            GerInvasionClientState.reset();
+            GerEvolutionClient.reset();
         }
     }
 
@@ -94,5 +113,6 @@ public final class GoldExperienceRequiemClientGameEvents {
     public static void registerClientCommands(
             RegisterClientCommandsEvent event) {
         GerRtzVfxClientCommand.register(event);
+        GerEvolutionPreviewCommand.register(event);
     }
 }

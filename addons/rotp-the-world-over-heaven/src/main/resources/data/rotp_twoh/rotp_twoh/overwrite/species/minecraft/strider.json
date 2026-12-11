@@ -1,0 +1,38 @@
+{
+    "entities":  [
+                     "minecraft:strider"
+                 ],
+    "traits":  [
+                   {
+                       "type":  "fire_immunity"
+                   },
+                   {
+                       "type":  "lava_walk"
+                   }
+               ],
+    "weaknesses":  [
+                       {
+                           "type":  "water_damage"
+                       },
+                       {
+                           "type":  "freeze_extra"
+                       },
+                       {
+                           "type":  "cold_slow"
+                       }
+                   ],
+    "relations":  {
+                      "allies":  [
+                                     "minecraft:strider"
+                                 ],
+                      "hostile_to_him":  [
+
+                                         ],
+                      "flee_from_him":  [
+
+                                        ]
+                  },
+    "abilities":  [
+
+                  ]
+}

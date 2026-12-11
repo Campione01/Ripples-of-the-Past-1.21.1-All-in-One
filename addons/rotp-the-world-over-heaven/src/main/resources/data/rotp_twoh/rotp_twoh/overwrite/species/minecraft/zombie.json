@@ -1,0 +1,41 @@
+{
+    "entities":  [
+                     "minecraft:zombie"
+                 ],
+    "traits":  [
+                   {
+                       "type":  "water_breathing"
+                   },
+                   {
+                       "type":  "undead"
+                   }
+               ],
+    "weaknesses":  [
+                       {
+                           "type":  "sun_burn"
+                       },
+                       {
+                           "type":  "hamon"
+                       }
+                   ],
+    "relations":  {
+                      "allies":  [
+                                     "#minecraft:zombies"
+                                 ],
+                      "hostile_to_him":  [
+                                             "minecraft:iron_golem",
+                                             "minecraft:snow_golem"
+                                         ],
+                      "flee_from_him":  [
+                                            "minecraft:villager",
+                                            "minecraft:wandering_trader"
+                                        ]
+                  },
+    "abilities":  [
+                      {
+                          "slot":  "primary",
+                          "type":  "infect",
+                          "cooldown":  0
+                      }
+                  ]
+}

@@ -70,7 +70,7 @@ public final class WhitesnakeEntity extends StandEntity {
                 && action.ability == ModSpecialActions.STAND_UNSUMMON.get();
     }
 
-    // The next summon takes over a disguise that went on with the Stand recalled, so its key ends it.
+    // A Stand that takes the place of one still summoned wears the disguise its user's state carries.
     @Override
     public void setUserAndPower(LivingEntity user, StandPower power) {
         super.setUserAndPower(user, power);
@@ -205,11 +205,26 @@ public final class WhitesnakeEntity extends StandEntity {
         }
     }
 
-    // The owner's rule of 2026-11-06, over 1.16's: the disguise goes on with the Stand recalled, from its user's state.
+    // The owner's rule of 2026-11-18, over his rule of 2026-11-06 that a disguise outlasts a recall: it ends with the
+    // Stand, as 1.16's did, on every recall and unsummon path, since each of them removes the entity.
     @Override
     public void remove(Entity.RemovalReason reason) {
         cancelDisguiseSelection();
+        endDisguiseWithTheStand();
         super.remove(reason);
+    }
+
+    // Not when another Whitesnake already stands in this one's place: its user's state is that Stand's now.
+    private void endDisguiseWithTheStand() {
+        LivingEntity user = getUser();
+        if (user == null || level().isClientSide()) {
+            return;
+        }
+        StandPower power = StandPower.get(user);
+        StandEntity current = power != null ? power.getSummonedStandEntity() : null;
+        if (current == null || current == this) {
+            WhitesnakeDisguiseState.clear(user);
+        }
     }
 
     private void cancelDisguiseSelection() {

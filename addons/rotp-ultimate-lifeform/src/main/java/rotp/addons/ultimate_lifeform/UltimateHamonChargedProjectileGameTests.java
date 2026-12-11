@@ -11,10 +11,12 @@ import com.mojang.authlib.GameProfile;
 import io.netty.buffer.Unpooled;
 import net.minecraft.commands.arguments.EntityAnchorArgument;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.GameType;
@@ -52,6 +54,7 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.Event;
 import net.neoforged.neoforge.common.NeoForge;
@@ -61,6 +64,7 @@ import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.ultimate_lifeform.power.UltimateLifeformData;
+import rotp.core.api.simulation.EntitySimulations;
 import rotp.core.customobjects.entity_projectile.MolotovEntity;
 import rotp.core.impl.powers.hamon.EntityHamonChargeState;
 import rotp.core.impl.powers.hamon.HamonCharge;
@@ -71,6 +75,7 @@ import rotp.core.init.ModStatusEffects;
 import net.minecraft.world.effect.MobEffectInstance;
 import rotp.core.impl.powers.hamon.entity.HamonSendoOverdriveEntity;
 import rotp.core.init.ModDamageTypes;
+import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.ModItems;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.playerpower.PlayerPower;
@@ -432,6 +437,51 @@ public final class UltimateHamonChargedProjectileGameTests {
             scene.close();
         }
         helper.succeed();
+    }
+
+    // King Crimson's Epitaph room ticks a copy of a charged egg (EntitySimulations): the level's record of charged eggs,
+    // which a real chicken hatching there is charged from, takes no copy. The same impact of an egg that is no copy does.
+    @GameTest(template = "empty", skyAccess = true, batch = "ulf_hamon_charge_egg_copy", timeoutTicks = 40)
+    public static void aSimulatedCopyOfAChargedEggStaysOutOfTheLevelsEggRecord(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        Vec3 at = helper.absoluteVec(new Vec3(1.5D, 2.0D, 1.5D));
+        ThrownEgg copy = chargedEgg(level, at);
+        ThrownEgg body = chargedEgg(level, at);
+        Chicken probe = EntityType.CHICKEN.create(level);
+        helper.assertTrue(probe != null, "fixture: no chicken");
+        probe.moveTo(at.x, at.y, at.z);
+        var eggs = level.getData(ModDataAttachmentTypes.CHARGED_HAMON_EGGS.get());
+        ResourceLocation rule = UltimateLifeformAddon.id("gametest_egg_copy");
+        BlockHitResult floor = BlockHitResult.miss(at, Direction.UP, BlockPos.containing(at));
+        EntitySimulations.register(rule, entity -> entity == copy);
+        try {
+            UltimateHamonProjectileCharge.onProjectileImpact(new ProjectileImpactEvent(copy, floor));
+            helper.assertTrue(eggs.eggChargingChicken(probe).isEmpty(),
+                    "The level's record of charged eggs took a simulated copy of an egg");
+            UltimateHamonProjectileCharge.onProjectileImpact(new ProjectileImpactEvent(body, floor));
+            helper.assertTrue(eggs.eggChargingChicken(probe).filter(egg -> egg == body).isPresent(),
+                    "Control: the record did not take a charged egg that is no copy");
+        }
+        finally {
+            EntitySimulations.unregister(rule);
+            copy.discard();
+            body.discard();
+            eggs.tick();
+        }
+        helper.succeed();
+    }
+
+    private static ThrownEgg chargedEgg(ServerLevel level, Vec3 at) {
+        ThrownEgg egg = new ThrownEgg(EntityType.EGG, level);
+        egg.setPos(at.x, at.y, at.z);
+        CompoundTag charge = new CompoundTag();
+        charge.putFloat("HamonDamage", 0.75F * 4.0F);
+        charge.putInt("ChargeAge", 0);
+        charge.putInt("ChargeTicks", Integer.MAX_VALUE);
+        charge.putBoolean("HasCharge", true);
+        charge.putBoolean("MultiplyWithUserStrength", false);
+        egg.getPersistentData().put("UltimateHamonCharge", charge);
+        return egg;
     }
 
     @GameTest(template = "empty", skyAccess = true, batch = "ulf_hamon_charge_water", timeoutTicks = 40)

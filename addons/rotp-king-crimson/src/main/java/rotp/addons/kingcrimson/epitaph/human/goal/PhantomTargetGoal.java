@@ -22,12 +22,23 @@ public final class PhantomTargetGoal extends Goal {
     private final PhantomBrain mind;
     private final SandboxRoom room;
     private final Predicate<LivingEntity> foe;
+    /** Whom it goes on fighting once it has set on him: the full form's foe, or a foe a manga mind has seen at all. */
+    private final Predicate<LivingEntity> keep;
     private int wait;
 
     public PhantomTargetGoal(PhantomBrain mind, SandboxRoom room, Predicate<LivingEntity> foe) {
+        this(mind, room, foe, foe);
+    }
+
+    /**
+     * @param acquire whom it may set on (a manga mind: a foe it has had in view for a person's reaction time)
+     * @param keep    whom it keeps fighting (a manga mind: a foe it has seen, even out of sight now)
+     */
+    public PhantomTargetGoal(PhantomBrain mind, SandboxRoom room, Predicate<LivingEntity> acquire, Predicate<LivingEntity> keep) {
         this.mind = mind;
         this.room = room;
-        this.foe = foe;
+        this.foe = acquire;
+        this.keep = keep;
         setFlags(EnumSet.of(Goal.Flag.TARGET));
     }
 
@@ -37,18 +48,23 @@ public final class PhantomTargetGoal extends Goal {
             return false;
         }
         wait = LOOK_AGAIN;
-        return nearest() != null;
+        LivingEntity found = nearest(foe);
+        if (found == null && keep != foe && nearest(keep) != null) {
+            // a foe in view it has not yet reacted to: it looks again next tick, not ten ticks on
+            wait = 0;
+        }
+        return found != null;
     }
 
     @Override
     public boolean canContinueToUse() {
         LivingEntity target = mind.getTarget();
-        return target != null && target.isAlive() && !target.isRemoved() && foe.test(target);
+        return target != null && target.isAlive() && !target.isRemoved() && keep.test(target);
     }
 
     @Override
     public void start() {
-        mind.setTarget(nearest());
+        mind.setTarget(nearest(foe));
     }
 
     @Override
@@ -65,7 +81,7 @@ public final class PhantomTargetGoal extends Goal {
     public void tick() {
         if (wait-- <= 0) {
             wait = LOOK_AGAIN;
-            LivingEntity nearer = nearest();
+            LivingEntity nearer = nearest(foe);
             if (nearer != null && nearer != mind.getTarget()) {
                 mind.setTarget(nearer);
             }
@@ -73,7 +89,7 @@ public final class PhantomTargetGoal extends Goal {
     }
 
     @Nullable
-    private LivingEntity nearest() {
+    private LivingEntity nearest(Predicate<LivingEntity> foe) {
         Entity body = mind.body();
         LivingEntity found = null;
         double best = Double.MAX_VALUE;

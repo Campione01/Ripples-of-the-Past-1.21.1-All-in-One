@@ -1,0 +1,31 @@
+{
+  "batch": true,
+  "enabled": true,
+  "group": "vital",
+  "handler": "heal",
+  "kind": "event",
+  "wave": 1,
+  "targets": [
+    "self",
+    "living"
+  ],
+  "beneficial": true,
+  "base_cost": 1,
+  "magnitude": {
+    "min": 1,
+    "max": 40,
+    "step": 1,
+    "default": 20,
+    "reference": 1,
+    "exponent": 1,
+    "unit": "health"
+  },
+  "options": [
+    "normal",
+    "full"
+  ],
+  "shapes": [],
+  "params": {},
+  "voice": "release",
+  "category": "living"
+}

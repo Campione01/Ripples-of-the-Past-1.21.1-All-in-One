@@ -1,0 +1,25 @@
+{
+  "will_ally": {
+    "base": {"max_allies": 8, "humanoid_and_stand_targets": false},
+    "parts": {"head": {"max_allies": 32, "humanoid_and_stand_targets": true}}
+  },
+  "will_pacify": {
+    "base": {"player_duration_seconds": 30},
+    "parts": {"head": {"player_duration_seconds": 0}}
+  },
+  "will_enrage": {
+    "base": {"radius": 0},
+    "parts": {"head": {"radius": 8}}
+  },
+  "will_forbid": {
+    "base": {"player_duration_seconds": 60, "stand_duration_seconds": 30, "all_actions": false},
+    "parts": {
+      "head": {"player_duration_seconds": 0, "all_actions": true},
+      "right_eye": {"stand_duration_seconds": 0}
+    }
+  },
+  "will_stop": {
+    "base": {"radius": 0},
+    "parts": {"head": {"radius": 8}}
+  }
+}

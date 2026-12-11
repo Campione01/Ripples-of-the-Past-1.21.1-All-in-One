@@ -4,6 +4,8 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 
+import rotp.core.api.creature.LifeformBudgets;
+import rotp.core.api.creature.LifeformPoints;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
@@ -21,13 +23,18 @@ import rotp.core.init.power.ModStandAbilities;
 import rotp.core.impl.stands._entitybase.StandAbilityStamina;
 import rotp.core.impl.stands.goldexperience.GECreatedLifeformEffect;
 import rotp.core.impl.stands.goldexperience.GETransformationEntity;
+import rotp.core.impl.stands.goldexperience.GoldExperienceBirthOrders;
 import rotp.core.impl.stands.goldexperience.GoldExperienceCreateLifeformAbility;
+import rotp.core.impl.stands.goldexperience.GoldExperienceLifeforms;
+import rotp.core.impl.stands.goldexperience.GoldExperienceLifeformState;
+import rotp.core.util.mc.entitysubtype.EntitySubtype;
 
 import rotp.addons.ger.GoldExperienceRequiemAddon;
 import rotp.addons.ger.damage.GerDamageTypes;
 import rotp.addons.ger.damage.GerUnavoidableDamage;
 import rotp.addons.ger.entity.GerBeamEntity;
 import rotp.addons.ger.entity.GerStandEntity;
+import rotp.addons.ger.state.GerStandProof;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -105,12 +112,7 @@ public final class GerLifeShotAbility extends StandEntityAbility {
         if (!shotInputs.isPositive()) {
             return shotInputs;
         }
-        if (!GoldExperienceCreateLifeformAbility
-                .canCreateMoreLifeforms(power)) {
-            return ConditionCheck.createNegative(
-                    "ge_too_many_mobs");
-        }
-        return ConditionCheck.POSITIVE;
+        return GoldExperienceCreateLifeformAbility.creationCondition(user, null);
     }
 
     // 1.16 tickHeldAction and stopHeldAction(true) re-ran checkConditions:
@@ -137,7 +139,7 @@ public final class GerLifeShotAbility extends StandEntityAbility {
             return ConditionCheck.NEGATIVE;
         }
         ItemStack offhand = user.getOffhandItem();
-        if (offhand.isEmpty() || offhand.getCount() < shotCount) {
+        if (offhand.isEmpty() || offhand.getCount() < shotCount || GerStandProof.keepsStack(offhand)) {
             return ConditionCheck.createNegative(
                     "life_shot_material");
         }
@@ -201,10 +203,18 @@ public final class GerLifeShotAbility extends StandEntityAbility {
             StandPower power = StandPower.get(owner);
             ItemStack material = owner.getOffhandItem();
             int shots = config.shotCount();
-            if (material.isEmpty()
-                    || material.getCount() < shots
-                    || !GoldExperienceCreateLifeformAbility
-                            .hasSelectedLifeform(owner)) {
+            if (material.isEmpty() || material.getCount() < shots || GerStandProof.keepsStack(material)) {
+                return;
+            }
+            EntitySubtype<?> kind = GoldExperienceLifeformState.get(owner)
+                    .selectedLifeformSubtype(serverLevel).orElse(null);
+            if (kind == null) {
+                return;
+            }
+            LifeformBudgets.Refusal refusal = LifeformBudgets.refusal(power, LifeformPoints.of(kind, serverLevel));
+            if (refusal != null) {
+                ConditionCheck.sendActionFailedMessage(config,
+                        ConditionCheck.createNegative(refusal.message(kind.getDescription())), owner);
                 return;
             }
             if (shots > 1) {
@@ -241,6 +251,7 @@ public final class GerLifeShotAbility extends StandEntityAbility {
                         owner,
                         stand,
                         direction,
+                        kind,
                         sourceItem.copy());
             }
         }
@@ -250,6 +261,7 @@ public final class GerLifeShotAbility extends StandEntityAbility {
                 ServerPlayer owner,
                 GerStandEntity stand,
                 Vec3 direction,
+                EntitySubtype<?> kind,
                 ItemStack sourceItem) {
             Vec3 start = stand.getEyePosition();
             Vec3 aimStart = owner.getEyePosition();
@@ -321,14 +333,9 @@ public final class GerLifeShotAbility extends StandEntityAbility {
             }
 
             StandPower power = StandPower.get(owner);
-            Entity lifeform =
-                    GoldExperienceCreateLifeformAbility
-                                    .canCreateMoreLifeforms(power)
-                            ? GoldExperienceCreateLifeformAbility
-                                    .createSelectedLifeformEntity(
-                                            level,
-                                            owner)
-                            : null;
+            int points = LifeformPoints.of(kind, level);
+            // The core checks the current budget again after the hits and each preceding beam.
+            Entity lifeform = GoldExperienceLifeforms.createEntity(kind, level, owner);
             if (lifeform != null) {
                 Vec3 spawn = end.subtract(direction.scale(0.5D));
                 lifeform.moveTo(
@@ -349,6 +356,7 @@ public final class GerLifeShotAbility extends StandEntityAbility {
                                     .get()
                                     .create(level);
                     effect.setSourceItem(sourceItem);
+                    effect.setLifeformPoints(kind.getId().toString(), points);
                     if (primary != null && primary.isAlive()) {
                         effect.setFollowTarget(
                                 primary.getUUID(),
@@ -356,8 +364,11 @@ public final class GerLifeShotAbility extends StandEntityAbility {
                                         .FollowTargetMode
                                         .AGGRO_TRACK);
                     }
+                    // born with its creator's birth orders, as one made by Create Lifeform
+                    effect.setBirthOrders(GoldExperienceBirthOrders.presetOf(owner));
                     effect.withTarget(lifeform);
                     power.userStandEffects.addEffect(effect);
+                    GoldExperienceLifeformState.onBudgetMayHaveChanged(owner);
                 }
             }
             level.addFreshEntity(new GerBeamEntity(

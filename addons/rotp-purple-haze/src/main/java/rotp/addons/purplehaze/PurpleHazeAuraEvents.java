@@ -48,7 +48,7 @@ public final class PurpleHazeAuraEvents {
     private static void endAura(LivingEntity living) {
         if (!living.level().isClientSide()
                 && living.hasData(PurpleHazeAddon.RECALLED_AURA)) {
-            living.removeData(PurpleHazeAddon.RECALLED_AURA);
+            PurpleHazeEntity.endRecalledAura(living);
         }
     }
 }

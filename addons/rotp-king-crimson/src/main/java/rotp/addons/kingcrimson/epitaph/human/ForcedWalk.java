@@ -26,6 +26,7 @@ import rotp.addons.kingcrimson.KingCrimsonConfig;
 import rotp.addons.kingcrimson.ability.KingCrimsonTimeEraseAbility;
 import rotp.addons.kingcrimson.ability.KingCrimsonTimeEraseStepAbility;
 import rotp.addons.kingcrimson.epitaph.EpitaphSessions;
+import rotp.addons.kingcrimson.epitaph.api.FateVisions;
 import rotp.addons.kingcrimson.mixin.epitaph.GameListenerStateAccessor;
 import rotp.addons.kingcrimson.network.EpitaphForcedWalkPayload;
 import rotp.core.powersystem.Power;
@@ -123,7 +124,8 @@ public final class ForcedWalk {
     /**
      * The answer to the core for an ability of a walked player, on the server and on his own client: refused, but the
      * erase that frees him, whoever foresaw; and, for the one who foresees, the step when the server is set to let it free
-     * him (EPITAPH-ARCH 3.4, section 4 T8; the decision of the owner of 2026-11-11).
+     * him (EPITAPH-ARCH 3.4, section 4 T8; the decision of the owner of 2026-11-11). A player a vision of fate walks has
+     * the step too, and Return to Zero.
      */
     @Nullable
     public static ConditionCheck refuse(Ability ability, Power<?> context, LivingEntity user) {
@@ -143,6 +145,10 @@ public final class ForcedWalk {
         if (ability instanceof KingCrimsonTimeEraseStepAbility) {
             // The setting is the server's as well.
             return client || own && KingCrimsonConfig.epitaphStepFreesUser() ? null : ConditionCheck.NEGATIVE;
+        }
+        if (FateVisions.isReturnToZero(ability)) {
+            // The other exit of a vision of fate (the owner): Return to Zero of Gold Experience Requiem, its holder's alone.
+            return client || EpitaphSessions.fateWalking(user) != null ? null : ConditionCheck.NEGATIVE;
         }
         return ConditionCheck.NEGATIVE;
     }

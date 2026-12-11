@@ -1,0 +1,38 @@
+{
+    "entities":  [
+                     "minecraft:creeper"
+                 ],
+    "traits":  [
+                   {
+                       "type":  "charged_by_lightning"
+                   }
+               ],
+    "weaknesses":  [
+                       {
+                           "type":  "fears_cats"
+                       }
+                   ],
+    "relations":  {
+                      "allies":  [
+
+                                 ],
+                      "hostile_to_him":  [
+
+                                         ],
+                      "flee_from_him":  [
+
+                                        ]
+                  },
+    "abilities":  [
+                      {
+                          "slot":  "primary",
+                          "type":  "explode",
+                          "cooldown":  100,
+                          "radius":  3,
+                          "charged_radius":  6,
+                          "fire":  false,
+                          "grief":  true,
+                          "fuse":  30
+                      }
+                  ]
+}

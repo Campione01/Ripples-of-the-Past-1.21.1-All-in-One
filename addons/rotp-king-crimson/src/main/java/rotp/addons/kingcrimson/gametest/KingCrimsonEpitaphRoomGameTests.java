@@ -47,7 +47,9 @@ import rotp.addons.kingcrimson.epitaph.record.RecordedOp;
 import rotp.addons.kingcrimson.epitaph.sandbox.EpitaphSandbox;
 import rotp.addons.kingcrimson.epitaph.sandbox.RandomState;
 import rotp.addons.kingcrimson.epitaph.sandbox.SandboxGuards;
+import rotp.addons.kingcrimson.state.KingCrimsonReflexErase;
 import rotp.core.api.simulation.EntitySimulations;
+import rotp.core.gametest.NoGameTestChunkMargin;
 
 /**
  * Epitaph, the room and what it must not disturb (EPITAPH-ARCH 1.4, 1.5, 1.8): the random streams of the world, the
@@ -103,6 +105,7 @@ public final class KingCrimsonEpitaphRoomGameTests {
     }
 
     // A13
+    @NoGameTestChunkMargin
     @GameTest(template = "empty", timeoutTicks = 200, batch = "kc_epitaph_edge")
     public static void noChunkIsLoadedOrGenerated(GameTestHelper helper) {
         KingCrimsonEpitaphFixture fixture = new KingCrimsonEpitaphFixture(helper, "kc-ep-edge", 4, 12, 8);
@@ -147,6 +150,8 @@ public final class KingCrimsonEpitaphRoomGameTests {
     public static void aThrowingPhantomEndsAlone(GameTestHelper helper) {
         KingCrimsonEpitaphFixture fixture = new KingCrimsonEpitaphFixture(helper, "kc-ep-fault", 2, 16, 8);
         fixture.budget(0);
+        fixture.power.setAbilityCooldown(KingCrimsonReflexErase.REFLEX, 200);
+        fixture.power.setAbilityCooldown(KingCrimsonReflexErase.LAST_CHANCE, 200);
         Zombie zombie = fixture.hunter(EntityType.ZOMBIE, 12.5D, 2.5D);
         Husk husk = fixture.hunter(EntityType.HUSK, 12.5D, 5.5D);
         fixture.base.onClose(SandboxGuards::reset);

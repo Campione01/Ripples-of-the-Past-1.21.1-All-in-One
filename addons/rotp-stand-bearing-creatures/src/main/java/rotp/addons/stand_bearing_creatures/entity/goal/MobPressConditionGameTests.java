@@ -826,12 +826,13 @@ public final class MobPressConditionGameTests {
         Mob mob = EntityType.HUSK.create(level);
         Cow cow = EntityType.COW.create(level);
         helper.assertTrue(mob != null && cow != null, "Missing mob fixtures");
-        // the husk, its Stand and the cow tick in the template's chunk, the blink behind the cow included
-        Vec3 pos = TemplateChunkLayout.absolute(helper, new Vec3(1.5D, 2.0D, 1.5D), -0.5D, 3.5D, -0.5D, 9.0D);
+        // Keep the fixtures in the template's chunk, above neighboring tests' barrier roofs.
+        Vec3 pos = TemplateChunkLayout.absolute(helper, new Vec3(1.5D, 5.0D, 1.5D), -0.5D, 3.5D, -0.5D, 9.0D);
         mob.moveTo(pos.x, pos.y, pos.z, 0.0F, 0.0F);
         mob.setNoAi(true);
         mob.setNoGravity(true);
-        standStill(cow, pos.add(0.0D, 0.0D, 4.0D));
+        // Keep the cow inside the mob's 3-block aim ray.
+        standStill(cow, pos.add(0.0D, 0.0D, 2.75D));
         level.addFreshEntity(mob);
         level.addFreshEntity(cow);
         helper.assertTrue(MobPowerUtil.isEligibleMob(mob)
@@ -854,7 +855,6 @@ public final class MobPressConditionGameTests {
             mob.discard();
             cow.discard();
         };
-        double[] before = new double[1];
         int[] staleTicks = new int[1];
         stages(helper, cleanup,
                 () -> {
@@ -911,13 +911,14 @@ public final class MobPressConditionGameTests {
                             "1.16 StandAI's random pick reached the time-stop blink (TimeStopInstant) outside stopped time"
                                     + " with the Stand idle; the husk's pool is " + pool.keySet() + " for "
                                     + staleTicks[0] + " ticks while the blink's own check passed.");
-                    before[0] = mob.distanceTo(cow);
+                    Vec3 cowPosition = cow.position();
+                    Vec3 behindCow = cowPosition.subtract(0.0D, 0.0D, cow.getBbWidth() + mob.getBbWidth());
                     boolean pressed = new StandPowerMobGoal(mob).performNamed(power, pool, "time_stop_blink", null, cow);
-                    helper.assertTrue(pressed && mob.distanceTo(cow) < before[0] - 1.0D
-                                    && power.isAbilityOnCooldown("time_stop_blink"),
-                            "1.16 StandAI clicked the time-stop blink at its target: the husk moved from " + before[0]
-                                    + " to " + mob.distanceTo(cow) + " blocks of the cow, pressed " + pressed
-                                    + ", blink cooldown " + power.isAbilityOnCooldown("time_stop_blink") + ".");
+                    boolean blinkCooldown = power.isAbilityOnCooldown("time_stop_blink");
+                    helper.assertTrue(pressed && blinkCooldown && mob.position().distanceToSqr(behindCow) < 1.0E-6D,
+                            "1.16 StandAI clicked the time-stop blink at its target: the cow was at " + cowPosition
+                                    + ", expected the husk behind it at " + behindCow + ", but reached " + mob.position()
+                                    + ", pressed " + pressed + ", blink cooldown " + blinkCooldown + ".");
                     return true;
                 });
     }

@@ -1,0 +1,42 @@
+{
+  "list": "object",
+  "body": "ground",
+  "sizes": [
+    "small",
+    "medium"
+  ],
+  "model": "scary_monsters:dinosaur_stool_dome",
+  "health": 0.9,
+  "attack": 0.8,
+  "speed": 1.0,
+  "armor": 2.0,
+  "rarity": "common",
+  "habitat": "land",
+  "family": "ornithopod",
+  "rideable": false,
+  "instinct": {
+    "hunts": [],
+    "targets": [],
+    "pack": false
+  },
+  "backpack": {
+    "small": 3,
+    "medium": 3
+  },
+  "classes": [
+    "seat"
+  ],
+  "orders": [
+    "ride",
+    "pose_as_source"
+  ],
+  "seat": [
+    0.0,
+    1.9375,
+    0.25
+  ],
+  "dimensions": [
+    0.8125,
+    2.1744
+  ]
+}

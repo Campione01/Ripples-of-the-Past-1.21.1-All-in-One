@@ -71,9 +71,17 @@ final class KingCrimsonEpitaphFixture {
      * not reach his connection. The user of the other tests is sent whatever is sent, whoever would have held it back.
      */
     KingCrimsonEpitaphFixture(GameTestHelper helper, String name, int resolveLevel, int length, int width, boolean wiredUser) {
+        this(helper, name, resolveLevel, length, width, wiredUser, true);
+    }
+
+    KingCrimsonEpitaphFixture(GameTestHelper helper, String name, int resolveLevel, int length, int width,
+            boolean wiredUser, boolean fullPrediction) {
         this.helper = helper;
         this.level = helper.getLevel();
         base = new KingCrimsonEraseFixture(helper);
+        if (fullPrediction) {
+            base.onClose(KingCrimsonConfig.TestOverrides.form(KingCrimsonConfig.EpitaphForm.FULL_PREDICTION));
+        }
         base.floor(length, width);
         user = wiredUser ? base.wiredPlayer(name, 2.5D, 2.0D, 2.5D) : base.player(name, 2.5D, 2.0D, 2.5D);
         base.tickAsConnection(user);
@@ -127,6 +135,17 @@ final class KingCrimsonEpitaphFixture {
         boolean heals = healing.get();
         base.onClose(() -> healing.set(heals, level.getServer()));
         healing.set(false, level.getServer());
+    }
+
+    /**
+     * King Crimson's passive does not answer hits in this test. Over a tenth of his health in one hit, it erases time,
+     * and an erase ends the prediction: a test about something else would then end early whenever the fight that its
+     * random seed made landed such a hit (the flakes of pass 4c).
+     */
+    void noReflexErase() {
+        boolean reflex = KingCrimsonConfig.REFLEX_ERASE.get();
+        base.onClose(() -> KingCrimsonConfig.REFLEX_ERASE.set(reflex));
+        KingCrimsonConfig.REFLEX_ERASE.set(false);
     }
 
     /** No blow pushes this creature back or wears it down: it comes on and strikes, whoever fights it. */
@@ -223,9 +242,33 @@ final class KingCrimsonEpitaphFixture {
 
     /** The press, with what is under the crosshair. */
     EpitaphSession press(@Nullable Entity crosshair) {
+        if (crosshair instanceof ServerPlayer aimed && aimed != user) {
+            foe(aimed);
+        }
+        return pressAtFriend(crosshair);
+    }
+
+    /** The press with whoever is under the crosshair as he is: a player there is no foe unless he made himself one. */
+    EpitaphSession pressAtFriend(@Nullable Entity crosshair) {
         EpitaphSession session = EpitaphSessions.begin(user, crosshair);
         helper.assertTrue(session != null, "Setup: the press began no prediction");
         return session;
+    }
+
+    /**
+     * That player traded blows with the caster a moment ago, where players may hurt players: hostile to him (PlayerHostility),
+     * so a prediction aimed at him walks and fights him (NH-03, NH-06: one that is no foe never is).
+     */
+    void foe(ServerPlayer other) {
+        var server = level.getServer();
+        boolean allowed = server.isPvpAllowed();
+        if (!allowed) {
+            server.setPvpAllowed(true);
+            base.onClose(() -> server.setPvpAllowed(allowed));
+        }
+        if (!rotp.addons.kingcrimson.epitaph.human.PlayerHostility.hostile(other, user)) {
+            other.setLastHurtByMob(user);
+        }
     }
 
     /** Stops time around a place, held by nobody (the helper of the core); what is returned lets it go on again. */

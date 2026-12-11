@@ -3,18 +3,26 @@ package rotp.addons.killerqueenlion.state;
 import java.util.UUID;
 
 import net.minecraft.core.component.DataComponents;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.tags.TagKey;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.CustomData;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 
 public final class ItemBombService {
+    private static final TagKey<Item> STAND_PROOF =
+            TagKey.create(Registries.ITEM,
+                    ResourceLocation.fromNamespaceAndPath("jojo_ripples", "stand_proof"));
+
     public static final String OWNER_TAG =
             "rotp_zkq8:primary_item_bomb_owner";
     public static final double LEGACY_RANGE = 8.0D;
@@ -25,7 +33,8 @@ public final class ItemBombService {
     public static boolean canMark(Player owner) {
         return owner != null
                 && owner.getMainHandItem().isEmpty()
-                && !owner.getOffhandItem().isEmpty();
+                && !owner.getOffhandItem().isEmpty()
+                && !owner.getOffhandItem().is(STAND_PROOF);
     }
 
     public static boolean markOffhandItem(ServerPlayer owner) {
@@ -47,6 +56,7 @@ public final class ItemBombService {
             ItemStack stack, UUID ownerUuid) {
         if (stack == null
                 || stack.isEmpty()
+                || stack.is(STAND_PROOF)
                 || ownerUuid == null) {
             return false;
         }

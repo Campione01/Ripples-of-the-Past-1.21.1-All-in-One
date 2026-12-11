@@ -1,0 +1,41 @@
+{
+    "entities":  [
+                     "minecraft:spider"
+                 ],
+    "traits":  [
+                   {
+                       "type":  "climb_walls"
+                   },
+                   {
+                       "type":  "effect_immunity",
+                       "effects":  [
+                                       "minecraft:poison"
+                                   ]
+                   },
+                   {
+                       "type":  "arthropod"
+                   },
+                   {
+                       "type":  "cobweb_free"
+                   }
+               ],
+    "weaknesses":  [
+
+                   ],
+    "relations":  {
+                      "allies":  [
+                                     "minecraft:spider",
+                                     "minecraft:cave_spider"
+                                 ],
+                      "hostile_to_him":  [
+                                             "minecraft:iron_golem",
+                                             "minecraft:snow_golem"
+                                         ],
+                      "flee_from_him":  [
+
+                                        ]
+                  },
+    "abilities":  [
+
+                  ]
+}

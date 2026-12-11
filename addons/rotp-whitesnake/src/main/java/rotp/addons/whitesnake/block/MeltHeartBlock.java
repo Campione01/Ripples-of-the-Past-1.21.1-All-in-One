@@ -4,8 +4,10 @@ import java.util.UUID;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.creature.MobStandAI;
 import rotp.core.powersystem.standpower.StandDamageContext;
 import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.util.functions.DamageUtil;
 import com.mojang.serialization.MapCodec;
 
@@ -20,7 +22,7 @@ import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelReader;
@@ -157,10 +159,41 @@ public final class MeltHeartBlock extends BaseEntityBlock {
     }
 
     @Nullable
+    private static UUID ownerId(Level level, BlockPos position) {
+        return level.getBlockEntity(position) instanceof MeltHeartBlockEntity melt ? melt.ownerId() : null;
+    }
+
+    // the Whitesnake user whose Stand put the melt there: a player, or on a server a creature too
+    @Nullable
+    private static LivingEntity owner(Level level, BlockPos position) {
+        UUID owner = ownerId(level, position);
+        if (owner == null) {
+            return null;
+        }
+        if (level instanceof ServerLevel server && server.getEntity(owner) instanceof LivingEntity user) {
+            return user;
+        }
+        return level.getPlayerByUUID(owner);
+    }
+
+    @Nullable
     private static StandPower ownersStand(Level level, BlockPos position) {
-        UUID owner = level.getBlockEntity(position) instanceof MeltHeartBlockEntity melt ? melt.ownerId() : null;
-        Player user = owner != null ? level.getPlayerByUUID(owner) : null;
+        LivingEntity user = owner(level, position);
         return WhitesnakeAddon.hasWhitesnakePower(user) ? StandPower.get(user) : null;
+    }
+
+    // UF4-CG-D07: a creature's melt spares whom its Stand's own blows spare: its owner and his friends, and for a
+    // Stand-only creature (a maid) all but whom it may fight. A client knows no bonds and moves only its own player:
+    // there the melt lets through the players the server listed (MeltHeartBlockEntity#sparedPlayers).
+    public static boolean spares(Level level, BlockPos position, LivingEntity living) {
+        if (!(level instanceof ServerLevel)) {
+            return level.getBlockEntity(position) instanceof MeltHeartBlockEntity melt && melt.sparesOnClient(living);
+        }
+        if (!(owner(level, position) instanceof Mob creature)) {
+            return false;
+        }
+        return !DamageUtil.isNotFriendlyFire(creature, StandUtil.getStandUser(living))
+                || MobStandAI.standOnly(creature) && !MobStandAI.mayStandStrike(creature, living);
     }
 
     @Override
@@ -172,7 +205,8 @@ public final class MeltHeartBlock extends BaseEntityBlock {
         if (!(entity instanceof LivingEntity living)
                 || !living.isAlive()
                 || living instanceof WhitesnakeEntity
-                || WhitesnakeAddon.hasWhitesnakePower(living)) {
+                || WhitesnakeAddon.hasWhitesnakePower(living)
+                || spares(level, position, living)) {
             return;
         }
 

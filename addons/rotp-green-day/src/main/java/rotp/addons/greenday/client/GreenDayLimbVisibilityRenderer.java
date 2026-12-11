@@ -50,14 +50,15 @@ public final class GreenDayLimbVisibilityRenderer {
     @SubscribeEvent
     public static void hideMissingFirstPersonHand(
             RenderHandEvent event) {
-        LocalPlayer player = Minecraft.getInstance().player;
+        Minecraft minecraft = Minecraft.getInstance();
+        LocalPlayer player = minecraft.player;
         if (player == null) {
             return;
         }
         HumanoidArm arm = event.getHand() == InteractionHand.MAIN_HAND
                 ? player.getMainArm()
                 : player.getMainArm().getOpposite();
-        if (GreenDayGameEvents.armMissing(player, arm)) {
+        if (minecraft.getCameraEntity() == player && GreenDayGameEvents.armMissing(player, arm)) {
             event.setCanceled(true);
         }
     }

@@ -28,7 +28,6 @@ import com.mojang.authlib.GameProfile;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import rotp.addons.killerqueen.ability.BitesTheDustAbility;
 import rotp.addons.killerqueen.ability.KillerQueenComboPunchAbility;
-import rotp.addons.killerqueen.btd.BitesTheDustActivationReceipt;
 import rotp.addons.killerqueen.btd.BitesTheDustAwakening;
 import rotp.addons.killerqueen.btd.BitesTheDustService;
 import rotp.addons.killerqueen.entity.KillerQueenBombProjectile;
@@ -547,7 +546,7 @@ public final class KillerQueenGameTests {
     @GameTest(
             template = "empty",
             batch = "kqBitesTheDust",
-            timeoutTicks = 125)
+            timeoutTicks = 300)
     public static void bitesTheDustActivatesThroughProductionInput(
             GameTestHelper helper) {
         BlockPos pad = sheerHeartPad(helper, true);
@@ -560,6 +559,18 @@ public final class KillerQueenGameTests {
         MockPlayerCleanup cleanup =
                 new MockPlayerCleanup(helper, owner, attacker);
         helper.testInfo.addListener(cleanup);
+        // The blast spares a Creative player (owner, 2026-11-18) and respects vanilla's spawn protection
+        attacker.setGameMode(GameType.SURVIVAL);
+        try {
+            java.lang.reflect.Field protection =
+                    ServerPlayer.class.getDeclaredField("spawnInvulnerableTime");
+            protection.setAccessible(true);
+            protection.setInt(attacker, 0);
+        }
+        catch (ReflectiveOperationException exception) {
+            throw new IllegalStateException(
+                    "A new player's spawn protection is not reachable", exception);
+        }
         StandPower power = StandPower.get(owner);
         helper.assertTrue(
                 power != null,
@@ -656,10 +667,9 @@ public final class KillerQueenGameTests {
             KillerQueenState state = KillerQueenAddon.state(owner);
             helper.assertTrue(
                     state.hasBitesTheDustMarker()
-                            && state.bitesTheDustPlayerSnapshot(
-                                    owner.getUUID()) != null,
-                    "time_mark completed without entering persistent "
-                            + "BTD server state.");
+                            && BitesTheDustService.sessionOf(owner) != null,
+                    "time_mark completed without opening the whole-world "
+                            + "session.");
 
             victim.setPos(
                     owner.getX(),
@@ -669,6 +679,12 @@ public final class KillerQueenGameTests {
                     owner.getX() + 2.0D,
                     owner.getY(),
                     owner.getZ() + 3.0D);
+            // the lodge needs Killer Queen out (DESIGN 3.2)
+            KillerQueenAddon.KILLER_QUEEN.get().summon(owner, power);
+            if (power.getSummonedStandEntity() != null) {
+                power.getSummonedStandEntity().summonLockTicks = 0;
+                cleanup.entities.add(power.getSummonedStandEntity());
+            }
             owner.lookAt(
                     EntityAnchorArgument.Anchor.EYES,
                     victim.getEyePosition());
@@ -708,212 +724,86 @@ public final class KillerQueenGameTests {
                     .setTarget(ActionTarget.EMPTY);
         });
 
-        helper.runAtTickTime(65, () -> {
-            KillerQueenState state = KillerQueenAddon.state(owner);
+        helper.runAtTickTime(66, () -> {
             helper.assertTrue(
-                    state.hasBitesTheDustVictim()
-                            && victim.getUUID().equals(
-                                    state.bitesTheDustVictimUuid()),
-                    "put_dust completed without arming the victim.");
-            owner.setHealth(owner.getMaxHealth() - 6.0F);
-            owner.setPos(
-                    markedOwnerPosition[0] + 8.0D,
-                    markedOwnerPosition[1],
-                    markedOwnerPosition[2]);
-            attacker.setPos(
-                    victim.getX() + 2.0D,
-                    victim.getY(),
-                    victim.getZ());
-            helper.getLevel().setDayTime(
-                    state.bitesTheDustMarkerTime() + 600L);
-            float victimHealth = victim.getHealth();
-            boolean damaged = victim.hurt(
-                    helper.getLevel()
-                            .damageSources()
-                            .playerAttack(attacker),
-                    5.0F);
-            helper.assertTrue(
-                    !damaged
-                            && victim.getHealth() == victimHealth
-                            && attacker.isAlive()
-                            && KillerQueenAddon.state(attacker)
-                                    .hasBitesTheDustTrigger(),
-                    "Armed BTD did not cancel victim damage and "
-                            + "schedule the player-attacker trigger.");
+                    BitesTheDustService.phase(owner)
+                            == BitesTheDustService.Phase.LODGING,
+                    "put_dust did not start the 30-tick lodge.");
         });
 
-        helper.runAtTickTime(112, () -> {
-            KillerQueenState state = KillerQueenAddon.state(owner);
-            BitesTheDustActivationReceipt receipt =
-                    state.latestBitesTheDustActivationReceipt();
+        int landed = 66 + BitesTheDustService.LODGE_TICKS
+                + BitesTheDustService.HOLD_TICKS + 4;
+        helper.runAtTickTime(landed, () -> {
+            ServerPlayer back = owner.getServer().getPlayerList()
+                    .getPlayer(owner.getUUID());
             helper.assertTrue(
-                    receipt != null
-                            && receipt.verified()
-                            && receipt.ownerUuid().equals(
-                                    owner.getUUID())
-                            && receipt.victimUuid().equals(
-                                    victim.getUUID())
-                            && receipt.attackerUuid().equals(
-                                    attacker.getUUID())
-                            && receipt.commitTick()
-                                    - receipt.triggerStartTick()
-                                    >= BitesTheDustService
-                                            .TRIGGER_DELAY_TICKS
-                            && receipt.sourceDayTimeAfter()
-                                    == receipt.markerDayTime()
-                            && receipt.journalStatus().equals(
-                                    "APPLIED")
-                            && receipt.journalEntryCount()
-                                    == receipt
-                                            .journalAttemptedEntries()
-                            && receipt.ownerHealthAfter()
-                                    == receipt.ownerMaxHealth()
-                            && !receipt.attackerAliveAfter()
-                            && !attacker.isAlive()
-                            && owner.distanceToSqr(
+                    back != null
+                            && BitesTheDustService.phase(back)
+                                    == BitesTheDustService.Phase.LODGED
+                            && victim.getUUID().equals(
+                                    BitesTheDustService.hostOf(back))
+                            && back.distanceToSqr(
                                     markedOwnerPosition[0],
                                     markedOwnerPosition[1],
-                                    markedOwnerPosition[2]) < 1.0E-6D,
-                    "The automatic BTD path did not emit a verified "
-                            + "server commit receipt.");
+                                    markedOwnerPosition[2]) < 0.25D,
+                    "The lodge did not land at the mark with Killer Queen "
+                            + "in the host.");
+            // the rewind put the world back as it was at the mark: ask
+            // for the host and the hitter as they are now
+            ServerPlayer hitter = owner.getServer().getPlayerList()
+                    .getPlayer(attacker.getUUID());
+            LivingEntity host = helper.getLevel().getEntity(
+                    victim.getUUID()) instanceof LivingEntity living
+                            ? living : null;
+            helper.assertTrue(hitter != null && host != null,
+                    "The host or the hitter is gone after the lodge.");
+            cleanup.entities.add(host);
+            hitter.setPos(host.getX() + 2.0D, host.getY(), host.getZ());
+            for (int hit = 0; hit < BitesTheDustService.HITS_TO_TRIGGER;
+                    hit++) {
+                host.invulnerableTime = 0;
+                float hostHealth = host.getHealth();
+                boolean damaged = host.hurt(
+                        helper.getLevel()
+                                .damageSources()
+                                .playerAttack(hitter),
+                        5.0F);
+                helper.assertTrue(
+                        !damaged && host.getHealth() == hostHealth,
+                        "A blow reached the host.");
+            }
+            helper.assertTrue(
+                    KillerQueenAddon.state(hitter)
+                            .hasBitesTheDustTrigger(),
+                    "The third hit did not set off Bites the Dust: phase "
+                            + BitesTheDustService.phase(back)
+                            + ", the hitter "
+                            + hitter.distanceTo(host)
+                            + " blocks from the host.");
+        });
 
-            CompoundTag authentic = receipt.toTag();
+        helper.runAtTickTime(landed + BitesTheDustService.TRIGGER_DELAY_TICKS
+                + BitesTheDustService.HOLD_TICKS + 4, () -> {
+            ServerPlayer back = owner.getServer().getPlayerList()
+                    .getPlayer(owner.getUUID());
+            ServerPlayer target = owner.getServer().getPlayerList()
+                    .getPlayer(attacker.getUUID());
             helper.assertTrue(
-                    BitesTheDustService
-                            .authenticatedReceiptTag(authentic),
-                    "The untouched receipt failed integrity inspection.");
-            assertReceiptTamperingRejected(
-                    helper, authentic);
-            helper.assertTrue(
-                    !KillerQueenAddon.state(attacker)
-                            .installBitesTheDustActivationReceipt(
-                                    null,
-                                    owner.getUUID(),
-                                    receipt)
-                            && !state
-                                    .installBitesTheDustActivationReceipt(
-                                            null,
-                                            owner.getUUID(),
-                                            receipt)
-                            && state
-                                    .consumeBitesTheDustActivationReceipt(
-                                            null,
-                                            owner.getUUID(),
-                                            victim.getUUID(),
-                                            attacker.getUUID())
-                                    == null,
-                    "Unprivileged code mutated or extracted receipt "
-                            + "state.");
-            helper.assertTrue(
-                    BitesTheDustService
-                            .consumeLatestBitesTheDustActivationReceipt(
-                                    owner,
-                                    victim.getUUID(),
-                                    UUID.randomUUID())
-                            .isEmpty(),
-                    "A wrong attacker identity consumed the receipt.");
-            helper.assertTrue(
-                    BitesTheDustService
-                            .consumeLatestBitesTheDustActivationReceipt(
-                                    owner,
-                                    victim.getUUID(),
-                                    attacker.getUUID())
-                            .filter(consumed -> consumed.receiptId()
-                                    .equals(receipt.receiptId()))
-                            .isPresent(),
-                    "The state-bound receipt was not consumed once.");
-            helper.assertTrue(
-                    BitesTheDustService
-                            .consumeLatestBitesTheDustActivationReceipt(
-                                    owner,
-                                    victim.getUUID(),
-                                    attacker.getUUID())
-                            .isEmpty(),
-                    "A consumed receipt was accepted a second time.");
+                    back != null
+                            && BitesTheDustService.loops(back) == 1
+                            && BitesTheDustService.phase(back)
+                                    == BitesTheDustService.Phase.LODGED
+                            && target != null
+                            && target.isAlive(),
+                    "The detonation did not rewind to the lodge node with "
+                            + "its target alive again.");
+            BitesTheDustService.end(back,
+                    BitesTheDustService.EndCause.RECALL);
+            cleanup.join(back);
+            cleanup.join(target);
             cleanup.run();
             helper.succeed();
         });
-    }
-
-    private static void assertReceiptTamperingRejected(
-            GameTestHelper helper, CompoundTag authentic) {
-        Map<String, Consumer<CompoundTag>> mutations =
-                new LinkedHashMap<>();
-        mutations.put("Format", tag -> tag.putInt(
-                "Format", tag.getInt("Format") + 1));
-        for (String field : new String[] {
-                "Receipt",
-                "AuthorityEpoch",
-                "MarkerEpoch",
-                "Owner",
-                "Victim",
-                "Attacker"
-        }) {
-            mutations.put(field, tag ->
-                    tag.putUUID(field, UUID.randomUUID()));
-        }
-        for (String field : new String[] {
-                "MarkerDimension", "SourceDimension"
-        }) {
-            mutations.put(field, tag -> tag.putString(
-                    field, "minecraft:the_nether"));
-        }
-        for (String field : new String[] {
-                "MarkerDayTime",
-                "MarkerGameTime",
-                "SourceDayTimeBefore",
-                "SourceDayTimeAfter"
-        }) {
-            mutations.put(field, tag -> tag.putLong(
-                    field, tag.getLong(field) + 1L));
-        }
-        for (String field : new String[] {
-                "TriggerStartTick",
-                "CommitTick",
-                "SnapshotCount",
-                "TeleportedPlayers",
-                "JournalEntryCount",
-                "JournalAttemptedEntries"
-        }) {
-            mutations.put(field, tag -> tag.putInt(
-                    field, tag.getInt(field) + 1));
-        }
-        for (String field : new String[] {
-                "OwnerHealthBefore",
-                "OwnerHealthAfter",
-                "OwnerMaxHealth",
-                "AttackerHealthBefore",
-                "AttackerHealthAfter"
-        }) {
-            mutations.put(field, tag -> tag.putFloat(
-                    field, tag.getFloat(field) + 1.0F));
-        }
-        for (String field : new String[] {
-                "AttackerAliveAfter",
-                "MarkerStillPresent",
-                "VictimStillBound"
-        }) {
-            mutations.put(field, tag -> tag.putBoolean(
-                    field, !tag.getBoolean(field)));
-        }
-        mutations.put("JournalStatus", tag -> tag.putString(
-                "JournalStatus", "ROLLED_BACK"));
-        mutations.put("Seal", tag -> {
-            byte[] seal = tag.getByteArray("Seal");
-            seal[0] ^= 0x01;
-            tag.putByteArray("Seal", seal);
-        });
-
-        for (Map.Entry<String, Consumer<CompoundTag>> mutation
-                : mutations.entrySet()) {
-            CompoundTag forged = authentic.copy();
-            mutation.getValue().accept(forged);
-            helper.assertTrue(
-                    !BitesTheDustService
-                            .authenticatedReceiptTag(forged),
-                    "A receipt with a forged " + mutation.getKey()
-                            + " field passed integrity inspection.");
-        }
     }
 
     // 1.16 KQFinisher: a full finisher bar turns heavy_punch into
@@ -2622,9 +2512,16 @@ public final class KillerQueenGameTests {
             runOnShortBar(helper, owner, power, owner, KillerQueenAddon.TIME_MARK_NAME, 20.0F,
                     state::hasBitesTheDustMarker, wrong);
             power.setStamina(100.0F);
+            // R773 BTD-R (DESIGN 3.3): method 2 asks for Killer Queen's grab and its user's despair, not stamina
+            Cow grabbed = helper.spawnWithNoFreeWill(EntityType.COW, 1, 2, 1);
+            cleanup.entities.add(grabbed);
+            stand.getData(ModDataAttachmentTypes.LIVING_GRAB.get()).setGrabTarget(grabbed);
+            owner.setHealth(owner.getMaxHealth() * 0.2F);
             Ability reset = power.getAbility(KillerQueenAddon.RESET_DAY_NAME);
-            if (reset == null || !reset.checkSpecificConditions(power).isPositive()) {
-                wrong.add(KillerQueenAddon.RESET_DAY_NAME + " refused at 100 stamina");
+            ConditionCheck resetCheck = reset != null ? reset.checkSpecificConditions(power) : null;
+            if (resetCheck == null || !resetCheck.isPositive()) {
+                wrong.add(KillerQueenAddon.RESET_DAY_NAME + " refused at 100 stamina: "
+                        + (resetCheck != null ? resetCheck.getWarning() : "no ability"));
             }
             if (staminaMessageSent(sent)) {
                 wrong.add("a not-enough-stamina message was sent");

@@ -107,13 +107,9 @@ public final class GerRtzGhostTrailRenderer {
                     if (trailAlpha <= 0.0F) {
                         break;
                     }
-                    MultiBufferSource buffer = new GerRtzGhostTint(
-                            AlphaMultiBufferSource.wrap(
-                                    PrivateBuffers.ALPHA_BLEND,
-                                    trailAlpha),
-                            GerRtzGhostFade.red(),
-                            GerRtzGhostFade.green(),
-                            GerRtzGhostFade.blue());
+                    MultiBufferSource buffer = copyBuffer(
+                            PrivateBuffers.ALPHA_BLEND,
+                            trailAlpha);
                     stack.pushPose();
                     ghostSubmitted = true;
                     try {
@@ -139,7 +135,7 @@ public final class GerRtzGhostTrailRenderer {
         finally {
             try {
                 if (ghostSubmitted) {
-                    PrivateBuffers.SOURCE.endBatch();
+                    PrivateBuffers.ALPHA_BLEND.endBatch();
                 }
             }
             finally {
@@ -152,6 +148,16 @@ public final class GerRtzGhostTrailRenderer {
             }
         }
         GerRtzDiagnostics.recordGhostDraw(renderedTotal);
+    }
+
+    /** What one ghost copy is drawn into: the private source, at the copy's alpha, in the rewind's gold. */
+    static MultiBufferSource copyBuffer(
+            MultiBufferSource source, float alpha) {
+        return new GerRtzGhostTint(
+                AlphaMultiBufferSource.wrap(source, alpha),
+                GerRtzGhostFade.red(),
+                GerRtzGhostFade.green(),
+                GerRtzGhostFade.blue());
     }
 
     private static GerRtzDiagnostics.RenderTargetSnapshot
@@ -172,10 +178,8 @@ public final class GerRtzGhostTrailRenderer {
     private static final class PrivateBuffers {
         private static final ByteBufferBuilder STORAGE =
                 new ByteBufferBuilder(PRIVATE_BUFFER_SIZE);
-        private static final MultiBufferSource.BufferSource SOURCE =
-                MultiBufferSource.immediate(STORAGE);
         private static final GerRtzAlphaBlendBufferSource
                 ALPHA_BLEND =
-                new GerRtzAlphaBlendBufferSource(SOURCE);
+                GerRtzAlphaBlendBufferSource.over(STORAGE);
     }
 }

@@ -32,6 +32,7 @@ import rotp.core.util.sound.OstSoundList;
 import rotp.addons.kingcrimson.ability.KingCrimsonChopAbility;
 import rotp.addons.kingcrimson.ability.KingCrimsonBarrageAbility;
 import rotp.addons.kingcrimson.ability.KingCrimsonBloodThrowAbility;
+import rotp.addons.kingcrimson.ability.KingCrimsonEndTimeEraseAbility;
 import rotp.addons.kingcrimson.ability.KingCrimsonDesperateEyejabAbility;
 import rotp.addons.kingcrimson.ability.KingCrimsonEpitaphAbility;
 import rotp.addons.kingcrimson.ability.KingCrimsonGroundPunchAbility;
@@ -64,6 +65,7 @@ import rotp.addons.kingcrimson.network.BloodThrowSplashPayload;
 import rotp.addons.kingcrimson.network.EpitaphForcedWalkPayload;
 import rotp.addons.kingcrimson.network.EpitaphNoticePayload;
 import rotp.addons.kingcrimson.network.EpitaphPhantomFramePayload;
+import rotp.addons.kingcrimson.network.EpitaphClipPayload;
 import rotp.addons.kingcrimson.network.EpitaphSessionPayload;
 import rotp.addons.kingcrimson.network.EpitaphShortcutPayload;
 import rotp.addons.kingcrimson.network.TemporalStateSyncPayload;
@@ -73,7 +75,9 @@ import rotp.addons.kingcrimson.network.TimeEraseShiftPayload;
 import rotp.addons.kingcrimson.network.TimeEraseTransitionPayload;
 import rotp.addons.kingcrimson.stand.KingCrimsonStandType;
 import rotp.addons.kingcrimson.state.KingCrimsonBloodThrowService;
+import rotp.addons.kingcrimson.state.KingCrimsonEraseWorldEffects;
 import rotp.addons.kingcrimson.state.KingCrimsonTemporalState;
+import rotp.addons.kingcrimson.state.KingCrimsonTemporalStateService;
 import rotp.addons.kingcrimson.state.KingCrimsonTimeEraseStepService;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.registries.Registries;
@@ -443,12 +447,16 @@ public final class KingCrimsonAddon {
                             key -> new AbilityType<>(
                                     key,
                                     KingCrimsonTimeEraseAbility::new));
+    public static final DeferredHolder<AbilityType<?>, AbilityType<KingCrimsonEndTimeEraseAbility>>
+            KING_CRIMSON_END_TIME_ERASE_ABILITY = ABILITY_TYPES.register(
+                    KingCrimsonEndTimeEraseAbility.NAME,
+                    key -> new AbilityType<>(key, KingCrimsonEndTimeEraseAbility::new));
     // Owner 2026-11-07: the Time Erase step, a regular skill on a slot of its own.
     public static final DeferredHolder<AbilityType<?>, AbilityType<KingCrimsonTimeEraseStepAbility>>
             KING_CRIMSON_TIME_ERASE_STEP_ABILITY = ABILITY_TYPES.register(
                     KingCrimsonTimeEraseStepService.ABILITY,
                     key -> new AbilityType<>(key, KingCrimsonTimeEraseStepAbility::new));
-    // Owner 2026-11-07: Blood Throw, the variation of Time Erase's slot, on the donor's unused sound and icon.
+    // Owner 2026-11-21: Blood Throw is the variation of the Time Erase Step slot.
     public static final DeferredHolder<AbilityType<?>, AbilityType<KingCrimsonBloodThrowAbility>>
             KING_CRIMSON_BLOOD_THROW_ABILITY = ABILITY_TYPES.register(
                     KingCrimsonBloodThrowService.ABILITY,
@@ -501,6 +509,14 @@ public final class KingCrimsonAddon {
                     "RotP King Crimson requires the core performer stun "
                             + "check (a core from the same release).");
         }
+        // the owner, 2026-11-26: Time Erase's charge and its double press break as Star Platinum's time stop does
+        if (!RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_WINDUP_BREAK_V1)) {
+            throw new IllegalStateException(
+                    "RotP King Crimson requires the core windup break rules "
+                            + "(a core from the same release).");
+        }
+        rotp.core.powersystem.ability.EntityActionAbility.addPendingPressBreak(
+                KingCrimsonTemporalStateService::breakPendingErasePress);
         // the time skip's player action lives in its user's Stand-power slot
         if (!RotpAddonApi.supportsFeature(
                         RotpAddonApi.FEATURE_STAND_POWER_ACTION_SLOT_V1)
@@ -510,6 +526,9 @@ public final class KingCrimsonAddon {
                     "RotP King Crimson requires the core Stand-power "
                             + "action slot and player action gate (a core "
                             + "from the same release).");
+        }
+        if (!RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_STAND_NULLIFICATION_V1)) {
+            throw new IllegalStateException("RotP King Crimson requires the core's Stand nullification event (stand_nullification_v1).");
         }
 
         ENTITY_TYPES.register(modEventBus);
@@ -532,6 +551,7 @@ public final class KingCrimsonAddon {
         // Epitaph: a phantom is a copy outside the world that shares its body's int id; the core's own state leaves it out.
         EntitySimulations.register(id("epitaph_phantoms"), EpitaphSessions::simulates);
         EntityTimeRates.register(id("epitaph"), EpitaphSessions::rate);
+        KingCrimsonEraseWorldEffects.register();
         // The bar of a user who is walked in the slow phase fills at the pace of his track.
         StandStaminaModifiers.registerTickGain(id("epitaph_walk"), EpitaphSessions::staminaGain);
         // A player who is walked along his foreseen track uses no ability but the erase that frees him.
@@ -581,9 +601,8 @@ public final class KingCrimsonAddon {
 
     private static void registerPayloads(
             RegisterPayloadHandlersEvent event) {
-        // "3" since R772.1 added the erase's kind and its key-up flag ("2": R772's time-stop pause flag): an older
-        // client is refused at login.
-        event.registrar("3").playToClient(
+        // "6" since R773 (KC-F5): the state carries the server's Temporary Cancel setting.
+        event.registrar("6").playToClient(
                 TemporalStateSyncPayload.TYPE,
                 TemporalStateSyncPayload.STREAM_CODEC,
                 TemporalStateSyncPayload::handle);
@@ -596,11 +615,11 @@ public final class KingCrimsonAddon {
                 TimeEraseAfterimageRemovePayload.TYPE,
                 TimeEraseAfterimageRemovePayload.STREAM_CODEC,
                 TimeEraseAfterimageRemovePayload::handle);
-        event.registrar("1").playToClient(
+        event.registrar("2").playToClient(
                 TimeEraseTransitionPayload.TYPE,
                 TimeEraseTransitionPayload.STREAM_CODEC,
                 TimeEraseTransitionPayload::handle);
-        event.registrar("1").playToClient(
+        event.registrar("2").playToClient(
                 BloodThrowSplashPayload.TYPE,
                 BloodThrowSplashPayload.STREAM_CODEC,
                 BloodThrowSplashPayload::handle);
@@ -609,10 +628,12 @@ public final class KingCrimsonAddon {
                 TimeEraseShiftPayload.STREAM_CODEC,
                 TimeEraseShiftPayload::handle);
         // Epitaph (R772.1): to the one who foresees alone.
-        event.registrar("1").playToClient(EpitaphSessionPayload.TYPE, EpitaphSessionPayload.STREAM_CODEC,
+        event.registrar("2").playToClient(EpitaphSessionPayload.TYPE, EpitaphSessionPayload.STREAM_CODEC,
                 EpitaphSessionPayload::handle);
         event.registrar("1").playToClient(EpitaphPhantomFramePayload.TYPE, EpitaphPhantomFramePayload.STREAM_CODEC,
                 EpitaphPhantomFramePayload::handle);
+        event.registrar("1").playToClient(EpitaphClipPayload.TYPE, EpitaphClipPayload.STREAM_CODEC,
+                EpitaphClipPayload::handle);
         event.registrar("1").playToClient(EpitaphForcedWalkPayload.TYPE, EpitaphForcedWalkPayload.STREAM_CODEC,
                 EpitaphForcedWalkPayload::handle);
         event.registrar("1").playToClient(EpitaphShortcutPayload.TYPE, EpitaphShortcutPayload.STREAM_CODEC,
@@ -737,6 +758,10 @@ public final class KingCrimsonAddon {
                         KING_CRIMSON_TIME_ERASE_ABILITY,
                         ability -> ability.resolveLevelToUnlock(3))
                 .addAbility(
+                        KingCrimsonEndTimeEraseAbility.NAME,
+                        KING_CRIMSON_END_TIME_ERASE_ABILITY,
+                        ability -> ability.resolveLevelToUnlock(3))
+                .addAbility(
                         KingCrimsonTimeEraseStepService.ABILITY,
                         KING_CRIMSON_TIME_ERASE_STEP_ABILITY,
                         ability -> ability.resolveLevelToUnlock(
@@ -801,14 +826,14 @@ public final class KingCrimsonAddon {
                             "kingcrimson_timeerase",
                             0,
                             InputMethod.HOLD)
-                    .addHotbarSlotVariation(
-                            KingCrimsonBloodThrowService.ABILITY,
-                            "kingcrimson_timeerase",
-                            InputKey.Modifier.SHIFT,
-                            InputMethod.CLICK)
                     .addToHotbar(
                             KingCrimsonTimeEraseStepService.ABILITY,
                             0,
+                            InputMethod.CLICK)
+                    .addHotbarSlotVariation(
+                            KingCrimsonBloodThrowService.ABILITY,
+                            KingCrimsonTimeEraseStepService.ABILITY,
+                            InputKey.Modifier.SHIFT,
                             InputMethod.CLICK)
                 .finalizeControlScheme()
                 .makeControlScheme("keybinds")
@@ -881,6 +906,7 @@ public final class KingCrimsonAddon {
                                 (int) KingCrimsonPhase5Spec
                                         .TIME_ERASE_ACTIVATION_STAMINA)
                         .withAbility(KingCrimsonBloodThrowService.ABILITY)
+                        .withAbility(KingCrimsonEndTimeEraseAbility.NAME)
                         .prerequisiteSkill("kingcrimson_timeskip"))
                 .addSkill(StandUnlockableSkill.unlockableAbility(
                                 KingCrimsonTimeEraseStepService.ABILITY,

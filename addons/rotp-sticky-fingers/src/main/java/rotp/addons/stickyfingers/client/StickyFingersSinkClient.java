@@ -3,6 +3,7 @@ package rotp.addons.stickyfingers.client;
 import rotp.addons.stickyfingers.StickyFingersAddon;
 import rotp.addons.stickyfingers.network.ZipperSinkPayload;
 import rotp.addons.stickyfingers.state.ZipperPhasing;
+import rotp.core.client.input.InputHandler;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -27,11 +28,12 @@ public final class StickyFingersSinkClient {
     public static void onClientTick(ClientTickEvent.Post event) {
         Minecraft minecraft = Minecraft.getInstance();
         LocalPlayer player = minecraft.player;
+        boolean down = InputHandler.getInstance().isVariationKeyHeld();
         if (player == null || minecraft.level == null || player != owner || minecraft.level != world) {
             ZipperPhasing.clearClientSinking();
             owner = player;
             world = minecraft.level;
-            wasDown = minecraft.options.keyShift.isDown();
+            wasDown = down;
             sinking = false;
             firstPress = -1;
             previousMovement = 0;
@@ -39,7 +41,6 @@ public final class StickyFingersSinkClient {
         if (player == null || minecraft.level == null) {
             return;
         }
-        boolean down = minecraft.options.keyShift.isDown();
         int movement = (minecraft.options.keyUp.isDown() ? 1 : 0)
                 | (minecraft.options.keyDown.isDown() ? 2 : 0)
                 | (minecraft.options.keyLeft.isDown() ? 4 : 0)

@@ -7,37 +7,39 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.kingcrimson.KingCrimsonAddon;
 import rotp.addons.kingcrimson.KingCrimsonConfig;
+import rotp.addons.kingcrimson.ability.KingCrimsonTimeEraseAbility;
 import rotp.addons.kingcrimson.state.KingCrimsonTemporalState;
 import rotp.core.powersystem.standpower.StandPower;
 
 /**
  * Owner 2026-11-07: "能否酌情給予時長上限隨等級的一個提升，同時在設定頁面允許自定義時刪上限", "上限改成15吧". The longest erase is the
- * setting timeEraseMaxSeconds at Resolve 4 and 60% of it at Resolve 3, read once at the press. Each test holds the real
- * key down and counts the erase in server ticks; each has a batch of its own, as an erase moves the day of the server.
+ * setting timeEraseMaxSeconds at Resolve 4 and 60% of it at Resolve 3, read once at the press. Each test charges with the real
+ * key, releases it after the start, and counts the erase in server ticks; each has a batch of its own, as an erase moves the day of the server.
  */
 @GameTestHolder(KingCrimsonAddon.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class KingCrimsonEraseLengthGameTests {
+    private static final int CHARGE = KingCrimsonTimeEraseAbility.CHARGE_TICKS;
     private KingCrimsonEraseLengthGameTests() {}
 
     @GameTest(template = "empty", timeoutTicks = 260, batch = "kc_erase_length_resolve3")
-    public static void atResolveThreeAHeldEraseLastsNineSeconds(GameTestHelper helper) {
-        assertHeldEraseLasts(helper, 3, 15, 180);
+    public static void atResolveThreeAnEraseLastsNineSeconds(GameTestHelper helper) {
+        assertEraseLasts(helper, 3, 15, 180);
     }
 
     @GameTest(template = "empty", timeoutTicks = 380, batch = "kc_erase_length_resolve4")
-    public static void atResolveFourAHeldEraseLastsFifteenSeconds(GameTestHelper helper) {
-        assertHeldEraseLasts(helper, 4, 15, 300);
+    public static void atResolveFourAnEraseLastsFifteenSeconds(GameTestHelper helper) {
+        assertEraseLasts(helper, 4, 15, 300);
     }
 
     @GameTest(template = "empty", timeoutTicks = 320, batch = "kc_erase_length_limit20_resolve3")
     public static void withALimitOfTwentySecondsResolveThreeGetsTwelve(GameTestHelper helper) {
-        assertHeldEraseLasts(helper, 3, 20, 240);
+        assertEraseLasts(helper, 3, 20, 240);
     }
 
     @GameTest(template = "empty", timeoutTicks = 480, batch = "kc_erase_length_limit20_resolve4")
     public static void withALimitOfTwentySecondsResolveFourGetsTwenty(GameTestHelper helper) {
-        assertHeldEraseLasts(helper, 4, 20, 400);
+        assertEraseLasts(helper, 4, 20, 400);
     }
 
     @GameTest(template = "empty", timeoutTicks = 420, batch = "kc_erase_length_edit")
@@ -45,7 +47,10 @@ public final class KingCrimsonEraseLengthGameTests {
         Scene scene = new Scene(helper, 4, 15);
         helper.runAfterDelay(2, () -> scene.fixture.guarded(scene::press));
         // Shorter, then longer: neither moves the erase that runs.
-        helper.runAfterDelay(60, () -> KingCrimsonConfig.TIME_ERASE_MAX_SECONDS.set(2));
+        helper.runAfterDelay(60, () -> {
+            scene.fixture.release(scene.player, KingCrimsonEraseFixture.ERASE_KEY);
+            KingCrimsonConfig.TIME_ERASE_MAX_SECONDS.set(2);
+        });
         helper.runAfterDelay(120, () -> scene.fixture.guarded(() -> {
             helper.assertTrue(KingCrimsonEraseFixture.erasing(scene.player),
                     "The limit was lowered to 2 s during the erase and the running erase of 15 s ended at once");
@@ -60,7 +65,7 @@ public final class KingCrimsonEraseLengthGameTests {
             scene.endedAt = -1L;
             scene.press();
         }));
-        helper.runAfterDelay(350, () -> scene.fixture.guarded(() -> {
+        helper.runAfterDelay(344 + CHARGE, () -> scene.fixture.guarded(() -> {
             KingCrimsonTemporalState state = KingCrimsonEraseFixture.state(scene.player);
             helper.assertTrue(state.eraseLengthTicks() == 400,
                     "The next erase takes the edited limit of 20 s: its length is " + state.eraseLengthTicks()
@@ -69,20 +74,21 @@ public final class KingCrimsonEraseLengthGameTests {
         }));
     }
 
-    private static void assertHeldEraseLasts(GameTestHelper helper, int resolveLevel, int limitSeconds, int ticks) {
+    private static void assertEraseLasts(GameTestHelper helper, int resolveLevel, int limitSeconds, int ticks) {
         Scene scene = new Scene(helper, resolveLevel, limitSeconds);
         helper.runAfterDelay(2, () -> scene.fixture.guarded(scene::press));
-        helper.runAfterDelay(8, () -> scene.fixture.guarded(() -> {
+        helper.runAfterDelay(4 + CHARGE, () -> scene.fixture.guarded(() -> {
             KingCrimsonTemporalState state = KingCrimsonEraseFixture.state(scene.player);
             helper.assertTrue(state.eraseLengthTicks() == ticks,
                     "At Resolve " + resolveLevel + " with a limit of " + limitSeconds + " s an erase is " + ticks
                             + " ticks long; the press gave " + state.eraseLengthTicks());
             helper.assertTrue(scene.fixture.decoys(scene.player).size() == 1, "Setup: no decoy");
+            scene.fixture.release(scene.player, KingCrimsonEraseFixture.ERASE_KEY);
         }));
         helper.runAfterDelay(ticks - 10, () -> scene.fixture.guarded(() ->
                 helper.assertTrue(KingCrimsonEraseFixture.erasing(scene.player)
                                 && scene.fixture.decoys(scene.player).size() == 1,
-                        "The held erase or its decoy ended before " + (ticks - 12) + " of its " + ticks + " ticks")));
+                        "The erase or its decoy ended before " + (ticks - 12) + " of its " + ticks + " ticks")));
         helper.runAfterDelay(ticks + 20, () -> scene.fixture.guarded(() -> {
             scene.assertLasted(ticks, "At Resolve " + resolveLevel + " with a limit of " + limitSeconds + " s");
             helper.assertTrue(scene.fixture.decoys(scene.player).isEmpty(), "The decoy outlived its erase");
@@ -125,13 +131,13 @@ public final class KingCrimsonEraseLengthGameTests {
         }
 
         private void press() {
-            helper.assertTrue(fixture.holdErase(player).isActionSuccess, "Setup: the held Time Erase did not start");
+            helper.assertTrue(fixture.holdErase(player).isActionSuccess, "Setup: Time Erase did not start");
         }
 
         private void assertLasted(int ticks, String rule) {
             long lasted = endedAt - startedAt;
             helper.assertTrue(startedAt >= 0L && endedAt >= 0L && Math.abs(lasted - ticks) <= 2L,
-                    rule + ", a held erase lasts " + ticks + " ticks; this one lasted "
+                    rule + ", an erase lasts " + ticks + " ticks; this one lasted "
                             + (endedAt < 0L ? "longer than the test waited" : String.valueOf(lasted)));
         }
     }

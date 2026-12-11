@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.locks.LockSupport;
@@ -22,12 +23,14 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestInfo;
 import net.minecraft.gametest.framework.GameTestListener;
 import net.minecraft.gametest.framework.GameTestRunner;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerChunkCache;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.TicketType;
 import net.minecraft.util.Mth;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.phys.AABB;
@@ -43,6 +46,7 @@ import net.neoforged.neoforge.event.EventHooks;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.speedking.entity.SpeedKingEntity;
+import rotp.core.api.stand.StandNullificationEvent;
 import rotp.core.config.client.PlayerClientBroadcastedSettings;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.ModGamerules;
@@ -55,6 +59,8 @@ import rotp.core.powersystem.standpower.StandTuning;
 import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.ability.EntityActionAbility;
 import rotp.core.powersystem.ability.condition.AvailableAbilities.AbilityConditionCheck;
+import rotp.core.powersystem.ability.controls.ControlSchemeTemplate;
+import rotp.core.powersystem.ability.controls.InputKey;
 import rotp.core.powersystem.ability.controls.InputMethod;
 import rotp.core.powersystem.ability.input.AbilityInput;
 import rotp.core.powersystem.ability.input.ActionInputBuffer.BufferingState;
@@ -747,6 +753,44 @@ public final class SpeedKingGameTests {
         helper.succeed();
     }
 
+    // R773 SLOTFIX: 099 InitStands :63-73 had the finisher only as the heavy punch's setFinisherVariation; its bars held
+    // the heat moves and the pickaxe, not the finisher. It has no slot, and the heavy punch key still gives it.
+    @GameTest(template = "empty", timeoutTicks = 80)
+    public static void theFinisherPunchHasNoBarSlotAndStaysOnTheHeavyPunchAsIn116(GameTestHelper helper) {
+        ControlSchemeTemplate template = SpeedKingAddon.SPEED_KING.get().makeDefaultControlSchemeTemplate();
+        List<String> bar = new ArrayList<>();
+        for (ControlSchemeTemplate.GroupTemplate group : template.groups.values()) {
+            for (ControlSchemeTemplate.AbilitiesHotbar hotbar : group.hotbars) {
+                for (Map<InputKey.Modifier, Map<InputMethod, String>> slot : hotbar.slots) {
+                    for (Map<InputMethod, String> methods : slot.values()) {
+                        bar.addAll(methods.values());
+                    }
+                }
+            }
+        }
+        helper.assertTrue(bar.equals(List.of("speed_king_heat_grab", "speed_king_heat_injection", "speed_king_heat_vision",
+                        "speed_king_heat_cook", "speed_king_heat_trap", "speed_king_heat_trap_trigger",
+                        "example_stand_throw_pickaxe")),
+                "The bar holds the heat moves and the pickaxe, no finisher slot: " + bar);
+        helper.assertTrue(!template.defaultGroup.separateBinds.containsKey("example_stand_finisher_punch")
+                        && template.defaultGroup.separateBinds.containsKey("example_stand_heavy_punch"),
+                "The finisher has no key of its own, the heavy punch keeps the right click: "
+                        + template.defaultGroup.separateBinds.keySet());
+        try (Scene scene = new Scene(helper, "SkFinisherSlot")) {
+            Ability heavy = scene.power.getAbility("example_stand_heavy_punch");
+            for (float meter : new float[] {0.0F, 0.5F}) {
+                scene.stand.setFinisherMeter(meter);
+                scene.power.tick();
+                AbilityConditionCheck key = scene.power.updateAvailableMoves().getContextVariationContainer(heavy);
+                String expected = meter >= 0.5F ? "example_stand_finisher_punch" : "example_stand_heavy_punch";
+                helper.assertTrue(key != null && expected.equals(key.ability.name()),
+                        "The heavy punch key at a finisher meter of " + meter + " must give " + expected + ", it gives "
+                                + (key != null ? key.ability.name() : null));
+            }
+            helper.succeed();
+        }
+    }
+
     // 1.16 StandStatFormulas.getLightAttackRecovery
     private static float lightRecovery116(double speed, float finisherMeter) {
         double val = (24 - speed) / 2;
@@ -820,7 +864,78 @@ public final class SpeedKingGameTests {
         }
     }
 
-    private static final class Scene implements AutoCloseable {
+    // R773 SK1: another user's heat vision leases on creatures in the box are let go (the glow goes back, the caster's
+    // own lease on the same creature stays), and his heat trap in the box is cleared; a lease on a creature out of the
+    // box, a trap out of it though its user stands in the box, and the caster's own trap stay.
+    @GameTest(template = "empty", batch = "speedking_stand_nullification", timeoutTicks = 60)
+    public static void aDisablerLetsGoOfAnotherUsersHeatVisionAndHeatTrapInRange(GameTestHelper helper) {
+        ResourceLocation disabler = ResourceLocation.fromNamespaceAndPath("geraddon", "disabler");
+        String dimension = helper.getLevel().dimension().location().toString();
+        List<Cow> cows = new ArrayList<>();
+        try (Scene other = new Scene(helper, "SkNullOther")) {
+            Cow alone = helper.spawn(EntityType.COW, new Vec3(2.5D, 2.0D, 2.5D));
+            Cow shared = helper.spawn(EntityType.COW, new Vec3(0.5D, 2.0D, 2.5D));
+            Cow far = helper.spawn(EntityType.COW, new Vec3(6.5D, 2.0D, 5.5D));
+            cows.addAll(List.of(alone, shared, far));
+            for (Cow cow : cows) {
+                cow.setNoAi(true);
+            }
+            SpeedKingService.heatVision(other.owner);
+            UUID otherLease = SpeedKingAddon.state(other.owner).heatVisionLeaseId();
+            helper.assertTrue(otherLease != null && SpeedKingAddon.heatVisionTargetState(alone).hasLeases()
+                            && SpeedKingAddon.heatVisionTargetState(shared).hasLeases()
+                            && SpeedKingAddon.heatVisionTargetState(far).hasLeases() && alone.hasEffect(MobEffects.GLOWING),
+                    "Setup: the heat vision leased the three creatures and made them glow");
+            try (Scene away = new Scene(helper, "SkNullAway"); Scene caster = new Scene(helper, "SkNullCaster")) {
+                SpeedKingAddon.heatVisionTargetState(shared).putLease(caster.owner.getUUID(), UUID.randomUUID(),
+                        helper.getLevel().getGameTime() + 200L);
+                SpeedKingAddon.state(other.owner).setHeatTrap(helper.absolutePos(new BlockPos(2, 2, 2)), dimension);
+                SpeedKingAddon.state(away.owner).setHeatTrap(helper.absolutePos(new BlockPos(6, 2, 5)), dimension);
+                SpeedKingAddon.state(caster.owner).setHeatTrap(helper.absolutePos(new BlockPos(1, 2, 1)), dimension);
+
+                StandNullificationEvent.post(caster.owner, helper.absoluteVec(new Vec3(1.5D, 2.0D, 1.5D)), 2.0D,
+                        disabler);
+
+                List<String> wrong = new ArrayList<>();
+                if (SpeedKingAddon.heatVisionTargetState(alone).hasLeases() || alone.hasEffect(MobEffects.GLOWING)
+                        || alone.getTeam() != null) {
+                    wrong.add("a creature in the box kept another user's lease, glow or heat vision team");
+                }
+                var sharedLeases = SpeedKingAddon.heatVisionTargetState(shared).leases();
+                if (sharedLeases.size() != 1 || !sharedLeases.get(0).ownerUuid().equals(caster.owner.getUUID())
+                        || !shared.hasEffect(MobEffects.GLOWING)) {
+                    wrong.add("on a creature leased by two users the other's lease did not go alone, the caster's with "
+                            + "its glow staying: " + sharedLeases);
+                }
+                if (!SpeedKingAddon.heatVisionTargetState(far).hasLease(other.owner.getUUID(), otherLease)
+                        || !far.hasEffect(MobEffects.GLOWING)) {
+                    wrong.add("a lease on a creature out of the box was let go");
+                }
+                if (SpeedKingAddon.state(other.owner).hasHeatTrap()) {
+                    wrong.add("another user's heat trap in the box stayed");
+                }
+                if (!SpeedKingAddon.state(away.owner).hasHeatTrap()) {
+                    wrong.add("a heat trap out of the box was cleared, though its user stands in the box");
+                }
+                if (!SpeedKingAddon.state(caster.owner).hasHeatTrap()) {
+                    wrong.add("the caster's own heat trap was cleared");
+                }
+                helper.assertTrue(wrong.isEmpty(), "Disabler table SK1: " + wrong);
+            }
+            finally {
+                SpeedKingService.cleanupHeatVision(other.owner);
+            }
+            helper.succeed();
+        }
+        finally {
+            for (Cow cow : cows) {
+                SpeedKingService.clearHeatVisionTarget(cow);
+                cow.discard();
+            }
+        }
+    }
+
+    static final class Scene implements AutoCloseable {
         final GameTestHelper helper;
         final FakePlayer owner;
         final StandPower power;

@@ -2,9 +2,9 @@
 
 ## Public release
 
-- Module: `rotp-ova-the-world`, mod id `rotp_ova_addon`, version `1.0.0-port.16`.
+- Module: `rotp-ova-the-world`, mod id `rotp_ova_addon`, version `1.0.0-port.17`.
 - Original 1.16.5 add-on: `RotP-OVA附属-1.0.jar` (RotP OVA附属, mod id `rotp_ova_addon`), by Pr1tcha feat. August.dr, StandoByte; declared license: GNU GPL v3.0; SHA-256 `7EDAE43D54E6609A318FF9A928C68F72446B47C37DDF4EBE394C44FB9760E75C`.
-- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-27 to 2026-11-14); it is a modified version of the original add-on, not the original.
+- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-27 to 2026-12-03); it is a modified version of the original add-on, not the original.
 - License of this module: GPL-3.0-only (see `LICENSE`).
 - The port record below is the one kept with the port; local file-system paths in it were reduced to file names, and links into the private port workspace to their titles.
 
@@ -41,3 +41,15 @@ other media redistribution rights. This local port must not be published
 until those rights are independently cleared. The legacy OST registry family
 is retained for ID compatibility but is not attached to the Stand because the
 locked source contains no OST audio or sound definitions.
+
+<!-- R773 grab-series icons -->
+### Grab-series icons
+
+The release icon
+`assets/rotp_ova_addon/stand_skins/the_world_ova/assets/rotp_ova_addon/textures/ability/stand_grab_release.png`
+is pixel art drawn for this port on the skin's own grab icon (`grab.png`): the same sleeve, pulled
+back, ends in an open hand in the grab hand's own colours, and the zombie drops below it under three
+fall lines; the zombie is the one of the grab icon, which comes from the grab icon of the GPLv3 RotP
+Echoes add-on by Day_GeE; the parts of it that the gripping hand hides there (its collar and hanging
+arm) are taken from the release icon of the same add-on. It replaces an earlier release icon made
+for this port that was not pixel art.

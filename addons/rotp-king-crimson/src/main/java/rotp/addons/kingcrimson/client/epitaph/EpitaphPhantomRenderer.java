@@ -5,6 +5,7 @@ import org.slf4j.Logger;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.logging.LogUtils;
 
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
@@ -40,11 +41,15 @@ public final class EpitaphPhantomRenderer extends EntityRenderer<KingCrimsonPhan
     public void render(KingCrimsonPhantomCarrierEntity carrier, float entityYaw, float partialTick, PoseStack pose,
             MultiBufferSource buffer, int packedLight) {
         Entity puppet = carrier.puppet();
-        if (puppet == null || puppet.isRemoved() || !EpitaphClientSession.isPuppet(puppet)) {
+        if (puppet == null || puppet.isRemoved() || !EpitaphClientSession.isPuppet(puppet) || !EpitaphClientSession.drawsWorldPhantoms()) {
             return;
         }
         // A phantom that no frame moves any more stands at its last pose, not between its last two.
         float part = EpitaphClientSession.isResting() ? 1.0F : partialTick;
+        Minecraft minecraft = Minecraft.getInstance();
+        // In first person the faces over the camera turn to outline: the player's own phantom does not fill his screen.
+        PhantomLook.Near near = minecraft.options.getCameraType().isFirstPerson() && minecraft.getCameraEntity() == minecraft.player
+                ? PhantomLook.Near.OUTLINE : PhantomLook.Near.KEEP;
         PoseStack own = new PoseStack();
         own.last().pose().set(pose.last().pose());
         own.last().normal().set(pose.last().normal());
@@ -54,7 +59,7 @@ public final class EpitaphPhantomRenderer extends EntityRenderer<KingCrimsonPhan
             EntityRenderer<? super Entity> renderer = entityRenderDispatcher.getRenderer(puppet);
             Vec3 at = puppet.getPosition(part).subtract(carrier.getPosition(partialTick)).add(renderer.getRenderOffset(puppet, part));
             own.translate(at.x, at.y, at.z);
-            PhantomLook.EPITAPH_FUTURE.draw(renderer, puppet, Mth.lerp(part, puppet.yRotO, puppet.getYRot()), part, own, buffer);
+            EpitaphClientSession.look().draw(renderer, puppet, Mth.lerp(part, puppet.yRotO, puppet.getYRot()), part, own, buffer, near);
         }
         catch (RuntimeException failure) {
             if (!failureLogged) {

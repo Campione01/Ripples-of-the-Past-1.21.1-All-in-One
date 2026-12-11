@@ -2,7 +2,9 @@ package rotp.addons.reworked.gametest;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.function.Consumer;
 
@@ -38,6 +40,7 @@ import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Cow;
+import net.minecraft.world.entity.monster.Zombie;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.Snowball;
 import net.minecraft.world.entity.vehicle.Boat;
@@ -69,6 +72,8 @@ import rotp.core.JojoModConfig;
 import rotp.core.api.power.PowerSkillUnlocks;
 import rotp.core.api.simulation.EntitySimulations;
 import rotp.core.api.stand.StandAbilityFatigue;
+import rotp.core.api.stand.StandNullificationEvent;
+import rotp.core.api.temporal.TemporalSuspension;
 import rotp.core.api.timestop.TimeStopLifecycleEvent;
 import rotp.core.config.client.PlayerClientBroadcastedSettings;
 import rotp.core.customobjects.DamageSourceModified;
@@ -78,6 +83,7 @@ import rotp.core.impl.stands.magiciansred.MRFlameEntity;
 import rotp.core.impl.stands.magiciansred.MagiciansRedFlameBurstAbility;
 import rotp.core.impl.stands.magiciansred.MagiciansRedKickAbility;
 import rotp.core.impl.stands.starplatinum.HeavyPunchUppercutAbility;
+import rotp.core.impl.stands.theworld.TimeStopAbility;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.ModEntityAttributes;
 import rotp.core.init.ModStatusEffects;
@@ -101,6 +107,7 @@ import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.effect.StandEffectInstance;
 import rotp.core.powersystem.standpower.entity.EntityStandType;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
 import rotp.core.subsystems.target.ActionTarget;
 import rotp.core.subsystems.target.HitResultUtil;
 import rotp.core.subsystems.timestop.TimeStopCooldowns;
@@ -152,15 +159,23 @@ public final class ReworkedTimeStopGameTests {
             power.getResolveCounter().resetResolveValue(power);
             before = resolve(power);
             player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(ModItems.KNIFE.get(), 5));
-            player.setShiftKeyDown(false);
+            player.setShiftKeyDown(true);
+            StandManualInput.setServerVariationKey(player, false);
             ReworkedGameEvents.onRightClickItem(new PlayerInteractEvent.RightClickItem(player, InteractionHand.MAIN_HAND));
             helper.assertTrue(Math.abs(resolve(power) - before - 40.0F) < 0.01F,
-                    "enableTSResolve=false removed the donor's five-knife reward.");
+                    "enableTSResolve=false removed the five-knife reward, or Sneak overrode Variation release.");
             before = resolve(power);
+            player.setShiftKeyDown(false);
+            StandManualInput.setServerVariationKey(player, true);
+            ReworkedGameEvents.onRightClickItem(new PlayerInteractEvent.RightClickItem(player, InteractionHand.MAIN_HAND));
+            helper.assertTrue(resolve(power) == before, "Variation without Sneak incorrectly awards volley resolve.");
+
+            StandManualInput.clear(player);
             player.setShiftKeyDown(true);
             ReworkedGameEvents.onRightClickItem(new PlayerInteractEvent.RightClickItem(player, InteractionHand.MAIN_HAND));
-            helper.assertTrue(resolve(power) == before, "A single knife incorrectly awards resolve.");
+            helper.assertTrue(resolve(power) == before, "Sneak fallback without a report incorrectly awards volley resolve.");
         } finally {
+            StandManualInput.clear(player);
             ReworkedConfig.ENABLE_TS_RESOLVE.set(enabled);
             cleanup(fixture);
         }
@@ -660,19 +675,24 @@ public final class ReworkedTimeStopGameTests {
         double before = value.get();
         value.set(seconds);
         try {
-            power.setStamina(power.getMaxStamina());
-            // as ClAbilityInputPacket takes a held press: the key's resolution, its condition check, the press
-            AvailableAbilities available = new AvailableAbilities();
-            available.update(power, power.getMoveset());
-            var resolved = available.getContextVariationContainer(timeStop);
-            helper.assertTrue(resolved != null && AbilityInput.withConditionCheck(resolved, player, InputMethod.HOLD),
-                    "Setup: the time stop key was refused: " + (resolved == null ? "nothing" : resolved.conditionCheck));
-            var held = AbilityInput.keyPress(key, resolved.ability, player, null, InputMethod.HOLD, 0.0F,
-                    BufferingState.clickCanBuffer(), timeStop.getAbilityId());
-            return held != null && held.action instanceof EntityActionInstance action ? action : null;
+            return pressTimeStop(helper, player, power, timeStop, key);
         } finally {
             value.set(before);
         }
+    }
+
+    private static EntityActionInstance pressTimeStop(GameTestHelper helper, ServerPlayer player, StandPower power,
+            Ability timeStop, short key) {
+        power.setStamina(power.getMaxStamina());
+        // as ClAbilityInputPacket takes a held press: the key's resolution, its condition check, the press
+        AvailableAbilities available = new AvailableAbilities();
+        available.update(power, power.getMoveset());
+        var resolved = available.getContextVariationContainer(timeStop);
+        helper.assertTrue(resolved != null && AbilityInput.withConditionCheck(resolved, player, InputMethod.HOLD),
+                "Setup: the time stop key was refused: " + (resolved == null ? "nothing" : resolved.conditionCheck));
+        var held = AbilityInput.keyPress(key, resolved.ability, player, null, InputMethod.HOLD, 0.0F,
+                BufferingState.clickCanBuffer(), timeStop.getAbilityId());
+        return held != null && held.action instanceof EntityActionInstance action ? action : null;
     }
 
     private static void tickSlot(LivingComponentAction slot, int ticks) {
@@ -707,6 +727,205 @@ public final class ReworkedTimeStopGameTests {
     @GameTest(template = "empty", templateNamespace = NAMESPACE, timeoutTicks = 200, batch = "rejojoTsPressedCdFatigue")
     public static void theStopsEndLocksTheBlinkWithoutFatigueInTheNoCooldownMode(GameTestHelper helper) {
         new PressedStopCooldownScene(helper, ModStands.THE_WORLD.get(), "rejojo-ts-cd-nocd", true).start();
+    }
+
+    @GameTest(template = "empty", templateNamespace = NAMESPACE, timeoutTicks = 200, batch = "rejojoTsSwiftCooldown")
+    public static void aSuspendedReworkedTimeStopSettlesOnceAfterSwiftReentry(GameTestHelper helper) {
+        new FullStopCooldownScene(helper, ModStands.STAR_PLATINUM.get(), "rejojo-ts-swift-sp", 2).start();
+    }
+
+    @GameTest(template = "empty", templateNamespace = NAMESPACE, timeoutTicks = 200, batch = "rejojoTsSwiftCooldownTw")
+    public static void aSuspendedReworkedWorldTimeStopSettlesWithTheFinalResolveRatio(GameTestHelper helper) {
+        new FullStopCooldownScene(helper, ModStands.THE_WORLD.get(), "rejojo-ts-swift-tw", 2).start();
+    }
+
+    @GameTest(template = "empty", templateNamespace = NAMESPACE, timeoutTicks = 200, batch = "rejojoTsFullCooldown")
+    public static void aFullReworkedTimeStopWithoutSuspensionSettlesOnce(GameTestHelper helper) {
+        new FullStopCooldownScene(helper, ModStands.STAR_PLATINUM.get(), "rejojo-ts-full-sp", 0).start();
+    }
+
+    private static final class FullStopCooldownScene {
+        private static final short TIME_STOP_KEY = 156;
+        private static final String TIME_STOP = TimeStopCooldowns.TIME_STOP;
+        private static final String BLINK = TimeStopCooldowns.TIME_STOP_BLINK;
+        private static final int EXTRA_TICKS_PER_SUSPENSION = 30;
+
+        private final GameTestHelper helper;
+        private final EntityStandType standType;
+        private final int targetSuspensions;
+        private final Fixture fixture;
+        private final ServerPlayer player;
+        private final StandPower power;
+        private final TimeStopState state;
+        private final int initialStopWrites;
+        private final int initialBlinkWrites;
+        private final Consumer<TimeStopLifecycleEvent.Removed> recordFinalSegment = this::onRemoved;
+        private ReworkedStandAbilities.ReworkedTimeStopAbility ability;
+        private TimeStopState.Instance expired;
+        private int suspensions;
+        private int usedTicks;
+        private float finalResolveRatio;
+
+        private FullStopCooldownScene(GameTestHelper helper, EntityStandType standType, String name,
+                int targetSuspensions) {
+            this.helper = helper;
+            this.standType = standType;
+            this.targetSuspensions = targetSuspensions;
+            fixture = user(helper, name, standType);
+            player = fixture.player();
+            power = fixture.power();
+            state = state(player);
+            initialStopWrites = power.getAbilityCooldownSets(TIME_STOP);
+            initialBlinkWrites = power.getAbilityCooldownSets(BLINK);
+        }
+
+        private void start() {
+            helper.runAfterDelay(3, () -> guarded(this::close, this::press));
+        }
+
+        private void press() {
+            power.setResolveLevel(4);
+            if (isTheWorld()) {
+                setResolveRatio(0.25F);
+            }
+            ReworkedAddon.POWER_SKILL_UNLOCKS.forceUnlock(power, TIME_STOP);
+            power.getCurTypeData().setAbilityLearningProgressPoints(
+                    TIME_STOP, 80.0F, TimeStopLearning.getMaxTrainingPoints(power), power);
+            Ability slotAbility = power.getAbility(TIME_STOP);
+            helper.assertTrue(slotAbility instanceof ReworkedStandAbilities.ReworkedTimeStopAbility
+                            && slotAbility.isAbilityUnlocked(power) && power.getAbility(BLINK) != null,
+                    "Setup: the Reworked time stop and its linked blink must be present");
+            ability = (ReworkedStandAbilities.ReworkedTimeStopAbility) slotAbility;
+            helper.assertTrue(standType.summon(player, power), "Setup: the Stand did not summon");
+            StandEntity stand = power.getSummonedStandEntity();
+            helper.assertTrue(stand != null, "Setup: the Stand has no entity");
+            stand.summonLockTicks = 0;
+            stand.gradualSummonWeaknessTicks = 0;
+
+            EntityActionInstance held = pressTimeStop(helper, player, power, ability, TIME_STOP_KEY);
+            helper.assertTrue(held != null && held.ability == ability && held.getPhase() == ActionPhase.BUTTON_CHARGE,
+                    "Setup: the Reworked time stop did not start a charge");
+            LivingComponentAction slot = LivingComponentAction.getComponent(player, PowerClass.STAND);
+            int chargeTicks = Math.round(held.getCurPhaseLength());
+            for (int tick = 0; tick < chargeTicks; tick++) {
+                stand.tickCount++;
+                slot.tick();
+            }
+            AbilityInput.keyRelease(TIME_STOP_KEY, player);
+            var opened = ability.temporalSuspensionSnapshot(player);
+            var openingSegment = state.getInstance(player.getId()).orElse(null);
+            helper.assertTrue(opened != null && openingSegment != null,
+                    "Setup: a paid full Reworked charge must create an owner suspension session");
+            NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, false, TimeStopLifecycleEvent.Removed.class,
+                    recordFinalSegment);
+            assertCooldowns("Opening", 0, 0, 0);
+            int openerTicks = Math.max(opened.openerTicksRemaining(), TimeStopAbility.TIME_STOP_OPENING_SETTLE_TICKS);
+            if (targetSuspensions == 0) {
+                helper.runAfterDelay(openerTicks + openingSegment.ticksLeft() + 1, () -> guarded(this::close, this::finish));
+            }
+            else {
+                helper.runAfterDelay(openerTicks + 8, () -> guarded(this::close, this::suspend));
+            }
+        }
+
+        private void suspend() {
+            var active = state.getInstance(player.getId()).orElseThrow();
+            var shown = ability.temporalSuspensionSnapshot(player);
+            helper.assertTrue(shown != null && shown.normalAction() == TemporalSuspension.Action.FINAL_CANCEL
+                            && shown.variationAction() == TemporalSuspension.Action.TEMP_CANCEL
+                            && active.ticksPassed() > 0,
+                    "Setup: the opening must finish and the first segment must use active ticks");
+            helper.assertTrue(ability.performTemporalSuspensionInput(player, TemporalSuspension.Action.TEMP_CANCEL),
+                    "Temporary Cancel refused the owner of a fully charged Reworked stop");
+            suspensions++;
+            usedTicks += active.ticksPassed();
+            var held = ability.temporalSuspensionSnapshot(player);
+            helper.assertTrue(held != null && held.phase() == TemporalSuspension.Phase.SUSPENDED
+                            && held.suspensionsUsed() == suspensions && held.storedDurationTicks() == active.ticksLeft()
+                            && state.getInstance(player.getId()).isEmpty(),
+                    "Temporary Cancel did not suspend the native stop and save the remaining duration");
+            assertCooldowns("Temporary Cancel " + suspensions, 0, 0, 0);
+            helper.runAfterDelay(2, () -> guarded(this::close, () -> reenter(held)));
+        }
+
+        private void reenter(TemporalSuspension.Snapshot held) {
+            helper.assertTrue(ability.performTemporalSuspensionInput(player, TemporalSuspension.Action.SWIFT),
+                    "Swift refused the suspended Reworked time stop");
+            var swift = state.getInstance(player.getId()).orElseThrow();
+            helper.assertTrue(swift.ticksLeft() == held.storedDurationTicks() && !swift.isStartupSettling(),
+                    "Swift did not restart the remaining duration immediately");
+            assertCooldowns("Swift " + suspensions, 0, 0, 0);
+            if (suspensions < targetSuspensions) {
+                helper.assertTrue(swift.ticksLeft() > 8, "Setup: Swift needs enough duration for a second suspension");
+                helper.runAfterDelay(8, () -> guarded(this::close, this::suspend));
+                return;
+            }
+            if (isTheWorld()) {
+                setResolveRatio(0.55F);
+            }
+            helper.runAfterDelay(swift.ticksLeft() + 1, () -> guarded(this::close, this::finish));
+        }
+
+        private void onRemoved(TimeStopLifecycleEvent.Removed event) {
+            if (event.getInstance().userId() == player.getId()
+                    && event.getReason() == TimeStopLifecycleEvent.RemovalReason.EXPIRED) {
+                expired = event.getInstance();
+                // Core settles before Removed. Sample before Reworked's segment-end Resolve reward.
+                finalResolveRatio = power.getResolveCounter().getResolveRatio(power);
+            }
+        }
+
+        private void finish() {
+            helper.assertTrue(state.getInstance(player.getId()).isEmpty()
+                            && ability.temporalSuspensionSnapshot(player) == null
+                            && expired != null && expired.ticksPassed() > 0 && suspensions == targetSuspensions,
+                    "The final segment did not expire and settle its session");
+            helper.assertTrue(!isTheWorld() || finalResolveRatio > 0.5F && finalResolveRatio < 0.8F,
+                    "Setup: The World's Resolve ratio changed from 0.25 at start to " + finalResolveRatio + " at end");
+            int totalUsedTicks = usedTicks + expired.ticksPassed();
+            float legacyMultiplier = isTheWorld()
+                    ? (105.0F - finalResolveRatio * finalResolveRatio * 90.0F) / 22.5F
+                    : 3.0F;
+            float legacyBase = 3.0F * totalUsedTicks * legacyMultiplier;
+            int expected = power.getAbilityCooldownShare((int) legacyBase) + suspensions * EXTRA_TICKS_PER_SUSPENSION;
+            int expectedBlink = suspensions > 0
+                    ? (int) (expected * (1.0F / 6.0F))
+                    : power.getAbilityCooldownShare((int) (legacyBase * (1.0F / 6.0F)));
+            assertCooldowns("Final end after " + totalUsedTicks + " active ticks", 1, expected, expectedBlink);
+            close();
+            helper.succeed();
+        }
+
+        private boolean isTheWorld() {
+            return standType == ModStands.THE_WORLD.get();
+        }
+
+        private void setResolveRatio(float ratio) {
+            var resolve = power.getResolveCounter();
+            resolve.setResolveValue(power, resolve.getMaxResolveValue(power) * ratio, 200);
+        }
+
+        private void assertCooldowns(String boundary, int writes, int stop, int blink) {
+            int stopWrites = power.getAbilityCooldownSets(TIME_STOP) - initialStopWrites;
+            int blinkWrites = power.getAbilityCooldownSets(BLINK) - initialBlinkWrites;
+            int stopTotal = power.getAbilityCooldownTotal(TIME_STOP);
+            int blinkTotal = power.getAbilityCooldownTotal(BLINK);
+            helper.assertTrue(stopWrites == writes && blinkWrites == writes && stopTotal == stop && blinkTotal == blink,
+                    boundary + ": expected " + writes + " writes each and totals " + stop + "/" + blink
+                            + "; saw " + stopWrites + "/" + blinkWrites + " writes and totals "
+                            + stopTotal + "/" + blinkTotal);
+        }
+
+        private void close() {
+            NeoForge.EVENT_BUS.unregister(recordFinalSegment);
+            player.getData(ModDataAttachmentTypes.ENTITY_ABILITY_INPUT.get()).heldKeys.remove(TIME_STOP_KEY);
+            LivingComponentAction.getComponent(player, PowerClass.STAND).setAction(null, SyncType.NO_SYNC);
+            state.endSuspension(player);
+            if (power.isSummoned()) {
+                standType.forceUnsummon(player, power);
+            }
+            cleanup(fixture);
+        }
     }
 
     // Star Platinum with its Stand out, or The World at Resolve 3 not out; the untrained stop lasts 5 ticks after its
@@ -1301,6 +1520,45 @@ public final class ReworkedTimeStopGameTests {
         new SlowBurnScene(helper).start();
     }
 
+    // R773 RW1: Slow Burn keeps no owner, so the Disabler takes it off every creature in its box and none outside it.
+    @GameTest(template = "empty", templateNamespace = NAMESPACE, timeoutTicks = 40, batch = "rejojoStandNullification")
+    public static void slowBurnComesOffCreaturesInTheNullificationBox(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        Vec3 centre = chunkMiddle(helper);
+        Zombie caster = EntityType.ZOMBIE.create(level);
+        caster.moveTo(centre.x, centre.y, centre.z, 0.0F, 0.0F);
+        Cow inside = floatingCow(level, centre);
+        Cow outside = floatingCow(level, centre.add(4.0D, 0.0D, 0.0D));
+        try {
+            inside.addEffect(new MobEffectInstance(ReworkedAddon.SLOW_BURN, 400, 0));
+            outside.addEffect(new MobEffectInstance(ReworkedAddon.SLOW_BURN, 400, 0));
+            helper.assertTrue(inside.hasEffect(ReworkedAddon.SLOW_BURN) && outside.hasEffect(ReworkedAddon.SLOW_BURN),
+                    "Setup: Slow Burn did not go on");
+
+            StandNullificationEvent.post(caster, centre, 2.0D,
+                    ResourceLocation.fromNamespaceAndPath("geraddon", "disabler"));
+
+            helper.assertTrue(!inside.hasEffect(ReworkedAddon.SLOW_BURN),
+                    "Slow Burn stayed on the creature in the box");
+            helper.assertTrue(outside.hasEffect(ReworkedAddon.SLOW_BURN),
+                    "Slow Burn came off a creature outside the box");
+        }
+        finally {
+            inside.discard();
+            outside.discard();
+        }
+        helper.succeed();
+    }
+
+    private static Cow floatingCow(ServerLevel level, Vec3 at) {
+        Cow cow = EntityType.COW.create(level);
+        cow.moveTo(at.x, at.y, at.z, 0.0F, 0.0F);
+        cow.setNoAi(true);
+        cow.setNoGravity(true);
+        level.addFreshEntity(cow);
+        return cow;
+    }
+
     /**
      * 1.16 RE_MAGICIANS_RED_KICK, the finisher variation of Reworked's heavy punch (the SHIFT variation of the Reworked
      * punch on Magician's Red's hotbar), set no Resolve level (025 init :98-99, :157-163), so
@@ -1417,6 +1675,50 @@ public final class ReworkedTimeStopGameTests {
         }
     }
 
+    /**
+     * Pass 4c: every Shadow The World stop logged "Invalid ability id: ... tried to use ability time_stop" at its start
+     * and at its Swift. Reworked's per-tick price is for its own Star Platinum and The World stops, yet its start hook
+     * asked Power.getAbility for "time_stop" in the moveset of every Stand that stops time, and Shadow's stop is
+     * "shadow_world_time_stop". A Stand with no "time_stop" stops time here through the API, which starts as every stop
+     * does: Reworked must ask its moveset quietly and leave the stop's price alone.
+     */
+    @GameTest(template = "empty", templateNamespace = NAMESPACE, timeoutTicks = 40,
+            batch = "rejojoOtherStandTimeStopLookup")
+    public static void aStopOfAStandWithNoTimeStopAbilityIsNotLookedUpByName(GameTestHelper helper) {
+        WarnCapture capture = new WarnCapture("rejojoOtherStandTimeStopWarnCapture");
+        Fixture other = null;
+        try {
+            other = user(helper, "rejojo-other-stop", ModStands.MAGICIANS_RED.get());
+            StandPower power = other.power();
+            helper.assertTrue(power.getMoveset().getAbility(TimeStopLearning.TIME_STOP) == null,
+                    "Setup: Magician's Red has a time_stop");
+            capture.install();
+            power.getAbility(TimeStopLearning.TIME_STOP);
+            helper.assertTrue(capture.invalidAbilityIdWarnings(TimeStopLearning.TIME_STOP) == 1,
+                    "Setup: the log capture did not see Power.getAbility's warning: " + capture.messages);
+            capture.messages.clear();
+
+            ServerPlayer player = other.player();
+            float costTick = 3.25F;
+            TimeStopState.Instance instance = new TimeStopState.Instance(
+                    player.getId(), 20, 20, new ChunkPos(56000 + player.getId() * 2, 56000), 1,
+                    player.getId(), "the_world_time_stop", costTick);
+            helper.assertTrue(state(player).tryPutInstance(instance), "The API stop did not start");
+            TimeStopState.Instance started = state(player).getInstance(player.getId()).orElse(null);
+            helper.assertTrue(capture.invalidAbilityIdWarnings(TimeStopLearning.TIME_STOP) == 0,
+                    "A stop of a Stand with no time_stop was looked up by that name: " + capture.messages);
+            helper.assertTrue(started != null && started.staminaCostTick() == costTick,
+                    "Reworked repriced another Stand's stop: " + (started != null ? started.staminaCostTick() : null));
+        }
+        finally {
+            capture.remove();
+            if (other != null) {
+                cleanup(other);
+            }
+        }
+        helper.succeed();
+    }
+
     private static List<String> unlockedSkills(StandPower power) {
         List<String> unlocked = new ArrayList<>();
         for (String name : power.getCurTypeData().getAllSkills().keySet()) {
@@ -1433,7 +1735,11 @@ public final class ReworkedTimeStopGameTests {
         private boolean installed;
 
         private WarnCapture() {
-            super("rejojoFlameBurstWarnCapture", null, null, true, Property.EMPTY_ARRAY);
+            this("rejojoFlameBurstWarnCapture");
+        }
+
+        private WarnCapture(String name) {
+            super(name, null, null, true, Property.EMPTY_ARRAY);
         }
 
         @Override
@@ -1467,6 +1773,13 @@ public final class ReworkedTimeStopGameTests {
             synchronized (messages) {
                 return messages.stream().filter(each -> each.contains("Invalid ability id")
                         && each.contains("flame_burst")).count();
+            }
+        }
+
+        private long invalidAbilityIdWarnings(String abilityName) {
+            synchronized (messages) {
+                return messages.stream().filter(each -> each.contains("Invalid ability id")
+                        && each.contains(" ability " + abilityName + " with ")).count();
             }
         }
     }
@@ -2929,15 +3242,20 @@ public final class ReworkedTimeStopGameTests {
                 EntityActionInstance punch = punchWithBlink(fixture);
                 // the user still looks at the cow 4.5 blocks south
                 Vec3 standAt = fixture.user.position().add(3.0D, 0.0D, 0.0D);
-                // a floor where the Stand lands 5 blocks south, so that it lands level with the cow whatever lies below
-                BlockPos floor = BlockPos.containing(standAt.add(0.0D, -1.0D, 5.0D));
-                BlockState floorWas = helper.getLevel().getBlockState(floor);
-                helper.getLevel().setBlockAndUpdate(floor, Blocks.STONE.defaultBlockState());
+                // The manual blink can land beyond the single point on the original fixture's floor.
+                ServerLevel level = helper.getLevel();
+                BlockPos underStand = BlockPos.containing(standAt).below();
+                Map<BlockPos, BlockState> oldFloor = new LinkedHashMap<>();
                 try {
+                    for (int distance = 0; distance <= 11; distance++) {
+                        BlockPos pos = underStand.south(distance);
+                        oldFloor.put(pos, level.getBlockState(pos));
+                        level.setBlockAndUpdate(pos, Blocks.STONE.defaultBlockState());
+                    }
                     blinkTheManuallyControlledStand(fixture, punch, standAt);
                 }
                 finally {
-                    helper.getLevel().setBlockAndUpdate(floor, floorWas);
+                    oldFloor.forEach(level::setBlockAndUpdate);
                 }
             }
         }
@@ -2957,7 +3275,8 @@ public final class ReworkedTimeStopGameTests {
             double userMoved = fixture.user.position().distanceTo(userBefore);
             double standMoved = Math.hypot(fixture.stand.getX() - standAt.x, fixture.stand.getZ() - standAt.z);
             ActionTarget task = punch.getTaskTarget(helper.getLevel());
-            if (userMoved > 0.01D || standMoved < 3.0D || task.getEntity() != fixture.far) {
+            if (userMoved > 0.01D || standMoved < 3.0D || !near(fixture.stand.getY(), userBefore.y)
+                    || task.getEntity() != fixture.far) {
                 wrong.add("the Stand manually controlled 3 blocks east: 1.16 blinked the Stand and cast the strike's"
                         + " ray from the user, which found the cow 4.5 blocks south and made it the task's; the user"
                         + " moved " + userMoved + ", the Stand " + standMoved + ", the task holds " + task

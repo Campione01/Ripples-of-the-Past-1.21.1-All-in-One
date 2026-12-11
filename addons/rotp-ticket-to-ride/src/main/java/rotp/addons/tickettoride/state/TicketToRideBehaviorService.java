@@ -159,6 +159,14 @@ public final class TicketToRideBehaviorService {
                 && entity.getPersistentData().hasUUID(HORSE_OWNER);
     }
 
+    @Nullable
+    public static UUID horseOwner(LivingEntity entity) {
+        CompoundTag data = entity.getPersistentData();
+        return data.hasUUID(HORSE_OWNER)
+                ? data.getUUID(HORSE_OWNER)
+                : null;
+    }
+
     // 1.16 event/goal/UnluckyHorseGoal: while it has Unluck the horse runs at
     // the nearest marked entity within 64 at speed 2.4 and, within 1.7, hits
     // it for 30% of its health + 6 as magic, flings it 2.5 away and takes 60%

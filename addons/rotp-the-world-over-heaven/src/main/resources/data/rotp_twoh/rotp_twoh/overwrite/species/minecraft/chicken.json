@@ -1,0 +1,38 @@
+{
+    "entities":  [
+                     "minecraft:chicken"
+                 ],
+    "traits":  [
+                   {
+                       "type":  "fall_immunity"
+                   },
+                   {
+                       "type":  "slow_fall"
+                   }
+               ],
+    "weaknesses":  [
+
+                   ],
+    "relations":  {
+                      "allies":  [
+
+                                 ],
+                      "hostile_to_him":  [
+                                             "minecraft:fox",
+                                             "minecraft:ocelot",
+                                             "minecraft:cat"
+                                         ],
+                      "flee_from_him":  [
+
+                                        ]
+                  },
+    "abilities":  [
+                      {
+                          "slot":  "primary",
+                          "type":  "lay_item",
+                          "cooldown":  1200,
+                          "count":  1,
+                          "item":  "minecraft:egg"
+                      }
+                  ]
+}

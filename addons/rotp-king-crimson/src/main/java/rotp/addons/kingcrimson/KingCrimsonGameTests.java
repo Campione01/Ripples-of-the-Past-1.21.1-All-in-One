@@ -572,7 +572,7 @@ public final class KingCrimsonGameTests {
             helper.assertTrue(eraseAction.getPowerUser() == player, "The live erase action could not resolve its player");
             for (int tick = 0; tick < 30 && !eraseAction.isOver()
                     && !KingCrimsonAddon.temporalState(player).isErasing(player.level().getGameTime()); tick++) {
-                eraseAction._tickAction();
+                LivingComponentAction.getComponent(stand).tick();
             }
             helper.assertTrue(KingCrimsonAddon.temporalState(player).isErasing(player.level().getGameTime()),
                     "Held erase action did not activate: phase=" + eraseAction.getPhase()
@@ -609,13 +609,8 @@ public final class KingCrimsonGameTests {
         });
     }
 
-    // 1.16 kingcrimson_timeerase was holdType() with no recovery: a Stand action pressed during the held erase replaced
-    // it at once (StandEntityAction.checkTaskCancelling, isCancelable) and KingCrimsonTimeErase.onTaskStopped ended the
-    // erase, whose cooldown followed; any other action of the power ended the hold the same way. The port's punch keeps
-    // the erase until its perform (D-rotp-king-crimson-09). The core grab release is no such action: 1.16 King Crimson
-    // had no grab (062 InitStands :70-84), so like the manual control key it ends no held action (core K5-27 B).
     @GameTest(template = "empty", timeoutTicks = 60, batch = "eraseGivesWay")
-    public static void aHeavyPunchPressedDuringTheHeldEraseReplacesItAndEndsTheEraseAsIn116(
+    public static void punchesDuringEraseEndAtPerformAndGrabReleaseLeavesItRunning(
             GameTestHelper helper) {
         ServerPlayerFixture fixture = makeServerPlayer(helper, "kc-erase-gives-way", new BlockPos(1, 2, 1));
         ServerPlayer player = fixture.player();
@@ -629,16 +624,14 @@ public final class KingCrimsonGameTests {
         helper.runAfterDelay(2, () -> {
         try {
             for (String pressed : new String[] {"heavy_punch", "punch"}) {
-                EntityActionInstance erase = holdErase(helper, power, player, stand);
+                chargeErase(helper, power, player, stand);
                 BufferingState state = pressKey(power, player, pressed, (short) 2);
                 EntityActionInstance now = LivingComponentAction.getCurEntityAction(stand);
-                helper.assertTrue(state.isActionSuccess && !state.shouldBuffer && now != null && now != erase
-                                && now.ability == power.getAbility(pressed) && erase.isOver(),
-                        "1.16 let a " + pressed + " pressed during the held Time Erase through at once (holdType,"
-                                + " isCancelable): started " + state.isActionSuccess + ", buffered " + state.shouldBuffer
-                                + ", the Stand's action " + now + ", the erase over " + erase.isOver());
+                helper.assertTrue(state.isActionSuccess && !state.shouldBuffer && now != null
+                                && now.ability == power.getAbility(pressed),
+                        "A " + pressed + " pressed during Time Erase did not start immediately");
                 boolean erasing = KingCrimsonAddon.temporalState(player).isErasing(player.level().getGameTime());
-                if (pressed.equals("punch")) {
+                if (now.getPhase() == ActionPhase.WINDUP) {
                     helper.assertTrue(erasing, "The punch's windup must keep the erase (D-rotp-king-crimson-09)");
                     for (int tick = 0; tick < 30 && !now.isOver()
                             && !KingCrimsonAddon.temporalState(player).isIdle(); tick++) {
@@ -647,29 +640,22 @@ public final class KingCrimsonGameTests {
                 }
                 helper.assertTrue(KingCrimsonAddon.temporalState(player).isIdle()
                                 && power.getAbilityCooldown("kingcrimson_timeerase") > 0,
-                        "1.16 KingCrimsonTimeErase.onTaskStopped ended the erase the " + pressed + " replaced, and its"
+                        "The strike ended the running erase and its"
                                 + " cooldown followed: erasing " + !KingCrimsonAddon.temporalState(player).isIdle()
                                 + ", cooldown " + power.getAbilityCooldown("kingcrimson_timeerase"));
                 clearErase(power, player, stand);
             }
 
             // the port's grab release, a plain ability of the power, during a core grab
-            EntityActionInstance erase = holdErase(helper, power, player, stand);
+            chargeErase(helper, power, player, stand);
             stand.getData(ModDataAttachmentTypes.LIVING_GRAB.get()).setGrabTarget(held);
             helper.assertTrue(StandUtil.getStandGrabTarget(power) == held, "setup: the core grab does not hold the cow");
             BufferingState release = pressKey(power, player, "grab_release", (short) 2);
             helper.assertTrue(release.isActionSuccess && StandUtil.getStandGrabTarget(power) == null,
-                    "1.16 let any action of the power through a held holdType Stand action (heldAllowsOtherAction), yet the"
-                            + " grab release pressed during the held erase did not go off");
-            helper.assertTrue(!erase.isOver() && LivingComponentAction.getCurEntityAction(stand) == erase
-                            && !KingCrimsonAddon.temporalState(player).isIdle()
+                    "Grab release was refused during Time Erase");
+            helper.assertTrue(!KingCrimsonAddon.temporalState(player).isIdle()
                             && power.getAbilityCooldown("kingcrimson_timeerase") == 0,
-                    "1.16 King Crimson had no grab, so only its own actions ended the held erase (stopHeldAction(false));"
-                            + " the port's grab release, no 1.16 action, ends no held action, as the manual control key"
-                            + " (core K5-27 B): over " + erase.isOver() + ", the Stand's action "
-                            + LivingComponentAction.getCurEntityAction(stand) + ", erasing "
-                            + !KingCrimsonAddon.temporalState(player).isIdle() + ", cooldown "
-                            + power.getAbilityCooldown("kingcrimson_timeerase"));
+                    "Grab release ended Time Erase or applied its cooldown");
             clearErase(power, player, stand);
         } finally {
             AbilityInput.keyRelease(TIME_ERASE_INPUT_KEY, player);
@@ -683,8 +669,7 @@ public final class KingCrimsonGameTests {
         });
     }
 
-    // pressed by its key as ClAbilityInputPacket does and kept held until the erase is on
-    private static EntityActionInstance holdErase(GameTestHelper helper, StandPower power, ServerPlayer player,
+    private static void chargeErase(GameTestHelper helper, StandPower power, ServerPlayer player,
             StandEntity stand) {
         power.setStamina(power.getMaxStamina());
         BufferingState state = pressKey(power, player, "kingcrimson_timeerase", TIME_ERASE_INPUT_KEY);
@@ -693,12 +678,14 @@ public final class KingCrimsonGameTests {
                 "setup: the held erase was not installed: started " + state.isActionSuccess + ", " + erase);
         for (int tick = 0; tick < 30 && !erase.isOver()
                 && !KingCrimsonAddon.temporalState(player).isErasing(player.level().getGameTime()); tick++) {
-            erase._tickAction();
+            LivingComponentAction.getComponent(stand).tick();
         }
         helper.assertTrue(KingCrimsonAddon.temporalState(player).isErasing(player.level().getGameTime())
                         && power.getAbilityCooldown("kingcrimson_timeerase") == 0,
                 "setup: the held erase did not activate: phase " + erase.getPhase());
-        return erase;
+        AbilityInput.keyRelease(TIME_ERASE_INPUT_KEY, player);
+        helper.assertTrue(erase.isOver() && KingCrimsonTemporalStateService.isErasing(player),
+                "A full charge must conclude and leave an active erase");
     }
 
     // the key's resolved ability, its condition check, then the press; the moves are resolved again, as the power
@@ -724,6 +711,7 @@ public final class KingCrimsonGameTests {
     }
 
     private static void clearErase(StandPower power, ServerPlayer player, StandEntity stand) {
+        KingCrimsonAddon.temporalState(player).noteManualEndPress(player.level().getGameTime());
         KingCrimsonTemporalStateService.terminate(player);
         player.getData(ModDataAttachmentTypes.ENTITY_ABILITY_INPUT.get()).heldKeys.clear();
         LivingComponentAction.getComponent(stand).setAction(null, player,
@@ -899,10 +887,8 @@ public final class KingCrimsonGameTests {
                     state.isErasing(gameTime),
                     "The held server action did not enter Time Erase.");
             helper.assertTrue(
-                    power.getStamina()
-                            <= fullStamina
-                                    - KingCrimsonPhase5Spec
-                                            .TIME_ERASE_ACTIVATION_STAMINA,
+                    power.getStamina() <= fullStamina - KingCrimsonPhase5Spec.TIME_ERASE_ACTIVATION_STAMINA
+                            + power.getStaminaTickGain(),
                     "Time Erase did not consume activation stamina.");
             helper.assertTrue(
                     player.hasEffect(KingCrimsonAddon.TIME_ERASE),
@@ -966,12 +952,14 @@ public final class KingCrimsonGameTests {
 
             AbilityInput.keyRelease(
                     TIME_ERASE_INPUT_KEY, player);
+            helper.assertTrue(state.isErasing(gameTime), "Releasing X ended an active Time Erase");
+            KingCrimsonTemporalStateService.terminateOnInteraction(player);
 
             helper.assertTrue(
                     state.isIdle()
                             && !player.hasEffect(
                                     KingCrimsonAddon.TIME_ERASE),
-                    "Releasing the held input did not clear Time Erase.");
+                    "End Time Erase did not clear the temporal state.");
             MobEffectInstance restored =
                     player.getEffect(MobEffects.INVISIBILITY);
             helper.assertTrue(

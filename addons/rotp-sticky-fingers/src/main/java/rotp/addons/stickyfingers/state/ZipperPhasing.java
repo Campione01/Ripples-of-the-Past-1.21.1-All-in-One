@@ -7,6 +7,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import rotp.addons.stickyfingers.StickyFingersAddon;
 import rotp.addons.stickyfingers.block.StickyFingersZipperBlock;
 import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerPlayer;
@@ -28,7 +29,7 @@ import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 @EventBusSubscriber(modid = StickyFingersAddon.MOD_ID)
 public final class ZipperPhasing {
     private static final Set<UUID> SERVER_SINKING = ConcurrentHashMap.newKeySet();
-    private static final Set<UUID> SERVER_SNEAK_SEEN = ConcurrentHashMap.newKeySet();
+    private static final Set<UUID> SERVER_VARIATION_SEEN = ConcurrentHashMap.newKeySet();
     private static final Set<UUID> CLIENT_SINKING = ConcurrentHashMap.newKeySet();
     // The hollow of an open zipper for each set of plated sides, indexed by Direction ordinal bits.
     private static final VoxelShape[] HOLLOWS = new VoxelShape[1 << Direction.values().length];
@@ -74,8 +75,8 @@ public final class ZipperPhasing {
         UUID id = player.getUUID();
         boolean accepted = sinking && canSink(player);
         set(SERVER_SINKING, id, accepted);
-        // The donor waits for vanilla's sneak update before treating a release as an exit.
-        set(SERVER_SNEAK_SEEN, id, accepted && player.isShiftKeyDown());
+        // Wait for the Variation report before treating a release as an exit.
+        set(SERVER_VARIATION_SEEN, id, accepted && StandManualInput.isShiftHeld(player));
     }
 
     private static void set(Set<UUID> states, UUID id, boolean value) {
@@ -189,11 +190,12 @@ public final class ZipperPhasing {
     public static void onPlayerTick(PlayerTickEvent.Post event) {
         if (event.getEntity() instanceof ServerPlayer player) {
             UUID id = player.getUUID();
-            if (!canSink(player) || (!player.isShiftKeyDown() && SERVER_SNEAK_SEEN.contains(id))) {
+            boolean variationHeld = StandManualInput.isShiftHeld(player);
+            if (!canSink(player) || (!variationHeld && SERVER_VARIATION_SEEN.contains(id))) {
                 SERVER_SINKING.remove(id);
-                SERVER_SNEAK_SEEN.remove(id);
-            } else if (player.isShiftKeyDown() && SERVER_SINKING.contains(id)) {
-                SERVER_SNEAK_SEEN.add(id);
+                SERVER_VARIATION_SEEN.remove(id);
+            } else if (variationHeld && SERVER_SINKING.contains(id)) {
+                SERVER_VARIATION_SEEN.add(id);
             }
         }
     }
@@ -201,12 +203,12 @@ public final class ZipperPhasing {
     @SubscribeEvent
     public static void onLogout(PlayerEvent.PlayerLoggedOutEvent event) {
         SERVER_SINKING.remove(event.getEntity().getUUID());
-        SERVER_SNEAK_SEEN.remove(event.getEntity().getUUID());
+        SERVER_VARIATION_SEEN.remove(event.getEntity().getUUID());
     }
 
     @SubscribeEvent
     public static void onDimensionChange(PlayerEvent.PlayerChangedDimensionEvent event) {
         SERVER_SINKING.remove(event.getEntity().getUUID());
-        SERVER_SNEAK_SEEN.remove(event.getEntity().getUUID());
+        SERVER_VARIATION_SEEN.remove(event.getEntity().getUUID());
     }
 }

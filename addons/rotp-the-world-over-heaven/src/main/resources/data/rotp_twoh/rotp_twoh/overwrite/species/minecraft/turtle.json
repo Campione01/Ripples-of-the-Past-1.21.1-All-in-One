@@ -1,0 +1,42 @@
+{
+    "entities":  [
+                     "minecraft:turtle"
+                 ],
+    "traits":  [
+                   {
+                       "type":  "water_breathing"
+                   },
+                   {
+                       "type":  "aquatic",
+                       "swim":  1.5
+                   }
+               ],
+    "weaknesses":  [
+                       {
+                           "type":  "lightning_lethal"
+                       }
+                   ],
+    "relations":  {
+                      "allies":  [
+
+                                 ],
+                      "hostile_to_him":  [
+
+                                         ],
+                      "flee_from_him":  [
+
+                                        ]
+                  },
+    "abilities":  [
+                      {
+                          "slot":  "primary",
+                          "type":  "self_effect",
+                          "cooldown":  6000,
+                          "duration":  100,
+                          "effects":  [
+                                          "minecraft:resistance",
+                                          "minecraft:slowness"
+                                      ]
+                      }
+                  ]
+}

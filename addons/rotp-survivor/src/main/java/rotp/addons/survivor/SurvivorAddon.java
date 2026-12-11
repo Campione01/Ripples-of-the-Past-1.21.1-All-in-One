@@ -70,6 +70,10 @@ public final class SurvivorAddon {
             throw new IllegalStateException(
                     "Survivor requires ROTP addon ABI 1 with namespaced ability resources and Stand visual contexts.");
         }
+        if (!RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_STAND_NULLIFICATION_V1)) {
+            throw new IllegalStateException(
+                    "Survivor requires the core's Stand nullification event (stand_nullification_v1).");
+        }
         ENTITY_TYPES.register(modEventBus);
         SOUND_EVENTS.register(modEventBus);
         STAND_TYPES.register(modEventBus);

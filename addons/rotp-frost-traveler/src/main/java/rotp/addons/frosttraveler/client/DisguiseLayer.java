@@ -135,7 +135,7 @@ public final class DisguiseLayer extends RenderLayer<
         UUID uuid = data.targetUuid().orElseThrow();
         GameProfile profile = data.capturedProfile()
                 .map(captured -> captured.gameProfile())
-                .orElseGet(() -> new GameProfile(uuid, data.targetName()));
+                .orElseGet(() -> new GameProfile(uuid, data.playerName()));
         Minecraft minecraft = Minecraft.getInstance();
         var connection = minecraft.getConnection();
         var playerInfo = connection != null

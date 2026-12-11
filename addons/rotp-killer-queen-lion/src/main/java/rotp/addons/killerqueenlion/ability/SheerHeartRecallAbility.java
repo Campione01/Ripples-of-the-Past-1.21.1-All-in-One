@@ -43,9 +43,6 @@ public final class SheerHeartRecallAbility
     @Override
     public ConditionCheck checkSpecificConditions(
             Power<?> context) {
-        if (BitesTheDustLock.applies(context)) {
-            return ConditionCheck.NEGATIVE;
-        }
         ConditionCheck check =
                 super.checkSpecificConditions(context);
         return check.isPositive()

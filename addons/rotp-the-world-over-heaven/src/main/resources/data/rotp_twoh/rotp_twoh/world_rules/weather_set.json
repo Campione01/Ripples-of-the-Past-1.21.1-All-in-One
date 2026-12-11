@@ -1,0 +1,11 @@
+{
+  "enabled": true,
+  "group": "sky",
+  "handler": "weather_set",
+  "params": {},
+  "options": ["clear", "rain", "thunder"],
+  "base_cost": 100,
+  "scopes": ["dimension"],
+  "forms": ["inscribed"],
+  "wave": 3
+}

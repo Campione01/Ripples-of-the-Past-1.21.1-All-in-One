@@ -9,6 +9,7 @@ import rotp.core.mechanics.JojoDefinitions;
 
 import rotp.addons.frosttraveler.FrostTravelerAddon;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
@@ -19,6 +20,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.ResolvableProfile;
+import net.minecraft.world.scores.PlayerTeam;
 
 public final class MeatMaskItem extends Item {
     public MeatMaskItem(Properties properties) {
@@ -76,15 +78,24 @@ public final class MeatMaskItem extends Item {
                 : target.getType().getCategory()
                         == MobCategory.MONSTER;
         Optional<ResolvableProfile> capturedProfile = Optional.empty();
+        String playerName = "";
+        Component displayName = target.getName();
+        Component fallbackName = target.getType().getDescription();
         if (target instanceof Player targetPlayer) {
             var profile = targetPlayer.getGameProfile();
             PropertyMap properties = new PropertyMap();
             properties.putAll(profile.getProperties());
+            var profileName = Optional.ofNullable(profile.getName());
             capturedProfile = Optional.of(new ResolvableProfile(
-                    Optional.ofNullable(profile.getName()),
+                    profileName,
                     Optional.of(profile.getId()),
                     properties));
+            playerName = profileName.orElse("");
+            displayName = PlayerTeam.formatNameForTeam(targetPlayer.getTeam(), displayName);
+            fallbackName = Component.literal(playerName);
         }
+        Component nameSnapshot = DisguiseData.snapshotDisplayName(
+                displayName, fallbackName, target.registryAccess());
         stack.set(
                 FrostTravelerAddon.DISGUISE_DATA,
                 new DisguiseData(
@@ -95,7 +106,8 @@ public final class MeatMaskItem extends Item {
                         target instanceof Player
                                 ? Optional.of(target.getUUID())
                                 : Optional.empty(),
-                        target.getName().getString(),
+                        playerName,
+                        Optional.of(nameSnapshot),
                         hostile,
                         capturedProfile));
         return true;

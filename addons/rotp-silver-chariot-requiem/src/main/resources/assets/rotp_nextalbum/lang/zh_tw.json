@@ -1,0 +1,13 @@
+{
+  "stand.rotp_nextalbum.silver_chariot_requiem": "『銀色戰車鎮魂曲』",
+  "entity.rotp_nextalbum.silver_chariot_requiem": "銀色戰車鎮魂曲",
+  "rotp_nextalbum.ability.chariot_requiem_punch": "輕擊",
+  "rotp_nextalbum.ability.chariot_requiem_barrage": "連打",
+  "rotp_nextalbum.ability.chariot_requiem_heavy_punch": "重拳",
+  "rotp_nextalbum.ability.chariot_requiem_finisher_punch": "終結一擊",
+  "rotp_nextalbum.ability.chariot_requiem_block": "防禦",
+  "rotp_nextalbum.ability.chariot_requiem_aura": "範圍沉睡",
+  "rotp_nextalbum.ability.chariot_requiem_virus": "投放鎮魂曲病毒",
+  "rotp_nextalbum.ability.chariot_requiem_stand_virus": "投放隕石病毒",
+  "rotp_nextalbum.ability.heavy_charged": "蓄力重拳"
+}

@@ -10,10 +10,17 @@ import org.slf4j.Logger;
 
 import com.mojang.logging.LogUtils;
 import rotp.core.api.stand.StandAbilityFatigue;
+import rotp.core.api.temporal.TemporalSuspension;
+import rotp.core.api.temporal.TemporalSuspension.Action;
+import rotp.core.api.temporal.TemporalSuspension.Phase;
+import rotp.core.api.temporal.TemporalSuspension.Snapshot;
 import rotp.core.api.time.EntityTimeRates;
 import rotp.core.api.time.LevelTimeRates;
+import rotp.core.api.time.event.RewindAppliedEvent;
 import rotp.core.api.time.event.TimeEraseRunningEvent;
 import rotp.core.api.time.event.TimeEraseStartEvent;
+import rotp.core.api.time.event.TimeEraseStartEvent.StartResult;
+import rotp.core.config.client.PlayerClientBroadcastedSettings;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.ability.input.ActionInputBuffer;
@@ -21,11 +28,13 @@ import rotp.core.impl.stands._entitybase.StandAbilityStamina;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.movement_input_sync.PlayerMovementInputData;
+import rotp.core.subsystems.time.TimeFlowPlayerActions;
 import rotp.core.subsystems.timestop.TimeStopState;
 
 import rotp.addons.kingcrimson.KingCrimsonAddon;
 import rotp.addons.kingcrimson.KingCrimsonConfig;
 import rotp.addons.kingcrimson.KingCrimsonPhase5Spec;
+import rotp.addons.kingcrimson.ability.KingCrimsonTimeEraseAbility;
 import rotp.addons.kingcrimson.epitaph.api.EpitaphPredictions;
 import rotp.addons.kingcrimson.network.TimeEraseTransitionPayload;
 import rotp.addons.kingcrimson.state.KingCrimsonTemporalState.EraseKind;
@@ -53,6 +62,10 @@ import net.neoforged.neoforge.network.PacketDistributor;
 
 public final class KingCrimsonTemporalStateService {
     private static final Logger LOGGER = LogUtils.getLogger();
+    // An erase that ends inside the game's own walk over its user's effects (removeAllEffects, removeEffectsCuredBy,
+    // the expiry in tickEffects) may not change them there: the walk's iterator would throw. His own effect changes
+    // wait for the end of the server tick, on his state; all else of the end happens at once.
+    private static boolean insideEffectWalk;
 
     private KingCrimsonTemporalStateService() {}
 
@@ -60,6 +73,10 @@ public final class KingCrimsonTemporalStateService {
     // would tell this holder that he is inside another's erase.
     public static boolean canStartTimeErase(
             ServerPlayer player) {
+        return canStartTemporalAction(player) && KingCrimsonAddon.temporalState(player).suspension() == null;
+    }
+
+    public static boolean canStartPassiveErase(ServerPlayer player) {
         return canStartTemporalAction(player);
     }
 
@@ -75,24 +92,51 @@ public final class KingCrimsonTemporalStateService {
 
     public static boolean beginTimeErase(
             ServerPlayer player, EraseKind kind) {
-        if (!canStartTimeErase(player)) {
+        return beginTimeErase(player, kind, Integer.MAX_VALUE, false);
+    }
+
+    public static boolean beginChargedTimeErase(ServerPlayer player, int lengthTicks, boolean fullCharge) {
+        return beginTimeErase(player, EraseKind.ACTIVE, lengthTicks, fullCharge);
+    }
+
+    private static boolean beginTimeErase(ServerPlayer player, EraseKind kind, int requestedLength, boolean fullCharge) {
+        changeEffectsAfterTheWalk(player);
+        if (kind.isPassive() ? !canStartPassiveErase(player) : !canStartTimeErase(player)) {
             return false;
         }
         // Owner 2026-11-07: the length is read once, here; a setting or a Resolve level that changes during the
         // erase counts from the next one.
-        int lengthTicks = eraseLengthTicks(player, kind);
+        int lengthTicks = Math.min(requestedLength, eraseLengthTicks(player, kind));
         if (lengthTicks <= 0) {
             return false;
         }
         // A2-EVENTS, owner Q4: an answering ability (Gold Experience Requiem) returns the erase to zero.
-        if (!TimeEraseStartEvent.post(
-                player,
-                (int) Math.ceil(lengthTicks
-                        / worldTimePerTick(player)))) {
+        if (requestEraseStart(player, lengthTicks, false) != StartResult.ALLOWED) {
             returnEraseToZero(player, kind);
             return false;
         }
 
+        KingCrimsonEraseSuspension suspension = null;
+        if (fullCharge) {
+            TemporalSuspension.Settings settings = KingCrimsonConfig.timeEraseSuspensionSettings();
+            if (settings.maxSuspensions() > 0) {
+                StandPower power = StandPower.get(player);
+                Ability ability = power != null ? power.getAbility(KingCrimsonTimeEraseAbility.NAME) : null;
+                if (ability != null) {
+                    suspension = new KingCrimsonEraseSuspension(settings, player, power, ability, lengthTicks);
+                }
+            }
+        }
+        return beginEraseSegment(player, kind, lengthTicks, suspension, false);
+    }
+
+    private static StartResult requestEraseStart(ServerPlayer player, int lengthTicks, boolean swift) {
+        return TimeEraseStartEvent.postForResult(player, (int) Math.ceil(lengthTicks / worldTimePerTick(player)),
+                TimeEraseStartEvent.Kind.ERASE, swift);
+    }
+
+    private static boolean beginEraseSegment(ServerPlayer player, EraseKind kind, int lengthTicks,
+            @Nullable KingCrimsonEraseSuspension suspension, boolean swift) {
         long startedAt = player.level().getGameTime();
         long expiresAt = startedAt + lengthTicks;
         MobEffectInstance previous =
@@ -120,7 +164,20 @@ public final class KingCrimsonTemporalStateService {
                 kind)) {
             return false;
         }
-        // Epitaph, T2: his own part of a prediction that runs is void from here, by key or by reflex.
+        state.noteStartPlace(player.position(), player.level().dimension().location());
+        if (suspension != null) {
+            if (swift) {
+                if (!suspension.temporal.resume(KingCrimsonEraseSuspension.clock(player))) {
+                    state.clearNativeState();
+                    return false;
+                }
+                state.markSwiftErase(suspension.worldTimeCarry);
+                suspension.segmentStartedAt = startedAt;
+            } else {
+                state.setSuspension(suspension);
+            }
+        }
+        // A successful erase closes the user's prediction, including the reflex and last-chance routes.
         EpitaphPredictions.onUserEraseBegan(player);
 
         player.removeEffect(MobEffects.INVISIBILITY);
@@ -128,7 +185,11 @@ public final class KingCrimsonTemporalStateService {
         if (hiddenStand != null) {
             hiddenStand.removeEffect(MobEffects.INVISIBILITY);
         }
-        suspendHarmfulEffects(player, state);
+        if (kind.isPassive()) {
+            clearHarmfulEffects(player);
+        } else {
+            suspendHarmfulEffects(player, state);
+        }
         // Nothing is stored up: what burned or froze him before the erase is not waiting at its end.
         player.clearFire();
         player.setTicksFrozen(0);
@@ -136,17 +197,20 @@ public final class KingCrimsonTemporalStateService {
                 player,
                 hiddenStand,
                 lengthTicks + 2);
-        player.playNotifySound(
-                KingCrimsonAddon.TIME_ERASE_START.get(),
-                SoundSource.PLAYERS,
-                1.0F,
-                1.0F);
+        if (!swift) {
+            player.playNotifySound(KingCrimsonAddon.TIME_ERASE_START.get(), SoundSource.PLAYERS, 1.0F, 1.0F);
+        }
         KingCrimsonAddon.syncTemporalState(player);
-        PacketDistributor.sendToPlayer(
-                player, TimeEraseTransitionPayload.INSTANCE);
+        if (!swift) {
+            PacketDistributor.sendToPlayer(player, TimeEraseTransitionPayload.INSTANCE);
+        }
         state.markLive();
         state.setShiftSession(KingCrimsonTimeEraseShiftService.begin(player));
         KingCrimsonTimeEraseProjectionService.begin(player);
+        if (suspension != null) {
+            suspension.sync(player, state, false);
+        }
+        state.setWorldEffectId(UUID.randomUUID());
         return true;
     }
 
@@ -164,6 +228,19 @@ public final class KingCrimsonTemporalStateService {
             MobEffectInstance kept = new MobEffectInstance(effect);
             if (player.removeEffect(effect.getEffect())) {
                 state.suspendEffect(kept);
+            }
+        }
+    }
+
+    /**
+     * Owner 2026-12-06: "兩次時刪觸發時都相當於攻擊未命中，因此對應的debuff等也不會附著在緋紅之王玩家身上，緋紅之王玩家自身原有debuff也自動清除".
+     * The passive's two erases take the harmful effects he carries off for good: unlike the key's erase they hold
+     * nothing back for their end. An effect another mod will not let go of stays and acts.
+     */
+    private static void clearHarmfulEffects(ServerPlayer player) {
+        for (MobEffectInstance effect : List.copyOf(player.getActiveEffects())) {
+            if (effect.getEffect().value().getCategory() == MobEffectCategory.HARMFUL) {
+                player.removeEffect(effect.getEffect());
             }
         }
     }
@@ -301,14 +378,149 @@ public final class KingCrimsonTemporalStateService {
     }
 
     /** What the start of the running erase really took from its user's bar: an early end gives a share of it back. */
-    public static void noteStartCharged(ServerPlayer player, float charged) {
-        KingCrimsonAddon.temporalState(player).noteStartCharged(charged);
+    public static void noteStartCharged(ServerPlayer player, float charged, float unrefundable) {
+        KingCrimsonTemporalState state = KingCrimsonAddon.temporalState(player);
+        KingCrimsonEraseSuspension suspension = state.suspension();
+        if (suspension == null) {
+            state.noteStartCharged(charged, unrefundable);
+        } else {
+            suspension.startCharged = charged;
+            suspension.unrefundableStart = unrefundable;
+        }
+    }
+
+    @Nullable
+    public static Snapshot suspensionSnapshot(ServerPlayer player) {
+        if (!player.hasData(KingCrimsonAddon.TEMPORAL_STATE)) {
+            return null;
+        }
+        KingCrimsonTemporalState state = KingCrimsonAddon.temporalState(player);
+        KingCrimsonEraseSuspension suspension = state.suspension();
+        return suspension != null ? suspension.snapshot(player, state) : null;
+    }
+
+    public static boolean performSuspensionAction(ServerPlayer player, Action action) {
+        KingCrimsonTemporalState state = KingCrimsonAddon.temporalState(player);
+        KingCrimsonEraseSuspension suspension = state.suspension();
+        if (suspension == null) {
+            return false;
+        }
+        long clock = KingCrimsonEraseSuspension.clock(player);
+        if (!suspension.stillOwnedBy(player) || suspension.temporal.expired(clock)) {
+            invalidateSuspension(player);
+            return false;
+        }
+        return switch (action) {
+            case BASE -> false;
+            case TEMP_CANCEL -> suspendErase(player, state, suspension, clock);
+            case SWIFT -> resumeErase(player, state, suspension, clock);
+            case FINAL_CANCEL -> {
+                Snapshot snapshot = suspension.snapshot(player, state);
+                if (snapshot.phase() == Phase.SUSPENDED) {
+                    state.noteManualEndPress(player.level().getGameTime());
+                    settleSuspension(player, state, suspension, 0, false);
+                    yield true;
+                }
+                if (snapshot.normalAction() == Action.FINAL_CANCEL
+                        && (snapshot.phase() == Phase.OPENING || snapshot.phase() == Phase.ACTIVE)
+                        && state.isErasing(player.level().getGameTime())) {
+                    endWithKey(player);
+                    yield true;
+                }
+                yield false;
+            }
+        };
+    }
+
+    private static boolean suspendErase(ServerPlayer player, KingCrimsonTemporalState state,
+            KingCrimsonEraseSuspension suspension, long clock) {
+        long gameTime = player.level().getGameTime();
+        if (!state.isErasing(gameTime) || state.eraseKind().isPassive() || state.isErasePaused()
+                || TimeStopState.shouldFreezeOnServer(player)) {
+            return false;
+        }
+        int used = state.elapsedWorldTicks(gameTime);
+        if (!suspension.temporal.suspend(clock, used, state.eraseLengthTicks() - used)) {
+            return false;
+        }
+        state.noteManualEndPress(gameTime);
+        suspension.worldTimeCarry = state.worldTimeCarry();
+        endNative(player, false, true, true);
+        if (state.suspension() == suspension) {
+            suspension.sync(player, state, false);
+        }
+        return true;
+    }
+
+    private static boolean resumeErase(ServerPlayer player, KingCrimsonTemporalState state,
+            KingCrimsonEraseSuspension suspension, long clock) {
+        if (!suspension.temporal.canResume(clock) || !canStartTemporalAction(player) || player.isUsingItem()
+                || !suspension.power.canUsePower() || !Ability.checkPerformerStun(suspension.power).isPositive()) {
+            return false;
+        }
+        changeEffectsAfterTheWalk(player);
+        int remaining = suspension.temporal.storedDurationTicks();
+        if (state.suspension() != suspension || remaining <= 0) {
+            return false;
+        }
+        StartResult result = requestEraseStart(player, remaining, true);
+        if (result == StartResult.HOSTILE_VETO) {
+            settleSuspension(player, state, suspension, 0, true);
+        }
+        return result == StartResult.ALLOWED && state.suspension() == suspension && suspension.stillOwnedBy(player)
+                && beginEraseSegment(player, EraseKind.ACTIVE, remaining, suspension, true);
+    }
+
+    public static void tickSuspension(ServerPlayer player) {
+        KingCrimsonTemporalState state = KingCrimsonAddon.temporalState(player);
+        KingCrimsonEraseSuspension suspension = state.suspension();
+        if (suspension == null) {
+            return;
+        }
+        if (!suspension.stillOwnedBy(player) || suspension.temporal.expired(KingCrimsonEraseSuspension.clock(player))) {
+            invalidateSuspension(player);
+        } else {
+            suspension.sync(player, state, false);
+        }
+    }
+
+    public static void invalidateSuspension(ServerPlayer player) {
+        if (!player.hasData(KingCrimsonAddon.TEMPORAL_STATE)) {
+            return;
+        }
+        KingCrimsonTemporalState state = KingCrimsonAddon.temporalState(player);
+        KingCrimsonEraseSuspension suspension = state.suspension();
+        if (suspension == null) {
+            return;
+        }
+        if (state.mode() == Mode.TIME_ERASE && !state.eraseKind().isPassive()
+                && suspension.temporal.phase(KingCrimsonEraseSuspension.clock(player)) != Phase.SUSPENDED) {
+            endNative(player, false, true, false);
+        } else {
+            settleSuspension(player, state, suspension, 0, false);
+        }
+    }
+
+    private static void settleSuspension(ServerPlayer player, KingCrimsonTemporalState state,
+            KingCrimsonEraseSuspension suspension, int segmentUsed, boolean thrownOut) {
+        if (state.suspension() != suspension || !suspension.temporal.finish(segmentUsed)) {
+            return;
+        }
+        state.setSuspension(null);
+        int usedTicks = suspension.temporal.usedTicks();
+        setTimeEraseCooldown(player, suspension.power, suspension.ability, usedTicks, true,
+                suspension.temporal.surchargeTicks());
+        if (!thrownOut && StandPower.get(player) == suspension.power) {
+            KingCrimsonEraseStamina.refundUnused(player, suspension.startCharged, suspension.unrefundableStart,
+                    suspension.initialLength, usedTicks);
+        }
+        suspension.sync(player, state, false);
     }
 
     public static void tick(ServerPlayer player) {
         KingCrimsonTemporalState state =
                 KingCrimsonAddon.temporalState(player);
-        state.notePosition(player.position());
+        state.notePosition(player.position(), TimeFlowPlayerActions.motionRate(player));
         // Thrown blood flies on after the erase it was thrown in.
         KingCrimsonBloodThrowService.tick(player);
         if (state.isIdle()) {
@@ -324,18 +536,22 @@ public final class KingCrimsonTemporalStateService {
         long gameTime = player.level().getGameTime();
         if (state.advanceEraseWorldTime(worldTimePerTick(player))) {
             KingCrimsonAddon.syncTemporalState(player);
+            syncActiveSuspensionTiming(player, state);
         }
         if (!player.isAlive()
-                || !KingCrimsonAddon.isKingCrimsonUser(player)
-                || gameTime >= state.expiresAt()) {
+                || !KingCrimsonAddon.isKingCrimsonUser(player)) {
             terminate(player);
+            return;
+        }
+        if (gameTime >= state.expiresAt()) {
+            endNative(player, false, true, false);
             return;
         }
 
         if (state.mode() == Mode.TIME_ERASE) {
             if (!player.hasEffect(KingCrimsonAddon.TIME_ERASE)
                     || player.isUsingItem()) {
-                terminate(player);
+                endNative(player, false, true, false);
             } else {
                 // Owner 2026-11-07 (EV1105AC section 14): another time ability may throw the eraser out of his erase
                 // where he stands, "直接被強制退出時刪並顯示黃鎮的歸零特效"; the core's event carries the question.
@@ -352,7 +568,7 @@ public final class KingCrimsonTemporalStateService {
                 // The passive's erases are paid for at the hit, or cost nothing.
                 if (!state.eraseKind().isPassive() && (erase == null || !StandAbilityStamina.consume(
                         erase, power, KingCrimsonConfig.timeEraseStaminaPerTick() * ownTimeRate(player), true))) {
-                    terminate(player);
+                    endNative(player, false, true, false);
                     return;
                 }
                 if (!state.eraseKind().isPassive()) {
@@ -393,9 +609,8 @@ public final class KingCrimsonTemporalStateService {
     }
 
     /**
-     * Whether the hit does not reach him. In an erase nothing does but what pierces it (KingCrimsonEraseReach, which
-     * already answered the invulnerability check before any damage event); a Time Skip's ten ticks stop what
-     * invulnerability stops.
+     * Whether the hit does not reach him. During an erase, the same rule governs invulnerability and this damage gate.
+     * A Time Skip's ten ticks stop what invulnerability stops.
      */
     public static boolean blocksDamage(
             ServerPlayer player, DamageSource source) {
@@ -403,7 +618,7 @@ public final class KingCrimsonTemporalStateService {
                 KingCrimsonAddon.temporalState(player);
         long gameTime = player.level().getGameTime();
         if (state.isErasing(gameTime)) {
-            return !KingCrimsonEraseReach.pierces(source);
+            return !KingCrimsonEraseReach.allowsDamage(player, source);
         }
         return state.isSkipping(gameTime)
                 && !source.is(DamageTypeTags.BYPASSES_INVULNERABILITY);
@@ -418,13 +633,40 @@ public final class KingCrimsonTemporalStateService {
                 KingCrimsonAddon.temporalState(player);
         if (state.mode() == Mode.TIME_ERASE
                 && !deferEndWhileFrozen(player)) {
-            terminate(player);
+            endNative(player, false, true, false);
         }
     }
 
     /**
-     * Owner rule T1 (2026-10-30): an erase frozen in someone's time stop cannot be ended by its user, so a
-     * release or an interaction during the stop ends it only when time resumes. True when the end was deferred.
+     * The owner, 2026-11-26: a push that would break the erase's charge, between the two presses of a double press, leaves
+     * the second press no emergency erase (EntityActionAbility.PendingPressBreak).
+     */
+    public static void breakPendingErasePress(net.minecraft.world.entity.LivingEntity user,
+            java.util.function.Predicate<rotp.core.powersystem.ability.WindupBreak> breaks) {
+        if (!(user instanceof Player player) || !player.hasData(KingCrimsonAddon.TEMPORAL_STATE)) {
+            return;
+        }
+        KingCrimsonTemporalState state = KingCrimsonAddon.temporalState(player);
+        StandPower power = StandPower.get(player);
+        if (state.hasPendingErasePress() && power != null
+                && power.getAbility(KingCrimsonTimeEraseAbility.NAME) instanceof KingCrimsonTimeEraseAbility erase
+                && breaks.test(erase.getWindupBreak())) {
+            state.forgetErasePresses();
+        }
+    }
+
+    public static void endWithKey(ServerPlayer player) {
+        KingCrimsonAddon.temporalState(player).noteManualEndPress(player.level().getGameTime());
+        terminateOnInteraction(player);
+    }
+
+    public static boolean canUseLegacyEnd(ServerPlayer player) {
+        return KingCrimsonAddon.temporalState(player).suspension() == null;
+    }
+
+    /**
+     * Owner rule T1 (2026-10-30): an interaction during someone else's time stop ends the erase only when time
+     * resumes. True when the end was deferred.
      */
     public static boolean deferEndWhileFrozen(ServerPlayer player) {
         if (!player.hasData(KingCrimsonAddon.TEMPORAL_STATE)) {
@@ -436,6 +678,10 @@ public final class KingCrimsonTemporalStateService {
             return false;
         }
         state.requestEndOnResume();
+        KingCrimsonEraseSuspension suspension = state.suspension();
+        if (suspension != null && !state.eraseKind().isPassive() && suspension.temporal.beginEnding()) {
+            suspension.sync(player, state, false);
+        }
         return true;
     }
 
@@ -453,6 +699,7 @@ public final class KingCrimsonTemporalStateService {
                 && TimeStopState.shouldFreezeOnServer(player)) {
             if (state.pauseEraseTick()) {
                 KingCrimsonAddon.syncTemporalState(player);
+                syncActiveSuspensionTiming(player, state);
             }
             return;
         }
@@ -464,8 +711,17 @@ public final class KingCrimsonTemporalStateService {
             }
             KingCrimsonAddon.syncTemporalState(player);
             if (endRequested) {
-                terminate(player);
+                endNative(player, false, true, false);
+            } else {
+                syncActiveSuspensionTiming(player, state);
             }
+        }
+    }
+
+    private static void syncActiveSuspensionTiming(ServerPlayer player, KingCrimsonTemporalState state) {
+        KingCrimsonEraseSuspension suspension = state.suspension();
+        if (suspension != null && !state.eraseKind().isPassive()) {
+            suspension.sync(player, state, true);
         }
     }
 
@@ -476,26 +732,6 @@ public final class KingCrimsonTemporalStateService {
                         .isErasing(player.level().getGameTime());
     }
 
-    /**
-     * Whether the player's erase goes on with its key up, on either side: Blood Throw was thrown as the key was let
-     * go (EV1105AC section 8), and a press of the key now ends the erase.
-     */
-    public static boolean isKeyUpErase(Player player) {
-        return player.hasData(KingCrimsonAddon.TEMPORAL_STATE)
-                && KingCrimsonAddon.temporalState(player).isKeyUp()
-                && isErasing(player);
-    }
-
-    /** The erase key was let go and the erase goes on; true when an erase is running to go on. */
-    public static boolean keepEraseWithKeyUp(ServerPlayer player) {
-        if (!isErasing(player)) {
-            return false;
-        }
-        KingCrimsonAddon.temporalState(player).setKeyUp();
-        KingCrimsonAddon.syncTemporalState(player);
-        return true;
-    }
-
     public static boolean isErasePaused(Player player) {
         return player.hasData(KingCrimsonAddon.TEMPORAL_STATE)
                 && KingCrimsonAddon.temporalState(player)
@@ -503,7 +739,134 @@ public final class KingCrimsonTemporalStateService {
     }
 
     public static void terminate(ServerPlayer player) {
-        end(player, false, true);
+        endNative(player, false, true, false);
+        invalidateSuspension(player);
+    }
+
+    /**
+     * A logout, before PlayerList.save: whatever runs ends, what is owed him is given back, and he is not saved where only
+     * an erase kept him alive (stop 36).
+     */
+    public static void endAtLogout(ServerPlayer player) {
+        if (!player.hasData(KingCrimsonAddon.TEMPORAL_STATE)) {
+            return;
+        }
+        KingCrimsonTemporalState state = KingCrimsonAddon.temporalState(player);
+        boolean erased = state.mode() == Mode.TIME_ERASE;
+        Vec3 start = state.startPosition();
+        net.minecraft.resources.ResourceLocation startLevel = state.startLevel();
+        terminate(player);
+        changeEffectsAfterTheWalk(player);
+        if (erased) {
+            KingCrimsonSafeRejoin.settle(player, start, startLevel, false);
+        }
+    }
+
+    /**
+     * A login: an erase read back from a save ends at once, with neither its end sound nor its flash, since it ended when
+     * he left; what a save still owed him comes back; he is not left where only the erase kept him alive (stop 36).
+     */
+    public static void endAtLogin(ServerPlayer player) {
+        if (!player.hasData(KingCrimsonAddon.TEMPORAL_STATE)) {
+            return;
+        }
+        KingCrimsonTemporalState state = KingCrimsonAddon.temporalState(player);
+        boolean erased = state.mode() == Mode.TIME_ERASE;
+        Vec3 start = state.startPosition();
+        net.minecraft.resources.ResourceLocation startLevel = state.startLevel();
+        if (erased) {
+            endNative(player, false, false, false);
+        }
+        terminate(player);
+        changeEffectsAfterTheWalk(player);
+        if (erased) {
+            KingCrimsonSafeRejoin.settle(player, start, startLevel, true);
+        }
+    }
+
+    /** From a MobEffectEvent.Remove or Expired of the erase's own effect: the end, with his effects changed later. */
+    public static void terminateInsideEffectEvent(ServerPlayer player) {
+        boolean before = insideEffectWalk;
+        insideEffectWalk = true;
+        try {
+            if (KingCrimsonAddon.temporalState(player).mode() == Mode.TIME_ERASE) {
+                endNative(player, false, true, false);
+            }
+        } finally {
+            insideEffectWalk = before;
+        }
+    }
+
+    /**
+     * Owner 2026-11-07: no harmful effect acts on him in the erase. A stun that breaks the charge past its wind-up begins
+     * the erase as it is put on, before it lands (EntityActionAbility.onStunnedInWindup, owner 2026-11-26), and so lands in
+     * the erase; what lands so is taken off at the end of the server tick as what he carried at the start was.
+     */
+    static void noteHarmfulEffectLanded(ServerPlayer player) {
+        if (player.hasData(KingCrimsonAddon.TEMPORAL_STATE)) {
+            KingCrimsonAddon.temporalState(player).noteHarmfulEffectLanded();
+        }
+    }
+
+    public static void settleHarmfulEffectsLanded(ServerPlayer player) {
+        if (!player.hasData(KingCrimsonAddon.TEMPORAL_STATE)) {
+            return;
+        }
+        KingCrimsonTemporalState state = KingCrimsonAddon.temporalState(player);
+        if (state.takeHarmfulEffectLanded() && state.mode() == Mode.TIME_ERASE) {
+            if (state.eraseKind().isPassive()) {
+                clearHarmfulEffects(player);
+            } else {
+                suspendHarmfulEffects(player, state);
+            }
+        }
+    }
+
+    /** At the end of the server tick, and before an erase of the same user begins. */
+    public static void changeEffectsAfterTheWalk(ServerPlayer player) {
+        if (!player.hasData(KingCrimsonAddon.TEMPORAL_STATE)) {
+            return;
+        }
+        List<MobEffectInstance> owed = KingCrimsonAddon.temporalState(player).takeOwedEffects();
+        if (owed != null) {
+            giveOwnEffectsBack(player, owed);
+        }
+    }
+
+    // The erase's own effects go, and what was his comes back.
+    private static void giveOwnEffectsBack(ServerPlayer player, List<MobEffectInstance> back) {
+        if (player.isRemoved()) {
+            return;
+        }
+        player.removeEffect(KingCrimsonAddon.TIME_ERASE);
+        player.removeEffect(MobEffects.INVISIBILITY);
+        player.removeEffect(ModStatusEffects.FULL_INVISIBILITY);
+        for (MobEffectInstance effect : back) {
+            player.addEffect(effect);
+        }
+    }
+
+    /**
+     * Disabler rows KC1, KC2 and KC7: a running erase is thrown out as an answering ability throws it out (nothing of his
+     * exit lands, the cost is kept, the cooldown starts, what the erase suspended comes back), a running skip ends.
+     * True when something ran.
+     */
+    public static boolean nullify(ServerPlayer player) {
+        if (!player.hasData(KingCrimsonAddon.TEMPORAL_STATE)) {
+            return false;
+        }
+        KingCrimsonTemporalState state = KingCrimsonAddon.temporalState(player);
+        Mode mode = state.mode();
+        KingCrimsonEraseSuspension suspension = state.suspension();
+        if (mode == Mode.TIME_ERASE) {
+            throwOut(player, true);
+        } else if (mode != Mode.IDLE) {
+            endNative(player, false, true, false);
+        }
+        if (suspension != null) {
+            settleSuspension(player, state, suspension, 0, true);
+        }
+        return mode != Mode.IDLE || suspension != null;
     }
 
     /**
@@ -511,14 +874,29 @@ public final class KingCrimsonTemporalStateService {
      * called off. The cost is kept, the cooldown starts and the rest of the end runs as at any end. Whoever answered
      * shows its own effect in place of the erase's.
      */
-    private static void throwOut(ServerPlayer player, boolean answered) {
+    static void throwOut(ServerPlayer player, boolean answered) {
         // TimeEraseAttackPhaseMixin calls off the blows begun up to now; a press that still waits for its turn goes too.
-        KingCrimsonAddon.temporalState(player).noteThrownOut(player.level().getGameTime());
+        KingCrimsonTemporalState state = KingCrimsonAddon.temporalState(player);
+        state.noteThrownOut(player.level().getGameTime());
         ActionInputBuffer.get(player).clear();
-        end(player, true, !answered);
+        endNative(player, true, !answered, false);
+        KingCrimsonEraseSuspension suspension = state.suspension();
+        if (answered && suspension != null) {
+            settleSuspension(player, state, suspension, 0, true);
+        }
     }
 
-    private static void end(ServerPlayer player, boolean thrownOut, boolean ownExitEffects) {
+    static void shortenErase(ServerPlayer player, KingCrimsonTemporalState state, int ticks) {
+        if (ticks == 0) {
+            endNative(player, false, true, false);
+            return;
+        }
+        state.shortenErase(player.level().getGameTime(), ticks);
+        KingCrimsonAddon.syncTemporalState(player);
+        syncActiveSuspensionTiming(player, state);
+    }
+
+    private static void endNative(ServerPlayer player, boolean thrownOut, boolean ownExitEffects, boolean temporary) {
         KingCrimsonTemporalState state =
                 KingCrimsonAddon.temporalState(player);
         Mode previousMode = state.mode();
@@ -553,33 +931,37 @@ public final class KingCrimsonTemporalStateService {
                 : List.of();
         if (previousMode == Mode.TIME_ERASE) {
             if (gameTime < state.expiresAt()) {
-                // An erase cut short names what cut it: the server cannot tell a key let go on the client from a press.
                 LOGGER.info("Time Erase of {} ended {} world ticks before its end (began at {}), by {}",
                         player.getGameProfile().getName(), state.expiresAt() - gameTime, state.startedAt(),
                         terminateCaller());
             }
+            state.setWorldEffectId(null);
             KingCrimsonTimeEraseProjectionService.finish(player);
         }
         boolean liveErase = previousMode == Mode.TIME_ERASE && state.isLive();
         EraseKind endedKind = state.eraseKind();
+        boolean swiftErase = state.isSwiftErase();
         KingCrimsonTimeEraseShiftService.Session shift = state.takeShiftSession();
         float startCharged = state.startCharged();
-        int eraseLength = state.eraseLengthTicks();
-        state.clear();
+        float unrefundableStart = state.unrefundableStart();
+        int eraseLength = state.paidEraseLengthTicks();
+        KingCrimsonEraseSuspension suspension = state.suspension();
+        state.clearNativeState();
         // Time Erase removes the caster from danger, not other entities' outcomes.
 
         if (previousMode == Mode.TIME_ERASE) {
-            player.removeEffect(KingCrimsonAddon.TIME_ERASE);
-            player.removeEffect(MobEffects.INVISIBILITY);
-            player.removeEffect(ModStatusEffects.FULL_INVISIBILITY);
+            List<MobEffectInstance> back = new java.util.ArrayList<>();
             if (previousInvisibility != null) {
-                player.addEffect(previousInvisibility);
+                back.add(previousInvisibility);
             }
             if (previousFullInvisibility != null) {
-                player.addEffect(previousFullInvisibility);
+                back.add(previousFullInvisibility);
             }
-            for (MobEffectInstance effect : suspendedEffects) {
-                player.addEffect(effect);
+            back.addAll(suspendedEffects);
+            if (insideEffectWalk) {
+                state.oweEffects(back);
+            } else {
+                giveOwnEffectsBack(player, back);
             }
             if (hiddenStand != null) {
                 hiddenStand.removeEffect(MobEffects.INVISIBILITY);
@@ -589,18 +971,23 @@ public final class KingCrimsonTemporalStateService {
                 }
             }
             // Owner 2026-11-07: the passive's two erases neither start the key's cooldown nor wait on it.
-            if (!endedKind.isPassive()) {
-                setTimeEraseCooldown(player, elapsedEraseTicks);
-            }
-            // Owner 2026-11-11: what an erase that ends early did not use of its start comes back, as with the core's
-            // time stop. One who was thrown out of his erase gets nothing back: his cost is kept.
-            if (!endedKind.isPassive() && !thrownOut) {
-                KingCrimsonEraseStamina.refundUnused(player, startCharged, eraseLength, elapsedEraseTicks);
+            if (!endedKind.isPassive() && !temporary) {
+                if (suspension != null) {
+                    settleSuspension(player, state, suspension, elapsedEraseTicks, thrownOut);
+                } else {
+                    setTimeEraseCooldown(player, elapsedEraseTicks);
+                    if (!thrownOut) {
+                        KingCrimsonEraseStamina.refundUnused(player, startCharged, unrefundableStart, eraseLength,
+                                elapsedEraseTicks);
+                    }
+                }
             }
             if (liveErase) {
                 KingCrimsonTimeEraseEnd.run(player, shift, elapsedEraseTicks, thrownOut);
             }
-            stopTimeEraseStartSound(player);
+            if (!swiftErase) {
+                stopTimeEraseStartSound(player);
+            }
             if (ownExitEffects) {
                 sendTimeEraseEndPresentation(player);
             }
@@ -608,11 +995,6 @@ public final class KingCrimsonTemporalStateService {
         KingCrimsonAddon.syncTemporalState(player);
     }
 
-    /**
-     * Owner Q4: an erase returned to zero never begins: its user stays where he began (the event's position is where
-     * he stands), its activation stamina is paid by the action as for any refused erase, its cooldown is set, and the
-     * end of an erase is heard and seen.
-     */
     private static String terminateCaller() {
         return StackWalker.getInstance().walk(frames -> frames
                 .filter(frame -> !frame.getClassName().equals(KingCrimsonTemporalStateService.class.getName()))
@@ -622,6 +1004,7 @@ public final class KingCrimsonTemporalStateService {
                 .collect(Collectors.joining(" <- ")));
     }
 
+    /** A vetoed start keeps its cooldown and end cues even though it never enters Time Erase. */
     private static void returnEraseToZero(ServerPlayer player, EraseKind kind) {
         // The passive's cost and cooldown are its own (KingCrimsonReflexErase): the key's cooldown is not touched.
         if (!kind.isPassive()) {
@@ -631,17 +1014,21 @@ public final class KingCrimsonTemporalStateService {
         sendTimeEraseEndPresentation(player);
     }
 
-    /** Rule G1 (A2-EVENTS RewindAppliedEvent): a rewind ends the erases that began after its point inside its region. */
-    public static void endErasesBegunAfter(
-            ServerLevel level, long rewindPoint, AABB region) {
-        for (ServerPlayer player : List.copyOf(level.players())) {
-            if (player.hasData(KingCrimsonAddon.TEMPORAL_STATE)) {
+    /** Rule G1: end post-mark erases inside the rewind's region for players affected by the rewind. */
+    public static void endErasesBegunAfter(RewindAppliedEvent event) {
+        long rewindPoint = event.getRewindPoint();
+        AABB region = event.getRegion();
+        for (ServerPlayer player : List.copyOf(event.getLevel().players())) {
+            if (!event.isExcluded(player) && player.hasData(KingCrimsonAddon.TEMPORAL_STATE)
+                    && region.intersects(player.getBoundingBox())) {
                 KingCrimsonTemporalState state =
                         KingCrimsonAddon.temporalState(player);
-                if (state.mode() == Mode.TIME_ERASE
-                        && state.startedAt() > rewindPoint
-                        && region.intersects(player.getBoundingBox())) {
-                    terminate(player);
+                if (state.mode() == Mode.TIME_ERASE && state.startedAt() > rewindPoint) {
+                    endNative(player, false, true, false);
+                }
+                KingCrimsonEraseSuspension suspension = state.suspension();
+                if (suspension != null && suspension.segmentStartedAt > rewindPoint) {
+                    invalidateSuspension(player);
                 }
             }
         }
@@ -900,37 +1287,43 @@ public final class KingCrimsonTemporalStateService {
     private static void setTimeEraseCooldown(
             LivingEntity user, int elapsedTicks, boolean ran) {
         StandPower power = StandPower.get(user);
-        if (power == null) {
-            return;
+        if (power != null) {
+            Ability ability = power.getAbility(KingCrimsonTimeEraseAbility.NAME);
+            if (ability != null) {
+                setTimeEraseCooldown(user, power, ability, elapsedTicks, ran, 0);
+            }
         }
-        @Nullable
-        Ability ability = power.getAbility(
-                "kingcrimson_timeerase");
-        if (ability != null) {
-            if (ran) {
-                // The core's fatigue of the mode with no cooldowns, met as its time stop meets it: the start of
-                // the erase paid the repeat (KingCrimsonTimeEraseAbility), its end adds the cooldown that mode
-                // skips. Outside the wrap the end would be counted as a second use.
+    }
+
+    private static void setTimeEraseCooldown(LivingEntity user, StandPower power, Ability ability,
+            int elapsedTicks, boolean ran, int surcharge) {
+        boolean withSurcharge = surcharge > 0 && !power.isUserCreative()
+                && !PlayerClientBroadcastedSettings.isNoStandAbilityCooldownEnabled(power);
+        if (ran) {
+            // The start paid repeat fatigue. This end adds only the cooldown that no-cooldown mode skips.
+            if (!withSurcharge) {
                 StandAbilityFatigue.withoutFatigue(() -> ability.setCooldownOnUse(power, elapsedTicks));
-                StandAbilityFatigue.addFatigue(power, ability, ability.getNormalCooldown(power, elapsedTicks));
-            } else {
-                // Pressed and over in one moment: a plain use for the core, repeat and fatigue at once.
-                ability.setCooldownOnUse(power, elapsedTicks);
             }
-            // KC-MIH (T3-13): the cooldown runs in the user's own time. The core counts Stand cooldowns down at
-            // the STAND_ACTIONS rate already, so only a slower own time is added here.
-            float own = ownTimeRate(user);
-            float counted = Math.min(1.0F, EntityTimeRates.rate(
-                    EntityTimeRates.Channel.STAND_ACTIONS, user));
-            int cooldown = power.getAbilityCooldown(
-                    "kingcrimson_timeerase");
-            if (cooldown > 0 && own < counted) {
-                // Worked out from the cooldown read back, which is in the Stand's cooldown share already.
-                power.restoreAbilityCooldown(
-                        "kingcrimson_timeerase",
-                        (int) Math.ceil(cooldown * counted / own));
-            }
-            KingCrimsonTimeEraseStepService.onEraseCooldown(power);
+            StandAbilityFatigue.addFatigue(power, ability, ability.getNormalCooldown(power, elapsedTicks));
+        } else {
+            ability.setCooldownOnUse(power, elapsedTicks);
         }
+        int cooldown = withSurcharge ? power.getAbilityCooldownShare(ability.getCooldown(power, elapsedTicks))
+                : power.getAbilityCooldown(ability.name());
+        int settledBase = cooldown;
+        // A player's Stand cooldown clock already includes BEING. A creature's power counts STAND_ACTIONS per tick.
+        if (!(user instanceof Player) && cooldown > 0) {
+            float own = ownTimeRate(user);
+            float counted = Math.min(1.0F, EntityTimeRates.rate(EntityTimeRates.Channel.STAND_ACTIONS, user));
+            if (own < counted) {
+                settledBase = (int) Math.ceil(cooldown * counted / own);
+            }
+        }
+        if (withSurcharge) {
+            power.restoreAbilityCooldownWithServerTail(ability.name(), settledBase, surcharge);
+        } else if (settledBase != cooldown) {
+            power.restoreAbilityCooldown(ability.name(), settledBase);
+        }
+        KingCrimsonTimeEraseStepService.onEraseCooldown(power, settledBase);
     }
 }

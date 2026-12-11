@@ -104,7 +104,10 @@ public final class EchoesIdlePlacementGameTests {
         try {
             user.getData(ModDataAttachmentTypes.PLAYER_BROADCASTED_SETTINGS.get())
                     .standSide = HumanoidArm.RIGHT;
-            Vec3 pos = helper.absoluteVec(new Vec3(2.5D, 12.0D, 2.5D));
+            // In the middle of the cell's chunk, so that every idle place lies in the user's own chunk: the core stands a
+            // Stand on its user when its place is in a chunk that does not tick entities, and a cell can fall at a chunk's edge.
+            Vec3 cell = helper.absoluteVec(new Vec3(0.0D, 12.0D, 0.0D));
+            Vec3 pos = new Vec3(Math.floor(cell.x / 16.0D) * 16.0D + 8.5D, cell.y, Math.floor(cell.z / 16.0D) * 16.0D + 8.5D);
             user.setNoGravity(true);
             user.moveTo(pos.x, pos.y, pos.z, 0.0F, 0.0F);
             helper.assertTrue(helper.getLevel().addFreshEntity(user),

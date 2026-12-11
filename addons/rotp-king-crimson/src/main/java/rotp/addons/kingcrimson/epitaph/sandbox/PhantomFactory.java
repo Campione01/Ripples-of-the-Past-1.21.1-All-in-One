@@ -5,6 +5,7 @@ import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 
 import javax.annotation.Nullable;
 
@@ -13,6 +14,7 @@ import org.slf4j.Logger;
 import com.google.common.collect.ImmutableList;
 import com.mojang.logging.LogUtils;
 
+import net.minecraft.core.Holder;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
@@ -22,6 +24,12 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.ai.attributes.Attribute;
+import net.minecraft.world.entity.ai.attributes.AttributeInstance;
+import net.minecraft.world.entity.ai.attributes.AttributeMap;
+import net.minecraft.world.entity.ai.attributes.AttributeModifier;
+import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.attachment.AttachmentHolder;
@@ -36,6 +44,7 @@ import rotp.addons.kingcrimson.epitaph.window.WindowSnapshot;
 import rotp.addons.kingcrimson.mixin.epitaph.LivingStateAccessor;
 import rotp.addons.kingcrimson.mixin.epitaph.ServerPlayerStateAccessor;
 import rotp.core.api.entity.MobAiPause;
+import rotp.core.init.ModEntityAttributes;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
 /**
@@ -59,6 +68,15 @@ public final class PhantomFactory {
     private static final List<String> STRIPPED_PLAYER = List.of("EnderItems", "RootVehicle", "SleepingX", "SleepingY",
             "SleepingZ", "ShoulderEntityLeft", "ShoulderEntityRight");
 
+    private static final List<Holder<Attribute>> HIT_ATTRIBUTES = List.of(Attributes.ARMOR, Attributes.ARMOR_TOUGHNESS,
+            Attributes.MAX_HEALTH, Attributes.MAX_ABSORPTION, Attributes.KNOCKBACK_RESISTANCE, ModEntityAttributes.STAND_DURABILITY);
+    @Nullable
+    private static AttributeSupplier hitSupplier;
+
+    /** Only a test sets it: what it asks of each copy as the copy is about to read its body's saved data. */
+    @Nullable
+    public static Consumer<Entity> beforeLoad;
+
     /** For as long as its rider sits on it: he lets it go when he is off it. */
     private static final int MOUNT_HELD_TICKS = 1_000_000;
 
@@ -76,6 +94,8 @@ public final class PhantomFactory {
             }
             Entity blank = blank(level, real);
             if (blank != null) {
+                // simulated from here: what an add-on checks as the copy reads its saved data already knows it (stop 34)
+                room.making(blank);
                 room.uuids().assign(real.getUUID(), blank.getUUID());
                 copies.put(real, blank);
                 accepted.add(real);
@@ -94,6 +114,7 @@ public final class PhantomFactory {
             }
             catch (Throwable failure) {
                 copies.remove(real);
+                room.made(copy);
                 release(copy);
                 room.counts().notCopied++;
                 LOGGER.warn("Epitaph[copy] a {} could not be copied and is not predicted",
@@ -104,6 +125,7 @@ public final class PhantomFactory {
         for (Entity real : made) {
             Entity copy = copies.get(real);
             room.addRoot(copy, ActorKey.NONE, stripped.get(real));
+            room.made(copy);
             copy.onAddedToLevel();
         }
         for (Entity real : made) {
@@ -132,6 +154,7 @@ public final class PhantomFactory {
         for (Entity real : made) {
             SandboxDriver.pair(room, room.info(copies.get(real)));
             SandboxDriver.joinQuietly(room, copies.get(real));
+            SandboxDriver.carryUseQuietly(room, real, copies.get(real));
         }
         // Stands: the one a root has out is summoned again for its copy, and a creature that bears a Stand uses it.
         for (Entity real : List.copyOf(made)) {
@@ -181,7 +204,17 @@ public final class PhantomFactory {
             attachments.remove(KingCrimsonAddon.id("temporal_state").toString());
         }
         room.uuids().toPhantoms(tag);
+        if (beforeLoad != null) {
+            beforeLoad.accept(copy);
+        }
         copy.load(tag);
+        if (copy instanceof LivingEntity worn && real instanceof LivingEntity body) {
+            // What its things add to it is not saved, and its first tick adds it only then: a hit before that tick would
+            // pass by its armour, and its health was cut to a maximum without them.
+            wearAttributes(worn);
+            carryHitAttributes(body, worn);
+            worn.setHealth(body.getHealth());
+        }
         if (real.isPassenger()) {
             // A rider is saved at the x and z of its vehicle: its copy starts in its seat, where its body is.
             copy.moveTo(real.getX(), real.getY(), real.getZ(), copy.getYRot(), copy.getXRot());
@@ -204,6 +237,51 @@ public final class PhantomFactory {
             ((ServerPlayerStateAccessor) body).kingCrimson$setSpawnInvulnerableTime(
                     ((ServerPlayerStateAccessor) player).kingCrimson$spawnInvulnerableTime());
         }
+    }
+
+    // The attributes of LivingEntity.collectEquipmentChanges, which puts each back by its id: its first tick adds nothing twice.
+    private static void wearAttributes(LivingEntity worn) {
+        for (EquipmentSlot slot : EquipmentSlot.values()) {
+            worn.getItemBySlot(slot).forEachModifier(slot, (attribute, modifier) -> {
+                var instance = worn.getAttributes().getInstance(attribute);
+                if (instance != null) {
+                    instance.removeModifier(modifier.id());
+                    instance.addTransientModifier(modifier);
+                }
+            });
+        }
+    }
+
+    // What a power or an ability put on the body and does not save, of what decides a hit on it (Pillar Man's health, White
+    // Album's armour, a guard's ground, what Stand durability lets a guard hold off): put on the copy by its id, as the
+    // body has it now. Other attributes are left to the copy's own tick.
+    private static void carryHitAttributes(LivingEntity body, LivingEntity worn) {
+        // Read through a map of our own: getAttribute makes on the body an attribute it has not got, saved with it after.
+        if (hitSupplier == null) {
+            hitSupplier = buildHitSupplier();
+        }
+        AttributeMap seen = new AttributeMap(hitSupplier);
+        seen.assignAllValues(body.getAttributes());
+        for (Holder<Attribute> attribute : HIT_ATTRIBUTES) {
+            AttributeInstance real = seen.getInstance(attribute);
+            if (real == null) {
+                continue;
+            }
+            for (AttributeModifier modifier : real.getModifiers()) {
+                if (!worn.getAttributes().hasModifier(attribute, modifier.id())) {
+                    AttributeInstance copy = worn.getAttribute(attribute);
+                    if (copy != null) {
+                        copy.addTransientModifier(modifier);
+                    }
+                }
+            }
+        }
+    }
+
+    private static AttributeSupplier buildHitSupplier() {
+        AttributeSupplier.Builder builder = AttributeSupplier.builder();
+        HIT_ATTRIBUTES.forEach(builder::add);
+        return builder.build();
     }
 
     private static void strip(CompoundTag tag, List<String> keys, Map<String, Tag> taken) {

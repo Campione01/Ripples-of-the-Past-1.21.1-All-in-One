@@ -120,9 +120,11 @@ public final class D4CParallelWorldTravelAbility
                 return;
             }
 
-            StandPower power = StandPower.get(player);
-            TravelPlanResult result =
-                    D4CDimensionTravelService.planTravel(player);
+            D4CDimensionTravelService.prepareTravel(player, result -> placeTravelPortal(player, travel, result));
+        }
+
+        private void placeTravelPortal(ServerPlayer player, D4CParallelWorldTravelAbility travel, TravelPlanResult result) {
+            D4CParallelTerrainMirror.cancelPrewarm(player);
             if (!result.successful()) {
                 ConditionCheck.sendActionFailedMessage(
                         travel,
@@ -163,12 +165,21 @@ public final class D4CParallelWorldTravelAbility
                     1.0F);
             // 1.16 StandEntityTask paid after the perform with the result
             // ignored; a short bar just drops to 0.
+            StandPower power = StandPower.get(player);
             StandAbilityStamina.consume(
                     ability,
                     power,
                     D4CPhase2ASpec.TRAVEL_STAMINA,
                     false);
             travel.setCooldownOnUse(power);
+        }
+
+        @Override
+        public void onActionCleared(EntityActionInstance newAction) {
+            if (!performed && !level().isClientSide() && getPowerUser() instanceof ServerPlayer player) {
+                D4CParallelTerrainMirror.cancelPrewarm(player);
+            }
+            super.onActionCleared(newAction);
         }
 
         @Override
@@ -181,8 +192,10 @@ public final class D4CParallelWorldTravelAbility
         private void clearAction() {
             LivingEntity performer = getPerformer();
             if (performer != null) {
-                LivingComponentAction.getComponent(performer)
-                        .setAction(null, SyncType.TRACKING_AND_SELF);
+                LivingComponentAction component = LivingComponentAction.getComponent(performer);
+                if (component.getAction() == this) {
+                    component.setAction(null, SyncType.TRACKING_AND_SELF);
+                }
             }
         }
     }

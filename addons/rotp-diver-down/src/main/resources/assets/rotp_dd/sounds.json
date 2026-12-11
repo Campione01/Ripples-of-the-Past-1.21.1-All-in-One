@@ -84,5 +84,26 @@
                                "sounds":  [
                                               "rotp_dd:stand/diver_down_glide"
                                           ]
-                           }
+                           },
+    "diver_down_ost_30": {
+        "sounds": []
+    },
+    "diver_down_ost_60": {
+        "sounds": []
+    },
+    "diver_down_ost_75": {
+        "sounds": []
+    },
+    "diver_down_ost_90": {
+        "sounds": []
+    },
+    "diver_down_ost_120": {
+        "sounds": []
+    },
+    "diver_down_ost_full": {
+        "sounds": []
+    },
+    "diver_down_ost_cassette": {
+        "sounds": []
+    }
 }

@@ -1,0 +1,27 @@
+{
+    "entities":  [
+                     "minecraft:vindicator"
+                 ],
+    "traits":  [
+
+               ],
+    "weaknesses":  [
+
+                   ],
+    "relations":  {
+                      "allies":  [
+                                     "#minecraft:raiders"
+                                 ],
+                      "hostile_to_him":  [
+                                             "minecraft:iron_golem",
+                                             "minecraft:snow_golem"
+                                         ],
+                      "flee_from_him":  [
+                                            "minecraft:villager",
+                                            "minecraft:wandering_trader"
+                                        ]
+                  },
+    "abilities":  [
+
+                  ]
+}

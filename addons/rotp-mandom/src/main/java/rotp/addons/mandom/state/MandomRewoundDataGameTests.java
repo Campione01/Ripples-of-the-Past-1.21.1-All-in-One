@@ -1,0 +1,152 @@
+package rotp.addons.mandom.state;
+
+import java.util.UUID;
+
+import com.mojang.authlib.GameProfile;
+import net.minecraft.core.BlockPos;
+import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.animal.Cow;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.entity.ChestBlockEntity;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.common.util.FakePlayer;
+import net.neoforged.neoforge.gametest.GameTestHolder;
+import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import rotp.addons.mandom.MandomAddon;
+import rotp.core.init.ModDataAttachmentTypes;
+import rotp.core.powersystem.PowerClass;
+
+/**
+ * What a rewind must not leave behind and must not leave out. A container placed and filled inside the six seconds is
+ * taken away again: if its contents dropped, they would exist twice, once on the ground and once where the rewind put
+ * them back (the inventory they came from). And the data mods attach to a living entity goes back with the entity,
+ * or what it holds there (items, a power's state) would stay six seconds ahead of the rest.
+ */
+@GameTestHolder(MandomAddon.MOD_ID)
+@PrefixGameTestTemplate(false)
+public final class MandomRewoundDataGameTests {
+    private MandomRewoundDataGameTests() {}
+
+    @GameTest(template = "empty", templateNamespace = "rotp_mandom",
+            batch = "mandom_rewound_container", timeoutTicks = 360)
+    public static void aContainerPlacedInsideTheSixSecondsIsTakenAwayWithoutDroppingWhatItHolds(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos chest = helper.absolutePos(new BlockPos(1, 3, 1));
+        BlockPos support = helper.absolutePos(new BlockPos(3, 3, 1));
+        BlockPos torch = support.above();
+        AABB around = new AABB(chest).inflate(8.0D);
+        FakePlayer user = user(helper, "MandomContainer");
+        Runnable close = () -> {
+            user.discard();
+            for (BlockPos pos : new BlockPos[] {torch, support, chest}) {
+                if (level.getBlockEntity(pos) instanceof ChestBlockEntity left) {
+                    left.clearContent();
+                }
+                level.setBlock(pos, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+            }
+            level.getEntitiesOfClass(ItemEntity.class, around).forEach(Entity::discard);
+        };
+        afterBaseSample(helper, () -> guard(close, () -> {
+            helper.assertTrue(MandomRewindService.blockRecordCount(level) >= 0,
+                    "setup: no journal was opened at the base sample with a Mandom user in the level");
+            helper.runAfterDelay(60, () -> guard(close, () -> {
+                level.setBlock(chest, Blocks.CHEST.defaultBlockState(), Block.UPDATE_ALL);
+                ((ChestBlockEntity) level.getBlockEntity(chest)).setItem(0, new ItemStack(Items.DIAMOND, 5));
+                level.setBlock(support, Blocks.STONE.defaultBlockState(), Block.UPDATE_ALL);
+                level.setBlock(torch, Blocks.TORCH.defaultBlockState(), Block.UPDATE_ALL);
+                helper.runAfterDelay(60, () -> guard(close, () -> {
+                    int itemsBefore = level.getEntitiesOfClass(ItemEntity.class, around).size();
+                    MandomRewindService.Result result = MandomRewindService.rewind(level, user, null);
+                    helper.assertTrue(result == MandomRewindService.Result.SUCCESS, "The rewind failed: " + result);
+                    helper.assertTrue(level.getBlockState(chest).isAir() && level.getBlockState(support).isAir()
+                                    && level.getBlockState(torch).isAir(),
+                            "The rewind did not take back the blocks placed 60 ticks ago");
+                    var items = level.getEntitiesOfClass(ItemEntity.class, around);
+                    helper.assertTrue(items.size() == itemsBefore,
+                            "Taking the blocks back dropped items, which now exist twice: "
+                                    + items.stream().map(item -> item.getItem().toString()).toList());
+                    close.run();
+                    helper.succeed();
+                }));
+            }));
+        }));
+    }
+
+    @GameTest(template = "empty", templateNamespace = "rotp_mandom",
+            batch = "mandom_rewound_attachments", timeoutTicks = 360)
+    public static void theDataAttachedToALivingEntityGoesBackWithIt(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        FakePlayer user = user(helper, "MandomAttached");
+        Cow cow = EntityType.COW.create(level);
+        cow.setPos(helper.absoluteVec(new Vec3(3.5D, 2.0D, 1.5D)));
+        cow.setNoAi(true);
+        cow.setNoGravity(true);
+        cow.setInvulnerable(true);
+        cow.setPersistenceRequired();
+        // any saved attachment will do; on a cow these two have no behaviour of their own
+        cow.setData(ModDataAttachmentTypes.STANDS_GOT_FROM_ARROW, 3);
+        level.addFreshEntity(cow);
+        Runnable close = () -> {
+            user.discard();
+            cow.discard();
+        };
+        afterBaseSample(helper, () -> guard(close, () -> helper.runAfterDelay(60, () -> guard(close, () -> {
+            cow.setData(ModDataAttachmentTypes.STANDS_GOT_FROM_ARROW, 9);
+            cow.setData(ModDataAttachmentTypes.TIME_STOP_PREV_NO_AI, true);
+            helper.runAfterDelay(60, () -> guard(close, () -> {
+                MandomRewindService.Result result = MandomRewindService.rewind(level, user, null);
+                helper.assertTrue(result == MandomRewindService.Result.SUCCESS, "The rewind failed: " + result);
+                helper.assertTrue(level.getEntity(cow.getUUID()) == cow, "setup: the cow is restored in place");
+                helper.assertTrue(cow.getData(ModDataAttachmentTypes.STANDS_GOT_FROM_ARROW) == 3,
+                        "An attachment changed inside the six seconds kept its later value: "
+                                + cow.getData(ModDataAttachmentTypes.STANDS_GOT_FROM_ARROW));
+                helper.assertTrue(!cow.hasData(ModDataAttachmentTypes.TIME_STOP_PREV_NO_AI),
+                        "An attachment added inside the six seconds is still there");
+                close.run();
+                helper.succeed();
+            }));
+        }))));
+    }
+
+    private static FakePlayer user(GameTestHelper helper, String name) {
+        ServerLevel level = helper.getLevel();
+        FakePlayer user = new FakePlayer(level, new GameProfile(UUID.randomUUID(), name));
+        user.setNoGravity(true);
+        user.setInvulnerable(true);
+        user.setPos(helper.absoluteVec(new Vec3(1.5D, 2.0D, 1.5D)));
+        level.addNewPlayer(user);
+        PowerClass.STAND.attachGet(user).setStand(MandomAddon.MANDOM.get());
+        return user;
+    }
+
+    /** Runs the action in the tick after the next base sample (game time 1 modulo 20; test code runs before Post). */
+    private static void afterBaseSample(GameTestHelper helper, Runnable action) {
+        helper.runAfterDelay(1, () -> {
+            if (helper.getLevel().getGameTime() % 20L == 1L) {
+                action.run();
+            }
+            else {
+                afterBaseSample(helper, action);
+            }
+        });
+    }
+
+    private static void guard(Runnable close, Runnable action) {
+        try {
+            action.run();
+        }
+        catch (RuntimeException | Error exception) {
+            close.run();
+            throw exception;
+        }
+    }
+}

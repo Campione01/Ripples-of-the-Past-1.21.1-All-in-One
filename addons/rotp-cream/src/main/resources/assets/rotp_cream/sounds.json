@@ -88,5 +88,26 @@
   "vanilla_ice_cream": {
     "subtitle": "subtitles.rotp_cream.vanilla_ice_cream",
     "sounds": ["rotp_cream:stand_user/vanilla_ice_cream"]
+  },
+  "cream_ost_30": {
+    "sounds": []
+  },
+  "cream_ost_60": {
+    "sounds": []
+  },
+  "cream_ost_75": {
+    "sounds": []
+  },
+  "cream_ost_90": {
+    "sounds": []
+  },
+  "cream_ost_120": {
+    "sounds": []
+  },
+  "cream_ost_full": {
+    "sounds": []
+  },
+  "cream_ost_cassette": {
+    "sounds": []
   }
 }

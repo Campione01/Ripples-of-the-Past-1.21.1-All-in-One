@@ -11,7 +11,7 @@ import rotp.core.powersystem.standpower.entity.EntityStandType;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.type.StandTypePersistentData;
 
-import rotp.addons.killerqueen.btd.BiteTheDustManager;
+import rotp.addons.killerqueen.btd.BitesTheDustService;
 import rotp.addons.killerqueen.state.KillerQueenStateService;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.EntityType;
@@ -34,12 +34,11 @@ public class KillerQueenStandType extends EntityStandType {
         super(stats, moveset, entityType, id);
     }
 
-    // 1.6.10 of 2026-10-20 KQStandType: no summon while its Bite the Dust is
-    // inside a carrier
+    // DESIGN 3.11: no summon while Killer Queen is lodged in a Bites the Dust host
     @Override
     public void onUserSummonCommand(LivingEntity user, StandPower standPower) {
-        if (!standPower.isSummoned()
-                && BiteTheDustManager.isStandLocked(user)) {
+        if (BitesTheDustService.hasLodgedHost(user)
+                || (!standPower.isSummoned() && BitesTheDustService.isLodged(user))) {
             return;
         }
         super.onUserSummonCommand(user, standPower);
@@ -48,7 +47,7 @@ public class KillerQueenStandType extends EntityStandType {
     @Override
     public boolean summon(LivingEntity user, StandPower standPower,
             Consumer<StandEntity> beforeTheSummon, boolean addToWorld) {
-        return !BiteTheDustManager.isStandLocked(user)
+        return !BitesTheDustService.isLodged(user)
                 && super.summon(user, standPower, beforeTheSummon, addToWorld);
     }
 

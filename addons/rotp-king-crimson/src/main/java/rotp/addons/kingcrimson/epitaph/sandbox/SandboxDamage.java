@@ -49,6 +49,8 @@ public final class SandboxDamage {
     @Nullable
     private static WeakReference<Player> dealtTo;
     private static float dealtAmount;
+    // Whether the last hit taken in a room was refused by the victim's raised shield.
+    private static boolean shieldTook;
 
     private SandboxDamage() {}
 
@@ -79,10 +81,14 @@ public final class SandboxDamage {
         hits.push(hit);
         boolean landed;
         boolean killed = false;
+        float before = victim.getHealth();
+        float absorbed = victim.getAbsorptionAmount();
         // The real hit does all of this again when it is dealt: nothing in here is a recorded op of its own.
         room.mute();
         try {
             landed = take(victim, source, hit);
+            // before a totem gives him absorption of its own
+            absorbed -= victim.getAbsorptionAmount();
             if (landed && victim.isDeadOrDying() && !savedByTotem(victim, source)) {
                 killed = true;
             }
@@ -95,7 +101,11 @@ public final class SandboxDamage {
             // The real player scales the real hit himself.
             float asDealt = dealtTo != null && dealtTo.get() == victim ? dealtAmount : amount;
             room.record(new RecordedOp.Damage(EpitaphSandbox.actorKey(), ActorKey.of(victim), source, asDealt,
-                    victim.getHealth()));
+                    victim.getHealth(), before, Math.max(0.0F, absorbed)));
+        } else if (shieldTook && source.getDirectEntity() instanceof LivingEntity striker && source.getEntity() == striker
+                && !(striker instanceof rotp.core.powersystem.standpower.entity.StandEntity)) {
+            // A blow his shield took is an attack that did not land (a Stand's move and a shot are noted as they come out).
+            room.attack(striker, null, victim, RecordedOp.AttackKind.MELEE);
         }
         dealtTo = null;
         if (killed) {
@@ -112,6 +122,7 @@ public final class SandboxDamage {
         }
         victim.setNoActionTime(0);
         boolean blocked = false;
+        shieldTook = false;
         if (amount > 0.0F && victim.isDamageSourceBlocked(source)) {
             state.kingCrimson$hurtShield(amount);
             if (!source.is(DamageTypeTags.IS_PROJECTILE) && source.getDirectEntity() instanceof LivingEntity attacker) {
@@ -119,6 +130,7 @@ public final class SandboxDamage {
             }
             amount = 0.0F;
             blocked = true;
+            shieldTook = true;
         }
         if (source.is(DamageTypeTags.IS_FREEZING) && victim.getType().is(EntityTypeTags.FREEZE_HURTS_EXTRA_TYPES)) {
             amount *= 5.0F;

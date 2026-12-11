@@ -96,7 +96,7 @@ public final class KingCrimsonEpitaphSessionGameTests {
             EpitaphSession session = fixture.press(aimedAt);
             Object[][] expected = {
                     { hunter, true, "the zombie that hunts the user" }, { archer, true, "the skeleton that hunts the user" },
-                    { aimedAt, true, "the cow under the crosshair" }, { inFlight, true, "the arrow of the skeleton, in flight" },
+                    { inFlight, true, "the arrow of the skeleton, in flight" },
                     { bystander, false, "a cow nearby" }, { afterTheOther, false, "a zombie that hunts another player" },
                     { ofNobody, false, "an arrow that nobody of the prediction shot" }, { other, false, "the other player" } };
             for (Object[] row : expected) {
@@ -105,6 +105,9 @@ public final class KingCrimsonEpitaphSessionGameTests {
                 fixture.rule(predicted == (boolean) row[1] && EpitaphPredictions.isOnTrack(entity) == (boolean) row[1],
                         row[2] + " is " + (predicted ? "" : "not ") + "predicted, and on a track: " + EpitaphPredictions.isOnTrack(entity));
             }
+            // R4-02: a creature under the crosshair that is no foe of his is foreseen, and stays its own as a friend does
+            fixture.rule(session.record().track(aimedAt.getId()) != null && !EpitaphPredictions.isOnTrack(aimedAt)
+                    && session.isHisCreature(aimedAt), "the cow under the crosshair is not foreseen, or is on a track");
             fixture.rule(session.mode() == EpitaphMode.MULTI_BOUND, "with two players online the prediction runs as " + session.mode());
             session.end(EpitaphEnd.CANCELLED);
             fixture.finish("Only the hunters and the crosshair entity are predicted");
@@ -153,6 +156,11 @@ public final class KingCrimsonEpitaphSessionGameTests {
     public static void clocksPerMode(GameTestHelper helper) {
         KingCrimsonEpitaphFixture fixture = new KingCrimsonEpitaphFixture(helper, "kc-ep-clocks", 2, 20, 6);
         fixture.budget(0);
+        // The zombie's blow, when it lands in a prediction, may set off King Crimson's reflex: the erase it begins ends
+        // the prediction early (TIME_ERASE), which is no clock of a mode. Here nothing answers the blow.
+        boolean reflex = rotp.addons.kingcrimson.KingCrimsonConfig.REFLEX_ERASE.get();
+        fixture.base.onClose(() -> rotp.addons.kingcrimson.KingCrimsonConfig.REFLEX_ERASE.set(reflex));
+        rotp.addons.kingcrimson.KingCrimsonConfig.REFLEX_ERASE.set(false);
         Zombie zombie = fixture.hunter(EntityType.ZOMBIE, 14.5D, 2.5D);
         EpitaphSession[] running = new EpitaphSession[1];
         int[] scene = new int[1];
@@ -181,7 +189,8 @@ public final class KingCrimsonEpitaphSessionGameTests {
                     checked[0]++;
                     return;
                 }
-                fixture.rule(elapsed == 45 && checked[0] >= 40, "alone, a foresight of 30 ticks lasted " + elapsed + " server ticks, not 45");
+                fixture.rule(elapsed == 45 && checked[0] >= 40 && session.endedAs() == rotp.addons.kingcrimson.epitaph.EpitaphEnd.COMPLETE,
+                        "alone, a foresight of 30 ticks lasted " + elapsed + " server ticks, not 45, and ended " + session.endedAs());
                 scene[0] = 1;
                 fixture.other("kc-ep-second", 18.5D, 4.5D);
                 running[0] = fixture.press(null);
@@ -200,7 +209,8 @@ public final class KingCrimsonEpitaphSessionGameTests {
                 return;
             }
             running[0] = null;
-            fixture.rule(elapsed == 30 && checked[1] >= 25, "with two players online a foresight of 30 ticks lasted " + elapsed + " server ticks");
+            fixture.rule(elapsed == 30 && checked[1] >= 25 && session.endedAs() == rotp.addons.kingcrimson.epitaph.EpitaphEnd.COMPLETE,
+                    "with two players online a foresight of 30 ticks lasted " + elapsed + " server ticks and ended " + session.endedAs());
             fixture.finish("The clocks of each mode");
         }));
     }

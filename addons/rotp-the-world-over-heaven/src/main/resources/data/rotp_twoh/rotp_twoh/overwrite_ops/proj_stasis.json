@@ -1,0 +1,11 @@
+{
+  "group": "projectile",
+  "handler": "projectile",
+  "kind": "state",
+  "wave": 2,
+  "targets": ["projectile", "object", "item_entity"],
+  "base_cost": 20,
+  "options": ["stasis"],
+  "voice": "release",
+  "category": "living"
+}

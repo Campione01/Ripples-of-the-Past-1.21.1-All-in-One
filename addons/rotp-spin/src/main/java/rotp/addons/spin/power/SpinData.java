@@ -277,6 +277,11 @@ public final class SpinData extends PlayerPowerData {
         return lesson >= 4 && gallopReady();
     }
 
+    public float gallopProgress() {
+        int requiredTicks = SpinConfig.SUPER_SPIN_GALLOP_TICKS.get();
+        return requiredTicks > 0 ? Math.min(1.0F, gallopTicks / (float) requiredTicks) : 0.0F;
+    }
+
     public boolean hasSuperSpin(long time) {
         return hasGallopSuperSpin() || time < detourUntil;
     }

@@ -1,7 +1,7 @@
 {
   "entity.rotp_zgd.green_day": "\u9752\u6625\u5C81\u6708",
   "entity.rotp_zgd.shooting_arm": "\u8131\u79BB\u624B\u81C2",
-  "stand.rotp_zgd.green_day": "\u9752\u6625\u5C81\u6708",
+  "stand.rotp_zgd.green_day": "\u300e\u9752\u6625\u5C81\u6708\u300f",
   "rotp_zgd.ability.punch": "\u62F3\u51FB",
   "rotp_zgd.ability.barrage": "\u8FDE\u6253",
   "rotp_zgd.ability.heavy_punch": "\u91CD\u62F3",

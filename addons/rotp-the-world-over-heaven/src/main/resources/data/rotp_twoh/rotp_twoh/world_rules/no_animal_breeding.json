@@ -1,0 +1,12 @@
+{
+  "enabled": true,
+  "group": "protection",
+  "handler": "deny",
+  "params": {
+    "what": "animal_breeding"
+  },
+  "base_cost": 200,
+  "scopes": ["area", "realm", "dimension"],
+  "forms": ["inscribed", "held"],
+  "wave": 3
+}

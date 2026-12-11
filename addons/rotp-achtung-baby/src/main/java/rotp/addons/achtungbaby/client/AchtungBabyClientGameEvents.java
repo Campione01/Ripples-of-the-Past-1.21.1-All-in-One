@@ -29,8 +29,10 @@ public final class AchtungBabyClientGameEvents {
     @SubscribeEvent
     public static void hidePerfectlyInvisibleHands(
             RenderHandEvent event) {
-        var player = Minecraft.getInstance().player;
+        Minecraft minecraft = Minecraft.getInstance();
+        var player = minecraft.player;
         if (player != null
+                && minecraft.getCameraEntity() == player
                 && AchtungBabyAddon.state(player)
                         .perfectInvisible()) {
             event.setCanceled(true);

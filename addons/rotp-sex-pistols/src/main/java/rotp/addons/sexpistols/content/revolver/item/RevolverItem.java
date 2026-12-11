@@ -2,9 +2,11 @@ package rotp.addons.sexpistols.content.revolver.item;
 
 import java.util.List;
 
+import rotp.core.client.input.controlscheme.VariationKeyName;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
 import rotp.core.util.functions.JojoModUtil;
 
 import rotp.addons.sexpistols.config.SexPistolsConfig;
@@ -112,7 +114,7 @@ public final class RevolverItem extends Item {
 
         if (state.reloadMode()) {
             if (!level.isClientSide()) {
-                if (player.isShiftKeyDown()) {
+                if (StandManualInput.isShiftHeld(player)) {
                     extractOneChamber(
                             (ServerLevel) level,
                             player,
@@ -992,7 +994,7 @@ public final class RevolverItem extends Item {
                 .withStyle(ChatFormatting.DARK_GRAY));
         tooltip.add(Component.translatable(
                         "item.rotp_sex_pistols.revolver.control.melee",
-                        Component.keybind("key.sneak"),
+                        VariationKeyName.get(),
                         Component.keybind("key.attack"))
                 .withStyle(ChatFormatting.DARK_GRAY));
         tooltip.add(Component.translatable(
@@ -1001,7 +1003,7 @@ public final class RevolverItem extends Item {
                 .withStyle(ChatFormatting.DARK_GRAY));
         tooltip.add(Component.translatable(
                         "item.rotp_sex_pistols.revolver.control.extract",
-                        Component.keybind("key.sneak"),
+                        VariationKeyName.get(),
                         Component.keybind("key.use"))
                 .withStyle(ChatFormatting.DARK_GRAY));
         tooltip.add(Component.translatable(

@@ -1,0 +1,23 @@
+{
+  "batch": true,
+  "enabled": true,
+  "group": "vital",
+  "handler": "heal",
+  "kind": "event",
+  "wave": 1,
+  "targets": [
+    "self",
+    "living"
+  ],
+  "beneficial": true,
+  "base_cost": 1,
+  "options": [
+    "full"
+  ],
+  "shapes": [],
+  "params": {
+    "full_restore": true
+  },
+  "voice": "release",
+  "category": "living"
+}

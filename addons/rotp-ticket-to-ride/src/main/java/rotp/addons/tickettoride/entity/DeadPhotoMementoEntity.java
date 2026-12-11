@@ -98,6 +98,12 @@ public final class DeadPhotoMementoEntity
         orphanTicks = 0;
     }
 
+    /** The user the memento was sent by, as it was at the send; null for one that was never initialized. */
+    @Nullable
+    public UUID ownerUuid() {
+        return entityData.get(OWNER_UUID).orElse(null);
+    }
+
     @Nullable
     public TicketToRideStandEntity resolveController() {
         Entity byId = level().getEntity(

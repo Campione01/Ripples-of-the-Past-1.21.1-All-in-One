@@ -2,9 +2,9 @@
 
 ## Public release
 
-- Module: `rotp-weather-report`, mod id `rotp_wr`, version `1.4.1-port.34`.
+- Module: `rotp-weather-report`, mod id `rotp_wr`, version `1.4.1-port.35`.
 - Original 1.16.5 add-on: `RotP-天气预报-1.4.1.jar` (RotP Weather Report, mod id `rotp_wr`), by HK47bot, StandoByte; declared license: GNU GPL v3.0; SHA-256 `88F5A79BDDB3562E3C5528BD3167AA777B55A64059AF182C4C25D8F17EDFF3BE`.
-- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-26 to 2026-11-14); it is a modified version of the original add-on, not the original.
+- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-26 to 2026-12-03); it is a modified version of the original add-on, not the original.
 - License of this module: GPL-3.0-only (see `LICENSE`).
 - The port record below is the one kept with the port; local file-system paths in it were reduced to file names, and links into the private port workspace to their titles.
 
@@ -101,3 +101,15 @@ three inert audio rows stay outside `sounds.json`, registries, models, menus,
 and production code. The
 locked contract and provenance, disposition, retention, and closure manifests
 are packaged in both runtime and sources artifacts.
+
+<!-- R773 grab-series icons -->
+### Grab-series icons
+
+The release icon
+`assets/rotp_wr/stand_skins/weather_report/assets/rotp_wr/textures/ability/stand_grab_release.png`
+is pixel art drawn for this port on the skin's own grab icon (`grab.png`): the same sleeve, pulled
+back, ends in an open hand in the grab hand's own colours, and the zombie drops below it under three
+fall lines; the zombie is the one of the grab icon, which comes from the grab icon of the GPLv3 RotP
+Echoes add-on by Day_GeE; the parts of it that the gripping hand hides there (its collar and hanging
+arm) are taken from the release icon of the same add-on. It replaces an earlier release icon made
+for this port that was not pixel art.

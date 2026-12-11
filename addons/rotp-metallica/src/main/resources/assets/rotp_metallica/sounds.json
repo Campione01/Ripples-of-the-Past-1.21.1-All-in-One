@@ -59,5 +59,26 @@
   },
   "risotto_nero_knives_throw": {
     "sounds": ["rotp_metallica:stand_user/risotto_nero_knives_throw", "rotp_metallica:stand_user/risotto_nero_knives_throw_2", "rotp_metallica:stand_user/risotto_nero_knives_throw_3"]
+  },
+  "metallica_ost_30": {
+    "sounds": []
+  },
+  "metallica_ost_60": {
+    "sounds": []
+  },
+  "metallica_ost_75": {
+    "sounds": []
+  },
+  "metallica_ost_90": {
+    "sounds": []
+  },
+  "metallica_ost_120": {
+    "sounds": []
+  },
+  "metallica_ost_full": {
+    "sounds": []
+  },
+  "metallica_ost_cassette": {
+    "sounds": []
   }
 }

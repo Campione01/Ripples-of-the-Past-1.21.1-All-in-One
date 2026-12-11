@@ -1,0 +1,26 @@
+// Public build of RotP Maid in Heaven (rotp_maid_in_heaven). The module identity is in gradle.properties;
+// the shared logic is in ../gradle/addon-module.gradle.
+plugins {
+    id 'java-library'
+    id 'net.neoforged.moddev'
+}
+
+ext.gameTestStructures = [
+        'data/rotp_maid_in_heaven/structure/empty.nbt': 'core',
+]
+
+apply from: rootProject.file('gradle/addon-module.gradle')
+
+// Compile-only stand-ins for classes of an optional mod; they never go into the jar.
+sourceSets {
+    stubs {
+        compileClasspath += configurations.compileClasspath
+    }
+}
+sourceSets.main.compileClasspath += sourceSets.stubs.output
+
+dependencies {
+    compileOnly project(':rotp-d4c')
+    compileOnly project(':rotp-stand-bearing-creatures')
+    compileOnly project(':rotp-whitesnake')
+}

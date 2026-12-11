@@ -97,6 +97,7 @@ import rotp.core.powersystem.standpower.StandInstance.StandPart;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.entity.StandEntityAbility;
+import rotp.core.subsystems.entity_grab.LivingComponentGrab;
 import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
 import rotp.core.subsystems.target.ActionTarget;
 
@@ -215,16 +216,15 @@ public final class KillerQueenHeldRecheckGameTests {
      * reset as its task; PowerBaseImpl.checkRequirements read the stun of that performer on every held tick, so a stun
      * on the Stand alone (StandEntity.standCrash) ended the hold with nothing paid, rewound or put on cooldown.
      */
+    // R773 BTD-R (DESIGN 3.3): method 2 needs Killer Queen out, grabbing its host, so the press no longer summons it
     @GameTest(template = "empty", batch = "kqResetStandAction", timeoutTicks = 80)
     public static void resetIsHeldByTheStandAndAStandStunStopsIt(GameTestHelper helper) {
         try (Scene scene = new Scene(helper, "kq-reset-stand")) {
             scene.awakenAndMarkTime();
-            KillerQueenAddon.KILLER_QUEEN.get().forceUnsummon(scene.owner, scene.power);
-            helper.assertTrue(!scene.power.isSummoned(), "fixture: Killer Queen is still out");
+            scene.despairWithTheCowGrabbed();
             EntityActionInstance held = scene.pressAndHold(KillerQueenAddon.RESET_DAY_NAME, (short) 171);
             helper.assertTrue(held != null,
-                    "1.16 ResetDay was a Stand task: the press summoned Killer Queen and the Stand held kq_reset; "
-                            + scene.fixtureFailure);
+                    "1.16 ResetDay was a Stand task: the Stand held kq_reset; " + scene.fixtureFailure);
             StandEntity stand = scene.power.getSummonedStandEntity();
             float stamina = scene.power.getStamina();
             long dayTime = helper.getLevel().getDayTime();
@@ -243,32 +243,36 @@ public final class KillerQueenHeldRecheckGameTests {
     }
 
     /**
-     * The reset still fires as earlier rounds kept it (1.16 ResetDay.standPerform, StandEntityTask paying 500, the
-     * 2000-tick cooldown set when the hold fired), now from the Stand's task.
+     * Method 2 (DESIGN 3.3) fires from the Stand's task after its 24-tick hold. The quarter-day chain is not in this
+     * core pin yet, so the fire is refused with no_checkpoint: nothing paid, no cooldown, the day unchanged.
      */
     @GameTest(template = "empty", batch = "kqResetStandFires", timeoutTicks = 120)
     public static void resetFiresFromTheStandsTask(GameTestHelper helper) {
         try (Scene scene = new Scene(helper, "kq-reset-fires")) {
             scene.awakenAndMarkTime();
-            long markedDayTime = scene.state.bitesTheDustMarkerTime();
-            helper.getLevel().setDayTime(markedDayTime + 600L);
+            long dayTime = helper.getLevel().getDayTime();
+            scene.despairWithTheCowGrabbed();
             EntityActionInstance held = scene.pressAndHold(KillerQueenAddon.RESET_DAY_NAME, (short) 172);
             helper.assertTrue(held != null, "fixture: " + scene.fixtureFailure);
             helper.assertTrue(!scene.power.isAbilityOnCooldown(KillerQueenAddon.RESET_DAY_NAME),
                     "1.16 set kq_reset's cooldown when the hold fired, not at the press");
             float stamina = scene.power.getStamina();
-            for (int tick = 0; tick < 80 && scene.held(held); tick++) {
+            int ticks = 0;
+            for (; ticks < 80 && scene.held(held); ticks++) {
                 scene.tick();
             }
             scene.tick();
-            helper.assertTrue(!scene.held(held) && Math.abs(stamina - scene.power.getStamina() - 500.0F) < 0.01F
-                            && scene.power.isAbilityOnCooldown(KillerQueenAddon.RESET_DAY_NAME)
-                            && helper.getLevel().getDayTime() == markedDayTime && scene.owner.messages.isEmpty(),
-                    "the reset did not fire from the Stand's task: held " + scene.held(held) + " (phase "
-                            + held.getPhase() + "), stamina " + stamina + " -> " + scene.power.getStamina()
+            helper.assertTrue(!scene.held(held) && ticks < BitesTheDustService.PRESS_TICKS
+                            && scene.power.getStamina() == stamina
+                            && !scene.power.isAbilityOnCooldown(KillerQueenAddon.RESET_DAY_NAME)
+                            && helper.getLevel().getDayTime() == dayTime
+                            && scene.owner.keys().contains(
+                                    "jojo.message.action_condition.killer_queen_btd_no_checkpoint"),
+                    "method 2's fire: held " + scene.held(held) + " (phase " + held.getPhase() + ") after "
+                            + ticks + " more ticks, stamina " + stamina + " -> " + scene.power.getStamina()
                             + ", cooldown " + scene.power.getAbilityCooldown(KillerQueenAddon.RESET_DAY_NAME)
-                            + ", day time " + helper.getLevel().getDayTime() + " (marked " + markedDayTime
-                            + "), messages " + scene.owner.keys());
+                            + ", day time " + dayTime + " -> " + helper.getLevel().getDayTime()
+                            + ", messages " + scene.owner.keys());
             helper.succeed();
         }
     }
@@ -1757,7 +1761,7 @@ public final class KillerQueenHeldRecheckGameTests {
         for (int tick = 0; tick < 5 && action != null && !action.isOver(); tick++) {
             action._tickAction();
         }
-        boolean chosen = scene.cow.getUUID().equals(scene.state.bitesTheDustVictimUuid());
+        boolean chosen = lodgesInTheCow(scene);
         String expectedSlot = selects ? KillerQueenAddon.PUT_DUST_NAME : KillerQueenAddon.REMOVE_MARK_NAME;
         if (!slot.equals(expectedSlot) || checked != selects || state.isActionSuccess != selects || chosen != selects) {
             wrong.add(row + ": 1.16 showed " + expectedSlot + (selects ? " and its press chose the cow" : ", put_dust "
@@ -1887,7 +1891,8 @@ public final class KillerQueenHeldRecheckGameTests {
                         6.0D, false, key++, wrong);
                 rangeRow(scene, "Killer Queen out at its user's feet, the cow 3 blocks ahead behind a wall", true, 0.0D,
                         3.0D, true, key++, wrong);
-                rangeRow(scene, "Killer Queen away, the cow 3 blocks ahead behind a wall", false, 0.0D, 3.0D, true,
+                // R773 BTD-R (DESIGN 3.2): Killer Queen itself goes into the host, so the press needs it out
+                rangeRow(scene, "Killer Queen away, the cow 3 blocks ahead behind a wall", false, 0.0D, 3.0D, false,
                         key++, wrong);
             } finally {
                 stones.forEach(stone -> level.setBlockAndUpdate(stone, Blocks.AIR.defaultBlockState()));
@@ -2009,7 +2014,7 @@ public final class KillerQueenHeldRecheckGameTests {
         for (int tick = 0; tick < 5 && action != null && !action.isOver(); tick++) {
             action._tickAction();
         }
-        boolean chosen = scene.cow.getUUID().equals(scene.state.bitesTheDustVictimUuid());
+        boolean chosen = lodgesInTheCow(scene);
         String expectedSlot = shown ? KillerQueenAddon.PUT_DUST_NAME : KillerQueenAddon.REMOVE_MARK_NAME;
         if (!slot.equals(expectedSlot) || checked != selects || state.isActionSuccess != selects || chosen != selects) {
             wrong.add(row + ": 1.16 showed " + expectedSlot + (selects ? " and its press chose the cow"
@@ -2020,6 +2025,12 @@ public final class KillerQueenHeldRecheckGameTests {
         LivingComponentAction.getComponent(scene.owner, PowerClass.STAND).setAction(null, SyncType.NO_SYNC);
         LivingComponentAction.getComponent(scene.owner).entityAim.setTarget(ActionTarget.EMPTY);
         BitesTheDustService.removeVictim(scene.owner);
+    }
+
+    // put_dust's perform starts the 30-tick lodge into the cow (DESIGN 3.2); the host is bound when it lands
+    private static boolean lodgesInTheCow(Scene scene) {
+        return BitesTheDustService.phase(scene.owner) == BitesTheDustService.Phase.LODGING
+                && scene.cow.getUUID().equals(BitesTheDustService.hostOf(scene.owner));
     }
 
     /**
@@ -2234,6 +2245,69 @@ public final class KillerQueenHeldRecheckGameTests {
         helper.succeed();
     }
 
+    /**
+     * The owner (KQ-BUBBLE: 「空氣泡炸彈玩家能夠操控飛行方向」; 1.16 HBubbleBomb had no steering): the user steers his air
+     * bubble bomb with his crosshair while he holds the key that launched it. It turns at most 4 degrees a tick, as air
+     * drifts, keeps its speed, and once he lets go it drifts straight on wherever he looks.
+     */
+    @GameTest(template = "empty", batch = "kqBubbleSteer", timeoutTicks = 80)
+    public static void theUserSteersHisBubbleBombWhileHeHoldsItsKey(GameTestHelper helper) {
+        Scene scene = new Scene(helper, "kq-bubble-steer");
+        scene.owner.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(ModItems.SOAP.get()));
+        // along +x and level: the cow stands at +z, out of its way
+        scene.owner.setYRot(-90.0F);
+        scene.owner.setYHeadRot(-90.0F);
+        scene.owner.setXRot(0.0F);
+        BufferingState state = scene.pressAndKeep(KillerQueenAddon.SNOW_BOMB_NAME, InputMethod.CLICK, (short) 301);
+        List<? extends Entity> bombs = ownedBombs(scene, BubbleBombEntity.class);
+        if (!state.isActionSuccess || bombs.size() != 1 || !((BubbleBombEntity) bombs.get(0)).isSteered()) {
+            String found = state.isActionSuccess + ", " + bombs.size() + " bubbles " + scene.owner.keys();
+            scene.close();
+            helper.fail("fixture: the held press launched no bubble that its key steers: " + found);
+            return;
+        }
+        BubbleBombEntity bubble = (BubbleBombEntity) bombs.get(0);
+        double speed = bubble.getDeltaMovement().length();
+        // he looks up 45 degrees while he holds the key
+        scene.owner.setXRot(-45.0F);
+        Vec3[] last = { bubble.getDeltaMovement() };
+        double[] widest = { 0.0D };
+        for (int tick = 1; tick <= 20; tick++) {
+            helper.runAfterDelay(tick, () -> {
+                Vec3 now = bubble.getDeltaMovement();
+                double cos = now.normalize().dot(last[0].normalize());
+                widest[0] = Math.max(widest[0], Math.toDegrees(Math.acos(Math.max(-1.0D, Math.min(1.0D, cos)))));
+                last[0] = now;
+            });
+        }
+        helper.runAfterDelay(21, () -> {
+            Vec3 motion = bubble.getDeltaMovement();
+            boolean steered = !bubble.isRemoved() && motion.y > 0.1D && Math.abs(motion.length() - speed) < 1.0E-6D
+                    && widest[0] <= BubbleBombEntity.MAX_TURN_DEGREES + 0.05D && widest[0] > 1.0D;
+            String seen = "motion " + motion + " (speed " + speed + "), the widest turn in a tick " + widest[0]
+                    + " degrees, removed " + bubble.isRemoved();
+            if (!steered) {
+                bubble.discard();
+                scene.close();
+                helper.fail("While its key was held the bubble did not drift up after the crosshair: " + seen);
+                return;
+            }
+            // he lets go, then looks down: it goes on as it went
+            scene.release((short) 301);
+            Vec3 lettingGo = bubble.getDeltaMovement();
+            scene.owner.setXRot(45.0F);
+            helper.runAfterDelay(5, () -> {
+                Vec3 after = bubble.getDeltaMovement();
+                boolean straight = !bubble.isSteered() && after.distanceTo(lettingGo) < 1.0E-9D;
+                bubble.discard();
+                scene.close();
+                helper.assertTrue(straight, "Once let go the bubble still followed the crosshair: " + lettingGo + " -> "
+                        + after + ", steered " + bubble.isSteered());
+                helper.succeed();
+            });
+        });
+    }
+
     // A real press of the slot; the projectile it launched must be out at once and fly on without the Stand
     private static void launchRow(Scene scene, String slot, String pressed, Class<? extends Entity> kind, short key,
             String when, List<String> wrong) {
@@ -2339,8 +2413,8 @@ public final class KillerQueenHeldRecheckGameTests {
             boolean userShocked, boolean goesOff, short key, List<String> wrong) {
         String row = name + (standOut ? " with Killer Queen out" : " with Killer Queen away")
                 + (standStunned ? ", Killer Queen stunned" : "") + (userShocked ? ", its user shocked" : "");
-        StandEntity stand = btdStand(scene, standOut);
         BitesTheDustService.removeTimeMarker(scene.owner);
+        StandEntity stand = btdStand(scene, standOut);
         if (!name.equals(KillerQueenAddon.TIME_MARK_NAME)) {
             scene.helper.assertTrue(BitesTheDustService.markTime(scene.owner), "fixture: the time could not be marked");
         }
@@ -2387,17 +2461,21 @@ public final class KillerQueenHeldRecheckGameTests {
         boolean done = switch (name) {
             case KillerQueenAddon.TIME_MARK_NAME -> !hadMarker && scene.state.hasBitesTheDustMarker();
             case KillerQueenAddon.REMOVE_MARK_NAME -> hadMarker && !scene.state.hasBitesTheDustMarker();
-            case KillerQueenAddon.PUT_DUST_NAME -> !hadVictim && scene.state.hasBitesTheDustVictim();
+            case KillerQueenAddon.PUT_DUST_NAME -> !hadVictim && lodgesInTheCow(scene);
             default -> hadVictim && !scene.state.hasBitesTheDustVictim();
         };
+        // R773 BTD-R (DESIGN 3.2): with Killer Queen away put_dust is refused, the lodge needs it out
+        boolean refusedAway = put && !standOut;
         LivingEntity expected = standOut ? stand : scene.owner;
-        if (goesOff && (!state.isActionSuccess || !done || performer != expected)) {
+        if (goesOff && !refusedAway && (!state.isActionSuccess || !done || performer != expected)) {
             wrong.add(row + ": 1.16 performed it (performer " + (standOut ? "the Stand" : "the user")
                     + "); the port started " + state.isActionSuccess + ", done " + done + ", performer " + performer
                     + " " + scene.owner.keys());
         }
-        if (!goesOff && (state.isActionSuccess || done
-                || !scene.owner.keys().contains("jojo.message.action_condition.stun"))) {
+        if ((!goesOff || refusedAway) && (state.isActionSuccess || done
+                || !(scene.owner.keys().contains("jojo.message.action_condition.stun")
+                        || refusedAway && scene.owner.keys().contains(
+                                "jojo.message.action_condition.killer_queen_btd_needs_stand")))) {
             wrong.add(row + ": 1.16 refused it with 'stun' (performer " + (standOut ? "the Stand" : "the user")
                     + "); the port started " + state.isActionSuccess + ", done " + done + " " + scene.owner.keys());
         }
@@ -2451,6 +2529,7 @@ public final class KillerQueenHeldRecheckGameTests {
         }
         try (Scene scene = new Scene(helper, "kq-btd-held-reset")) {
             scene.awakenAndMarkTime();
+            scene.despairWithTheCowGrabbed();
             EntityActionInstance held = scene.pressAndHold(KillerQueenAddon.RESET_DAY_NAME, (short) 453);
             helper.assertTrue(held != null, "fixture: " + scene.fixtureFailure);
             scene.owner.setShiftKeyDown(true);
@@ -2635,6 +2714,29 @@ public final class KillerQueenHeldRecheckGameTests {
             return state;
         }
 
+        // A real press whose key stays down until release(keyId), as a player holds it
+        BufferingState pressAndKeep(String name, InputMethod method, short keyId) {
+            Ability ability = power.getAbility(name);
+            power.setAbilityCooldown(name, 0, 0);
+            AvailableAbilities available = new AvailableAbilities();
+            available.update(power, power.getMoveset());
+            AbilityConditionCheck selected = available.getContextVariationContainer(ability);
+            BufferingState state = BufferingState.clickCanBuffer();
+            if (selected != null && AbilityInput.withConditionCheck(selected, owner, method)) {
+                key = keyId;
+                AbilityInput.keyPress(keyId, selected.ability, owner, null, method, 0, state,
+                        selected.ability.getAbilityId());
+            }
+            return state;
+        }
+
+        void release(short keyId) {
+            AbilityInput.keyRelease(keyId, owner);
+            if (key == keyId) {
+                key = -1;
+            }
+        }
+
         // The ability's action set on the Stand as its press sets it, the Stand aimed at the target meanwhile
         EntityActionInstance setOnStand(String name, ActionTarget aimed) {
             if (!(power.getAbility(name) instanceof EntityActionType type)) {
@@ -2747,6 +2849,16 @@ public final class KillerQueenHeldRecheckGameTests {
                     "fixture: Bites the Dust could not be unlocked");
             state.setBitesTheDustAwakened(true);
             helper.assertTrue(BitesTheDustService.markTime(owner), "fixture: the time could not be marked");
+        }
+
+        // DESIGN 3.3: method 2's press needs Killer Queen grabbing a valid host and its user below a quarter of his
+        // health
+        void despairWithTheCowGrabbed() {
+            stand.getData(ModDataAttachmentTypes.LIVING_GRAB.get()).setGrabTarget(cow);
+            owner.setHealth(owner.getMaxHealth() * 0.2F);
+            helper.assertTrue(LivingComponentGrab.getEntityGrabbedBy(stand) == cow
+                            && BitesTheDustService.checkPress(owner) == BitesTheDustService.ResetResult.SUCCESS,
+                    "fixture: method 2's press is not ready: " + BitesTheDustService.checkPress(owner));
         }
 
         // BitesZaDustHandler.userToVictim filled during the hold; the Stand stays out

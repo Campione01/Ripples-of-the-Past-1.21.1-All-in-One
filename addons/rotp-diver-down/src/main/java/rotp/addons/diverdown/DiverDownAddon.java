@@ -291,6 +291,13 @@ public final class DiverDownAddon {
                     "RotP Diver Down requires the Stand-power action "
                             + "slot (a core from the same release).");
         }
+        if (!RotpAddonApi.supportsFeature(
+                RotpAddonApi.FEATURE_STAND_NULLIFICATION_V1)) {
+            throw new IllegalStateException(
+                    "RotP Diver Down requires the core's Stand "
+                            + "nullification event "
+                            + "(stand_nullification_v1).");
+        }
 
         ABILITY_TYPES.register(modEventBus);
         ENTITY_TYPES.register(modEventBus);

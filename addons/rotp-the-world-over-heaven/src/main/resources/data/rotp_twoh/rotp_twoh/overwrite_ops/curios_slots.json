@@ -1,0 +1,21 @@
+{
+  "enabled": true,
+  "group": "attributes",
+  "handler": "curios_slots",
+  "kind": "state",
+  "wave": 1,
+  "targets": ["self", "living"],
+  "beneficial": "by_sign",
+  "base_cost": 140,
+  "magnitude": {
+    "min": -8,
+    "max": 8,
+    "step": 1,
+    "default": 1,
+    "reference": 1,
+    "exponent": 1,
+    "unit": "slots"
+  },
+  "voice": "release",
+  "category": "living"
+}

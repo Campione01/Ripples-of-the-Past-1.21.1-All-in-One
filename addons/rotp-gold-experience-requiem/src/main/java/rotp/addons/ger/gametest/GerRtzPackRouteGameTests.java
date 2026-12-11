@@ -28,4 +28,25 @@ public final class GerRtzPackRouteGameTests {
                 "The contract with the pack: entity.10098=geraddon:rtz_cosmic_void");
         helper.succeed();
     }
+
+    // Pass 4g, B5-PF6: with shaders off no line told which look a client gave a Return to Zero.
+    @GameTest(template = "empty", timeoutTicks = 40, batch = "ger_rtz_pack_route")
+    public static void eachClientLogsTheLookItChoseAndTheRouteOfItsCosmos(GameTestHelper helper) {
+        String ordinary = GerRtzPackRoute.startLine(false, "normal", GerRtzPackRoute.NO_SHADERS);
+        helper.assertTrue("Return to Zero starts on this client: look normal (an ordinary rewind), route NO_SHADERS".equals(ordinary),
+                "An ordinary rewind with shaders off reads: " + ordinary);
+        String erased = GerRtzPackRoute.startLine(true, "time_erase", GerRtzPackRoute.DECLARED);
+        helper.assertTrue("Return to Zero starts on this client: look time_erase (it ended a King Crimson Time Erase), route DECLARED"
+                        .equals(erased),
+                "A rewind that ended an erase under a declaring pack reads: " + erased);
+        for (GerRtzPackRoute route : GerRtzPackRoute.values()) {
+            for (boolean trigger : new boolean[] {false, true}) {
+                String line = GerRtzPackRoute.startLine(trigger, "off", route);
+                helper.assertTrue(line.contains("look off") && line.endsWith(", route " + route.name())
+                                && line.contains("King Crimson") == trigger,
+                        "The line must name the look, the trigger and the route: " + line);
+            }
+        }
+        helper.succeed();
+    }
 }

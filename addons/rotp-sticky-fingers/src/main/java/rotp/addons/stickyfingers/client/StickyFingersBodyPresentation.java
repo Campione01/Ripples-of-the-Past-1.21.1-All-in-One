@@ -252,7 +252,8 @@ public final class StickyFingersBodyPresentation {
             event.setCanceled(true);
             return;
         }
-        LocalPlayer player = Minecraft.getInstance().player;
+        Minecraft minecraft = Minecraft.getInstance();
+        LocalPlayer player = minecraft.player;
         if (player == null) {
             return;
         }
@@ -264,10 +265,8 @@ public final class StickyFingersBodyPresentation {
                 arm == HumanoidArm.LEFT
                         ? DetachedPartType.LEFT_ARM
                         : DetachedPartType.RIGHT_ARM;
-        if (hasPart(
-                PART_MASKS.getOrDefault(
-                        player.getUUID(), 0),
-                part)) {
+        if (minecraft.getCameraEntity() == player
+                && hasPart(PART_MASKS.getOrDefault(player.getUUID(), 0), part)) {
             event.setCanceled(true);
         }
     }

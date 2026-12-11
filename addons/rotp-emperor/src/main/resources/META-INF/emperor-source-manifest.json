@@ -18,7 +18,7 @@
     "visual_topology": "H4",
     "input_profile": "NON_HUMANOID_RANGED_EXCEPTION",
     "fire_input": "VANILLA_ITEM_RMB",
-    "burst_modifier": "CROUCH_PLUS_VANILLA_ITEM_RMB",
+    "burst_modifier": "VARIATION_PLUS_VANILLA_ITEM_RMB",
     "special_wheel": [
       "target_mode",
       "contextual_set_or_clear_target"

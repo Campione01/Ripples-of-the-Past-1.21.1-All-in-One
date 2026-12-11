@@ -4,7 +4,7 @@
   "ability.rotp_khnum.khnum_disguise_player": "玩家伪装",
   "ability.rotp_khnum.khnum_disguise_player_disable": "解除玩家伪装",
   "entity.rotp_khnum.khnum_controller": "库努姆神",
-  "stand.rotp_khnum.khnum": "库努姆神",
+  "stand.rotp_khnum.khnum": "『库努姆神』",
   "rotp_khnum.disguise.title.entity": "选择实体伪装",
   "rotp_khnum.disguise.title.player": "选择玩家伪装",
   "rotp_khnum.disguise.search": "搜索",
@@ -23,5 +23,6 @@
   "rotp_khnum.configuration.maximumEntityWidth": "可伪装实体最大宽度",
   "rotp_khnum.configuration.maximumEntityWidth.tooltip": "宽度超过此格数的实体不能被选为实体伪装的目标。",
   "rotp_khnum.configuration.entityBlacklist": "实体伪装黑名单",
-  "rotp_khnum.configuration.entityBlacklist.tooltip": "永远不能被选为实体伪装目标的实体 ID（资源定位符格式，例如 minecraft:arrow）。"
+  "rotp_khnum.configuration.entityBlacklist.tooltip": "永远不能被选为实体伪装目标的实体 ID。",
+  "rotp_khnum.configuration.entityBlacklist.hover": "例如 minecraft:arrow。"
 }

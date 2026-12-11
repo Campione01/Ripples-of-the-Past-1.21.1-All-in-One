@@ -4,6 +4,8 @@ import rotp.core.customobjects.StatusEffectModified;
 
 import rotp.addons.kingcrimson.KingCrimsonAddon;
 import rotp.addons.kingcrimson.KingCrimsonPhase5Spec;
+import rotp.core.api.time.EntityTimeRates;
+import rotp.core.api.time.EntityTimeRates.Channel;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.effect.MobEffectCategory;
 import net.minecraft.world.entity.LivingEntity;
@@ -40,12 +42,10 @@ public final class KingCrimsonTimeEraseEffect
             LivingEntity entity, int amplifier) {
         entity.resetFallDistance();
         Vec3 movement = entity.getDeltaMovement();
-        if (movement.y
-                < KingCrimsonPhase5Spec.TIME_ERASE_MAX_FALL_SPEED) {
-            entity.setDeltaMovement(
-                    movement.x,
-                    KingCrimsonPhase5Spec.TIME_ERASE_MAX_FALL_SPEED,
-                    movement.z);
+        double maxFallSpeed = KingCrimsonPhase5Spec.TIME_ERASE_MAX_FALL_SPEED
+                * EntityTimeRates.rate(Channel.MOTION, entity);
+        if (movement.y < maxFallSpeed) {
+            entity.setDeltaMovement(movement.x, maxFallSpeed, movement.z);
         }
         return true;
     }

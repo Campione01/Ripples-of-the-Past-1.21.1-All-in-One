@@ -2,6 +2,8 @@ package rotp.addons.ger.client;
 
 import java.util.UUID;
 
+import rotp.core.client.ClientGlobals;
+import rotp.core.client.entityrender.stand.StandOpacityPolicy;
 import rotp.core.client.entityrender.stand.StandVisualContext;
 import rotp.core.client.rendertype.AlphaMultiBufferSource;
 import rotp.core.client.rendertype.ModRenderTypes;
@@ -14,7 +16,9 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 
 import rotp.addons.ger.GoldExperienceRequiemAddon;
+import rotp.addons.ger.client.evolution.GerEvolutionClient;
 import rotp.addons.ger.entity.GerFieldEntity;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.culling.Frustum;
@@ -84,6 +88,25 @@ public final class GerFieldRenderer
                 : EVOLUTION;
     }
 
+    /**
+     * The evolution's field runs from 138 to 300, after Gold Experience's shell has burst at 120: with no Stand out,
+     * it is drawn while its owner's evolution runs here, with the owner's Stand transparency, for the owner and for
+     * those who see Stands.
+     */
+    private static float evolvingOwnerAlpha(GerFieldEntity entity, boolean disabler) {
+        UUID ownerUuid = entity.getOwnerUuid();
+        Player owner = !disabler && ownerUuid != null
+                ? entity.level().getPlayerByUUID(ownerUuid)
+                : null;
+        if (owner == null
+                || !GerEvolutionClient.evolving(owner)
+                || !ClientGlobals.canSeeStands
+                        && owner != Minecraft.getInstance().player) {
+            return 0.0F;
+        }
+        return StandOpacityPolicy.opacityMultiplierForUser(owner);
+    }
+
     @Override
     public void render(
             GerFieldEntity entity,
@@ -106,8 +129,10 @@ public final class GerFieldRenderer
                 : Math.min(
                         Mth.clamp(age / 8.0F, 0.0F, 1.0F),
                         Mth.clamp(remaining / 8.0F, 0.0F, 1.0F));
-        if (visualContext == null
-                || visualContext.effectiveAlpha() <= 0.0F
+        float standAlpha = visualContext != null
+                ? visualContext.effectiveAlpha()
+                : evolvingOwnerAlpha(entity, disabler);
+        if (standAlpha <= 0.0F
                 || ownAlpha <= 0.0F) {
             return;
         }
@@ -115,7 +140,7 @@ public final class GerFieldRenderer
         MultiBufferSource standBuffer =
                 AlphaMultiBufferSource.wrap(
                         buffer,
-                        visualContext.effectiveAlpha()
+                        standAlpha
                                 * ownAlpha);
         if (disabler) {
             // 1.16 Disabler.drawDisablerVfx: two DomainUtil layers,

@@ -1,0 +1,12 @@
+{
+  "enabled": true,
+  "group": "protection",
+  "handler": "deny",
+  "params": {
+    "what": "monster_loot"
+  },
+  "base_cost": 400,
+  "scopes": ["area", "realm", "dimension"],
+  "forms": ["inscribed", "held"],
+  "wave": 3
+}

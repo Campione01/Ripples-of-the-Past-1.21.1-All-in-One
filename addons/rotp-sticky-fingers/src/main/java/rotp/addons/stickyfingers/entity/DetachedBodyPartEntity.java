@@ -10,6 +10,8 @@ import rotp.addons.stickyfingers.state.DetachedBodyPartRecord;
 import rotp.addons.stickyfingers.state.DetachedPartType;
 import rotp.addons.stickyfingers.state.ZipperCombatCloseReason;
 import rotp.addons.stickyfingers.state.ZipperCombatData;
+import rotp.core.api.simulation.EntitySimulations;
+import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.syncher.EntityDataAccessor;
@@ -238,9 +240,12 @@ public final class DetachedBodyPartEntity extends Entity {
     @Override
     public void tick() {
         super.tick();
+        // A copy that King Crimson's Epitaph room ticks (EntitySimulations) has a UUID of its own that the record does
+        // not hold, and its removal would be replayed on the real part.
         if (level() instanceof ServerLevel serverLevel
                 && !ZipperCombatData.get(serverLevel)
-                        .isPartActive(getUUID())) {
+                        .isPartActive(getUUID())
+                && !EntitySimulations.isSimulated(this)) {
             discard();
             return;
         }
@@ -314,7 +319,7 @@ public final class DetachedBodyPartEntity extends Entity {
     private boolean isPickupClick(
             Player player, InteractionHand hand) {
         return hand == InteractionHand.MAIN_HAND
-                && !player.isShiftKeyDown()
+                && !StandManualInput.isShiftHeld(player)
                 && !isPassenger();
     }
 
@@ -438,7 +443,10 @@ public final class DetachedBodyPartEntity extends Entity {
         if (offset.lengthSqr()
                 <= StickyFingersPhase1Spec
                         .DETACHED_PART_RETURN_DISTANCE_SQR) {
-            if (level() instanceof ServerLevel serverLevel) {
+            // A copy has a UUID the record does not hold: it cannot close the real part's record, and what recovery does
+            // with a part the record lacks, taking it away, would be replayed on the real part.
+            if (level() instanceof ServerLevel serverLevel
+                    && !EntitySimulations.isSimulated(this)) {
                 ZipperCombatData.get(serverLevel).recoverPart(
                         serverLevel,
                         getUUID(),

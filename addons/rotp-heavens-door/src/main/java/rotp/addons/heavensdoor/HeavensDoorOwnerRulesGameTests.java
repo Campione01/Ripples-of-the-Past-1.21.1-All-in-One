@@ -57,6 +57,7 @@ import rotp.addons.heavensdoor.state.BookStateRules;
 import rotp.addons.heavensdoor.state.BookStateService;
 import rotp.addons.heavensdoor.state.CannotMoveRules;
 import rotp.addons.heavensdoor.state.WrittenCommandService;
+import rotp.core.gametest.NoGameTestChunkMargin;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandPower;
@@ -72,6 +73,7 @@ public final class HeavensDoorOwnerRulesGameTests {
                 () -> resolveWeakensTheActualBookOnceIncludingReloadInLoadedArea(helper));
     }
 
+    @NoGameTestChunkMargin
     @GameTest(template = "empty", timeoutTicks = HeavensDoorGameTestArea.WAIT_TEST_TICKS + 40,
             batch = "hd_chunk_border")
     public static void resolveWeakensTheActualBookOnceIncludingReloadAcrossAChunkBorder(GameTestHelper helper) {
@@ -125,6 +127,7 @@ public final class HeavensDoorOwnerRulesGameTests {
                 () -> casterSpecificReleaseSurvivesTargetUnloadAndPreservesForeignStunInLoadedArea(helper));
     }
 
+    @NoGameTestChunkMargin
     @GameTest(template = "empty", timeoutTicks = HeavensDoorGameTestArea.WAIT_TEST_TICKS + 40,
             batch = "hd_chunk_border")
     public static void casterSpecificReleaseSurvivesTargetUnloadAndPreservesForeignStunAcrossAChunkBorder(
@@ -201,6 +204,7 @@ public final class HeavensDoorOwnerRulesGameTests {
                 () -> lowHealthHidesOnlyFourCommandsAndLeavesBooksPagesAndBehaviorInLoadedArea(helper));
     }
 
+    @NoGameTestChunkMargin
     @GameTest(template = "empty", timeoutTicks = HeavensDoorGameTestArea.WAIT_TEST_TICKS + 40,
             batch = "hd_chunk_border")
     public static void lowHealthHidesOnlyFourCommandsAndLeavesBooksPagesAndBehaviorAcrossAChunkBorder(
@@ -390,6 +394,7 @@ public final class HeavensDoorOwnerRulesGameTests {
                 () -> legacySelfHarmSnapshotAndToggleShareExactCasterOwnershipInLoadedArea(helper));
     }
 
+    @NoGameTestChunkMargin
     @GameTest(template = "empty", timeoutTicks = HeavensDoorGameTestArea.WAIT_TEST_TICKS + 40,
             batch = "hd_chunk_border")
     public static void legacySelfHarmSnapshotAndToggleShareExactCasterOwnershipAcrossAChunkBorder(
@@ -616,6 +621,7 @@ public final class HeavensDoorOwnerRulesGameTests {
                 () -> writerKeepsBookPagesAndBehaviorThroughATotemOfUndyingInLoadedArea(helper));
     }
 
+    @NoGameTestChunkMargin
     @GameTest(template = "empty", timeoutTicks = HeavensDoorGameTestArea.WAIT_TEST_TICKS + 40,
             batch = "hd_chunk_border")
     public static void writerKeepsBookPagesAndBehaviorThroughATotemOfUndyingAcrossAChunkBorder(GameTestHelper helper) {
@@ -636,6 +642,7 @@ public final class HeavensDoorOwnerRulesGameTests {
                 () -> writerKeepsBookPagesAndBehaviorThroughCheatDeathInLoadedArea(helper));
     }
 
+    @NoGameTestChunkMargin
     @GameTest(template = "empty", timeoutTicks = HeavensDoorGameTestArea.WAIT_TEST_TICKS + 40,
             batch = "hd_chunk_border")
     public static void writerKeepsBookPagesAndBehaviorThroughCheatDeathAcrossAChunkBorder(GameTestHelper helper) {
@@ -657,6 +664,7 @@ public final class HeavensDoorOwnerRulesGameTests {
                 () -> writerKeepsBookPagesAndBehaviorThroughACancelledDeathInLoadedArea(helper));
     }
 
+    @NoGameTestChunkMargin
     @GameTest(template = "empty", timeoutTicks = HeavensDoorGameTestArea.WAIT_TEST_TICKS + 40,
             batch = "hd_chunk_border")
     public static void writerKeepsBookPagesAndBehaviorThroughACancelledDeathAcrossAChunkBorder(GameTestHelper helper) {
@@ -691,6 +699,7 @@ public final class HeavensDoorOwnerRulesGameTests {
                 () -> mobWriterKeepsTornPagesThroughATotemOfUndyingInLoadedArea(helper));
     }
 
+    @NoGameTestChunkMargin
     @GameTest(template = "empty", timeoutTicks = HeavensDoorGameTestArea.WAIT_TEST_TICKS + 40,
             batch = "hd_chunk_border")
     public static void mobWriterKeepsTornPagesThroughATotemOfUndyingAcrossAChunkBorder(GameTestHelper helper) {

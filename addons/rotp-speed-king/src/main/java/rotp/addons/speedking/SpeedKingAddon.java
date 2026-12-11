@@ -180,6 +180,12 @@ public final class SpeedKingAddon {
                             + "action hooks (a core from the same "
                             + "release).");
         }
+        if (!RotpAddonApi.supportsFeature(
+                RotpAddonApi.FEATURE_STAND_NULLIFICATION_V1)) {
+            throw new IllegalStateException(
+                    "Speed King requires the core's Stand nullification "
+                            + "event (stand_nullification_v1).");
+        }
         ABILITY_TYPES.register(modEventBus);
         ENTITY_TYPES.register(modEventBus);
         STAND_TYPES.register(modEventBus);
@@ -250,7 +256,6 @@ public final class SpeedKingAddon {
                 .addToHotbar("speed_king_heat_trap", 0, InputMethod.HOLD)
                 .addToHotbar("speed_king_heat_trap_trigger", 0, InputMethod.CLICK)
                 .addToHotbar("example_stand_throw_pickaxe", 0, InputMethod.HOLD)
-                .addToHotbar("example_stand_finisher_punch", 0, InputMethod.CLICK)
                 .finalizeControlScheme();
 
         moveset.makeControlScheme("keybinds")

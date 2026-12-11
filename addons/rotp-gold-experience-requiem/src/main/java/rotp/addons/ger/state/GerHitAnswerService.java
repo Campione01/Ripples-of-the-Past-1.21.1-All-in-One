@@ -4,6 +4,7 @@ import javax.annotation.Nullable;
 
 import org.joml.Vector3f;
 
+import rotp.core.api.stand.HitAnswerExemptions;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.standpower.StandPower;
@@ -144,7 +145,7 @@ public final class GerHitAnswerService {
             return;
         }
         Policy policy = policyOf(user);
-        if (policy == null) {
+        if (policy == null || HitAnswerExemptions.isExempt(user, source)) {
             return;
         }
         Entity attacker = source.getEntity();
@@ -294,6 +295,14 @@ public final class GerHitAnswerService {
                         && GerSides.isOwn(user, owned.getOwner())) {
             return;
         }
+        Entity attacker = cause instanceof TraceableEntity owned
+                        && owned.getOwner() != null
+                ? owned.getOwner()
+                : cause;
+        if (HitAnswerExemptions.isExempt(user,
+                attacker instanceof LivingEntity living ? living : null, cause)) {
+            return;
+        }
         GerLivingState state =
                 GoldExperienceRequiemAddon.livingState(user);
         long now = user.level().getGameTime();
@@ -312,10 +321,6 @@ public final class GerHitAnswerService {
         if (!repeated) {
             state.markEffectAnswered(
                     effect.getEffect(), now + EFFECT_ANSWER_TICKS);
-            Entity attacker = cause instanceof TraceableEntity owned
-                            && owned.getOwner() != null
-                    ? owned.getOwner()
-                    : cause;
             answer(user, cause != attacker ? cause : null, attacker, policy);
         }
     }
@@ -327,7 +332,8 @@ public final class GerHitAnswerService {
         if (event.getAffectedEntity() instanceof LivingEntity user
                 && !user.level().isClientSide()
                 && GoldExperienceRequiemAddon.livingState(user)
-                        .answeredAt(user.level().getGameTime())) {
+                        .answeredAt(user.level().getGameTime())
+                && !HitAnswerExemptions.isExempt(user, event.getExplosion().damageSource)) {
             event.setKnockbackVelocity(Vec3.ZERO);
         }
     }

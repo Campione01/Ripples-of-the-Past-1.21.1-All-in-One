@@ -25,18 +25,7 @@ public record KillerQueenStateSyncPayload(
         List<BlockPos> bubbleBlockMarks,
         @Nullable ResourceLocation bubbleBlockDimension,
         @Nullable UUID sheerHeartUuid,
-        @Nullable ResourceLocation sheerHeartDimension,
-        boolean bitesTheDustMarked,
-        @Nullable UUID bitesTheDustVictimUuid,
-        @Nullable ResourceLocation bitesTheDustVictimDimension,
-        long bitesTheDustMarkerTime,
-        long bitesTheDustMarkerGameTime,
-        @Nullable ResourceLocation bitesTheDustMarkerDimension,
-        @Nullable UUID bitesTheDustMarkerEpoch,
-        int linkedTimeStopId,
-        @Nullable UUID bitesTheDustTriggerOwnerUuid,
-        @Nullable UUID bitesTheDustTriggerVictimUuid,
-        int bitesTheDustTriggerTicks) implements CustomPacketPayload {
+        @Nullable ResourceLocation sheerHeartDimension) implements CustomPacketPayload {
     public static final Type<KillerQueenStateSyncPayload> TYPE =
             new Type<>(KillerQueenLionAddon.id("state_sync"));
 
@@ -56,18 +45,7 @@ public record KillerQueenStateSyncPayload(
                             readBlockPosList(buffer),
                             readOptionalLocation(buffer),
                             readOptionalUuid(buffer),
-                            readOptionalLocation(buffer),
-                            buffer.readBoolean(),
-                            readOptionalUuid(buffer),
-                            readOptionalLocation(buffer),
-                            buffer.readLong(),
-                            buffer.readLong(),
-                            readOptionalLocation(buffer),
-                            readOptionalUuid(buffer),
-                            buffer.readVarInt() - 1,
-                            readOptionalUuid(buffer),
-                            readOptionalUuid(buffer),
-                            buffer.readVarInt() - 1);
+                            readOptionalLocation(buffer));
                 }
 
                 @Override
@@ -95,34 +73,6 @@ public record KillerQueenStateSyncPayload(
                     writeOptionalLocation(
                             buffer,
                             payload.sheerHeartDimension());
-                    buffer.writeBoolean(
-                            payload.bitesTheDustMarked());
-                    writeOptionalUuid(
-                            buffer,
-                            payload.bitesTheDustVictimUuid());
-                    writeOptionalLocation(
-                            buffer,
-                            payload.bitesTheDustVictimDimension());
-                    buffer.writeLong(
-                            payload.bitesTheDustMarkerTime());
-                    buffer.writeLong(
-                            payload.bitesTheDustMarkerGameTime());
-                    writeOptionalLocation(
-                            buffer,
-                            payload.bitesTheDustMarkerDimension());
-                    writeOptionalUuid(
-                            buffer,
-                            payload.bitesTheDustMarkerEpoch());
-                    buffer.writeVarInt(
-                            payload.linkedTimeStopId() + 1);
-                    writeOptionalUuid(
-                            buffer,
-                            payload.bitesTheDustTriggerOwnerUuid());
-                    writeOptionalUuid(
-                            buffer,
-                            payload.bitesTheDustTriggerVictimUuid());
-                    buffer.writeVarInt(
-                            payload.bitesTheDustTriggerTicks() + 1);
                 }
             };
 
@@ -137,18 +87,7 @@ public record KillerQueenStateSyncPayload(
                 state.bubbleBlockMarks(),
                 state.bubbleBlockDimension(),
                 state.sheerHeartUuid(),
-                state.sheerHeartDimension(),
-                state.hasBitesTheDustMarker(),
-                state.bitesTheDustVictimUuid(),
-                state.bitesTheDustVictimDimension(),
-                state.bitesTheDustMarkerTime(),
-                state.bitesTheDustMarkerGameTime(),
-                state.bitesTheDustMarkerDimension(),
-                state.bitesTheDustMarkerEpoch(),
-                state.linkedTimeStopId(),
-                state.bitesTheDustTriggerOwnerUuid(),
-                state.bitesTheDustTriggerVictimUuid(),
-                state.bitesTheDustTriggerTicks());
+                state.sheerHeartDimension());
     }
 
     public static void handle(
@@ -171,18 +110,7 @@ public record KillerQueenStateSyncPayload(
                 payload.bubbleBlockMarks(),
                 payload.bubbleBlockDimension(),
                 payload.sheerHeartUuid(),
-                payload.sheerHeartDimension(),
-                payload.bitesTheDustMarked(),
-                payload.bitesTheDustVictimUuid(),
-                payload.bitesTheDustVictimDimension(),
-                payload.bitesTheDustMarkerTime(),
-                payload.bitesTheDustMarkerGameTime(),
-                payload.bitesTheDustMarkerDimension(),
-                payload.bitesTheDustMarkerEpoch(),
-                payload.linkedTimeStopId(),
-                payload.bitesTheDustTriggerOwnerUuid(),
-                payload.bitesTheDustTriggerVictimUuid(),
-                payload.bitesTheDustTriggerTicks());
+                payload.sheerHeartDimension());
     }
 
     @Override

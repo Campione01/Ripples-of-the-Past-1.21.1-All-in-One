@@ -1,9 +1,7 @@
 package rotp.addons.cmoon.gametest;
 
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
-import java.util.UUID;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
@@ -13,11 +11,8 @@ import net.minecraft.gametest.framework.GameTestListener;
 import net.minecraft.gametest.framework.GameTestRunner;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.network.protocol.game.ClientboundSystemChatPacket;
-import net.minecraft.server.level.ServerLevel;
-import net.minecraft.server.level.TicketType;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.ai.attributes.Attributes;
-import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -38,6 +33,7 @@ import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
 
 /**
  * 1.16 framework: a Stand action's stamina cost is paid with the result ignored (StandEntityTask), so only an
@@ -49,8 +45,6 @@ import rotp.core.powersystem.standpower.StandPower;
 @PrefixGameTestTemplate(false)
 public final class CMoonStaminaGameTests {
     private static final short KEY = 7731;
-    private static final TicketType<UUID> TICKET = TicketType.create(
-            "cmoon_stamina", Comparator.<UUID>naturalOrder());
 
     private CMoonStaminaGameTests() {}
 
@@ -175,11 +169,16 @@ public final class CMoonStaminaGameTests {
                 // 300, not 200: a bar paid down to 0 drops the shift on the Stand's next tick (1.16 handleBuffs).
                 full.power.setStamina(300.0F);
                 shift[1] = fixture.press(full, CMoonAddon.GRAVITY_SHIFT, InputMethod.HOLD);
-                helper.assertTrue(shift[1] instanceof GravityShiftAbility.ShiftAction,
+                helper.assertTrue(shift[1] instanceof GravityShiftAbility.ShiftAction
+                                && shift[1].getPhase() == ActionPhase.BUTTON_CHARGE,
                         "Premise: the full shift charge did not start");
                 return;
             }
-            helper.assertTrue(ticks[0] < 110, "Premise: a shift charge never ended");
+            if (ticks[0] >= 110) {
+                helper.fail("Gravity Shift did not settle: dropped phase=" + shift[0].getPhase()
+                        + ", dropped finished=" + droppedDone[0] + ", full phase=" + shift[1].getPhase()
+                        + ", full phase tick=" + shift[1].getPhaseTick() + ", full shift fired=" + fullDone[0]);
+            }
             User dropped = users[0];
             if (!droppedDone[0]) {
                 if (shift[0].getPhase() == ActionPhase.PERFORM || dropped.stand.isShiftActive()) {
@@ -203,7 +202,7 @@ public final class CMoonStaminaGameTests {
                                 + full.power.getStamina());
                 fullDone[0] = true;
             }
-            if (droppedDone[0] && fullDone[0]) {
+            if (droppedDone[0] && fullDone[0] && shift[1].isOver()) {
                 fixture.finish("Gravity Shift charge");
             }
         }));
@@ -241,27 +240,19 @@ public final class CMoonStaminaGameTests {
 
     private static final class Fixture implements GameTestListener {
         final GameTestHelper helper;
-        final ServerLevel level;
         final Vec3 origin;
-        final UUID ticketId = UUID.randomUUID();
-        final List<ChunkPos> chunks = new ArrayList<>();
+        final CMoonChunkTickets chunks;
         final List<User> users = new ArrayList<>();
         final List<String> failures = new ArrayList<>();
         boolean closed;
 
         Fixture(GameTestHelper helper) {
             this.helper = helper;
-            level = helper.getLevel();
             origin = Vec3.atBottomCenterOf(helper.absolutePos(new BlockPos(1, 3, 1)));
             helper.testInfo.addListener(this);
-            ChunkPos centre = new ChunkPos(BlockPos.containing(origin));
-            for (int x = -1; x <= 1; x++) {
-                for (int z = -1; z <= 1; z++) {
-                    ChunkPos chunk = new ChunkPos(centre.x + x, centre.z + z);
-                    level.getChunkSource().addRegionTicket(TICKET, chunk, 2, ticketId);
-                    chunks.add(chunk);
-                }
-            }
+            chunks = new CMoonChunkTickets(helper);
+            // The users span 12 blocks and their Stands can spawn beyond either end.
+            chunks.hold(origin.add(-2, 0, -2), origin.add(14, 0, 2));
         }
 
         // Made in the tick it is used, so its first ability check is not an earlier tick's cache.
@@ -269,6 +260,7 @@ public final class CMoonStaminaGameTests {
             RecordingServerPlayer recorded = new RecordingServerPlayer(helper, name, origin.add(offset, 0, 0));
             StandPower power = PowerClass.STAND.attachGet(recorded.player);
             users.add(new User(recorded, power, null));
+            StandManualInput.setServerVariationKey(recorded.player, false);
             recorded.player.getAttribute(Attributes.MAX_HEALTH).setBaseValue(200);
             recorded.player.setHealth(200);
             helper.assertTrue(StandPowerTransitions.insert(power, new StandInstance(CMoonAddon.C_MOON.get())).status()
@@ -282,6 +274,9 @@ public final class CMoonStaminaGameTests {
             stand.summonLockTicks = 0;
             stand.gradualSummonWeaknessTicks = 0;
             stand.setNoGravity(true);
+            helper.assertTrue(helper.getLevel().isPositionEntityTicking(stand.blockPosition()),
+                    "Premise: " + name + "'s Stand spawned outside the entity-ticking fixture at "
+                            + stand.blockPosition());
             helper.assertTrue(!power.isStaminaInfinite() && power.getResolveLevel() >= 2,
                     "Premise: finite stamina and every C-Moon ability unlocked");
             User user = new User(recorded, power, stand);
@@ -340,6 +335,7 @@ public final class CMoonStaminaGameTests {
         }
 
         EntityActionInstance press(User user, String abilityName, InputMethod method) {
+            StandManualInput.setServerVariationKey(user.recorded.player, CMoonAddon.GRAVITY_SHIFT.equals(abilityName));
             Ability ability = user.power.getAbility(abilityName);
             var checked = user.power.updateAvailableMoves().getContextVariationContainer(ability);
             helper.assertTrue(checked != null && AbilityInput.withConditionCheck(checked, user.recorded.player, method),
@@ -377,14 +373,13 @@ public final class CMoonStaminaGameTests {
             closed = true;
             for (User user : users) {
                 AbilityInput.keyRelease(KEY, user.recorded.player);
+                StandManualInput.clearServerVariationKey(user.recorded.player);
                 if (user.power.isSummoned()) {
                     CMoonAddon.C_MOON.get().forceUnsummon(user.recorded.player, user.power);
                 }
                 user.recorded.close();
             }
-            for (ChunkPos chunk : chunks) {
-                level.getChunkSource().removeRegionTicket(TICKET, chunk, 2, ticketId);
-            }
+            chunks.release();
         }
 
         @Override public void testStructureLoaded(GameTestInfo info) {}

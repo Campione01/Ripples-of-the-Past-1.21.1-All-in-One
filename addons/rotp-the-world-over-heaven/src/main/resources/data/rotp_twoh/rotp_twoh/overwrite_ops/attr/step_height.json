@@ -1,0 +1,31 @@
+{
+  "enabled": true,
+  "group": "attributes",
+  "handler": "attribute",
+  "kind": "state",
+  "wave": 1,
+  "targets": [
+    "self",
+    "living"
+  ],
+  "beneficial": "by_sign",
+  "base_cost": 140,
+  "magnitude": {
+    "min": -100,
+    "max": 200,
+    "step": 10,
+    "default": 50,
+    "reference": 25,
+    "exponent": 1,
+    "unit": "percent"
+  },
+  "options": [],
+  "shapes": [],
+  "params": {
+    "attribute": "minecraft:generic.step_height",
+    "operation": "add_multiplied_base",
+    "good_direction": 1
+  },
+  "voice": "release",
+  "category": "living"
+}

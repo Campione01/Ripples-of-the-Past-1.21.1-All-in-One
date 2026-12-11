@@ -8,6 +8,7 @@ import java.util.UUID;
 
 import io.netty.buffer.Unpooled;
 import io.netty.channel.embedded.EmbeddedChannel;
+import rotp.core.api.simulation.EntitySimulations;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.Ability;
@@ -24,7 +25,9 @@ import rotp.core.util.functions.MathUtil;
 import rotp.addons.ultimate_lifeform.action.UltimateLifeformAcceptance;
 import rotp.addons.ultimate_lifeform.action.UltimateLifeformCombat;
 import rotp.addons.ultimate_lifeform.entity.UltimateAreaEffectEntity;
+import rotp.addons.ultimate_lifeform.entity.UltimatePhantomEntity;
 import rotp.addons.ultimate_lifeform.entity.UltimateProjectileEntity;
+import rotp.addons.ultimate_lifeform.entity.UltimateRabbitEntity;
 import rotp.addons.ultimate_lifeform.entity.UltimateScaleProjectileEntity;
 import rotp.addons.ultimate_lifeform.power.UltimateLifeformData;
 import rotp.addons.ultimate_lifeform.power.UltimateLifeformSpec;
@@ -44,6 +47,7 @@ import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.network.protocol.game.ClientboundAddEntityPacket;
 import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.commands.arguments.EntityAnchorArgument;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ClientInformation;
@@ -233,6 +237,160 @@ public final class UltimateLifeformGameTests {
 
         owner.discard();
         helper.succeed();
+    }
+
+    // King Crimson's Epitaph room ticks copies (EntitySimulations), loaded from their entity's saved data under a UUID of
+    // their own and never in the level; its lookups answer only its copies, and a copy's removal is replayed on the real
+    // entity. A tentacle's or a guardian endpoint's copy whose owner is not in the room does not take itself away; one that
+    // is no copy, whose owner is gone, does.
+    @GameTest(template = "empty", timeoutTicks = 20, batch = "ulf_simulated_copy_owner_absent")
+    public static void aSimulatedCopyWhoseOwnerIsNotInTheRoomKeepsItsTentacleAndBeam(
+            GameTestHelper helper) {
+        Cow owner = living(helper, new Vec3(2.5D, 2.0D, 2.5D));
+        ResourceLocation rule = UltimateLifeformAddon.id("gametest_simulated_owner_absent");
+        UUID absent = UUID.randomUUID();
+        try {
+            UltimateProjectileEntity tentacle = projectile(
+                    UltimateLifeformAddon.SQUID_TENTACLE.get(), helper);
+            tentacle.initializeTentacle(
+                    owner, true, 0.0F, 0.0F, -0.18D, -0.4D);
+            UltimateProjectileEntity guardian = projectile(
+                    UltimateLifeformAddon.LASER_END.get(), helper);
+            guardian.initializeGuardian(owner);
+            UltimateProjectileEntity tentacleCopy = ownedBy(
+                    UltimateLifeformAddon.SQUID_TENTACLE.get(), tentacle, absent, helper);
+            UltimateProjectileEntity guardianCopy = ownedBy(
+                    UltimateLifeformAddon.LASER_END.get(), guardian, absent, helper);
+            UltimateProjectileEntity tentacleOrphan = ownedBy(
+                    UltimateLifeformAddon.SQUID_TENTACLE.get(), tentacle, absent, helper);
+            UltimateProjectileEntity guardianOrphan = ownedBy(
+                    UltimateLifeformAddon.LASER_END.get(), guardian, absent, helper);
+            EntitySimulations.register(rule,
+                    entity -> entity == tentacleCopy || entity == guardianCopy);
+            try {
+                for (int tick = 0; tick < 5; tick++) {
+                    tentacleCopy.tick();
+                    guardianCopy.tick();
+                }
+            }
+            finally {
+                EntitySimulations.unregister(rule);
+            }
+            tentacleOrphan.tick();
+            guardianOrphan.tick();
+            helper.assertTrue(
+                    !tentacleCopy.isRemoved(),
+                    "A copy of a tentacle whose owner is not in the room took itself away: "
+                            + "its removal is replayed on the real tentacle");
+            helper.assertTrue(
+                    !guardianCopy.isRemoved(),
+                    "A copy of a guardian beam whose owner is not in the room took itself away: "
+                            + "its removal is replayed on the real beam");
+            helper.assertTrue(
+                    tentacleOrphan.isRemoved() && guardianOrphan.isRemoved(),
+                    "Control: a tentacle or a beam that is no copy stayed without its owner");
+        }
+        finally {
+            EntitySimulations.unregister(rule);
+            owner.discard();
+        }
+        helper.succeed();
+    }
+
+    // King Crimson's Epitaph room ticks copies (EntitySimulations) loaded from their entity's saved data: the copy of a
+    // summoned phantom is no snapshot from disk. It stays, its owner in the room or not; a reload that is no copy goes.
+    @GameTest(template = "empty", timeoutTicks = 20, batch = "ulf_simulated_copy_summoned_phantom")
+    public static void aSimulatedCopyOfASummonedPhantomStays(GameTestHelper helper) {
+        Cow owner = living(helper, new Vec3(2.5D, 2.0D, 2.5D));
+        try {
+            UltimatePhantomEntity summon =
+                    UltimateLifeformAddon.ULTIMATE_PHANTOM.get().create(helper.getLevel());
+            helper.assertTrue(summon != null, "Phantom fixture could not be created.");
+            summon.setSummonedBy(owner, 600);
+            summon.setPos(owner.position().add(1.0D, 3.0D, 0.0D));
+            assertSummonCopiesStay(helper, UltimateLifeformAddon.ULTIMATE_PHANTOM.get(),
+                    summon.saveWithoutId(new CompoundTag()), "phantom");
+        }
+        finally {
+            owner.discard();
+        }
+        helper.succeed();
+    }
+
+    // As the phantom: the copy of a summoned rabbit is no snapshot from disk.
+    @GameTest(template = "empty", timeoutTicks = 20, batch = "ulf_simulated_copy_summoned_rabbit")
+    public static void aSimulatedCopyOfASummonedRabbitStays(GameTestHelper helper) {
+        Cow owner = living(helper, new Vec3(2.5D, 2.0D, 2.5D));
+        try {
+            UltimateRabbitEntity summon =
+                    UltimateLifeformAddon.ULTIMATE_RABBIT.get().create(helper.getLevel());
+            helper.assertTrue(summon != null, "Rabbit fixture could not be created.");
+            summon.setSummonedBy(owner, 600);
+            summon.setPos(owner.position().add(1.0D, 0.0D, 0.0D));
+            assertSummonCopiesStay(helper, UltimateLifeformAddon.ULTIMATE_RABBIT.get(),
+                    summon.saveWithoutId(new CompoundTag()), "rabbit");
+        }
+        finally {
+            owner.discard();
+        }
+        helper.succeed();
+    }
+
+    private static void assertSummonCopiesStay(
+            GameTestHelper helper, EntityType<?> type, CompoundTag saved, String name) {
+        ResourceLocation rule = UltimateLifeformAddon.id("gametest_simulated_summon");
+        Entity copy = summonLoaded(helper, type, saved, null);
+        Entity alone = summonLoaded(helper, type, saved, UUID.randomUUID());
+        Entity reloaded = summonLoaded(helper, type, saved, null);
+        EntitySimulations.register(rule, entity -> entity == copy || entity == alone);
+        try {
+            copy.tick();
+            alone.tick();
+        }
+        finally {
+            EntitySimulations.unregister(rule);
+        }
+        reloaded.tick();
+        helper.assertTrue(
+                !copy.isRemoved(),
+                "A copy of a summoned " + name + " took itself away as a snapshot from disk: "
+                        + "its removal is replayed on the real summon");
+        helper.assertTrue(
+                !alone.isRemoved(),
+                "A copy of a summoned " + name + " whose owner is not in the room took itself away: "
+                        + "its removal is replayed on the real summon");
+        helper.assertTrue(
+                reloaded.isRemoved(),
+                "Control: a reloaded summoned " + name + " that is no copy stayed");
+    }
+
+    // As the room makes a copy: the summon's saved data under another UUID, and another owner when one is given.
+    private static Entity summonLoaded(
+            GameTestHelper helper, EntityType<?> type, CompoundTag saved, UUID owner) {
+        CompoundTag data = saved.copy();
+        data.putUUID("UUID", UUID.randomUUID());
+        if (owner != null) {
+            data.putUUID("UltimateOwner", owner);
+        }
+        Entity loaded = type.create(helper.getLevel());
+        helper.assertTrue(loaded != null, "Summon copy could not be created.");
+        loaded.load(data);
+        return loaded;
+    }
+
+    // As the room makes a copy: the saved data under another UUID, its owner's UUID as given.
+    private static UltimateProjectileEntity ownedBy(
+            EntityType<UltimateProjectileEntity> type,
+            UltimateProjectileEntity source,
+            UUID owner,
+            GameTestHelper helper) {
+        CompoundTag tag = new CompoundTag();
+        source.saveWithoutId(tag);
+        tag.putUUID("UUID", UUID.randomUUID());
+        tag.putUUID("Owner", owner);
+        UltimateProjectileEntity copy = projectile(type, helper);
+        copy.load(tag);
+        return copy;
     }
 
     @GameTest(template = "empty", timeoutTicks = 20, batch = "ulf_own_sendo_reload_preserves_phase_damage_and_hit")

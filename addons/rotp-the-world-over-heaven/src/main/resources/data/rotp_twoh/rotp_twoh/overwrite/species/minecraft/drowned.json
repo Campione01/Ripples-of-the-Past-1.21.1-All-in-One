@@ -1,0 +1,42 @@
+{
+    "entities":  [
+                     "minecraft:drowned"
+                 ],
+    "traits":  [
+                   {
+                       "type":  "water_breathing"
+                   },
+                   {
+                       "type":  "undead"
+                   },
+                   {
+                       "type":  "aquatic",
+                       "swim":  1.5
+                   }
+               ],
+    "weaknesses":  [
+                       {
+                           "type":  "sun_burn"
+                       },
+                       {
+                           "type":  "hamon"
+                       }
+                   ],
+    "relations":  {
+                      "allies":  [
+                                     "#minecraft:zombies"
+                                 ],
+                      "hostile_to_him":  [
+                                             "minecraft:axolotl",
+                                             "minecraft:iron_golem",
+                                             "minecraft:snow_golem"
+                                         ],
+                      "flee_from_him":  [
+                                            "minecraft:villager",
+                                            "minecraft:wandering_trader"
+                                        ]
+                  },
+    "abilities":  [
+
+                  ]
+}

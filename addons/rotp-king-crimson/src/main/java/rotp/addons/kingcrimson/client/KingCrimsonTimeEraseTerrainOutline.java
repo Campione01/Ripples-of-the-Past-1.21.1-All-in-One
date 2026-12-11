@@ -43,12 +43,13 @@ import rotp.addons.kingcrimson.shatter.KingCrimsonTerrainOutlineScan;
 
 /**
  * The owner's outlines for Time Erase's movement: the world is gone but its blocks still stop the eraser, so what blocks the way around him
- * shows as a faint dark red line, and what lies under his feet as a thinner, fainter one. Drawn after everything the pack does, because a
- * thin line in the gbuffer dies under an upscaler at ratio 3: here it is crisp at display resolution. The depth of the scene still hides it
- * behind a Stand or a creature. The player has to judge depth from them, so they are no see-through wireframe: the faces those edges bound
- * go into a depth of their own first, and a line behind a nearer solid is not drawn. One buffer holds all the edges in reach and one all the
- * faces; colour, width and the fade with distance are the shader's, so the buffers change only when sections come into reach. Nothing at
- * all runs outside an erase.
+ * shows as a crimson-rose line, what lies under his feet as a pale rose one with a grid and a faint surface for the road near him, all at
+ * least two pixels wide (PF6: the dark red lines of before were lost on the universe's cloud). Drawn after everything the pack does,
+ * because a thin line in the gbuffer dies under an upscaler at ratio 3: here it is crisp at display resolution. The depth of the scene
+ * still hides it behind a Stand or a creature. The player has to judge depth from them, so they are no see-through wireframe: the faces
+ * those edges bound go into a depth of their own first, and a line behind a nearer solid is not drawn. One buffer holds all the edges in
+ * reach and one all the faces; colour, width and the fade with distance are the shader's, so the buffers change only when sections come
+ * into reach. Nothing at all runs outside an erase.
  */
 @OnlyIn(Dist.CLIENT)
 public final class KingCrimsonTimeEraseTerrainOutline {

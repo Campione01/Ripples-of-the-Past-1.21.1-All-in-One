@@ -17,6 +17,7 @@ import rotp.core.impl.stands._entitybase.StandAbilityStamina;
 
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.projectile.AbstractArrow;
 import net.minecraft.world.item.ItemStack;
@@ -125,6 +126,11 @@ public final class CircleKnivesAbility
                     radius * sin * Math.sin(azimuth),
                     radius * Math.cos(polar));
         }
+    }
+
+    /** Whether this is one of the knives the circle holds before it lets them fly (Disabler row NS2). */
+    public static boolean isDelayedKnife(Entity entity) {
+        return entity instanceof DelayedKnife;
     }
 
     private static final class DelayedKnife

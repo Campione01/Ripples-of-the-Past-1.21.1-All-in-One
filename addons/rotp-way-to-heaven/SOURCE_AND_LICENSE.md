@@ -2,9 +2,9 @@
 
 ## Public release
 
-- Module: `rotp-way-to-heaven`, mod id `rotp_waytoheaven`, version `1.0.0-closure.7-mc1.21.1`.
+- Module: `rotp-way-to-heaven`, mod id `rotp_waytoheaven`, version `1.0.0-closure.8-mc1.21.1`.
 - Original 1.16.5 add-on: `RotP-新天堂之路-1.3.3.jar` (RotP 新天堂之路, mod id `rotp_waytoheaven`), by Makuta Zeml, Weever; declared license: GNU GPL v3.0; SHA-256 `DAE4DDB311ED9E8EB908EE7F09E24F7C044A985A0D9DF84542EDDE2B0E6A88D4`.
-- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-27 to 2026-10-20); it is a modified version of the original add-on, not the original.
+- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-27 to 2026-12-10); it is a modified version of the original add-on, not the original.
 - License of this module: GPL-3.0-only (see `LICENSE`).
 - The port record below is the one kept with the port; local file-system paths in it were reduced to file names, and links into the private port workspace to their titles.
 

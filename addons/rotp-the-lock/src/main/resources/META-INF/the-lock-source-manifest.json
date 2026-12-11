@@ -240,12 +240,6 @@
       "runtime_status": "resource-only-technical-source"
     },
     {
-      "source": "assets/rotp_tl/sounds.json",
-      "destination": "assets/rotp_tl/sounds.json",
-      "bytes": 6,
-      "sha256": "7B89B83551FF94293AE093B25AC820524CAC2E2E37DA37047A4A8ED2132981D9"
-    },
-    {
       "source": "assets/rotp_tl/textures/action/the_lock_check_target.png",
       "destination": "assets/rotp_tl/stand_skins/the_lock/assets/rotp_tl/textures/ability/the_lock_check_target.png",
       "bytes": 895,
@@ -327,6 +321,12 @@
       "bytes": 120,
       "sha256": "4D9D398F5D40472B74AD49676F694D8ED2C29251B3DF106E3B4DF1B441AD4511",
       "purpose": "module-owned invisible item override"
+    },
+    {
+      "destination": "assets/rotp_tl/sounds.json",
+      "bytes": 421,
+      "sha256": "731D1EBBEF05C9044C422E160518624068EDDE63C8E989311F1C0DAC6D8DA3F1",
+      "purpose": "silent definitions for the eight registered placeholder sound IDs; the canonical sounds.json is empty"
     }
   ],
   "defect_repairs": [

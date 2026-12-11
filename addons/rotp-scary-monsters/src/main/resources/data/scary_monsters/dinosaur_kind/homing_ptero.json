@@ -1,0 +1,29 @@
+{
+  "list": "attack",
+  "body": "flying",
+  "sizes": [
+    "small"
+  ],
+  "model": "scary_monsters:dinosaur_homing_ptero",
+  "health": 0.4,
+  "attack": 0.8,
+  "speed": 1.2,
+  "armor": 0.0,
+  "rarity": "uncommon",
+  "habitat": "air",
+  "family": "pterosaur",
+  "rideable": false,
+  "instinct": {
+    "hunts": [],
+    "targets": [],
+    "pack": false
+  },
+  "backpack": {
+    "small": 0
+  },
+  "crumbleBlock": "minecraft:purpur_block",
+  "dimensions": [
+    0.9152,
+    1.6365
+  ]
+}

@@ -1,7 +1,9 @@
 package rotp.addons.nextalbum.state;
 
+import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.UUID;
 
 import javax.annotation.Nullable;
 
@@ -11,6 +13,7 @@ import rotp.core.powersystem.ability.condition.ConditionCheck;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.util.functions.JojoModUtil;
+import rotp.core.util.functions_network.PacketDistributor2;
 
 import rotp.addons.nextalbum.NextAlbumAddon;
 import rotp.addons.nextalbum.NextAlbumIds;
@@ -25,9 +28,11 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.players.PlayerList;
 import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.GameRules;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.scores.Team;
 import net.neoforged.neoforge.network.PacketDistributor;
@@ -66,6 +71,7 @@ public final class ResolveDowned {
     static final ResourceLocation AGING_AURA_EFFECT =
             NextAlbumIds.id("the_grateful_dead_aging_aura");
 
+    private static final String STARTED_AT = "StartedAt";
     private static final String TICKS_LEFT = "TicksLeft";
     private static final String DURATION = "Duration";
     private static final String GIVE_UP_TICKS = "GiveUpTicks";
@@ -77,14 +83,16 @@ public final class ResolveDowned {
     private static final String USED_SKILL = "UsedSkill";
     private static final String LAST_STAMINA = "LastStamina";
 
-    /** What a client knows of a downed player, by entity id. */
-    public record View(int ticksLeft, int duration, int giveUpTicks, boolean lockSkills) {
+    public record View(long startedAt, int ticksLeft, int duration, int giveUpTicks, boolean lockSkills) {
         public float progress() {
             return duration > 0 ? 1.0F - (float) ticksLeft / duration : 0.0F;
         }
     }
 
-    private static final Map<Integer, View> CLIENT_VIEWS = new ConcurrentHashMap<>();
+    private record ClientPlayerKey(Level level, int entityId, UUID playerId) {}
+
+    private static final Map<LivingEntity, View> CLIENT_VIEWS = new IdentityHashMap<>();
+    private static final Map<ClientPlayerKey, View> PENDING_CLIENT_VIEWS = new HashMap<>();
 
     private ResolveDowned() {}
 
@@ -95,7 +103,7 @@ public final class ResolveDowned {
             return false;
         }
         if (entity.level().isClientSide()) {
-            return CLIENT_VIEWS.containsKey(entity.getId());
+            return CLIENT_VIEWS.containsKey(entity);
         }
         return tag(entity).getBoolean(DOWNED);
     }
@@ -105,7 +113,7 @@ public final class ResolveDowned {
             return 0.0F;
         }
         if (entity.level().isClientSide()) {
-            View view = CLIENT_VIEWS.get(entity.getId());
+            View view = clientView(entity);
             return view != null ? view.progress() : 0.0F;
         }
         CompoundTag tag = tag(entity);
@@ -120,7 +128,7 @@ public final class ResolveDowned {
             return false;
         }
         if (entity.level().isClientSide()) {
-            View view = CLIENT_VIEWS.get(entity.getId());
+            View view = clientView(entity);
             return view != null && view.lockSkills();
         }
         CompoundTag tag = tag(entity);
@@ -180,25 +188,61 @@ public final class ResolveDowned {
         return entity == null || entity.isRemoved() || entity.isDeadOrDying();
     }
 
-    public static void setClientView(int entityId, @Nullable View view) {
-        if (view == null) {
-            CLIENT_VIEWS.remove(entityId);
-        } else {
-            CLIENT_VIEWS.put(entityId, view);
+    public static void acceptClientView(Level level, int entityId, UUID playerId, @Nullable View view) {
+        ClientPlayerKey key = new ClientPlayerKey(level, entityId, playerId);
+        Entity entity = level.getEntity(entityId);
+        if (entity == null && view != null) {
+            PENDING_CLIENT_VIEWS.merge(key, view, ResolveDowned::latestView);
+            return;
+        }
+        PENDING_CLIENT_VIEWS.remove(key);
+        if (entity instanceof Player player && playerId.equals(player.getUUID())) {
+            if (view == null && !isActuallyDead(player)) {
+                player.deathTime = 0;
+            }
+            if (view == null || isActuallyDead(player)) {
+                CLIENT_VIEWS.remove(player);
+            } else {
+                CLIENT_VIEWS.merge(player, view, ResolveDowned::latestView);
+            }
         }
     }
 
-    @Nullable
-    public static View clientView(int entityId) {
-        return CLIENT_VIEWS.get(entityId);
+    private static View latestView(View current, View incoming) {
+        return current.startedAt() > incoming.startedAt() ? current : incoming;
     }
 
-    public static Iterable<Integer> clientViewIds() {
+    public static void onClientPlayerJoin(Player player) {
+        View view = PENDING_CLIENT_VIEWS.remove(new ClientPlayerKey(
+                player.level(), player.getId(), player.getUUID()));
+        if (view != null && !isActuallyDead(player)) {
+            CLIENT_VIEWS.put(player, view);
+        }
+    }
+
+    public static void clearClientView(LivingEntity entity) {
+        CLIENT_VIEWS.remove(entity);
+        PENDING_CLIENT_VIEWS.remove(new ClientPlayerKey(
+                entity.level(), entity.getId(), entity.getUUID()));
+    }
+
+    @Nullable
+    public static View clientView(LivingEntity entity) {
+        return CLIENT_VIEWS.get(entity);
+    }
+
+    public static Iterable<LivingEntity> clientViewEntities() {
         return CLIENT_VIEWS.keySet();
+    }
+
+    public static void clearClientViews(Level level) {
+        CLIENT_VIEWS.keySet().removeIf(entity -> entity.level() == level);
+        PENDING_CLIENT_VIEWS.keySet().removeIf(key -> key.level() == level);
     }
 
     public static void clearClientViews() {
         CLIENT_VIEWS.clear();
+        PENDING_CLIENT_VIEWS.clear();
     }
 
     // ---- server
@@ -243,6 +287,7 @@ public final class ResolveDowned {
         boolean freeSkillMode = NextAlbumCommonConfig.unyieldingForSoulUsers();
         CompoundTag tag = tag(player);
         tag.putBoolean(DOWNED, true);
+        tag.putLong(STARTED_AT, player.level().getGameTime());
         tag.putInt(TICKS_LEFT, duration);
         tag.putInt(DURATION, duration);
         tag.putInt(GIVE_UP_TICKS, 0);
@@ -374,6 +419,7 @@ public final class ResolveDowned {
     public static void revive(ServerPlayer player) {
         CompoundTag tag = tag(player);
         tag.putBoolean(DOWNED, false);
+        tag.remove(STARTED_AT);
         tag.putInt(TICKS_LEFT, 0);
         tag.putInt(GIVE_UP_TICKS, 0);
         tag.putBoolean(GIVE_UP_HELD, false);
@@ -392,12 +438,13 @@ public final class ResolveDowned {
         boolean lastWords = qualifiesForLastWords(player);
         clearDowned(player, true);
         award(player, glorious, lastWords);
-        syncToAll(player);
+        sync(player);
     }
 
     public static void copyOnClone(Player original, Player clone, boolean wasDeath) {
         CompoundTag tag = tag(original).copy();
         tag.putBoolean(DOWNED, false);
+        tag.remove(STARTED_AT);
         tag.putInt(TICKS_LEFT, 0);
         tag.putInt(GIVE_UP_TICKS, 0);
         tag.putBoolean(GIVE_UP_HELD, false);
@@ -410,9 +457,6 @@ public final class ResolveDowned {
             tag.putInt(COOLDOWN, 0);
         }
         save(clone, tag);
-        if (clone instanceof ServerPlayer player) {
-            syncToAll(player);
-        }
     }
 
     /**
@@ -442,7 +486,7 @@ public final class ResolveDowned {
         boolean glorious = qualifiesForGloriousDeath(player);
         boolean lastWords = qualifiesForLastWords(player);
         clearDowned(player, false);
-        syncToAll(player);
+        sync(player);
         award(player, glorious, lastWords);
         player.hurt(player.damageSources().generic(), Float.MAX_VALUE);
     }
@@ -461,6 +505,7 @@ public final class ResolveDowned {
     private static void clearDowned(ServerPlayer player, boolean resetCooldown) {
         CompoundTag tag = tag(player);
         tag.putBoolean(DOWNED, false);
+        tag.remove(STARTED_AT);
         tag.putInt(TICKS_LEFT, 0);
         tag.putInt(GIVE_UP_TICKS, 0);
         tag.putBoolean(GIVE_UP_HELD, false);
@@ -510,23 +555,47 @@ public final class ResolveDowned {
 
     public static ResolveDownedPayload payload(ServerPlayer player) {
         CompoundTag tag = tag(player);
-        return new ResolveDownedPayload(player.getId(), tag.getBoolean(DOWNED),
-                tag.getInt(TICKS_LEFT), duration(tag), tag.getInt(GIVE_UP_TICKS),
-                tag.getBoolean(LOCK_SKILLS));
+        if (!tag.getBoolean(DOWNED)) {
+            return clearPayload(player);
+        }
+        long startedAt = tag.contains(STARTED_AT) ? tag.getLong(STARTED_AT) : -1L;
+        return new ResolveDownedPayload(player.level().dimension().location(), player.getUUID(),
+                player.getId(), true, startedAt, tag.getInt(TICKS_LEFT), duration(tag),
+                tag.getInt(GIVE_UP_TICKS), tag.getBoolean(LOCK_SKILLS));
+    }
+
+    private static ResolveDownedPayload clearPayload(ServerPlayer player) {
+        return new ResolveDownedPayload(player.level().dimension().location(), player.getUUID(),
+                player.getId(), false, -1L, 0, 0, 0, false);
     }
 
     public static void sync(ServerPlayer player) {
-        PacketDistributor.sendToPlayersTrackingEntityAndSelf(player, payload(player));
-    }
-
-    public static void syncToAll(ServerPlayer player) {
-        PacketDistributor.sendToAllPlayers(payload(player));
-    }
-
-    public static void sendTo(ServerPlayer receiver, ServerPlayer subject) {
-        if (isDowned(subject)) {
-            PacketDistributor.sendToPlayer(receiver, payload(subject));
+        ResolveDownedPayload snapshot = payload(player);
+        PacketDistributor.sendToPlayer(player, snapshot);
+        if (player.serverLevel().getEntity(player.getId()) == player) {
+            PacketDistributor2.sendToPlayersTrackingEntity(player,
+                    viewer -> sharesTrackingWorld(viewer, player), false, snapshot);
         }
+    }
+
+    public static void syncSelf(ServerPlayer player) {
+        PacketDistributor.sendToPlayer(player, payload(player));
+    }
+
+    public static void sendTo(ServerPlayer viewer, ServerPlayer subject) {
+        if (sharesTrackingWorld(viewer, subject) && isDowned(subject)) {
+            PacketDistributor.sendToPlayer(viewer, payload(subject));
+        }
+    }
+
+    public static void clearFor(ServerPlayer viewer, ServerPlayer subject) {
+        if (sharesTrackingWorld(viewer, subject) && isDowned(subject)) {
+            PacketDistributor.sendToPlayer(viewer, clearPayload(subject));
+        }
+    }
+
+    private static boolean sharesTrackingWorld(ServerPlayer viewer, ServerPlayer subject) {
+        return viewer.level() == subject.level() && !viewer.isRemoved();
     }
 
     private static int duration(CompoundTag tag) {

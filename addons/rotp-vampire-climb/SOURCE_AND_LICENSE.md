@@ -2,9 +2,9 @@
 
 ## Public release
 
-- Module: `rotp-vampire-climb`, mod id `rotp_vamp_climb`, version `1.0.1-port.6`.
+- Module: `rotp-vampire-climb`, mod id `rotp_vamp_climb`, version `1.0.1-port.7`.
 - Original 1.16.5 add-on: `RotP-吸血鬼爬墙-1.16.5-1.0.1.jar` (RotP 吸血鬼爬墙, mod id `rotp_vamp_climb`), by Weever; declared license: GNU GPL v3.0; SHA-256 `671A62D7B51E75DDDD3D05AF757A9D5C0F136ABDE7C1F058E1ABB8F3CDA709A6`.
-- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-27 to 2026-10-02); it is a modified version of the original add-on, not the original.
+- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-27 to 2026-12-10); it is a modified version of the original add-on, not the original.
 - License of this module: GPL-3.0-only (see `LICENSE`).
 - The port record below is the one kept with the port; local file-system paths in it were reduced to file names, and links into the private port workspace to their titles.
 

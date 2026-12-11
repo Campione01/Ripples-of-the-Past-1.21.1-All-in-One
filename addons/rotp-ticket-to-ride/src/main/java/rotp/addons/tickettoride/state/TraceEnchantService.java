@@ -128,6 +128,20 @@ public final class TraceEnchantService {
         restore(level, stack, trace);
     }
 
+    /** Ends a Trace On early, as its last use does: the item's own enchantments come back and the record goes. */
+    public static boolean undo(ServerLevel level, ItemStack stack) {
+        CustomData data = stack.get(DataComponents.CUSTOM_DATA);
+        if (data == null) {
+            return false;
+        }
+        CompoundTag root = data.copyTag();
+        if (!root.contains(ROOT, Tag.TAG_COMPOUND)) {
+            return false;
+        }
+        restore(level, stack, root.getCompound(ROOT));
+        return true;
+    }
+
     public static boolean isTraced(ItemStack stack) {
         CustomData data = stack.get(DataComponents.CUSTOM_DATA);
         return data != null

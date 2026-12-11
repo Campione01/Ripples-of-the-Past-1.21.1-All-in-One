@@ -16,6 +16,7 @@ import rotp.core.impl.stands._entitybase.StandAbilityStamina;
 import rotp.addons.waytoheaven.WayToHeavenAddon;
 import rotp.addons.waytoheaven.evolution.HeavenEvolutionService;
 import rotp.addons.waytoheaven.item.SinnerBoneItem;
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.LivingEntity;
@@ -83,10 +84,17 @@ public final class WhitesnakeHeavenRiteAbility
         }
         if (!SinnerBoneItem.isFull(
                 user.getOffhandItem())) {
-            return ConditionCheck.createNegative(
-                    "no_bone");
+            return noBone();
         }
         return super.checkSpecificConditions(context);
+    }
+
+    // The message names the core's soul total, so it follows the shared quotas.
+    private static ConditionCheck noBone() {
+        return ConditionCheck.createNegative(
+                Component.translatable(
+                        "jojo.message.action_condition.no_bone",
+                        SinnerBoneItem.total()));
     }
 
     public static final class WhitesnakeRiteAction
@@ -146,8 +154,7 @@ public final class WhitesnakeHeavenRiteAbility
                             ability instanceof Ability abilityObject
                                     ? abilityObject
                                     : null,
-                            ConditionCheck.createNegative(
-                                    "no_bone"),
+                            noBone(),
                             user);
                 }
                 forceStop();

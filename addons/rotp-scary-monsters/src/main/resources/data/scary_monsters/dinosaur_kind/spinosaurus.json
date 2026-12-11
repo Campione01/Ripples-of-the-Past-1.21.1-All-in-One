@@ -1,0 +1,38 @@
+{
+  "list": "living",
+  "body": "aquatic",
+  "sizes": [
+    "medium",
+    "large"
+  ],
+  "model": "scary_monsters:dinosaur_spinosaurus",
+  "health": 1.1,
+  "attack": 1.1,
+  "speed": 0.9,
+  "armor": 2.0,
+  "rarity": "uncommon",
+  "habitat": "amphibious",
+  "family": "sail",
+  "rideable": false,
+  "instinct": {
+    "hunts": [
+      "small",
+      "medium"
+    ],
+    "targets": [
+      "aquatic"
+    ],
+    "pack": false
+  },
+  "backpack": {
+    "medium": 9,
+    "large": 9
+  },
+  "morphs": [
+    "river"
+  ],
+  "dimensions": [
+    1.0625,
+    3.2056
+  ]
+}

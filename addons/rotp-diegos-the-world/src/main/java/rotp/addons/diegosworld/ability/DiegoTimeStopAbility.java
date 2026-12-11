@@ -13,10 +13,7 @@ import rotp.core.impl.stands.theworld.TimeStopAbility;
 import net.minecraft.network.chat.Component;
 
 /**
- * The donor's THEWORLDTimeStop had no charge (getHoldDurationToFire 0). The owner's rule for every time stop replaces
- * that: the core's charge setting, nothing on a release before half of it, a quick double press for an urgent stop. To
- * the player it is The World, so from Resolve 4 it keeps two thirds of the charge as The World's does (the coordinator's
- * ruling of R772.1), though the donor built it as a plain TimeStop.
+ * Diego takes half of The World's charge at the same Resolve. The shared time stop still handles release and double press.
  */
 public final class DiegoTimeStopAbility extends TimeStopAbility {
     public DiegoTimeStopAbility(
@@ -33,6 +30,11 @@ public final class DiegoTimeStopAbility extends TimeStopAbility {
     @Override
     protected boolean shortensChargeAtResolveFour(StandPower power) {
         return true;
+    }
+
+    @Override
+    protected float chargeDurationMultiplier() {
+        return 0.5F;
     }
 
     @Override

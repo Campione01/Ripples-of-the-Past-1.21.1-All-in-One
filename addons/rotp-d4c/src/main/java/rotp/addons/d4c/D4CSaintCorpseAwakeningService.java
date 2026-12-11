@@ -1,6 +1,7 @@
 package rotp.addons.d4c;
 
 import java.util.List;
+import java.util.Set;
 
 import com.mojang.datafixers.util.Either;
 
@@ -15,69 +16,87 @@ import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.StringTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
 
 /**
  * Donor Saint Corpse awakening ({@code com.mrlang.rotp_d4c.ah.ao.onItemPickup} + {@code ao.ai}): the first time a
- * player picks up each of the nine parts there is a 20% chance to awaken a random Stand, and the first pickup of
- * the complete corpse always does. The donor ran {@code /stand random <player>} as the server with feedback
- * suppressed, which leaves an existing Stand untouched; this calls the same core path directly. Picking up a part
- * that the Corpse Finder placed ({@code from_finder_system}) also records it for the finder.
+ * player receives each individual part there is a chance (20% by default) to awaken a random Stand, and the first
+ * complete corpse always does. The donor ran {@code /stand random <player>} as the server with feedback suppressed,
+ * which leaves an existing Stand untouched; this calls the same core path directly.
  *
- * <p>The per-player record lives in the root persistent data under the donor key {@code rotp_d4c_corpse_parts},
- * so, as in 1.16, it does not survive respawn.</p>
+ * <p>The donor saw only pickups from the ground. Here every route counts (R773 corpse A4): the 20-tick scan of the
+ * player's inventory and Curios slots (a chest, a crafting result, an extraction, a /give), a pickup, and absorption. A
+ * part the Corpse Finder put into a Devil's Palm chest ({@code from_finder_system}) is recorded for the finder however
+ * it reached him. The record lives in {@link Player#PERSISTED_NBT_TAG}, so dying does not grant a new roll; the donor's
+ * root key {@code rotp_d4c_corpse_parts} is still read. Creative players neither roll nor record.</p>
  */
 public final class D4CSaintCorpseAwakeningService {
     static final String PICKUP_RECORD = "rotp_d4c_corpse_parts";
     private static final String COMPLETE_RECORD_ID = "complete_saint_corpse";
-    private static final float PART_AWAKENING_CHANCE = 0.2F;
 
     private D4CSaintCorpseAwakeningService() {}
 
-    private static List<Item> parts() {
-        return List.of(
-                D4CAddon.SAINT_CORPSE_HEART.get(),
-                D4CAddon.SAINT_CORPSE_RIGHT_ARM.get(),
-                D4CAddon.SAINT_CORPSE_EYES.get(),
-                D4CAddon.SAINT_CORPSE_EARS.get(),
-                D4CAddon.SAINT_CORPSE_LEGS.get(),
-                D4CAddon.SAINT_CORPSE_THORAX.get(),
-                D4CAddon.SAINT_CORPSE_HEAD.get(),
-                D4CAddon.SAINT_CORPSE_SPINE.get(),
-                D4CAddon.SAINT_CORPSE_LEFT_ARM.get());
-    }
-
     /** Called from {@code ItemEntityPickupEvent.Pre}; the donor event fired only once the pickup delay was over. */
     public static void onPickupAttempt(ServerPlayer player, ItemEntity itemEntity) {
-        if (itemEntity.hasPickUpDelay()) {
+        // With uniqueness enabled, the inventory scan verifies the stack before it counts as received.
+        if (itemEntity.hasPickUpDelay() || !D4CSaintCorpse.isCorpse(itemEntity.getItem())
+                || D4CCorpseRegistry.enforced(player.server)) {
             return;
         }
-        Item item = itemEntity.getItem().getItem();
-        if (parts().contains(item)) {
-            String id = BuiltInRegistries.ITEM.getKey(item).toString();
-            // A part the Corpse Finder put into a Devil's Palm chest counts as obtained through the finder.
-            if (D4CSaintCorpseXrayService.removeFlag(
-                    itemEntity.getItem(), D4CCorpseFinderService.FROM_FINDER_SYSTEM)) {
-                D4CCorpseFinderService.recordObtainedThroughFinder(player, id);
-            }
-            if (!pickedUpBefore(player, id)) {
-                recordPickup(player, id);
-                if (player.getRandom().nextFloat() < PART_AWAKENING_CHANCE) {
-                    awakenRandomStand(player);
+        onReceived(player, List.of(itemEntity.getItem()), Set.of());
+    }
+
+    /** Real (or, uniqueness off, any) corpse stacks the player has, and his absorbed parts. */
+    static void onReceived(ServerPlayer player, List<ItemStack> stacks, Set<ResourceLocation> absorbed) {
+        if (player.isCreative() || player.isSpectator()) {
+            return;
+        }
+        for (ItemStack stack : stacks) {
+            Item item = stack.getItem();
+            if (D4CSaintCorpse.isPart(item)) {
+                String id = BuiltInRegistries.ITEM.getKey(item).toString();
+                // A part the Corpse Finder put into a Devil's Palm chest counts as obtained through the finder.
+                if (D4CSaintCorpseXrayService.removeFlag(stack, D4CCorpseFinderService.FROM_FINDER_SYSTEM)) {
+                    D4CCorpseFinderService.recordObtainedThroughFinder(player, id);
                 }
+                receive(player, id, false);
+            }
+            else if (D4CSaintCorpse.isComplete(item)) {
+                receive(player, COMPLETE_RECORD_ID, true);
+            }
+            else if (D4CSaintCorpse.isEyeBundle(item)) {
+                receive(player, D4CAddon.SAINT_CORPSE_LEFT_EYE.getId().toString(), false);
+                receive(player, D4CAddon.SAINT_CORPSE_RIGHT_EYE.getId().toString(), false);
             }
         }
-        if (item == D4CAddon.COMPLETE_SAINT_CORPSE.get()
-                && !pickedUpBefore(player, COMPLETE_RECORD_ID)) {
-            recordPickup(player, COMPLETE_RECORD_ID);
+        for (ResourceLocation id : absorbed) {
+            if (D4CSaintCorpse.part(id) != null) {
+                receive(player, id.toString(), false);
+            }
+        }
+    }
+
+    private static void receive(ServerPlayer player, String id, boolean complete) {
+        if (receivedBefore(player, id)) {
+            return;
+        }
+        record(player, id);
+        if (complete || player.getRandom().nextDouble() < D4CConfig.partAwakenChance()) {
             awakenRandomStand(player);
         }
     }
 
-    private static boolean pickedUpBefore(ServerPlayer player, String id) {
-        ListTag list = player.getPersistentData().getList(PICKUP_RECORD, Tag.TAG_STRING);
+    static boolean receivedBefore(Player player, String id) {
+        return contains(persisted(player).getList(PICKUP_RECORD, Tag.TAG_STRING), id)
+                || contains(player.getPersistentData().getList(PICKUP_RECORD, Tag.TAG_STRING), id);
+    }
+
+    private static boolean contains(ListTag list, String id) {
         for (int i = 0; i < list.size(); i++) {
             if (list.getString(i).equals(id)) {
                 return true;
@@ -86,15 +105,20 @@ public final class D4CSaintCorpseAwakeningService {
         return false;
     }
 
-    private static void recordPickup(ServerPlayer player, String id) {
-        CompoundTag data = player.getPersistentData();
-        ListTag list = data.getList(PICKUP_RECORD, Tag.TAG_STRING);
+    private static void record(Player player, String id) {
+        CompoundTag persisted = persisted(player);
+        ListTag list = persisted.getList(PICKUP_RECORD, Tag.TAG_STRING);
         list.add(StringTag.valueOf(id));
-        data.put(PICKUP_RECORD, list);
+        persisted.put(PICKUP_RECORD, list);
+        player.getPersistentData().put(Player.PERSISTED_NBT_TAG, persisted);
+    }
+
+    private static CompoundTag persisted(Player player) {
+        return player.getPersistentData().getCompound(Player.PERSISTED_NBT_TAG);
     }
 
     /** Same outcome as the core {@code stand random <player>} without {@code replace}, with no chat feedback. */
-    private static void awakenRandomStand(ServerPlayer player) {
+    static void awakenRandomStand(ServerPlayer player) {
         PowerClass.STAND.attachPower(player);
         StandPower power = PowerClass.STAND.get(player);
         if (power == null || power.hasPower()) {

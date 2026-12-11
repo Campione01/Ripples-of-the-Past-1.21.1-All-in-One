@@ -352,7 +352,9 @@ public final class DiscItem extends Item {
                                 effects.size() - shown)
                         .withStyle(ChatFormatting.GRAY));
                 tooltip.add(Component.translatable(
-                                "tooltip.rotp_whitesnake.disc.shift_hint")
+                                "tooltip.rotp_whitesnake.disc.shift_hint",
+                                Component.translatable("key.keyboard.left.shift"),
+                                Component.translatable("key.keyboard.right.shift"))
                         .withStyle(ChatFormatting.YELLOW));
             }
             return;

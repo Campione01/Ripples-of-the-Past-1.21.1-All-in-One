@@ -2,7 +2,9 @@
   "replace": false,
   "values": [
     "rotp_d4c:saint_corpse_ears",
-    "rotp_d4c:saint_corpse_eyes",
+    "rotp_d4c:saint_corpse_left_eye",
+    "rotp_d4c:saint_corpse_right_eye",
+    "rotp_d4c:saint_corpse_eye_bundle",
     "rotp_d4c:saint_corpse_head",
     "rotp_d4c:saint_corpse_heart",
     "rotp_d4c:saint_corpse_left_arm",

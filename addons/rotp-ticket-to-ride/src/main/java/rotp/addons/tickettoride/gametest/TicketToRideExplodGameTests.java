@@ -26,11 +26,14 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.Holder;
 import net.minecraft.core.SectionPos;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.item.enchantment.Enchantment;
+import net.minecraft.world.item.enchantment.EnchantmentHelper;
 import net.minecraft.world.item.enchantment.Enchantments;
+import net.minecraft.world.item.enchantment.ItemEnchantments;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
@@ -60,6 +63,7 @@ import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.LightningBolt;
 import net.minecraft.world.entity.LivingEntity;
@@ -70,6 +74,7 @@ import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.entity.ai.goal.WrappedGoal;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.entity.animal.Bee;
+import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.entity.animal.Wolf;
 import net.minecraft.world.entity.animal.horse.Horse;
 import net.minecraft.world.entity.item.ItemEntity;
@@ -132,6 +137,7 @@ import rotp.addons.tickettoride.state.TearsHazardService;
 import rotp.addons.tickettoride.state.TearsWoundService;
 import rotp.addons.tickettoride.state.TraceEnchantService;
 import rotp.addons.tickettoride.state.TicketToRideBehaviorService;
+import rotp.core.api.stand.StandNullificationEvent;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.config.client.PlayerClientBroadcastedSettings;
 import rotp.core.impl.stands._entitybase.StandEntityPunchAbility;
@@ -187,6 +193,22 @@ public final class TicketToRideExplodGameTests {
 
     // getTargetsInViewCone(user, 45.0f): the angle between the look vector and the direction from the user's
     // eyes to the entity's position (its feet) is at most 45 degrees.
+    @GameTest(template = "empty", batch = "ttr_summon_voice_resource")
+    public static void summonVoiceResolvesToItsSilentResource(GameTestHelper helper) throws java.io.IOException {
+        var location = TicketToRideAddon.TICKET_TO_RIDE_SUMMON_VOICE.get().getLocation();
+        String resource = "/assets/" + location.getNamespace() + "/sounds.json";
+        try (var stream = TicketToRideAddon.class.getResourceAsStream(resource)) {
+            helper.assertTrue(stream != null, "Missing sound resources for " + location);
+            var reader = new java.io.InputStreamReader(stream, java.nio.charset.StandardCharsets.UTF_8);
+            var entries = com.google.gson.JsonParser.parseReader(reader).getAsJsonObject();
+            helper.assertTrue(entries.has(location.getPath()), "No sound definition for " + location);
+            helper.assertTrue(entries.getAsJsonObject(location.getPath()).getAsJsonArray("sounds").size() == 0,
+                    "The donor summon voice is silent");
+        }
+        LOGGER.info("R764_TTR_EXPLOD_PASS summon_voice_resource {}", location);
+        helper.succeed();
+    }
+
     @GameTest(template = "empty", batch = "ttr_explod_cone", timeoutTicks = 100)
     public static void coneIsFortyFiveDegreesToTheTargetsFeet(GameTestHelper helper) {
         try (Fixture f = new Fixture(helper, "TtrExplodCone", false)) {
@@ -1020,6 +1042,8 @@ public final class TicketToRideExplodGameTests {
             EntityType.SILVERFISH);
     private static final String MISFORTUNE_LIFETIME = "rotp_ttr.MisfortuneLifetime";
     private static final String SUMMON_OWNER = "rotp_ttr.SummonOwner";
+    private static final String HORSE_OWNER = "rotp_ttr.HorseOwner";
+    private static final ResourceLocation DISABLER = ResourceLocation.fromNamespaceAndPath("geraddon", "disabler");
 
     /** The skip-th seed whose first level random draw picks this entry of MOB_TYPES. */
     private static long seedForMobType(int index, int skip) {
@@ -2735,6 +2759,242 @@ public final class TicketToRideExplodGameTests {
         helper.succeed();
     }
 
+    // R773 TR1: another user's Tears on a creature in the Disabler's box end, and so do the TNT, the creeper and the bees
+    // that his Tears spawned; Tears out of the box, the caster's own Tears, the caster's own hazard and a TNT no Tear
+    // spawned stay.
+    @GameTest(template = "empty", batch = "ttr_nullify_tears", timeoutTicks = 100)
+    public static void anotherUsersTearsAndTheHazardsTheySpawnedEndInTheBox(GameTestHelper helper) {
+        try (Fixture f = new Fixture(helper, "TtrNullifyTears", false)) {
+            f.listenToJoins();
+            Vec3 centre = f.ahead();
+            Vec3 far = centre.add(4.0D, 0.0D, 0.0D);
+            AABB box = new AABB(centre, centre).inflate(2.0D);
+            Zombie marked = f.target(centre);
+
+            // explod's own TNT and creeper: the first TNT is sent out of the box, the second stays in it
+            helper.assertTrue(f.fire(marked, BRANCH_TNT), "Explod did not start with a marked target in view");
+            List<PrimedTnt> first = f.level.getEntitiesOfClass(PrimedTnt.class, box);
+            helper.assertTrue(first.size() == 1, "Setup: explod did not put one TNT at the target: " + first);
+            PrimedTnt tntOut = first.get(0);
+            tntOut.moveTo(far.x, far.y, far.z);
+            f.reset();
+            helper.assertTrue(f.fire(marked, BRANCH_TNT), "Explod did not start with a marked target in view");
+            List<PrimedTnt> second = f.level.getEntitiesOfClass(PrimedTnt.class, box);
+            helper.assertTrue(second.size() == 1, "Setup: explod did not put one TNT at the target: " + second);
+            PrimedTnt tntIn = second.get(0);
+            f.reset();
+            helper.assertTrue(f.fire(marked, BRANCH_CREEPER), "Explod did not start with a marked target in view");
+            List<Creeper> creepers = f.level.getEntitiesOfClass(Creeper.class, box);
+            helper.assertTrue(creepers.size() == 1, "Setup: explod did not put one creeper at the target: " + creepers);
+            Creeper creeperIn = creepers.get(0);
+            helper.assertTrue(f.user.getUUID().equals(TearsHazardService.hazardMarker(tntIn))
+                            && f.user.getUUID().equals(TearsHazardService.hazardMarker(creeperIn)),
+                    "Explod's TNT and creeper do not carry the hazard marker of the user");
+
+            // a marked creature's beehive: the bees carry the marker of whoever marked it
+            Cow caster = f.join(f.created(EntityType.COW, centre.add(-1.0D, 0.0D, 0.0D), false));
+            BlockPos hive = BlockPos.containing(centre).offset(0, 0, 1);
+            f.setBlock(hive, Blocks.BEEHIVE.defaultBlockState());
+            long hiveSeed = seedWhere(r -> r.nextDouble() < 0.045D);
+            marked.tickCount = 7;
+            marked.getRandom().setSeed(hiveSeed);
+            f.joined.clear();
+            TearsHazardService.tick(marked);
+            List<Bee> bees = f.joined.stream().filter(Bee.class::isInstance).map(Bee.class::cast).toList();
+            helper.assertTrue(bees.size() >= 3 && bees.stream().allMatch(bee ->
+                            f.user.getUUID().equals(TearsHazardService.hazardMarker(bee))),
+                    "Setup: the disturbed hive did not release bees carrying the marker: " + bees);
+
+            Cow farMarked = f.join(f.created(EntityType.COW, far.add(0.0D, 0.0D, 1.0D), false));
+            f.mark(farMarked);
+            Cow castersMark = f.join(f.created(EntityType.COW, centre.add(0.0D, 0.0D, -1.0D), false));
+            helper.assertTrue(TearsWoundService.mark(castersMark, caster, 6000), "Setup: could not mark by the caster");
+            PrimedTnt castersTnt = new PrimedTnt(f.level, centre.x, centre.y, centre.z + 0.5D, null);
+            PrimedTnt plainTnt = new PrimedTnt(f.level, centre.x, centre.y, centre.z - 0.5D, null);
+            castersTnt.setFuse(80);
+            plainTnt.setFuse(80);
+            TearsHazardService.tagHazard(castersTnt, caster.getUUID());
+            helper.assertTrue(f.level.addFreshEntity(castersTnt) && f.level.addFreshEntity(plainTnt),
+                    "Setup: could not add the TNT");
+            f.spawned.add(castersTnt);
+            f.spawned.add(plainTnt);
+
+            StandNullificationEvent.post(caster, centre, 2.0D, DISABLER);
+
+            helper.assertTrue(!TearsWoundService.isMarked(marked),
+                    "The Tears of another user on a creature in the box are still on");
+            helper.assertTrue(TearsWoundService.isMarked(farMarked), "Tears on a creature outside the box were cleared");
+            helper.assertTrue(TearsWoundService.isMarked(castersMark), "The caster's own Tears were cleared");
+            helper.assertTrue(tntIn.isRemoved() && creeperIn.isRemoved(),
+                    "The TNT or the creeper another user's Tears spawned is still in the box");
+            helper.assertTrue(bees.stream().allMatch(Entity::isRemoved),
+                    "A bee another user's Tears spawned is still in the box");
+            helper.assertTrue(!tntOut.isRemoved(), "A hazard outside the box was discarded");
+            helper.assertTrue(!castersTnt.isRemoved(), "The caster's own hazard was discarded");
+            helper.assertTrue(!plainTnt.isRemoved(), "A TNT no Tear spawned was discarded");
+            LOGGER.info("R764_TTR_EXPLOD_PASS nullify_tears marks=cleared/kept/kept hazards=tnt,creeper,bees={}",
+                    bees.size());
+        }
+        helper.succeed();
+    }
+
+    // R773 TR2: Love Train ends on the creatures in the box: a passenger's shared effect, and another user's own train
+    // with its state; outside the box both stay, the caster's own train stays, and his shared effect (no owner) ends.
+    @GameTest(template = "empty", batch = "ttr_nullify_love_train", timeoutTicks = 100)
+    public static void loveTrainEndsOnCreaturesInTheBoxButTheCastersOwnTrain(GameTestHelper helper) {
+        try (Fixture f = new Fixture(helper, "TtrNullifyLoveTrain", false)) {
+            Vec3 centre = f.user.position().add(8.0D, 1.0D, 0.0D);
+            Vec3 far = centre.add(4.0D, 0.0D, 0.0D);
+            Cow caster = f.join(f.created(EntityType.COW, centre.add(-1.0D, 0.0D, 0.0D), false));
+            Cow trainIn = f.join(f.created(EntityType.COW, centre.add(0.0D, 0.0D, 1.0D), false));
+            Cow passengerIn = f.join(f.created(EntityType.COW, centre.add(0.0D, 0.0D, -1.0D), false));
+            Cow trainOut = f.join(f.created(EntityType.COW, far.add(0.0D, 0.0D, 1.0D), false));
+            Cow passengerOut = f.join(f.created(EntityType.COW, far.add(0.0D, 0.0D, -1.0D), false));
+            helper.assertTrue(LoveTrainService.activate(trainIn) && LoveTrainService.activate(trainOut)
+                            && LoveTrainService.activate(caster),
+                    "Setup: a Love Train did not start");
+            helper.assertTrue(LoveTrainService.share(f.user, passengerIn) && LoveTrainService.share(f.user, passengerOut)
+                            && LoveTrainService.share(f.user, caster),
+                    "Setup: a shared Love Train did not go on");
+
+            StandNullificationEvent.post(caster, centre, 2.0D, DISABLER);
+
+            helper.assertTrue(!trainIn.hasEffect(TicketToRideAddon.LOVE_TRAIN) && !LoveTrainService.isActive(trainIn)
+                            && TicketToRideAddon.loveTrainState(trainIn).startedAt() == 0L,
+                    "Another user's Love Train, or its state, is still on in the box");
+            helper.assertTrue(!passengerIn.hasEffect(TicketToRideAddon.SHARED_LOVE_TRAIN),
+                    "A shared Love Train is still on a creature in the box");
+            helper.assertTrue(LoveTrainService.isActive(trainOut) && passengerOut.hasEffect(TicketToRideAddon.SHARED_LOVE_TRAIN),
+                    "A Love Train outside the box ended");
+            helper.assertTrue(LoveTrainService.isActive(caster), "The caster's own Love Train ended");
+            helper.assertTrue(!caster.hasEffect(TicketToRideAddon.SHARED_LOVE_TRAIN),
+                    "A shared Love Train, which keeps no owner, is still on the caster");
+            LOGGER.info("R764_TTR_EXPLOD_PASS nullify_love_train in=ended out=kept caster=train kept, shared ended");
+        }
+        helper.succeed();
+    }
+
+    // R773 TR3: another user's Dead Photo Mementos, unlucky horses and misfortune mobs in the box are discarded; the
+    // same outside the box, the caster's own and ordinary creatures stay.
+    @GameTest(template = "empty", batch = "ttr_nullify_summons", timeoutTicks = 100)
+    public static void anotherUsersMementosHorsesAndMobsEndInTheBox(GameTestHelper helper) {
+        try (Fixture f = new Fixture(helper, "TtrNullifySummons", false)) {
+            Vec3 centre = f.user.position().add(8.0D, 1.0D, 0.0D);
+            Vec3 far = centre.add(4.0D, 0.0D, 0.0D);
+            Cow caster = f.join(f.created(EntityType.COW, centre.add(-1.0D, 0.0D, 0.0D), false));
+            UUID other = f.user.getUUID();
+            UUID casters = caster.getUUID();
+            DeadPhotoMementoEntity mementoIn = f.memento(centre);
+            DeadPhotoMementoEntity mementoOut = f.memento(far);
+            DeadPhotoMementoEntity castersMemento = f.memento(caster, centre.add(0.0D, 0.0D, 1.5D));
+            Horse horseIn = owned(f, EntityType.HORSE, centre.add(0.0D, 0.0D, -1.5D), HORSE_OWNER, other);
+            Horse horseOut = owned(f, EntityType.HORSE, far.add(0.0D, 0.0D, -1.5D), HORSE_OWNER, other);
+            Horse castersHorse = owned(f, EntityType.HORSE, centre.add(1.0D, 0.0D, -1.5D), HORSE_OWNER, casters);
+            Cow mobIn = owned(f, EntityType.COW, centre.add(1.0D, 0.0D, 1.5D), SUMMON_OWNER, other);
+            Cow mobOut = owned(f, EntityType.COW, far.add(0.0D, 0.0D, 1.5D), SUMMON_OWNER, other);
+            Cow castersMob = owned(f, EntityType.COW, centre.add(-1.0D, 0.0D, 1.5D), SUMMON_OWNER, casters);
+            Horse plainHorse = f.join(f.created(EntityType.HORSE, centre.add(-1.0D, 0.0D, -1.5D), false));
+            Cow plainCow = f.join(f.created(EntityType.COW, centre.add(1.0D, 0.0D, 0.0D), false));
+
+            StandNullificationEvent.post(caster, centre, 2.0D, DISABLER);
+
+            helper.assertTrue(mementoIn.isRemoved(), "Another user's Dead Photo Memento is still in the box");
+            helper.assertTrue(horseIn.isRemoved(), "Another user's unlucky horse is still in the box");
+            helper.assertTrue(mobIn.isRemoved(), "Another user's misfortune mob is still in the box");
+            helper.assertTrue(!mementoOut.isRemoved() && !horseOut.isRemoved() && !mobOut.isRemoved(),
+                    "A summon outside the box was discarded");
+            helper.assertTrue(!castersMemento.isRemoved() && !castersHorse.isRemoved() && !castersMob.isRemoved(),
+                    "A summon of the caster was discarded");
+            helper.assertTrue(!plainHorse.isRemoved() && !plainCow.isRemoved(),
+                    "An ordinary creature in the box was discarded");
+            LOGGER.info("R764_TTR_EXPLOD_PASS nullify_summons in=memento,horse,mob out=kept caster=kept plain=kept");
+        }
+        helper.succeed();
+    }
+
+    // R773 TR4: Trace On ends on the items in the box, on the ground and carried by a mob or a player: the item's own
+    // enchantments come back and the record goes; items outside the box stay traced.
+    @GameTest(template = "empty", batch = "ttr_nullify_trace_on", timeoutTicks = 100)
+    public static void traceOnEndsOnItemsInTheBoxGroundAndCarried(GameTestHelper helper) {
+        try (Fixture f = new Fixture(helper, "TtrNullifyTrace", false)) {
+            Vec3 centre = f.user.position().add(8.0D, 1.0D, 0.0D);
+            Vec3 far = centre.add(4.0D, 0.0D, 0.0D);
+            Holder<Enchantment> unbreaking = f.level.registryAccess().lookupOrThrow(Registries.ENCHANTMENT)
+                    .getOrThrow(Enchantments.UNBREAKING);
+            Cow caster = f.join(f.created(EntityType.COW, centre.add(-1.0D, 0.0D, 0.0D), false));
+            ItemEntity groundIn = droppedTracedSword(f, centre.add(0.0D, 0.0D, 1.0D), unbreaking);
+            ItemEntity groundOut = droppedTracedSword(f, far.add(0.0D, 0.0D, 1.0D), unbreaking);
+            Zombie holderIn = f.join(f.created(EntityType.ZOMBIE, centre.add(0.0D, 0.0D, -1.0D), false));
+            holderIn.setItemSlot(EquipmentSlot.MAINHAND, tracedSword(f.level, unbreaking));
+            Zombie holderOut = f.join(f.created(EntityType.ZOMBIE, far.add(0.0D, 0.0D, -1.0D), false));
+            holderOut.setItemSlot(EquipmentSlot.MAINHAND, tracedSword(f.level, unbreaking));
+            ServerPlayer carrier = FakePlayerFactory.get(f.level,
+                    new GameProfile(UUID.randomUUID(), "TtrNullifyTraceCarrier"));
+            carrier.moveTo(centre.x + 1.0D, centre.y, centre.z, 0.0F, 0.0F);
+            carrier.setNoGravity(true);
+            helper.assertTrue(f.level.addFreshEntity(carrier), "Setup: could not add the carrier");
+            try {
+                carrier.getInventory().setItem(5, tracedSword(f.level, unbreaking));
+                helper.assertTrue(TraceEnchantService.isTraced(groundIn.getItem())
+                                && enchantmentCount(groundIn.getItem()) > 1
+                                && TraceEnchantService.isTraced(holderIn.getMainHandItem())
+                                && TraceEnchantService.isTraced(carrier.getInventory().getItem(5)),
+                        "Setup: Trace On did not go on");
+
+                StandNullificationEvent.post(caster, centre, 2.0D, DISABLER);
+
+                helper.assertTrue(backToItsOwn(groundIn.getItem(), unbreaking),
+                        "A traced item on the ground in the box kept Trace On: " + groundIn.getItem().getComponents());
+                helper.assertTrue(backToItsOwn(holderIn.getMainHandItem(), unbreaking),
+                        "A traced item a mob carries in the box kept Trace On: " + holderIn.getMainHandItem().getComponents());
+                helper.assertTrue(backToItsOwn(carrier.getInventory().getItem(5), unbreaking),
+                        "A traced item a player carries in the box kept Trace On");
+                helper.assertTrue(TraceEnchantService.isTraced(groundOut.getItem())
+                                && TraceEnchantService.isTraced(holderOut.getMainHandItem()),
+                        "A traced item outside the box lost Trace On");
+                LOGGER.info("R764_TTR_EXPLOD_PASS nullify_trace_on in=ground,mob,player restored=unbreaking2 out=kept");
+            }
+            finally {
+                carrier.discard();
+            }
+        }
+        helper.succeed();
+    }
+
+    private static <T extends Mob> T owned(Fixture f, EntityType<T> type, Vec3 at, String key, UUID owner) {
+        T mob = f.join(f.created(type, at, false));
+        mob.getPersistentData().putUUID(key, owner);
+        return mob;
+    }
+
+    // a diamond sword with Unbreaking II of its own, then Trace On's pool on top of it
+    private static ItemStack tracedSword(ServerLevel level, Holder<Enchantment> unbreaking) {
+        ItemStack sword = new ItemStack(Items.DIAMOND_SWORD);
+        EnchantmentHelper.updateEnchantments(sword, enchantments -> enchantments.set(unbreaking, 2));
+        if (!TraceEnchantService.apply(level, sword)) {
+            throw new IllegalStateException("Trace On did not take a diamond sword");
+        }
+        return sword;
+    }
+
+    private static ItemEntity droppedTracedSword(Fixture f, Vec3 at, Holder<Enchantment> unbreaking) {
+        ItemEntity dropped = new ItemEntity(f.level, at.x, at.y, at.z, tracedSword(f.level, unbreaking));
+        dropped.setNoGravity(true);
+        dropped.setNeverPickUp();
+        f.helper.assertTrue(f.level.addFreshEntity(dropped), "Setup: could not add the dropped sword");
+        f.spawned.add(dropped);
+        return dropped;
+    }
+
+    private static int enchantmentCount(ItemStack stack) {
+        return stack.getOrDefault(DataComponents.ENCHANTMENTS, ItemEnchantments.EMPTY).size();
+    }
+
+    private static boolean backToItsOwn(ItemStack stack, Holder<Enchantment> unbreaking) {
+        ItemEnchantments now = stack.getOrDefault(DataComponents.ENCHANTMENTS, ItemEnchantments.EMPTY);
+        return !TraceEnchantService.isTraced(stack) && now.size() == 1 && now.getLevel(unbreaking) == 2;
+    }
+
     /** The first seed whose fresh random passes the roll. */
     private static long seedWhere(java.util.function.Predicate<RandomSource> roll) {
         long seed = 1L;
@@ -3498,9 +3758,13 @@ public final class TicketToRideExplodGameTests {
 
         /** A Dead Photo Memento of this user's Stand, added to the level at this point. */
         private DeadPhotoMementoEntity memento(Vec3 at) {
+            return memento(user, at);
+        }
+
+        private DeadPhotoMementoEntity memento(LivingEntity owner, Vec3 at) {
             DeadPhotoMementoEntity memento = TicketToRideAddon.DEAD_PHOTO_MEMENTO.get().create(level);
             helper.assertTrue(memento != null, "Could not create a Dead Photo Memento");
-            memento.initialize(user, stand);
+            memento.initialize(owner, stand);
             memento.moveTo(at.x, at.y, at.z, 0.0F, 0.0F);
             helper.assertTrue(level.addFreshEntity(memento), "Could not add a Dead Photo Memento");
             spawned.add(memento);

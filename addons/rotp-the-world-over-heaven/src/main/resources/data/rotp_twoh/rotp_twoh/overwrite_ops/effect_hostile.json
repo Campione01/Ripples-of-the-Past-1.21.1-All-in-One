@@ -1,0 +1,75 @@
+{
+  "enabled": true,
+  "group": "vital",
+  "handler": "effect",
+  "kind": "state",
+  "wave": 1,
+  "targets": [
+    "living"
+  ],
+  "beneficial": false,
+  "base_cost": 60,
+  "magnitude": {
+    "min": 1,
+    "max": 2,
+    "step": 1,
+    "default": 1,
+    "reference": 1,
+    "exponent": 1,
+    "unit": "level"
+  },
+  "options": [
+    "minecraft:slowness",
+    "minecraft:weakness",
+    "minecraft:blindness",
+    "minecraft:mining_fatigue",
+    "minecraft:poison",
+    "minecraft:wither",
+    "minecraft:levitation",
+    "minecraft:glowing",
+    "minecraft:hunger"
+  ],
+  "shapes": [],
+  "params": {
+    "effects": {
+      "minecraft:slowness": {
+        "base_cost": 60,
+        "max_level": 2
+      },
+      "minecraft:weakness": {
+        "base_cost": 80,
+        "max_level": 2
+      },
+      "minecraft:blindness": {
+        "base_cost": 120,
+        "max_level": 2
+      },
+      "minecraft:mining_fatigue": {
+        "base_cost": 60,
+        "max_level": 2
+      },
+      "minecraft:poison": {
+        "base_cost": 250,
+        "max_level": 2
+      },
+      "minecraft:wither": {
+        "base_cost": 300,
+        "max_level": 2
+      },
+      "minecraft:levitation": {
+        "base_cost": 200,
+        "max_level": 2
+      },
+      "minecraft:glowing": {
+        "base_cost": 20,
+        "max_level": 2
+      },
+      "minecraft:hunger": {
+        "base_cost": 60,
+        "max_level": 2
+      }
+    }
+  },
+  "voice": "release",
+  "category": "living"
+}

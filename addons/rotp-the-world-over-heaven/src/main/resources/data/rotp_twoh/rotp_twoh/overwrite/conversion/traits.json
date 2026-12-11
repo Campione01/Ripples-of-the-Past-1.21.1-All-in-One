@@ -1,0 +1,20 @@
+{
+  "flight": {
+    "types": ["minecraft:bat", "minecraft:blaze", "minecraft:vex"],
+    "tags": ["rotp_twoh:overwrite/morph_flight"],
+    "classes": ["flying_mob", "flying_animal"],
+    "use_native": true
+  },
+  "water_breathing": {
+    "tags": ["minecraft:can_breathe_under_water"]
+  },
+  "fire_immunity": {
+    "use_native": true
+  },
+  "fall_immunity": {
+    "tags": ["minecraft:fall_damage_immune"]
+  },
+  "freeze_immunity": {
+    "tags": ["minecraft:freeze_immune_entity_types"]
+  }
+}

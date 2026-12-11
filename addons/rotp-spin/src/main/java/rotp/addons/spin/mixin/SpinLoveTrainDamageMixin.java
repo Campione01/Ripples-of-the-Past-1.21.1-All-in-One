@@ -17,7 +17,7 @@ abstract class SpinLoveTrainDamageMixin {
             cancellable = true, require = 0, expect = 1)
     private static void rotp_spin$skipLoveTrainDamageBranch(LivingIncomingDamageEvent event, CallbackInfo ci) {
         // Leave the event untouched; only D4C's cancellation and synchronous redirection are skipped.
-        if (SpinLoveTrain.consumeDamagePermit(event.getEntity(), event.getSource())) {
+        if (SpinLoveTrain.admitsDamage(event.getEntity(), event.getSource())) {
             ci.cancel();
         }
     }

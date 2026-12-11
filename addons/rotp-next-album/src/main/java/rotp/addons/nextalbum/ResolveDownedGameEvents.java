@@ -73,24 +73,22 @@ public final class ResolveDownedGameEvents {
     @SubscribeEvent
     public static void onRespawn(PlayerEvent.PlayerRespawnEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
-            ResolveDowned.syncToAll(player);
+            ResolveDowned.syncSelf(player);
         }
     }
 
     @SubscribeEvent
     public static void onLogin(PlayerEvent.PlayerLoggedInEvent event) {
-        if (event.getEntity() instanceof ServerPlayer player
-                && ResolveDowned.isDowned(player)) {
-            ResolveDowned.sync(player);
+        if (event.getEntity() instanceof ServerPlayer player) {
+            ResolveDowned.syncSelf(player);
         }
     }
 
     @SubscribeEvent
     public static void onChangedDimension(
             PlayerEvent.PlayerChangedDimensionEvent event) {
-        if (event.getEntity() instanceof ServerPlayer player
-                && ResolveDowned.isDowned(player)) {
-            ResolveDowned.sync(player);
+        if (event.getEntity() instanceof ServerPlayer player) {
+            ResolveDowned.syncSelf(player);
         }
     }
 
@@ -99,6 +97,14 @@ public final class ResolveDownedGameEvents {
         if (event.getTarget() instanceof ServerPlayer target
                 && event.getEntity() instanceof ServerPlayer viewer) {
             ResolveDowned.sendTo(viewer, target);
+        }
+    }
+
+    @SubscribeEvent
+    public static void onStopTracking(PlayerEvent.StopTracking event) {
+        if (event.getTarget() instanceof ServerPlayer target
+                && event.getEntity() instanceof ServerPlayer viewer) {
+            ResolveDowned.clearFor(viewer, target);
         }
     }
 

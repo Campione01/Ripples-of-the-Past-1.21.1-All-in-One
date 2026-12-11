@@ -13,6 +13,7 @@ import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -64,7 +65,9 @@ public final class WeatherReportActionOffsetGameTests {
         StandPower power = null;
         try {
             user.getData(ModDataAttachmentTypes.PLAYER_BROADCASTED_SETTINGS.get()).standSide = HumanoidArm.RIGHT;
-            Vec3 pos = helper.absoluteVec(new Vec3(2.5D, 12.0D, 2.5D));
+            BlockPos cell = helper.absolutePos(new BlockPos(0, 12, 0));
+            ChunkPos chunk = new ChunkPos(cell);
+            Vec3 pos = new Vec3(chunk.getMiddleBlockX() + 0.5D, cell.getY(), chunk.getMiddleBlockZ() + 0.5D);
             user.setNoGravity(true);
             user.moveTo(pos.x, pos.y, pos.z, 0.0F, 0.0F);
             helper.assertTrue(level.addFreshEntity(user), "Could not add the Weather Report user");

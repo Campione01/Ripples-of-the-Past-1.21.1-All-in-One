@@ -7,6 +7,8 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.HumanoidArm;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.GameType;
 import net.neoforged.neoforge.common.NeoForge;
@@ -25,6 +27,7 @@ import rotp.core.init.ModStatusEffects;
 import rotp.core.init.power.ModStands;
 import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.powersystem.standpower.entity.StandEntity;
 
 /**
  * The flight of a Requiem user, which is kept as it is: Resolve gives a GER user mayfly (the state remembers it was given)
@@ -195,6 +198,13 @@ public final class GerFlightGameTests {
                                     + GoldExperienceRequiemGameEvents.EVOLUTION_TICKS + " ticks; levitation " + levitation
                                     + ", evolving " + state(user).isEvolving() + ", arrow left "
                                     + user.getMainHandItem());
+                    StandEntity stand = actor.power().getSummonedStandEntity();
+                    scene.premise(stand != null, "Gold Experience summoned");
+                    InteractionHand rightHand = stand.getMainArm() == HumanoidArm.RIGHT
+                            ? InteractionHand.MAIN_HAND : InteractionHand.OFF_HAND;
+                    ItemStack held = stand.getItemInHand(rightHand);
+                    helper.assertTrue(held.is(ModItems.STAND_ARROW_BEETLE.get()) && held.getCount() == 1,
+                            scene.id + ": Gold Experience's right hand must hold one Beetle Arrow");
                     return false;
                 }
                 ServerPlayer user = actor.user();
@@ -225,7 +235,7 @@ public final class GerFlightGameTests {
                     useArrow(helper, scene, actor);
                     ServerPlayer user = actor.user();
                     scene.premise(user.hasEffect(MobEffects.LEVITATION) && state(user).isEvolving(), "evolving");
-                    state(user).beginEvolution(2);
+                    state(user).skipEvolutionTo(GoldExperienceRequiemGameEvents.EVOLUTION_TICKS - 2);
                     return false;
                 }
                 ServerPlayer user = actor.user();
@@ -236,6 +246,12 @@ public final class GerFlightGameTests {
                     return false;
                 }
                 requireCompleted(helper, scene, actor);
+                helper.assertTrue(user.getInventory().countItem(ModItems.STAND_ARROW_BEETLE.get()) == 0,
+                        scene.id + ": completing GER must leave no Beetle Arrow in the inventory");
+                helper.assertTrue(scene.level.getEntitiesOfClass(ItemEntity.class,
+                                user.getBoundingBox().inflate(8.0D),
+                                item -> item.getItem().is(ModItems.STAND_ARROW_BEETLE.get())).isEmpty(),
+                        scene.id + ": completing GER must leave no dropped Beetle Arrow");
                 return true;
             }
         }.start();
@@ -273,6 +289,8 @@ public final class GerFlightGameTests {
                                 + SLOW_FALLING_TICKS + " ticks and no Resolve; evolving " + state(user).isEvolving()
                                 + ", levitation " + user.hasEffect(MobEffects.LEVITATION) + ", slow falling "
                                 + slowFalling + ", Resolve " + user.hasEffect(ModStatusEffects.RESOLVE));
+                helper.assertTrue(user.getInventory().countItem(ModItems.STAND_ARROW_BEETLE.get()) == 1,
+                        scene.id + ": cancelling before impact must refund exactly one Beetle Arrow");
                 return true;
             }
         }.start();
@@ -329,8 +347,12 @@ public final class GerFlightGameTests {
     }
 
     /** A Gold Experience user at max Resolve level with the beetle arrow in hand. */
-    private static Actor evolver(GerMeleeGameTestScene scene) {
-        Actor actor = scene.standUser(scene.origin, 0, ModStands.GOLD_EXPERIENCE.get(), false);
+    static Actor evolver(GerMeleeGameTestScene scene) {
+        return evolver(scene, 0);
+    }
+
+    static Actor evolver(GerMeleeGameTestScene scene, float yaw) {
+        Actor actor = scene.standUser(scene.origin, yaw, ModStands.GOLD_EXPERIENCE.get(), false);
         StandPower power = actor.power();
         scene.premise(power.getPowerType() == ModStands.GOLD_EXPERIENCE.get()
                         && power.getResolveLevel() >= power.getMaxResolveLevel(),
@@ -345,7 +367,7 @@ public final class GerFlightGameTests {
         return actor;
     }
 
-    private static void useArrow(GameTestHelper helper, GerMeleeGameTestScene scene, Actor actor) {
+    static void useArrow(GameTestHelper helper, GerMeleeGameTestScene scene, Actor actor) {
         PlayerInteractEvent.RightClickItem use =
                 new PlayerInteractEvent.RightClickItem(actor.user(), InteractionHand.MAIN_HAND);
         NeoForge.EVENT_BUS.post(use);
@@ -360,8 +382,9 @@ public final class GerFlightGameTests {
         MobEffectInstance slowFalling = user.getEffect(MobEffects.SLOW_FALLING);
         MobEffectInstance resolve = user.getEffect(ModStatusEffects.RESOLVE);
         helper.assertTrue(!state(user).isEvolving()
-                        && actor.power().getPowerType() == GoldExperienceRequiemAddon.GER_STAND.get(),
-                scene.id + ": the evolution must be over and the Stand Requiem; evolving " + state(user).isEvolving()
+                        && actor.power().getPowerType() == GoldExperienceRequiemAddon.GER_STAND.get()
+                        && actor.power().getSummonedStandEntity() != null,
+                scene.id + ": the evolution must be over and Requiem summoned; evolving " + state(user).isEvolving()
                         + ", Stand " + actor.power().getPowerType());
         helper.assertTrue(!user.hasEffect(MobEffects.LEVITATION)
                         && slowFalling != null && slowFalling.getDuration() > SLOW_FALLING_TICKS - DURATION_MARGIN

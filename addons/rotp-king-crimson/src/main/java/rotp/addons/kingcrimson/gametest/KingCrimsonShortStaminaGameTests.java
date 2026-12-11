@@ -137,9 +137,10 @@ public final class KingCrimsonShortStaminaGameTests {
                         scene.id + " a prediction begins and Epitaph goes on cooldown only when it is paid for: success="
                                 + state.isActionSuccess + " began=" + began
                                 + " cooldown=" + scene.power.getAbilityCooldown("kingcrimson_epitaph"));
+                // NH-02 (the owner's rule, 2026-11-22): it is paid once its vision is decided, never at the press
                 float paid = stamina - scene.power.getStamina();
-                checks.check(KingCrimsonGroundGameTestFixture.near(paid, pays ? KingCrimsonPhase3Spec.EPITAPH_ACTIVATION_STAMINA : 0.0F),
-                        scene.id + " the press takes its cost and nothing else: paid=" + paid);
+                checks.check(KingCrimsonGroundGameTestFixture.near(paid, 0.0F),
+                        scene.id + " the press takes nothing at once: paid=" + paid);
                 // Owner rule of 2026-10-15: only a Stand's guard slows its user, so Epitaph holds no hidden Slowness II
                 checks.check(!scene.player.hasEffect(MobEffects.MOVEMENT_SLOWDOWN),
                         scene.id + " the user keeps full speed: slowness=" + scene.player.getEffect(MobEffects.MOVEMENT_SLOWDOWN));

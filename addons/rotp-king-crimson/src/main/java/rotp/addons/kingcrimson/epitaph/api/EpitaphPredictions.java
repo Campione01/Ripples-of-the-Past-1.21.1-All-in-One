@@ -16,6 +16,10 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 import rotp.addons.kingcrimson.epitaph.EpitaphSession;
+import rotp.addons.kingcrimson.KingCrimsonAddon;
+import rotp.addons.kingcrimson.epitaph.EpitaphEnd;
+import rotp.addons.kingcrimson.epitaph.EpitaphMode;
+import rotp.addons.kingcrimson.epitaph.clip.EpitaphClipFates;
 import rotp.addons.kingcrimson.epitaph.EpitaphSessions;
 
 /**
@@ -83,9 +87,20 @@ public final class EpitaphPredictions {
      * @return whether a prediction was broken: the caller lets that press do nothing else
      */
     public static boolean breakPrediction(ServerPlayer player, ResourceLocation cause) {
+        boolean ownClipEnded = false;
+        if (FateVisions.RETURN_TO_ZERO.equals(cause)) {
+            ownClipEnded = EpitaphClipFates.endFor(player, KingCrimsonAddon.id("return_to_zero"));
+            EpitaphSession own = EpitaphSessions.of(player);
+            if (own != null && own.mode() == EpitaphMode.MANGA_CLIP) {
+                own.end(EpitaphEnd.CANCELLED);
+                ownClipEnded = true;
+            }
+        }
         EpitaphSession session = EpitaphSessions.any ? EpitaphSessions.telling(player) : null;
         if (session == null) {
-            return false;
+            // A vision of fate that walks him is changed by Return to Zero alone, and for him alone (FateVisions).
+            EpitaphSession fate = FateVisions.RETURN_TO_ZERO.equals(cause) ? EpitaphSessions.fateWalking(player) : null;
+            return (fate != null && fate.exitFate(player, cause)) || ownClipEnded;
         }
         session.breakFor(player, cause);
         return true;
@@ -118,20 +133,30 @@ public final class EpitaphPredictions {
         return EpitaphSessions.any && EpitaphSessions.isWalked(player);
     }
 
-    /**
-     * From Time Erase, whenever an erase of this player begins, by key or by itself: his own part of his prediction is
-     * void from that moment (his walk ends, nothing foreseen of him or for him happens). Everybody else goes on as
-     * recorded.
-     */
+    /** A successful erase ends its user's Epitaph. In a vision of fate, it still frees that player alone. */
     public static void onUserEraseBegan(ServerPlayer user) {
+        leavePrediction(user, true);
+    }
+
+    /** A step frees its user from his track and the rest of the prediction continues. */
+    public static void onUserStepped(ServerPlayer user) {
+        leavePrediction(user, false);
+    }
+
+    private static void leavePrediction(ServerPlayer user, boolean erasingTime) {
         EpitaphSession session = EpitaphSessions.any ? EpitaphSessions.of(user) : null;
         if (session != null) {
-            session.noteErase();
+            if (erasingTime) {
+                session.noteTimeErase();
+            } else if (session.mode() != EpitaphMode.MANGA_CLIP) {
+                session.noteErase();
+            }
+        }
+        // A vision of fate that walks him: Time Erase is one of its two exits, and frees him alone.
+        EpitaphSession fate = EpitaphSessions.fateWalking(user);
+        if (fate != null) {
+            fate.noteEraseOf(user);
         }
     }
 
-    /** From the step of Time Erase, when it takes this player away: it frees him as an erase does. */
-    public static void onUserStepped(ServerPlayer user) {
-        onUserEraseBegan(user);
-    }
 }

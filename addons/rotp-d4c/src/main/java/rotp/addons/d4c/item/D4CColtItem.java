@@ -5,6 +5,8 @@ import java.util.List;
 import rotp.addons.d4c.D4CAddon;
 import rotp.addons.d4c.D4CPhase2BSpec;
 import rotp.addons.d4c.entity.D4CColtBulletEntity;
+import rotp.core.client.input.controlscheme.VariationKeyName;
+import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
@@ -40,7 +42,7 @@ public final class D4CColtItem extends Item {
             return InteractionResultHolder.fail(stack);
         }
         int ammo = ammo(stack);
-        if (player.isShiftKeyDown() || ammo <= 0) {
+        if (StandManualInput.isShiftHeld(player) || ammo <= 0) {
             int needed = D4CPhase2BSpec.COLT_AMMO - ammo;
             if (ammo <= 0) {
                 needed = D4CPhase2BSpec.COLT_AMMO;
@@ -190,7 +192,9 @@ public final class D4CColtItem extends Item {
             List<Component> tooltip,
             TooltipFlag flag) {
         tooltip.add(Component.translatable(
-                        "item.rotp_d4c.colt_custom.tooltip")
+                        "item.rotp_d4c.colt_custom.tooltip",
+                        VariationKeyName.get(),
+                        Component.keybind("key.use"))
                 .withStyle(ChatFormatting.GRAY));
     }
 

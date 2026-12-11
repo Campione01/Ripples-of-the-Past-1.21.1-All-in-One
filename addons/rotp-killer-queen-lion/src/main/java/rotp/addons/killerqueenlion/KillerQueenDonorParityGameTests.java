@@ -26,6 +26,8 @@ import net.minecraft.commands.arguments.EntityAnchorArgument;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.Connection;
@@ -76,7 +78,6 @@ import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import net.neoforged.neoforge.network.registration.NetworkRegistry;
-import rotp.addons.killerqueenlion.btd.BitesTheDustService;
 import rotp.addons.killerqueenlion.ability.KillerQueenStandCombat;
 import rotp.addons.killerqueenlion.entity.BubbleBombEntity;
 import rotp.addons.killerqueenlion.entity.BubbleMarkEntity;
@@ -87,6 +88,7 @@ import rotp.addons.killerqueenlion.state.ItemBombService;
 import rotp.addons.killerqueenlion.state.KillerQueenState;
 import rotp.addons.killerqueenlion.state.KillerQueenStateService;
 import rotp.core.JojoModConfig;
+import rotp.core.api.stand.StandNullificationEvent;
 import rotp.core.core.JojoMod;
 import rotp.core.customobjects.DamageSourceModified;
 import rotp.core.impl.stands._entitybase.StandEntityBarrageAbility.StandEntityBarrage;
@@ -170,8 +172,10 @@ public final class KillerQueenDonorParityGameTests {
     private static final String ANIMATION_FILE = "assets/rotp_zkq8/stand_skins/killer_queen/assets/rotp_zkq8/"
             + "animations/killer_queen.animation.json";
 
+    // R773 BTD-Q (owner G3): the donor refused these inputs while a Bites the Dust victim was bound; Part 8's
+    // Killer Queen has no Bites the Dust now, and every one of them is accepted
     @GameTest(template = "empty", batch = "kqParityBtdGate", timeoutTicks = 20)
-    public static void boundBitesTheDustVictimRefusesDonorGatedInput(GameTestHelper helper) {
+    public static void theWholeKitIsAcceptedWithNoBitesTheDustGate(GameTestHelper helper) {
         Fixture kq = killerQueen(helper, "kq-btd-gate", GameType.CREATIVE);
         ServerPlayer owner = kq.owner();
         StandPower power = kq.power();
@@ -203,50 +207,146 @@ public final class KillerQueenDonorParityGameTests {
             unusable.add(SHEER_HEART_RECALL.ability());
         }
         KillerQueenStateService.recallSheerHeart(owner);
-        helper.assertTrue(unusable.isEmpty(),
-                "fixture: without a Bites the Dust victim these inputs must be accepted: " + unusable);
-
-        helper.assertTrue(
-                BitesTheDustService.armBitesTheDust(owner, victim.getUUID(), level.getGameTime(), dimension)
-                        && state.hasBitesTheDustVictim()
-                        && power.getSummonedStandEntity() == null,
-                "fixture: the Bites the Dust victim was not bound or the Stand stayed out");
-
-        List<String> accepted = new ArrayList<>();
-        short key = 80;
-        for (Input input : STAND_COMBAT) {
-            boolean pressed = press(owner, power, input, key);
-            StandEntity summoned = power.getSummonedStandEntity();
-            if (pressed || summoned != null) {
-                accepted.add(input.ability()
-                        + (summoned != null ? " (the press summoned the Stand)" : ""));
-            }
-            AbilityInput.keyRelease(key, owner);
-            if (summoned != null) {
-                power.getPowerType().forceUnsummon(owner, power);
-            }
-            key++;
-        }
-        // The donor forces the Stand away every tick, so the bomb inputs only matter before that tick ends.
-        makeEveryBombUsable(helper, kq, carrier, marked, blockBomb, spawned);
-        for (Input input : BOMBS) {
-            if (accepts(owner, power, input)) {
-                accepted.add(input.ability());
-            }
-        }
-        sheerHeartBeside(helper, kq, spawned);
-        if (accepts(owner, power, SHEER_HEART_RECALL)) {
-            accepted.add(SHEER_HEART_RECALL.ability());
-        }
-        KillerQueenStateService.recallSheerHeart(owner);
         try {
-            helper.assertTrue(accepted.isEmpty(),
-                    "The donor refuses these inputs while a Bites the Dust victim is bound, the port accepted: "
-                            + accepted);
+            helper.assertTrue(unusable.isEmpty(), "These inputs were refused with no gate left: " + unusable);
         } finally {
             cleanup(helper, owner, spawned.toArray(Entity[]::new));
         }
         helper.succeed();
+    }
+
+    // R773 BTD-Q: a save from before keeps the Bites the Dust fields; it loads without them and with its bombs, writes
+    // none back, and the moveset has none of the five Bites the Dust moves
+    @GameTest(template = "empty", batch = "kqParityOldSave", timeoutTicks = 20)
+    public static void anOldSaveWithBitesTheDustLoadsCleanAndTheMovesAreGone(GameTestHelper helper) {
+        Fixture kq = killerQueen(helper, "kq-old-save", GameType.SURVIVAL);
+        ServerPlayer owner = kq.owner();
+        String dimension = helper.getLevel().dimension().location().toString();
+        UUID bombed = UUID.randomUUID();
+        CompoundTag old = new CompoundTag();
+        old.putInt("Version", 5);
+        old.putUUID("PrimaryTarget", bombed);
+        old.putString("PrimaryDimension", dimension);
+        old.putBoolean("BtdAwakened", true);
+        old.putBoolean("BtdMarked", true);
+        old.putLong("BtdMarkerTime", 1000L);
+        old.putLong("BtdMarkerGameTime", 1000L);
+        old.putString("BtdMarkerDimension", dimension);
+        old.putUUID("BtdMarkerEpoch", UUID.randomUUID());
+        old.put("BtdPlayerSnapshots", new ListTag());
+        old.putBoolean("BtdArmed", true);
+        old.putUUID("BtdVictim", UUID.randomUUID());
+        old.putString("BtdVictimDimension", dimension);
+        old.putInt("BtdTimeStop", 3);
+        KillerQueenState state = KillerQueenLionAddon.state(owner);
+        state.deserializeNBT(helper.getLevel().registryAccess(), old);
+        CompoundTag saved = state.serializeNBT(helper.getLevel().registryAccess());
+        List<String> moves = new ArrayList<>();
+        for (String move : List.of("time_mark", "kq_reset", "remov_mark", "put_dust", "quit_dust")) {
+            if (kq.power().getAbility(move) != null) {
+                moves.add(move);
+            }
+        }
+        try {
+            helper.assertTrue(KillerQueenState.hasRemovedBitesTheDust(old)
+                            && bombed.equals(state.primaryTargetUuid())
+                            && !KillerQueenState.hasRemovedBitesTheDust(saved)
+                            && saved.getInt("Version") == KillerQueenState.SERIALIZATION_VERSION,
+                    "The old save did not load clean: primary bomb " + state.primaryTargetUuid() + ", written back "
+                            + saved);
+            helper.assertTrue(moves.isEmpty(), "Killer Queen (JoJolion) still has Bites the Dust moves: " + moves);
+        } finally {
+            cleanup(helper, owner);
+        }
+        helper.succeed();
+    }
+
+    // R773 BTD-Q: Gold Experience Requiem's Disabler (ADDON-ANSWERS QL1, QL2, QL3, QL5): another owner's primary bomb,
+    // block bomb, bubble block mark, item bomb and Sheer Heart Attack in range go with no explosion; the caster's stay
+    @GameTest(template = "empty", batch = "kqParityDisabler", timeoutTicks = 20)
+    public static void theDisablerTakesOtherOwnersBombsInRangeAndLeavesTheCastersOwn(GameTestHelper helper) {
+        Fixture kq = killerQueen(helper, "kq-disabler-owner", GameType.CREATIVE);
+        Fixture caster = killerQueen(helper, "kq-disabler-caster", GameType.CREATIVE);
+        ServerPlayer owner = kq.owner();
+        ServerPlayer gold = caster.owner();
+        ServerLevel level = helper.getLevel();
+        gold.teleportTo(owner.getX() + 4.0D, owner.getY(), owner.getZ());
+        Cow carrier = spawnCow(helper, owner, 0.0D, 3.0D);
+        Cow castersCarrier = spawnCow(helper, gold, 0.0D, 3.0D);
+        BlockPos marked = kq.pad().offset(1, 0, -3);
+        BlockPos blockBomb = kq.pad().offset(1, 0, 3);
+        BlockPos castersMarked = kq.pad().offset(6, 0, -3);
+        BlockPos castersBlockBomb = kq.pad().offset(6, 0, 3);
+        for (BlockPos block : List.of(marked, blockBomb, castersMarked, castersBlockBomb)) {
+            level.setBlockAndUpdate(block, Blocks.STONE.defaultBlockState());
+        }
+        List<Entity> spawned = new ArrayList<>(List.of(carrier, castersCarrier));
+        makeEveryBombUsable(helper, kq, carrier, marked, blockBomb, spawned);
+        makeEveryBombUsable(helper, caster, castersCarrier, castersMarked, castersBlockBomb, spawned);
+        sheerHeartBeside(helper, kq, spawned);
+        sheerHeartBeside(helper, caster, spawned);
+        float carrierHealth = carrier.getHealth();
+        StandNullificationEvent.post(gold, gold.position(), 16.0D, KillerQueenLionAddon.id("test_disabler"));
+        KillerQueenState state = KillerQueenLionAddon.state(owner);
+        KillerQueenState castersState = KillerQueenLionAddon.state(gold);
+        try {
+            helper.assertTrue(!state.hasPrimaryBomb()
+                            && !state.hasBlockBomb()
+                            && !KillerQueenStateService.hasBubbleBlockMarks(owner)
+                            && !ItemBombService.hasBombsInRange(owner, ItemBombService.LEGACY_RANGE)
+                            && !state.hasSheerHeart()
+                            && ownedSheerHearts(owner).isEmpty(),
+                    "The Disabler left another owner's bomb: primary " + state.hasPrimaryBomb() + ", block "
+                            + state.hasBlockBomb() + ", bubble block " + KillerQueenStateService.hasBubbleBlockMarks(owner)
+                            + ", item " + ItemBombService.hasBombsInRange(owner, ItemBombService.LEGACY_RANGE)
+                            + ", Sheer Heart " + state.hasSheerHeart() + " / " + ownedSheerHearts(owner).size());
+            helper.assertTrue(castersState.hasPrimaryBomb()
+                            && castersState.hasBlockBomb()
+                            && KillerQueenStateService.hasBubbleBlockMarks(gold)
+                            && ItemBombService.hasBombsInRange(gold, ItemBombService.LEGACY_RANGE)
+                            && castersState.hasSheerHeart()
+                            && !ownedSheerHearts(gold).isEmpty(),
+                    "The Disabler took one of its caster's own bombs");
+            helper.assertTrue(carrier.isAlive() && carrier.getHealth() == carrierHealth
+                            && !level.getBlockState(blockBomb).isAir() && !level.getBlockState(marked).isAir(),
+                    "A bomb the Disabler took exploded");
+        } finally {
+            cleanup(helper, gold);
+            cleanup(helper, owner, spawned.toArray(Entity[]::new));
+        }
+        helper.succeed();
+    }
+
+    // R773 BTD-Q, ADDON-ANSWERS QL8: the core discards another owner's bubble mark in flight; the owner's state keeps
+    // nothing of it, so nothing is marked or detonated after
+    @GameTest(template = "empty", batch = "kqParityDisablerBubble", timeoutTicks = 30)
+    public static void aBubbleMarkTheDisablerTakesLeavesNothingToDetonate(GameTestHelper helper) {
+        Fixture kq = killerQueen(helper, "kq-disabler-bubble-owner", GameType.CREATIVE);
+        Fixture caster = killerQueen(helper, "kq-disabler-bubble-caster", GameType.CREATIVE);
+        ServerPlayer owner = kq.owner();
+        ServerPlayer gold = caster.owner();
+        ServerLevel level = helper.getLevel();
+        gold.teleportTo(owner.getX() + 4.0D, owner.getY(), owner.getZ());
+        StandEntity stand = summon(helper, kq);
+        BubbleMarkEntity mark = new BubbleMarkEntity(owner, stand, level);
+        mark.setPos(owner.getX(), owner.getY() + 2.0D, owner.getZ() + 2.0D);
+        mark.setDeltaMovement(new Vec3(0.0D, -0.5D, 0.0D));
+        helper.assertTrue(!mark.isRemoved() && level.addFreshEntity(mark), "fixture: the bubble mark was rejected");
+        StandNullificationEvent.post(gold, gold.position(), 16.0D, KillerQueenLionAddon.id("test_disabler"));
+        KillerQueenState state = KillerQueenLionAddon.state(owner);
+        helper.assertTrue(mark.isRemoved(), "The Disabler did not take another owner's bubble mark in flight");
+        helper.runAfterDelay(10, () -> {
+            try {
+                helper.assertTrue(!KillerQueenStateService.hasBubbleBlockMarks(owner)
+                                && !state.hasPrimaryBomb()
+                                && KillerQueenStateService.detonateBubbleBlockMarks(owner) == 0,
+                        "The owner's state kept something of a bubble mark the Disabler took");
+            } finally {
+                cleanup(helper, gold);
+                cleanup(helper, owner);
+            }
+            helper.succeed();
+        });
     }
 
     @GameTest(template = "empty", batch = "kqParityBubbleMarkStart", timeoutTicks = 60)
@@ -1123,13 +1223,6 @@ public final class KillerQueenDonorParityGameTests {
                     state::hasSheerHeart, wrong);
             KillerQueenStateService.recallSheerHeart(owner);
 
-            runOnShortBar(helper, owner, power, owner, KillerQueenLionAddon.TIME_MARK_NAME, 20.0F,
-                    state::hasBitesTheDustMarker, wrong);
-            power.setStamina(100.0F);
-            Ability reset = power.getAbility(KillerQueenLionAddon.RESET_DAY_NAME);
-            if (reset == null || !reset.checkSpecificConditions(power).isPositive()) {
-                wrong.add(KillerQueenLionAddon.RESET_DAY_NAME + " refused at 100 stamina");
-            }
             if (staminaMessageSent(sent)) {
                 wrong.add("a not-enough-stamina message was sent");
             }
@@ -2960,18 +3053,7 @@ public final class KillerQueenDonorParityGameTests {
                     sync.bubbleBlockMarks(),
                     sync.bubbleBlockDimension(),
                     sync.sheerHeartUuid(),
-                    sync.sheerHeartDimension(),
-                    sync.bitesTheDustMarked(),
-                    sync.bitesTheDustVictimUuid(),
-                    sync.bitesTheDustVictimDimension(),
-                    sync.bitesTheDustMarkerTime(),
-                    sync.bitesTheDustMarkerGameTime(),
-                    sync.bitesTheDustMarkerDimension(),
-                    sync.bitesTheDustMarkerEpoch(),
-                    sync.linkedTimeStopId(),
-                    sync.bitesTheDustTriggerOwnerUuid(),
-                    sync.bitesTheDustTriggerVictimUuid(),
-                    sync.bitesTheDustTriggerTicks());
+                    sync.sheerHeartDimension());
         }
     }
 

@@ -14,10 +14,13 @@ import io.netty.buffer.Unpooled;
 import rotp.addons.frosttraveler.FrostTravelerAddon;
 import rotp.addons.frosttraveler.item.DisguiseData;
 import rotp.addons.frosttraveler.item.MeatMaskItem;
+import net.minecraft.ChatFormatting;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.ComponentSerialization;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
@@ -37,6 +40,106 @@ public final class MeatMaskProfileGameTests {
     private static final String TEXTURE_SIGNATURE = "mask-profile-signature-fixture";
 
     private MeatMaskProfileGameTests() {}
+
+    @GameTest(template = "empty", timeoutTicks = 40)
+    public static void maskCapturePreservesStructuredDisplayName(GameTestHelper helper) {
+        try (Fixture fixture = fixture(helper, InteractionHand.MAIN_HAND)) {
+            var scoreboard = helper.getLevel().getScoreboard();
+            var team = scoreboard.addPlayerTeam("mask_name");
+            try {
+                team.setPlayerPrefix(Component.translatable("entity.minecraft.cow")
+                        .withStyle(ChatFormatting.GOLD));
+                scoreboard.addPlayerToTeam(fixture.target().getScoreboardName(), team);
+                Component name = team.getFormattedName(fixture.target().getName());
+                DisguiseData player = capturePlayer(helper, fixture);
+                JsonObject stored = DisguiseData.CODEC.encodeStart(JsonOps.INSTANCE, player)
+                        .getOrThrow().getAsJsonObject();
+                helper.assertTrue(stored.has("target_display_name"),
+                        "Captured player mask did not persist its structured name tag");
+                helper.assertTrue(stored.has("player_name")
+                                && stored.get("player_name").getAsString().equals("MaskTarget"),
+                        "Mask lost its separate literal player identity name");
+                assertDisplayNameRoundTrips(helper, player, stored, name);
+            } finally {
+                scoreboard.removePlayerTeam(team);
+            }
+
+            Cow cow = EntityType.COW.create(helper.getLevel());
+            helper.assertTrue(cow != null, "Could not create the cow capture target");
+            try {
+                Component name = Component.translatable("chat.type.text",
+                                Component.translatable("entity.minecraft.cow"),
+                                Component.literal("MaskName"))
+                        .withStyle(ChatFormatting.GOLD)
+                        .append(Component.translatable("entity.minecraft.pig"));
+                cow.setCustomName(name);
+                helper.assertTrue(maskItem(fixture.mask()).interactLivingEntity(
+                                fixture.mask().copy(), fixture.owner(), cow, fixture.hand())
+                                == InteractionResult.CONSUME,
+                        "Production callback refused the named mob");
+
+                DisguiseData captured = data(fixture.mask());
+                JsonObject stored = DisguiseData.CODEC.encodeStart(JsonOps.INSTANCE, captured)
+                        .getOrThrow().getAsJsonObject();
+                helper.assertTrue(stored.has("target_display_name"),
+                        "Captured meat mask did not persist its structured display name");
+                helper.assertTrue(!stored.has("player_name") && !stored.has("target_name"),
+                        "Mob display name leaked into player identity or the legacy field");
+                assertDisplayNameRoundTrips(helper, captured, stored, name);
+
+                JsonObject legacy = stored.deepCopy();
+                legacy.remove("target_display_name");
+                legacy.addProperty("target_name", "entity.minecraft.cow");
+                JsonObject migrated = DisguiseData.CODEC.encodeStart(JsonOps.INSTANCE,
+                                DisguiseData.CODEC.parse(JsonOps.INSTANCE, legacy).getOrThrow())
+                        .getOrThrow().getAsJsonObject();
+                assertStoredDisplayName(helper, migrated, Component.literal("entity.minecraft.cow"));
+
+                cow.setCustomName(Component.literal("a".repeat(5000)));
+                helper.assertTrue(maskItem(fixture.mask()).interactLivingEntity(
+                                fixture.mask().copy(), fixture.owner(), cow, fixture.hand())
+                                == InteractionResult.CONSUME,
+                        "Production callback refused a mob with an oversized name");
+                JsonObject bounded = DisguiseData.CODEC.encodeStart(JsonOps.INSTANCE, data(fixture.mask()))
+                        .getOrThrow().getAsJsonObject();
+                assertStoredDisplayName(helper, bounded, EntityType.COW.getDescription());
+
+                helper.succeed();
+            } finally {
+                if (cow != null) {
+                    cow.discard();
+                }
+            }
+        }
+    }
+
+    private static void assertDisplayNameRoundTrips(GameTestHelper helper,
+            DisguiseData captured, JsonObject stored, Component expected) {
+        assertStoredDisplayName(helper, stored, expected);
+        DisguiseData persisted = DisguiseData.CODEC.parse(JsonOps.INSTANCE, stored).getOrThrow();
+        RegistryFriendlyByteBuf buffer = new RegistryFriendlyByteBuf(
+                Unpooled.buffer(), helper.getLevel().registryAccess());
+        try {
+            DisguiseData.STREAM_CODEC.encode(buffer, persisted);
+            DisguiseData decoded = DisguiseData.STREAM_CODEC.decode(buffer);
+            JsonObject synced = DisguiseData.CODEC.encodeStart(JsonOps.INSTANCE, decoded)
+                    .getOrThrow().getAsJsonObject();
+            assertStoredDisplayName(helper, synced, expected);
+            helper.assertTrue(buffer.readableBytes() == 0 && captured.equals(decoded),
+                    "Mask name sync changed disguise data or left unread bytes");
+        } finally {
+            buffer.release();
+        }
+    }
+
+    private static void assertStoredDisplayName(
+            GameTestHelper helper, JsonObject stored, Component expected) {
+        // Vanilla canonicalizes unstyled literal translation arguments to strings.
+        JsonElement encodedExpected = ComponentSerialization.CODEC
+                .encodeStart(JsonOps.INSTANCE, expected).getOrThrow();
+        helper.assertTrue(encodedExpected.equals(stored.get("target_display_name")),
+                "Mask display name lost its translation key, arguments, siblings, or style");
+    }
 
     @GameTest(template = "empty", timeoutTicks = 40)
     public static void capturedPlayerProfileRoundTrips(GameTestHelper helper) {
@@ -83,14 +186,18 @@ public final class MeatMaskProfileGameTests {
                     .encodeStart(JsonOps.INSTANCE, captured).getOrThrow()
                     .getAsJsonObject().deepCopy();
             legacy.remove("captured_profile");
+            legacy.remove("player_name");
+            legacy.remove("target_display_name");
+            legacy.addProperty("target_name", "MaskTarget");
             DisguiseData decoded = DisguiseData.CODEC
                     .parse(JsonOps.INSTANCE, legacy).getOrThrow();
-            DisguiseData expectedLegacy = new DisguiseData(
-                    captured.ownerUuid(), captured.targetType(), captured.targetUuid(),
-                    captured.targetName(), captured.hostile());
-            helper.assertTrue(decoded.equals(expectedLegacy)
+            helper.assertTrue(decoded.ownerUuid().equals(captured.ownerUuid())
+                            && decoded.targetType().equals(captured.targetType())
+                            && decoded.targetUuid().equals(captured.targetUuid())
+                            && decoded.hostile() == captured.hostile()
                             && decoded.capturedProfile().isEmpty(),
                     "Legacy mask failed to preserve its profile-absent data");
+            assertSnapshotName(helper, decoded, Component.literal("MaskTarget"), "MaskTarget");
 
             Cow cow = EntityType.COW.create(helper.getLevel());
             helper.assertTrue(cow != null, "Could not create the cow capture target");
@@ -105,9 +212,9 @@ public final class MeatMaskProfileGameTests {
                                         BuiltInRegistries.ENTITY_TYPE.getKey(cow.getType())))
                                 && recaptured.targetUuid().isEmpty()
                                 && recaptured.capturedProfile().isEmpty()
-                                && recaptured.targetName().equals(cow.getName().getString())
                                 && !recaptured.hostile(),
                         "Mob recapture retained player identity or profile data");
+                assertSnapshotName(helper, recaptured, cow.getName(), "");
                 assertMaskCount(helper, fixture.mask());
             } finally {
                 if (cow != null) {
@@ -188,9 +295,9 @@ public final class MeatMaskProfileGameTests {
         helper.assertTrue(data.ownerUuid().equals(fixture.owner().getUUID())
                         && data.targetUuid().equals(Optional.of(fixture.target().getUUID()))
                         && data.targetType().isEmpty()
-                        && data.targetName().equals("MaskTarget")
                         && !data.hostile(),
                 "Player capture changed identity, ownership, or hostility");
+        assertSnapshotName(helper, data, Component.literal("MaskTarget"), "MaskTarget");
         helper.assertTrue(data.capturedProfile().isPresent(),
                 "Player capture omitted its profile snapshot");
         ResolvableProfile profile = data.capturedProfile().orElseThrow();
@@ -206,6 +313,22 @@ public final class MeatMaskProfileGameTests {
         helper.assertTrue(TEXTURE_VALUE.equals(textures.value())
                         && TEXTURE_SIGNATURE.equals(textures.signature()),
                 "Captured texture property lost its value or signature");
+    }
+
+    private static void assertSnapshotName(GameTestHelper helper, DisguiseData data,
+            Component expected, String playerName) {
+        JsonObject saved = DisguiseData.CODEC.encodeStart(JsonOps.INSTANCE, data)
+                .getOrThrow().getAsJsonObject();
+        if (saved.has("target_name")) {
+            helper.assertTrue(saved.get("target_name").getAsString().equals(expected.getString()),
+                    "Legacy mask changed its stored name");
+            return;
+        }
+        assertStoredDisplayName(helper, saved, expected);
+        JsonElement storedPlayerName = saved.get("player_name");
+        helper.assertTrue(playerName.isEmpty() ? storedPlayerName == null
+                        : storedPlayerName != null && storedPlayerName.getAsString().equals(playerName),
+                "Mask changed its separate player identity name");
     }
 
     private static MeatMaskItem maskItem(ItemStack stack) {

@@ -5506,6 +5506,9 @@
                             10.64142
                         ]
                     }
+                },
+                "flag_root": {
+                    "scale": [0.6, 0, 0]
                 }
             },
             "timeline":  {
@@ -13106,6 +13109,9 @@
                             0
                         ]
                     }
+                },
+                "flag_root": {
+                    "scale": [0.6, 0, 0]
                 }
             },
             "timeline":  {
@@ -13116,7 +13122,10 @@
         },
         "love":  {
             "animation_length":  27.25,
-            "bones":  {}
+            "bones":  {
+                "flag_root": {
+                    "scale": [0.6, 0, 0]
+                }}
         },
         "flangatck":  {
             "loop":  "hold_on_last_frame",

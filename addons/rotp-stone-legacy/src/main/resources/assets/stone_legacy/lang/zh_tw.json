@@ -1,0 +1,20 @@
+{
+  "item.stone_legacy.fruit": "古老的果實",
+  "block.stone_legacy.aja_stone_mask_predicted_heat": "炎之流法石鬼面",
+  "block.stone_legacy.aja_stone_mask_predicted_light": "光之流法石鬼面",
+  "block.stone_legacy.aja_stone_mask_predicted_wind": "風之流法石鬼面",
+  "death.attack.asphyxia": "%1$s真正意義上變成了石頭",
+  "action.stone_legacy.pillarman_hamon_suicide": "波紋自殘",
+  "action.stone_legacy.pillarman_petrify": "沉睡...",
+  "stone_legacy.pillarman_petrify.warning": "該技能用於變回人類，需要在背後有3x2的石頭方塊時才可使用",
+  "stone_legacy.ability.pillarman_hamon_suicide": "波紋自殘",
+  "stone_legacy.ability.pillarman_petrify": "沉睡...",
+  "stone_legacy.ability.vampirism_recall": "召回",
+  "stone_legacy.ability.vampirism_wait_order": "待命",
+  "death.attack.stone_legacy.asphyxia": "%1$s真正意義上變成了石頭",
+  "commands.jojozombie.entity.failed": "沒有選中生物實體",
+  "commands.jojozombie.setowner.success.single": "已將 %s 設為 %s 的主人",
+  "commands.jojozombie.setowner.success.multiple": "已將 %s 設為 %s 個實體的主人",
+  "action.stone_legacy.vampirism_recall": "召回",
+  "action.stone_legacy.vampirism_wait_order": "待命"
+}

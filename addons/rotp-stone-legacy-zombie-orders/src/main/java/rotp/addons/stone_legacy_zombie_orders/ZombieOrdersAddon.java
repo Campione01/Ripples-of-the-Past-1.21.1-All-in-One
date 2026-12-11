@@ -5,6 +5,7 @@ import java.util.function.Supplier;
 
 import rotp.core.api.RotpAddonApi;
 import rotp.core.api.playerpower.PlayerPowerMovesetExtensions;
+import rotp.core.api.playerpower.PlayerPowerTransitions;
 import rotp.core.core.JojoRegistries;
 import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.ability.AbilityId;
@@ -115,6 +116,10 @@ public final class ZombieOrdersAddon {
         ABILITY_TYPES.register(modEventBus);
         INTERNAL_ABILITY_TYPES.register(modEventBus);
         ATTACHMENT_TYPES.register(modEventBus);
+        PlayerPowerTransitions.registerExchangeBlocker(internalId("conversion"), entity -> {
+            var conversion = entity.getExistingDataOrNull(CONVERSION_STATE.get());
+            return conversion != null && conversion.isConverted();
+        });
         modEventBus.addListener(this::commonSetup);
     }
 

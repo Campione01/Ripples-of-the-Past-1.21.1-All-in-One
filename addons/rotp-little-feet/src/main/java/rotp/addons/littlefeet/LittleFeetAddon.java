@@ -223,6 +223,12 @@ public final class LittleFeetAddon {
                             + "namespaced ability resources, stand "
                             + "visual contexts and ability shouts.");
         }
+        if (!RotpAddonApi.supportsFeature(
+                RotpAddonApi.FEATURE_STAND_NULLIFICATION_V1)) {
+            throw new IllegalStateException(
+                    "RotP Little Feet requires the core's Stand "
+                            + "nullification event (stand_nullification_v1).");
+        }
 
         LittleFeetScaleTypes.initialize();
         ABILITY_TYPES.register(modEventBus);

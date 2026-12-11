@@ -14,30 +14,38 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.WeakHashMap;
 
+import rotp.core.api.stand.StandNullificationEvent;
+import rotp.core.api.stand.WorldEffects;
 import rotp.core.api.time.EntityTimeRates;
 import rotp.core.api.time.LevelTimeRates;
+import rotp.core.api.time.TimeImmunities;
 import rotp.core.api.time.event.RewindAppliedEvent;
+import rotp.core.core.EventHandler;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.impl.powers.vampirism.VampirismData;
 import rotp.core.impl.powers.zombie.ZombieData;
 import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.subsystems.timestop.TimeStopState;
 import com.mojang.datafixers.util.Pair;
 import com.mojang.logging.LogUtils;
 
 import rotp.addons.mandom.MandomAddon;
 import rotp.addons.mandom.MandomRollbackGate;
+import rotp.addons.mandom.ability.TimeRewindAbility;
 import rotp.addons.mandom.network.RewindEffectPayload;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
+import net.minecraft.core.HolderLookup;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtUtils;
 import net.minecraft.nbt.StringTag;
 import net.minecraft.nbt.Tag;
+import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.ClientboundRemoveMobEffectPacket;
 import net.minecraft.network.protocol.game.ClientboundSetCarriedItemPacket;
 import net.minecraft.network.protocol.game.ClientboundSetEquipmentPacket;
@@ -51,11 +59,13 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.Clearable;
 import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.Entity.RemovalReason;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.ExperienceOrb;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.decoration.ArmorStand;
@@ -73,6 +83,8 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.network.PacketDistributor;
 import net.neoforged.neoforge.attachment.AttachmentHolder;
 import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.common.util.FakePlayer;
+import net.neoforged.neoforge.event.EventHooks;
 import net.neoforged.neoforge.event.entity.living.MobEffectEvent;
 import net.neoforged.neoforge.registries.NeoForgeRegistries;
 import org.slf4j.Logger;
@@ -90,14 +102,92 @@ public final class MandomRewindService {
     private static final double OWN_TIME_EPSILON = 1.0E-6D;
     private static final ResourceLocation REWIND_SOURCE =
             MandomAddon.id("time_rewind");
+    // A block is put back without the reactions a player's change has: taking away what stood on it would break that
+    // into an item, which the rewind also returns to whoever placed it. The neighbours are told once all blocks are back.
     private static final int BLOCK_UPDATE_FLAGS =
-            Block.UPDATE_CLIENTS | Block.UPDATE_NEIGHBORS;
+            Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE
+                    | Block.UPDATE_SUPPRESS_DROPS;
+    private static final int NEIGHBOUR_SHAPE_FLAGS =
+            Block.UPDATE_CLIENTS | Block.UPDATE_SUPPRESS_DROPS;
+    private static volatile boolean restoringBlocks;
     private static final Map<MinecraftServer, ServerHistory> HISTORIES =
             new WeakHashMap<>();
     private static final ThreadLocal<Integer> APPLY_DEPTH =
             ThreadLocal.withInitial(() -> 0);
 
     private MandomRewindService() {}
+
+    public static void registerWorldEffects() {
+        WorldEffects.register(MandomAddon.MOD_ID, MandomRewindService::worldEffects);
+    }
+
+    private static List<WorldEffects.Effect> worldEffects(ServerLevel level) {
+        LevelHistory history = journal(level);
+        if (history == null) {
+            return List.of();
+        }
+        long now = level.getGameTime();
+        long targetTick = now - worldRewindTicks(worldTimeRate(level));
+        WorldSnapshot worldTarget = history.worldAtOrBefore(targetTick);
+        if (worldTarget == null) {
+            return List.of();
+        }
+        List<WorldEffects.Effect> effects = new ArrayList<>();
+        history.windows.forEach((uuid, window) -> {
+            LivingEntity owner = availableWindowOwner(level, uuid, window);
+            if (owner != null && history.rewindTarget(owner, now, worldTarget) != null) {
+                effects.add(new WorldEffects.Effect(window.id().toString(), owner,
+                        WorldEffects.Type.REWIND_ANCHOR, Component.translatable("action.rotp_mandom.time_rewind"),
+                        null, null, by -> cancelWindow(level, history, owner, window), null));
+            }
+        });
+        return effects;
+    }
+
+    public static void cancelWindows(StandNullificationEvent event) {
+        ServerLevel level = event.getLevel();
+        LevelHistory history = journal(level);
+        if (history == null) {
+            return;
+        }
+        // Cancelling the last open window also closes and clears the journal.
+        for (var entry : Map.copyOf(history.windows).entrySet()) {
+            UUID uuid = entry.getKey();
+            if (event.isCaster(uuid)) {
+                continue;
+            }
+            RewindWindow window = entry.getValue();
+            LivingEntity owner = availableWindowOwner(level, uuid, window);
+            if (owner != null && event.isInRange(owner)) {
+                cancelWindow(level, history, owner, window);
+            }
+        }
+    }
+
+    private static LivingEntity availableWindowOwner(ServerLevel level, UUID uuid, RewindWindow window) {
+        return window.id() != null
+                && level.getEntity(uuid) instanceof LivingEntity owner
+                && owner.isAlive() && MandomAddon.isMandomUser(owner)
+                && !StandPower.get(owner).isAbilityOnCooldown(REWIND_SOURCE.getPath())
+                        ? owner : null;
+    }
+
+    private static boolean cancelWindow(ServerLevel level, LevelHistory journal, LivingEntity owner,
+            RewindWindow window) {
+        StandPower power = StandPower.get(owner);
+        ServerHistory serverHistory = history(level.getServer());
+        if (serverHistory == null || power == null
+                || !(power.getAbility(REWIND_SOURCE.getPath()) instanceof TimeRewindAbility rewind)
+                || !journal.windows.replace(owner.getUUID(), window, new RewindWindow(null, level.getGameTime() + 1L))) {
+            return false;
+        }
+        // Other owners still need their samples. Close the native journal when the last window is dropped.
+        if (journal.windows.values().stream().noneMatch(other -> other.id() != null)) {
+            serverHistory.close(level);
+        }
+        rewind.setCooldownOnUse(power);
+        return true;
+    }
 
     public enum Result {
         SUCCESS(""),
@@ -262,6 +352,7 @@ public final class MandomRewindService {
         if (history == null) {
             return;
         }
+        history.windows.remove(entity.getUUID());
         if (reason.shouldDestroy()) {
             history.markDestroyed(
                     entity.getUUID(), serverLevel.getGameTime());
@@ -370,15 +461,9 @@ public final class MandomRewindService {
         long targetTick = now - worldRewindTicks(worldRate);
         WorldSnapshot worldTarget =
                 history.worldAtOrBefore(targetTick);
-        EntityTimeline userTimeline =
-                history.entities.get(user.getUUID());
-        // The user goes back 6 seconds of his own time.
-        EntitySnapshot userTarget = userTimeline != null
-                ? userTimeline.atOrBeforeOwn(
-                        userTimeline.ownNow(now, ownTimeRate(user))
-                                - MandomRollbackGate.REWIND_TICKS)
-                : null;
-        if (worldTarget == null || userTarget == null) {
+        EntitySnapshot userTarget =
+                history.rewindTarget(user, now, worldTarget);
+        if (userTarget == null) {
             return Result.HISTORY_NOT_READY;
         }
 
@@ -411,8 +496,9 @@ public final class MandomRewindService {
         }
 
         history.consume(plan);
+        history.windows.remove(user.getUUID());
         repinMoved(level, plan);
-        postRewindApplied(level, user, targetTick, region);
+        postRewindApplied(level, user, targetTick, region, plan.excludedEntities());
         playSuccessSafely(level, user, origin);
         return Result.SUCCESS;
     }
@@ -455,10 +541,11 @@ public final class MandomRewindService {
             ServerLevel level,
             LivingEntity user,
             long point,
-            AABB region) {
+            AABB region,
+            Set<UUID> excludedEntities) {
         try {
             RewindAppliedEvent.post(
-                    user, level, point, region, REWIND_SOURCE);
+                    user, level, point, region, REWIND_SOURCE, excludedEntities);
         }
         catch (RuntimeException exception) {
             LOGGER.error(
@@ -490,6 +577,8 @@ public final class MandomRewindService {
                         preimage.position(), preimage);
             }
         }
+        // Block preimages undo changes after the exact world cutoff, between entity samples as well.
+        blocks.keySet().removeIf(position -> TimeImmunities.exemptFromRewind(level, position, targetTick));
 
         for (BlockPreimage preimage : blocks.values()) {
             if (!preimage.restorable()) {
@@ -508,8 +597,10 @@ public final class MandomRewindService {
             }
         }
 
+        var registries = level.registryAccess();
         List<EntityMutation> entityMutations = new ArrayList<>();
         Set<UUID> stagedEntities = new HashSet<>();
+        Set<UUID> excludedEntities = new HashSet<>();
         for (Entity entity :
                 snapshotEntities(level.getAllEntities())) {
             if (!isTracked(entity)
@@ -524,6 +615,16 @@ public final class MandomRewindService {
                     : timeline != null
                             ? timeline.atOrBefore(targetTick)
                             : null;
+            if ((entity instanceof ItemEntity drop && MandomStandProof.keepsStack(drop.getItem()))
+                    || (target != null && target.keepsDrop(registries))) {
+                excludedEntities.add(entity.getUUID());
+                continue;
+            }
+            // Restores can select different samples. A deletion has no snapshot and uses the world cutoff.
+            if (TimeImmunities.exemptFromRewind(entity, target != null ? target.tick() : targetTick)) {
+                excludedEntities.add(entity.getUUID());
+                continue;
+            }
             if (continuingStops.holds(entity, target == null)) {
                 continue;
             }
@@ -531,6 +632,10 @@ public final class MandomRewindService {
                 if (!(entity instanceof Player)
                         && !entity.getUUID().equals(
                                 protectedPerformer)) {
+                    if (entity instanceof LivingEntity living && MandomStandProof.hasProtectedContents(living)) {
+                        excludedEntities.add(entity.getUUID());
+                        continue;
+                    }
                     entityMutations.add(
                             EntityMutation.remove(entity));
                     stagedEntities.add(entity.getUUID());
@@ -566,6 +671,11 @@ public final class MandomRewindService {
                     || target.kind() == EntityKind.PLAYER) {
                 continue;
             }
+            if (target.keepsDrop(registries)
+                    || TimeImmunities.exemptFromRewind(level, timeline.uuid, target.tick())) {
+                excludedEntities.add(timeline.uuid);
+                continue;
+            }
             if (!isLoadedTarget(level, target)) {
                 return StageResult.failure(Result.UNLOADED_TARGET);
             }
@@ -583,7 +693,7 @@ public final class MandomRewindService {
                 history.worldAtOrBefore(targetTick),
                 List.copyOf(blocks.values()),
                 List.copyOf(entityMutations),
-                Set.copyOf(stagedEntities)));
+                Set.copyOf(excludedEntities)));
     }
 
     private static boolean commit(
@@ -612,12 +722,21 @@ public final class MandomRewindService {
                 }
             }
 
-            for (BlockPreimage target : plan.blocks()) {
-                applyBlockState(
-                        level,
-                        target.position(),
-                        target.state(),
-                        target.blockEntity());
+            List<BlockChange> changed = new ArrayList<>();
+            restoringBlocks = true;
+            try {
+                for (BlockPreimage target : plan.blocks()) {
+                    applyBlockState(
+                            level,
+                            target.position(),
+                            target.state(),
+                            target.blockEntity(),
+                            changed);
+                }
+                tellNeighbours(level, changed);
+            }
+            finally {
+                restoringBlocks = false;
             }
             for (EntityMutation mutation : plan.entities()) {
                 switch (mutation.operation()) {
@@ -626,8 +745,12 @@ public final class MandomRewindService {
                     case REMOVE -> mutation.live().remove(
                             RemovalReason.DISCARDED);
                     case RECREATE -> {
-                        Entity recreated = recreate(
-                                level, mutation.target());
+                        EntitySnapshot target = mutation.target();
+                        CompoundTag tag = target.tag().copy();
+                        if (target.kind() == EntityKind.LIVING) {
+                            MandomStandProof.mergeSlots(tag, new CompoundTag(), level.registryAccess());
+                        }
+                        Entity recreated = recreate(level, target, tag);
                         created.add(recreated.getUUID());
                     }
                 }
@@ -697,7 +820,7 @@ public final class MandomRewindService {
                 else if (inverse.snapshot().kind()
                         != EntityKind.PLAYER) {
                     Entity recreated =
-                            recreate(level, inverse.snapshot());
+                            recreate(level, inverse.snapshot(), inverse.snapshot().tag().copy());
                     relationshipInverses.add(
                             EntityMutation.restore(
                                     recreated, inverse.snapshot()));
@@ -723,25 +846,43 @@ public final class MandomRewindService {
                             + "rolling back Mandom rewind",
                     exception);
         }
-        for (int index = blocks.size() - 1;
-                index >= 0;
-                index--) {
-            BlockInverse inverse = blocks.get(index);
+        List<BlockChange> changed = new ArrayList<>();
+        restoringBlocks = true;
+        try {
+            for (int index = blocks.size() - 1;
+                    index >= 0;
+                    index--) {
+                BlockInverse inverse = blocks.get(index);
+                try {
+                    applyBlockState(
+                            level,
+                            inverse.position(),
+                            inverse.snapshot().state(),
+                            inverse.snapshot().blockEntity(),
+                            changed);
+                }
+                catch (RuntimeException exception) {
+                    complete = false;
+                    LOGGER.error(
+                            "Could not restore block {} while rolling back "
+                                    + "Mandom rewind",
+                            inverse.position(),
+                            exception);
+                }
+            }
             try {
-                applyBlockState(
-                        level,
-                        inverse.position(),
-                        inverse.snapshot().state(),
-                        inverse.snapshot().blockEntity());
+                tellNeighbours(level, changed);
             }
             catch (RuntimeException exception) {
                 complete = false;
                 LOGGER.error(
-                        "Could not restore block {} while rolling back "
-                                + "Mandom rewind",
-                        inverse.position(),
+                        "Could not update the neighbours of restored blocks "
+                                + "while rolling back Mandom rewind",
                         exception);
             }
+        }
+        finally {
+            restoringBlocks = false;
         }
         try {
             level.setDayTime(dayTime);
@@ -756,18 +897,59 @@ public final class MandomRewindService {
         return complete;
     }
 
+    /** A block the rewind changed, with the state it replaced. */
+    private record BlockChange(BlockPos position, BlockState replaced) {}
+
+    /**
+     * After the blocks are back: what the surroundings of a changed block hear after any block change, in the world as
+     * the rewind leaves it. A block that cannot stay beside a restored one goes without dropping itself.
+     */
+    private static void tellNeighbours(
+            ServerLevel level, List<BlockChange> changed) {
+        for (BlockChange change : changed) {
+            BlockPos position = change.position();
+            BlockState state = level.getBlockState(position);
+            level.blockUpdated(position, change.replaced().getBlock());
+            if (state.hasAnalogOutputSignal()) {
+                level.updateNeighbourForOutputSignal(
+                        position, state.getBlock());
+            }
+            change.replaced().updateIndirectNeighbourShapes(
+                    level, position, NEIGHBOUR_SHAPE_FLAGS);
+            state.updateNeighbourShapes(
+                    level, position, NEIGHBOUR_SHAPE_FLAGS);
+            state.updateIndirectNeighbourShapes(
+                    level, position, NEIGHBOUR_SHAPE_FLAGS);
+        }
+    }
+
+    /**
+     * Whether an entity that is about to join is what a block lets fall when the rewind takes it away. Such a thing
+     * must not exist: the rewind returns it to where it was six seconds ago.
+     */
+    public static boolean isDropOfRestoredBlock(Entity entity) {
+        return restoringBlocks
+                && (entity instanceof ItemEntity
+                        || entity instanceof ExperienceOrb);
+    }
+
     private static void applyBlockState(
             ServerLevel level,
             BlockPos position,
             CompoundTag stateTag,
-            CompoundTag blockEntityTag) {
+            CompoundTag blockEntityTag,
+            List<BlockChange> changed) {
         BlockState target = decodeState(level, stateTag);
         BlockState current = level.getBlockState(position);
-        if (!current.equals(target)
-                && !level.setBlock(
-                        position, target, BLOCK_UPDATE_FLAGS)) {
-            throw new IllegalStateException(
-                    "Could not restore block " + position);
+        if (!current.equals(target)) {
+            // What the block holds now was put there after the point: it must not drop when the block goes.
+            Clearable.tryClear(level.getBlockEntity(position));
+            if (!level.setBlock(
+                    position, target, BLOCK_UPDATE_FLAGS)) {
+                throw new IllegalStateException(
+                        "Could not restore block " + position);
+            }
+            changed.add(new BlockChange(position, current));
         }
         if (blockEntityTag != null) {
             BlockEntity currentBlockEntity =
@@ -806,7 +988,9 @@ public final class MandomRewindService {
                 entity.saveWithoutId(new CompoundTag());
         switch (snapshot.kind()) {
             case LIVING, PLAYER -> {
-                copyKeys(snapshot.tag(), merged,
+                CompoundTag historical = snapshot.tag().copy();
+                MandomStandProof.mergeSlots(historical, merged, entity.registryAccess());
+                copyKeys(historical, merged,
                         "Pos", "Rotation", "FallDistance",
                         "Fire", "Air", "Tags",
                         "Health", "HurtTime", "HurtByTimestamp",
@@ -814,7 +998,7 @@ public final class MandomRewindService {
                         "active_effects", "ArmorItems", "HandItems",
                         "ArmorDropChances", "HandDropChances");
                 if (snapshot.kind() == EntityKind.PLAYER) {
-                    copyKeys(snapshot.tag(), merged,
+                    copyKeys(historical, merged,
                             "Inventory", "SelectedItemSlot",
                             "EnderItems", "XpP", "XpLevel",
                             "XpTotal", "foodLevel",
@@ -822,6 +1006,7 @@ public final class MandomRewindService {
                             "foodSaturationLevel",
                             "foodExhaustionLevel");
                 }
+                copyAttachments(entity, historical, merged);
             }
             case PROJECTILE -> copyKeys(snapshot.tag(), merged,
                     "Pos", "Motion", "Rotation", "Fire",
@@ -833,10 +1018,13 @@ public final class MandomRewindService {
         loadPreservingRuntimeLinks(entity, merged);
         entity.noPhysics = snapshot.noPhysics();
         restorePlayerPower(entity, snapshot);
-        restorePlayerMenu(entity, snapshot);
+        restorePlayerMenu(entity, snapshot, true);
         restoreSnapshotEffects(entity, snapshot.tag());
         syncRemovedEffects(level, entity, oldEffects);
         syncEntity(level, entity);
+        if (entity instanceof LivingEntity) {
+            syncAttachedData(level, entity);
+        }
     }
 
     private static void applyFullSnapshot(
@@ -849,13 +1037,101 @@ public final class MandomRewindService {
         tag.remove("id");
         tag.remove("Passengers");
         tag.putUUID("UUID", entity.getUUID());
+        if (entity instanceof LivingEntity) {
+            // The load reads every attachment the snapshot names; what the entity got since has to go first.
+            removeAttachmentsNotIn(
+                    entity,
+                    entity.serializeAttachments(entity.registryAccess()),
+                    tag.getCompound(AttachmentHolder.ATTACHMENTS_NBT_KEY));
+        }
         loadPreservingRuntimeLinks(entity, tag);
         entity.noPhysics = snapshot.noPhysics();
         restorePlayerPower(entity, snapshot);
-        restorePlayerMenu(entity, snapshot);
+        restorePlayerMenu(entity, snapshot, false);
         restoreSnapshotEffects(entity, snapshot.tag());
         syncRemovedEffects(level, entity, oldEffects);
         syncEntity(level, entity);
+        if (entity instanceof LivingEntity) {
+            syncAttachedData(level, entity);
+        }
+    }
+
+    /**
+     * The saved data mods attach to a living entity is part of what it was at the sample: a power's state, an inventory
+     * of its own. It goes back with the entity, or it would stay six seconds ahead of the items and health beside it.
+     * What the entity does right now stays its own: the actions it performs (the rewind is one), the keys it holds,
+     * its client's settings.
+     */
+    private static void copyAttachments(
+            Entity entity, CompoundTag sample, CompoundTag merged) {
+        CompoundTag now = merged.getCompound(
+                AttachmentHolder.ATTACHMENTS_NBT_KEY);
+        CompoundTag then = sample.getCompound(
+                AttachmentHolder.ATTACHMENTS_NBT_KEY).copy();
+        for (var present : List.of(
+                ModDataAttachmentTypes.LIVING_ACTION,
+                ModDataAttachmentTypes.LIVING_STAND_POWER_ACTION,
+                ModDataAttachmentTypes.ENTITY_ABILITY_INPUT,
+                ModDataAttachmentTypes.SYNCHED_MOVEMENT_INPUT,
+                ModDataAttachmentTypes.PLAYER_BROADCASTED_SETTINGS)) {
+            ResourceLocation key = NeoForgeRegistries.ATTACHMENT_TYPES
+                    .getKey(present.get());
+            if (key != null) {
+                copyKeys(now, then, key.toString());
+            }
+        }
+        removeAttachmentsNotIn(entity, now, then);
+        if (then.isEmpty()) {
+            merged.remove(AttachmentHolder.ATTACHMENTS_NBT_KEY);
+        }
+        else {
+            merged.put(AttachmentHolder.ATTACHMENTS_NBT_KEY, then);
+        }
+    }
+
+    // Reading attachments only adds and replaces.
+    private static void removeAttachmentsNotIn(
+            Entity entity, CompoundTag now, CompoundTag kept) {
+        if (now == null) {
+            return;
+        }
+        for (String key : List.copyOf(now.getAllKeys())) {
+            if (kept.contains(key)) {
+                continue;
+            }
+            ResourceLocation id = ResourceLocation.tryParse(key);
+            var type = id != null
+                    ? NeoForgeRegistries.ATTACHMENT_TYPES.get(id)
+                    : null;
+            if (type != null) {
+                entity.removeData(type);
+            }
+        }
+    }
+
+    /**
+     * A client keeps copies of attached data. The core sends them when a player starts tracking an entity and when a
+     * player's own are due again; after a rewind changed them, both are due. A player's Stand may be another one now,
+     * which the server's count of taken Stands has to know.
+     */
+    private static void syncAttachedData(
+            ServerLevel level, Entity entity) {
+        if (entity instanceof ServerPlayer player
+                && !(player instanceof FakePlayer)) {
+            if (player.connection != null) {
+                EventHandler.syncAttachedData(player);
+            }
+            StandPower power = StandPower.get(player);
+            StandUtil.trackTakenStand(
+                    player,
+                    power != null && power.hasPower()
+                            ? power.getPowerType()
+                            : null);
+        }
+        for (ServerPlayer watcher : level.getChunkSource()
+                .chunkMap.getPlayersWatching(entity)) {
+            EventHooks.onStartEntityTracking(entity, watcher);
+        }
     }
 
     private static void restoreSnapshotEffects(
@@ -1009,8 +1285,7 @@ public final class MandomRewindService {
     }
 
     private static Entity recreate(
-            ServerLevel level, EntitySnapshot snapshot) {
-        CompoundTag tag = snapshot.tag().copy();
+            ServerLevel level, EntitySnapshot snapshot, CompoundTag tag) {
         tag.remove("Passengers");
         Entity entity = net.minecraft.world.entity.EntityType
                 .loadEntityRecursive(tag, level, current -> current);
@@ -1172,7 +1447,7 @@ public final class MandomRewindService {
     }
 
     private static void restorePlayerMenu(
-            Entity entity, EntitySnapshot snapshot) {
+            Entity entity, EntitySnapshot snapshot, boolean preserveStandProof) {
         if (!(entity instanceof ServerPlayer player)) {
             return;
         }
@@ -1181,13 +1456,21 @@ public final class MandomRewindService {
         for (int index = 0; index < slots; index++) {
             int menuSlot = index + 1;
             if (menuSlot < player.inventoryMenu.slots.size()) {
-                player.inventoryMenu.getSlot(menuSlot).set(
-                        snapshot.craftingGrid()
-                                .get(index).copy());
+                var slot = player.inventoryMenu.getSlot(menuSlot);
+                ItemStack historical = snapshot.craftingGrid().get(index);
+                if (!preserveStandProof || !MandomStandProof.keepsStack(slot.getItem())) {
+                    slot.set(restoredMenuStack(historical, preserveStandProof));
+                }
             }
         }
-        player.containerMenu.setCarried(
-                snapshot.carried().copy());
+        if (!preserveStandProof || !MandomStandProof.keepsStack(player.containerMenu.getCarried())) {
+            player.containerMenu.setCarried(restoredMenuStack(snapshot.carried(), preserveStandProof));
+        }
+    }
+
+    private static ItemStack restoredMenuStack(ItemStack historical, boolean preserveStandProof) {
+        return preserveStandProof && MandomStandProof.keepsStack(historical)
+                ? ItemStack.EMPTY : historical.copy();
     }
 
     private static void playSuccessSafely(
@@ -1549,6 +1832,10 @@ public final class MandomRewindService {
                     carried);
         }
 
+        private boolean keepsDrop(HolderLookup.Provider registries) {
+            return kind == EntityKind.ITEM && MandomStandProof.keepsSavedStack(tag.getCompound("Item"), registries);
+        }
+
         private BlockPos blockPosition() {
             return BlockPos.containing(position);
         }
@@ -1648,8 +1935,11 @@ public final class MandomRewindService {
         }
     }
 
+    private record RewindWindow(UUID id, long firstSnapshotTick) {}
+
     private static final class LevelHistory {
         private final ResourceKey<Level> dimension;
+        private final Map<UUID, RewindWindow> windows = new HashMap<>();
         private final Map<UUID, EntityTimeline> entities =
                 new HashMap<>();
         private final Deque<WorldSnapshot> worlds =
@@ -1684,18 +1974,25 @@ public final class MandomRewindService {
             double rangeSquared =
                     (double) MandomRollbackGate.RANGE_BLOCKS
                             * MandomRollbackGate.RANGE_BLOCKS;
+            Set<UUID> sampledUsers = base ? new HashSet<>() : Set.of();
             for (Entity entity :
                     snapshotEntities(level.getAllEntities())) {
-                if (!isTracked(entity)
-                        || timeStop != null
-                                && timeStop.isTimeStopped(entity)
-                        || nearUsers != null
-                                && !isNear(entity, nearUsers,
-                                        rangeSquared)) {
+                if (!isTracked(entity)) {
                     continue;
                 }
                 boolean user = entity instanceof LivingEntity living
                         && MandomAddon.isMandomUser(living);
+                if (base && user && entity.isAlive()) {
+                    UUID uuid = entity.getUUID();
+                    sampledUsers.add(uuid);
+                    windows.compute(uuid, (key, previous) -> previous != null && previous.id() != null
+                            ? previous : new RewindWindow(UUID.randomUUID(),
+                                    previous != null ? previous.firstSnapshotTick() : Long.MIN_VALUE));
+                }
+                if (timeStop != null && timeStop.isTimeStopped(entity)
+                        || nearUsers != null && !isNear(entity, nearUsers, rangeSquared)) {
+                    continue;
+                }
                 double rate = user
                         ? ownTimeRate((LivingEntity) entity)
                         : 1.0D;
@@ -1705,6 +2002,9 @@ public final class MandomRewindService {
                                 entity.getUUID(),
                                 EntityTimeline::new)
                         .add(snapshot, base, rate, user);
+            }
+            if (base) {
+                windows.keySet().retainAll(sampledUsers);
             }
         }
 
@@ -1733,6 +2033,7 @@ public final class MandomRewindService {
 
         private synchronized void close() {
             closed = true;
+            windows.clear();
             blocks.clear();
             worlds.clear();
             entities.clear();
@@ -1771,6 +2072,22 @@ public final class MandomRewindService {
                 }
             }
             return selected;
+        }
+
+        private EntitySnapshot rewindTarget(LivingEntity user, long now, WorldSnapshot worldTarget) {
+            EntityTimeline userTimeline = entities.get(user.getUUID());
+            if (worldTarget == null || userTimeline == null) {
+                return null;
+            }
+            // The user goes back 6 seconds of his own time.
+            EntitySnapshot target = userTimeline.atOrBeforeOwn(
+                    userTimeline.ownNow(now, ownTimeRate(user))
+                            - MandomRollbackGate.REWIND_TICKS);
+            RewindWindow window = windows.get(user.getUUID());
+            long firstSnapshotTick = window != null ? window.firstSnapshotTick() : Long.MIN_VALUE;
+            // In a shared journal, a cancelled owner must rebuild both parts of their window.
+            return target != null && target.tick() >= firstSnapshotTick && worldTarget.tick() >= firstSnapshotTick
+                    ? target : null;
         }
 
         private synchronized void prune(long now, float worldRate) {
@@ -1883,7 +2200,7 @@ public final class MandomRewindService {
             WorldSnapshot world,
             List<BlockPreimage> blocks,
             List<EntityMutation> entities,
-            Set<UUID> affectedEntities) {}
+            Set<UUID> excludedEntities) {}
 
     private record StageResult(
             RewindPlan plan, Result failure) {

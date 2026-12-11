@@ -5,20 +5,24 @@ import rotp.core.powersystem.ability.AbilityType;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
 import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.tags.TagKey;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 
 /**
  * The remake's destroy_item (DestroyItem): staminaCost(5), cooldown(20), resolveLevelToUnlock(3), holdToFire(15, false),
- * aimed at an entity (TargetRequirement.ENTITY). As it fires, the rain wears away every item the creatures within 3
- * blocks of its user hold or wear (players excepted), without a drop.
+ * aimed at an entity (TargetRequirement.ENTITY). As it fires, the rain wears away unprotected equipment on creatures within 3
+ * blocks of its user (players excepted), without a drop.
  */
 public final class DestroyItemAbility extends NovemberRainStandAbility {
     public static final double ACTION_RADIUS = 3.0D;
@@ -27,6 +31,9 @@ public final class DestroyItemAbility extends NovemberRainStandAbility {
     public static final int RESOLVE_LEVEL = 3;
     public static final int HOLD_TO_FIRE_TICKS = 15;
     public static final int PARTICLES_PER_TICK = 20;
+
+    private static final TagKey<Item> STAND_PROOF =
+            TagKey.create(Registries.ITEM, ResourceLocation.fromNamespaceAndPath("jojo_ripples", "stand_proof"));
 
     public DestroyItemAbility(AbilityType<?> abilityType, AbilityId abilityId) {
         super(abilityType, abilityId, new Spec()
@@ -57,7 +64,8 @@ public final class DestroyItemAbility extends NovemberRainStandAbility {
             }
             boolean itemDestroyed = false;
             for (EquipmentSlot slot : EquipmentSlot.values()) {
-                if (!living.getItemBySlot(slot).isEmpty()) {
+                ItemStack stack = living.getItemBySlot(slot);
+                if (!stack.isEmpty() && !stack.is(STAND_PROOF)) {
                     living.setItemSlot(slot, ItemStack.EMPTY);
                     if (living instanceof Mob mob) {
                         mob.setDropChance(slot, 0.0F);

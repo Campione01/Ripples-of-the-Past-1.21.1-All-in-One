@@ -2,6 +2,7 @@ package rotp.addons.ger.state;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.creature.CreatureBonds;
 import rotp.core.init.power.ModStandAbilities;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
@@ -14,9 +15,10 @@ import net.minecraft.world.entity.monster.Enemy;
 
 /**
  * Who stands with a Requiem user and who against him, as the owner's rules of
- * 2026-11-08 count them: his own are his Stand, the animals he tamed and the
- * lifeforms he created; hostile is a monster, and any creature that is after
- * him or one of his own.
+ * 2026-11-08 count them: his own are his Stand, the animals he tamed, the
+ * lifeforms he created and any other creature bonded to him (CreatureBonds: a
+ * dinosaur, a hungry zombie); hostile is a monster, and any creature that is
+ * after him or one of his own.
  */
 public final class GerSides {
     private GerSides() {}
@@ -34,6 +36,9 @@ public final class GerSides {
         }
         if (entity instanceof OwnableEntity owned
                 && user.getUUID().equals(owned.getOwnerUUID())) {
+            return true;
+        }
+        if (entity instanceof Mob mob && CreatureBonds.isBondedTo(mob, user.getUUID())) {
             return true;
         }
         if (entity instanceof LivingEntity living) {

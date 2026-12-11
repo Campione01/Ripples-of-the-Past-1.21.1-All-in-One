@@ -1,0 +1,35 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "rotp.addons.twoh.mixin.worldrules",
+  "plugin": "rotp.addons.twoh.mixin.worldrules.WorldRuleMixinGuard",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "TwohBrainAttackTargetMixin",
+    "TwohBucketItemMixin",
+    "TwohCoreSunburnMixin",
+    "TwohDerivedLevelSkyMixin",
+    "TwohEndermanLeaveBlockMixin",
+    "TwohEndermanTakeBlockMixin",
+    "TwohEntityGravityMixin",
+    "TwohEntityWeatherMixin",
+    "TwohFireBlockMixin",
+    "TwohFishingHookGravityMixin",
+    "TwohFoodDataMixin",
+    "TwohGameruleOriginMixin",
+    "TwohLavaFireMixin",
+    "TwohLivingExperienceMixin",
+    "TwohLivingFallGravityMixin",
+    "TwohMobSunburnMixin",
+    "TwohMonsterBrainOwnerMixin",
+    "TwohNaturalLightningWeatherMixin",
+    "TwohPhantomSpawnTimeMixin",
+    "TwohPlayerSleepTimeMixin",
+    "TwohPlayerWorldRulesMixin",
+    "TwohServerPlayerDeathMixin",
+    "TwohServerPlayerSleepTimeMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

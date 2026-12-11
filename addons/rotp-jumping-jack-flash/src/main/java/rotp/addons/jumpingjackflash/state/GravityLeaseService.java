@@ -1,6 +1,8 @@
 package rotp.addons.jumpingjackflash.state;
 
+import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -21,6 +23,7 @@ import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import rotp.core.api.simulation.EntitySimulations;
 
 public final class GravityLeaseService {
     public enum Source {
@@ -92,6 +95,24 @@ public final class GravityLeaseService {
                 && !persistent.getCompound(ROOT_TAG)
                         .getList(SOURCES, Tag.TAG_STRING)
                         .isEmpty();
+    }
+
+    public record Lease(UUID owner, Source source) {}
+
+    /** The leases that hold this entity, one for each owner and source. */
+    public static List<Lease> leasesOf(Entity entity) {
+        CompoundTag persistent = entity.getPersistentData();
+        List<Lease> leases = new ArrayList<>();
+        if (persistent.contains(ROOT_TAG, Tag.TAG_COMPOUND)) {
+            for (String key : sourceKeys(persistent.getCompound(ROOT_TAG))) {
+                UUID owner = ownerFromKey(key);
+                if (owner != null) {
+                    leases.add(new Lease(
+                            owner, Source.valueOf(key.substring(key.lastIndexOf('|') + 1))));
+                }
+            }
+        }
+        return leases;
     }
 
     public static void onEffectCured(LivingEntity living, Holder<MobEffect> effect) {
@@ -245,7 +266,10 @@ public final class GravityLeaseService {
         if (target instanceof LivingEntity living) {
             living.fallDistance = 0.0F;
         }
-        ACTIVE_OWNERS.add(owner);
+        // A lease on a copy King Crimson's Epitaph room ticks (EntitySimulations) names its owner's copy, no real owner.
+        if (!EntitySimulations.isSimulated(target)) {
+            ACTIVE_OWNERS.add(owner);
+        }
         return true;
     }
 

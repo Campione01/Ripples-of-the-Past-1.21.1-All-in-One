@@ -17,6 +17,8 @@ import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.entityaction.netcode.SyncType;
 import rotp.core.powersystem.entityaction.type.EntityActionType;
+import rotp.core.api.power.PowerEffectImmunity;
+import rotp.core.api.stand.WorldEffects;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.target.ActionTarget;
@@ -58,6 +60,8 @@ import net.minecraft.world.entity.projectile.Snowball;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.CustomData;
+import net.minecraft.util.Mth;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
@@ -529,7 +533,7 @@ public final class D4CGameTests {
                                 + "button-charge tick.");
             }
         });
-        helper.succeedWhen(() -> {
+        helper.startSequence().thenWaitUntil(() -> {
             helper.assertTrue(
                     player.hasEffect(D4CAddon.LOVE_TRAIN)
                             && player.hasEffect(D4CAddon.LUCKY_GODDESS),
@@ -543,9 +547,30 @@ public final class D4CGameTests {
                                     .ownsLoveTrainCorpse(player),
                     "Love Train did not atomically consume and retain "
                             + "the complete corpse.");
+        }).thenExecute(() -> {
+            WorldEffects.Entry effect = worldEffect(helper, helper.getLevel(), player, "love_train/",
+                    "C8_D4C_LOVE_TRAIN_LISTED");
+            helper.assertTrue(effect.type() == WorldEffects.Type.OTHER && effect.magnitude() != null
+                            && effect.magnitude().value() > 0 && effect.magnitude().unit().equals("ticks"),
+                    "C8_D4C_LOVE_TRAIN_METADATA");
+            try (D4CRecordingServerPlayer canceler =
+                    new D4CRecordingServerPlayer(helper, "d4c-lovereturn", player.position().add(3, 0, 0))) {
+                helper.assertTrue(effect.canCancel() && !effect.canAlter() && !effect.alter(canceler.player, 1),
+                        "C8_D4C_LOVE_TRAIN_NO_ALTER");
+                helper.assertTrue(power.isAbilityOnCooldown("love_train"), "C8_D4C_LOVE_TRAIN_COOLDOWN_STARTED");
+                helper.assertTrue(effect.cancel(canceler.player), "C8_D4C_LOVE_TRAIN_CANCELED");
+                helper.assertTrue(!player.hasEffect(D4CAddon.LOVE_TRAIN) && !player.hasEffect(D4CAddon.LUCKY_GODDESS)
+                                && !stand.hasEffect(D4CAddon.LOVE_TRAIN)
+                                && !D4CPhase2BService.ownsLoveTrainCorpse(player)
+                                && player.getInventory().contains(stack -> stack.is(D4CAddon.COMPLETE_SAINT_CORPSE.get())),
+                        "C8_D4C_LOVE_TRAIN_NATIVE_EXIT");
+                helper.assertTrue(power.isAbilityOnCooldown("love_train"), "C8_D4C_LOVE_TRAIN_COOLDOWN_KEPT");
+                helper.assertTrue(WorldEffects.find(helper.getLevel(), effect.key()).isEmpty()
+                                && !effect.cancel(canceler.player), "C8_D4C_LOVE_TRAIN_ROW_RETIRED");
+            }
             stand.discard();
             player.discard();
-        });
+        }).thenSucceed();
     }
 
     // Own batch: Love Train's misfortune pool is every living entity within
@@ -1270,7 +1295,7 @@ public final class D4CGameTests {
                 portalSeen[0] = true;
             }
         });
-        helper.succeedWhen(() -> {
+        helper.startSequence().thenWaitUntil(() -> {
             helper.assertTrue(
                     markerSeen[0],
                     "Pull-in has not committed: no pull marker follows "
@@ -1278,6 +1303,11 @@ public final class D4CGameTests {
             helper.assertTrue(
                     !pullMarkerPresent(level, target),
                     "The pull marker has not finished its attempts yet.");
+            if (parallel != null) {
+                helper.assertTrue(parallel.getEntity(target.getUUID()) instanceof Cow,
+                        "The pulled mob has not arrived in the parallel world.");
+            }
+        }).thenExecute(() -> {
             if (parallel == null) {
                 helper.assertTrue(
                         !portalSeen[0]
@@ -1310,13 +1340,10 @@ public final class D4CGameTests {
                                 + ", feetBlock="
                                 + level.getBlockState(feet).getBlock()
                                 + ".");
-                parallel.getEntities(
-                                EntityType.COW,
-                                cow -> cow.getTags().contains(tag))
-                        .forEach(Entity::discard);
+                assertWorldEffectReturnsVictim(helper, level, parallel, owner, power, target.getUUID(), feet);
             }
             endPullIn(level, origin, owner, power, tag);
-        });
+        }).thenSucceed();
     }
 
     // 1.16 ab/ae.java:137-149 (and ab/af, ab/ac): a portal used inside its
@@ -1363,6 +1390,15 @@ public final class D4CGameTests {
         Cow[] target = {null};
         StandPower[] power = {null};
         boolean[] markerSeen = {false};
+        boolean[] portalSeen = {false};
+        boolean[] ticketSeen = {false};
+        long[] spawnedNanos = {0L};
+        var border = overworld.getWorldBorder();
+        double scale = net.minecraft.world.level.dimension.DimensionType.getTeleportationScale(
+                nether.dimensionType(), overworld.dimensionType());
+        ChunkPos arrival = new ChunkPos(BlockPos.containing(
+                Mth.clamp((feet.getX() + 0.5D) * scale, border.getMinX() + 1.0D, border.getMaxX() - 1.0D),
+                0.0D, Mth.clamp((feet.getZ() + 0.5D) * scale, border.getMinZ() + 1.0D, border.getMaxZ() - 1.0D)));
         // A wait that runs out fails the test; nothing of it may stay in the Nether for the batches after it.
         netherTickets.onEachTickWhenTicking(() -> {
             if (power[0] != null) {
@@ -1384,10 +1420,11 @@ public final class D4CGameTests {
             }
             buildPullStage(nether, origin);
             target[0] = spawnPullTarget(helper, nether, feet, 0.0D, tag);
+            spawnedNanos[0] = System.nanoTime();
             power[0] = startPullIn(
                     helper, owner, D4CDimensionTargets.NETHER);
         });
-        helper.succeedWhen(() -> {
+        helper.startSequence().thenWaitUntil(() -> {
             helper.assertTrue(
                     target[0] != null,
                     "The Nether stage is not entity ticking yet.");
@@ -1399,6 +1436,18 @@ public final class D4CGameTests {
                             EntityType.COW,
                             cow -> cow.getTags().contains(tag))
                     .isEmpty();
+            if (!arrived) {
+                BlockState portal = nether.getBlockState(feet);
+                boolean portalOpen = portal.getBlock() instanceof D4CPortalBlock;
+                portalSeen[0] |= portalOpen;
+                ticketSeen[0] |= D4CDimensionMenuGameTests.hasTravelTicket(overworld, arrival);
+                D4CDimensionMenuGameTests.waitOutColdTick(helper, spawnedNanos[0], portalSeen[0] && !portalOpen,
+                        () -> "Nether pull-in did not publish its arrival: portalSeen="
+                                + portalSeen[0] + ", ticketSeen=" + ticketSeen[0] + ", portal=" + portal
+                                + ", departed=" + target[0].isRemoved() + ", targetPos=" + target[0].blockPosition()
+                                + ", full=" + (overworld.getChunkSource().getChunkNow(arrival.x, arrival.z) != null)
+                                + ", entitiesLoaded=" + overworld.areEntitiesLoaded(arrival.toLong()));
+            }
             helper.assertTrue(
                     arrived,
                     "Pull-in with the Nether selected inside the Nether "
@@ -1408,13 +1457,112 @@ public final class D4CGameTests {
                             + nether.getBlockState(feet).getBlock()
                             + "; the 1.16 nether portal used inside the "
                             + "Nether leads to the Overworld.");
-            overworld.getEntities(
-                            EntityType.COW,
-                            cow -> cow.getTags().contains(tag))
-                    .forEach(Entity::discard);
+        }).thenExecute(() -> {
+            assertWorldEffectReturnsVictim(helper, nether, overworld, owner, power[0], target[0].getUUID(), feet);
             netherTickets.release();
             endPullIn(nether, origin, owner, power[0], tag);
-        });
+        }).thenSucceed();
+    }
+
+    private static void assertWorldEffectReturnsVictim(GameTestHelper helper, ServerLevel source, ServerLevel destination,
+            ServerPlayer owner, StandPower power, UUID victim, BlockPos feet) {
+        WorldEffects.Entry effect = worldEffect(helper, source, owner, "pull/", "C8_D4C_PULL_LISTED");
+        helper.assertTrue(effect.type() == WorldEffects.Type.PARALLEL_WORLD && effect.magnitude() != null
+                        && effect.magnitude().value() == 1 && effect.magnitude().unit().equals("entities"),
+                "C8_D4C_PULL_METADATA");
+        helper.assertTrue(WorldEffects.find(destination, effect.key()).isEmpty(), "C8_D4C_PULL_ORIGIN_SCOPE");
+        ServerPlayer canceler = makePullOwner(source, "d4c-pull-return", feet.offset(3, 0, 0));
+        try {
+            helper.assertTrue(effect.canCancel() && !effect.canAlter() && !effect.alter(canceler, 2),
+                    "C8_D4C_PULL_NO_ALTER");
+            helper.assertTrue(power.isAbilityOnCooldown("pullin_parallel_world_travel"), "C8_D4C_PULL_COOLDOWN_STARTED");
+            helper.assertTrue(effect.cancel(canceler), "C8_D4C_PULL_CANCELED");
+            helper.assertTrue(source.getEntity(victim) instanceof Cow returned && returned.blockPosition().equals(feet)
+                            && destination.getEntity(victim) == null,
+                    "C8_D4C_PULL_VICTIM_RETURNED");
+            helper.assertTrue(power.isAbilityOnCooldown("pullin_parallel_world_travel"), "C8_D4C_PULL_COOLDOWN_KEPT");
+            helper.assertTrue(WorldEffects.find(source, effect.key()).isEmpty() && !effect.cancel(canceler),
+                    "C8_D4C_PULL_ROW_RETIRED");
+        } finally {
+            canceler.discard();
+        }
+    }
+
+    private static WorldEffects.Entry worldEffect(GameTestHelper helper, ServerLevel level, ServerPlayer owner,
+            String prefix, String assertion) {
+        var matching = WorldEffects.list(level).stream()
+                .filter(entry -> entry.key().modId().equals(D4CAddon.MOD_ID) && entry.key().effectId().startsWith(prefix)
+                        && entry.owner() == owner)
+                .toList();
+        helper.assertTrue(matching.size() == 1, assertion);
+        return matching.getFirst();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 60 + GameTestChunkTickets.WAIT_TICKS, batch = "d4cC8DragImmunity")
+    public static void displacementImmunityVoidsPullAtCommitAndAtPortal(GameTestHelper helper) {
+        GameTestChunkTickets.aroundOrigin(helper).whenTicking(() -> {}, D4CGameTests::checkDragImmunity);
+    }
+
+    private static void checkDragImmunity(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        try (D4CGameTestScene scene = new D4CGameTestScene(helper, "d4c-drag-test")) {
+            Cow victim = scene.cow(new Vec3(0, 0, 2));
+            scene.owner.setXRot(25.0F);
+            helper.assertTrue(D4CPhase2BService.findPullInTarget(scene.owner) == victim, "C8_D4C_DRAG_FIXTURE_AIM");
+            scene.owner.getPersistentData().putString(SELECTED_DIMENSION_KEY, D4CDimensionTargets.NETHER.toString());
+            D4CDimensionUnlocks.record(scene.owner, D4CDimensionTargets.NETHER);
+            ResourceLocation provider = D4CAddon.id("c8_drag_test");
+            int[] attempts = {0};
+            var immunity = new PowerEffectImmunity.Provider() {
+                @Override
+                public PowerEffectImmunity.Mode mode() {
+                    return PowerEffectImmunity.Mode.VOID;
+                }
+
+                @Override
+                public boolean protects(Entity entity) {
+                    return entity == victim;
+                }
+
+                @Override
+                public PowerEffectImmunity.Verdict test(PowerEffectImmunity.Query query) {
+                    return query.kind() == PowerEffectImmunity.Kind.DISPLACEMENT
+                            && query.intent() == PowerEffectImmunity.Intent.HARMFUL
+                            && query.sourceUser() == scene.owner
+                            && D4CAddon.id("pullin_parallel_world_travel").equals(query.sourceId())
+                            ? PowerEffectImmunity.Verdict.VOID : PowerEffectImmunity.Verdict.PASS;
+                }
+
+                @Override
+                public PowerEffectImmunity.Verdict commit(PowerEffectImmunity.Query query) {
+                    attempts[0]++;
+                    return test(query);
+                }
+            };
+            try (var registration = PowerEffectImmunity.register(provider, 100, immunity)) {
+                BlockPos feet = victim.blockPosition();
+                BlockState previous = level.getBlockState(feet);
+                try {
+                    PowerEffectImmunity.protect(provider, victim);
+                    helper.assertTrue(!D4CPhase2BService.execute(D4CPhase2BAbility.Mode.PULL_IN_TRAVEL, level, scene.owner)
+                                    && !pullMarkerPresent(level, victim) && attempts[0] == 1,
+                            "C8_D4C_DRAG_VOID_BEFORE_MARKER");
+                    PowerEffectImmunity.unprotect(provider, victim);
+                    helper.assertTrue(D4CDimensionTravelService.placePulledPortal(scene.owner, victim),
+                            "C8_D4C_DRAG_FIXTURE_PORTAL");
+                    PowerEffectImmunity.protect(provider, victim);
+                    helper.assertTrue(!D4CDimensionTravelService.teleportThroughPortal(
+                                    level, feet, victim, D4CDimensionTargets.NETHER)
+                                    && attempts[0] == 2 && !victim.isRemoved() && victim.level() == level
+                                    && !(level.getBlockState(feet).getBlock() instanceof D4CPortalBlock),
+                            "C8_D4C_DRAG_VOID_AT_PORTAL");
+                } finally {
+                    PowerEffectImmunity.unprotect(provider, victim);
+                    level.setBlockAndUpdate(feet, previous);
+                }
+            }
+        }
+        helper.succeed();
     }
 
     // 1.16 ab/af.java:140-152 (overworld portal), ab/ae.java:137-149

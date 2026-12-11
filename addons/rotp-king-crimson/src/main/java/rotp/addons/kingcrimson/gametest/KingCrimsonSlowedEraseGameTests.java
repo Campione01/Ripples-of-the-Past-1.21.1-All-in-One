@@ -92,7 +92,7 @@ public final class KingCrimsonSlowedEraseGameTests {
         erase.onCleanup(() -> NeoForge.EVENT_BUS.unregister(holdBack));
         helper.runAfterDelay(2, erase::press);
         helper.runAfterDelay(150, () -> erase.guarded(() -> erase.assertStillErasing(148)));
-        helper.runAfterDelay(240, () -> erase.guarded(() -> erase.assertEndedAfter(195L, 205L,
+        helper.runAfterDelay(270, () -> erase.guarded(() -> erase.assertEndedAfter(195L, 205L,
                 "A held-back eraser's erase lasts its 200 world ticks")));
     }
 

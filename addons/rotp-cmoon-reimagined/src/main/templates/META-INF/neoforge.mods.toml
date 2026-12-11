@@ -30,10 +30,3 @@ type="required"
 versionRange="[${core_mod_version}]"
 ordering="AFTER"
 side="BOTH"
-
-[[dependencies.${mod_id}]]
-modId="rotp_cm"
-type="required"
-versionRange="[1.0.0-port.1,)"
-ordering="AFTER"
-side="BOTH"

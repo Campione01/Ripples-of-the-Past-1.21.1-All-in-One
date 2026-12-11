@@ -1,5 +1,11 @@
 package rotp.addons.cmoon.ability;
 
+import javax.annotation.Nullable;
+
+import rotp.core.api.stand.WorldEffects.Bounds;
+import rotp.core.api.stand.WorldEffects.Effect;
+import rotp.core.api.stand.WorldEffects.Magnitude;
+import rotp.core.api.stand.WorldEffects.Type;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
@@ -19,7 +25,9 @@ import rotp.core.impl.stands._entitybase.StandAbilityStamina;
 
 import rotp.addons.cmoon.CMoonAddon;
 import rotp.addons.cmoon.client.CMoonClientSounds;
+import rotp.addons.cmoon.field.GravityWorldEffects;
 import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
@@ -34,6 +42,8 @@ public final class CenterOfGravityAbility
     public static final int PERFORM_TICKS = 100;
     public static final int HOLD_TO_FIRE_TICKS = 10;
     public static final double RADIUS = 8.0D;
+    private static final double NATIVE_LIFT = 0.03D;
+    private static final Bounds STRENGTH_BOUNDS = new Bounds(0.0D, 1.0D);
     private static final ActionAnimIdentifier ANIMATION =
             ActionAnimIdentifier.getOrCreate(
                     "gravity_change", false);
@@ -110,6 +120,10 @@ public final class CenterOfGravityAbility
 
     public static final class CenterAction
             extends EntityActionInstance {
+        private double strength = 1.0D;
+        @Nullable
+        private Runnable unpublishWorldEffect;
+
         public CenterAction(EntityActionType ability) {
             super(ability);
         }
@@ -123,6 +137,7 @@ public final class CenterOfGravityAbility
         public void onSetPhase(ActionPhase newPhase) {
             super.onSetPhase(newPhase);
             if (newPhase != ActionPhase.PERFORM) {
+                unpublishWorldEffect();
                 return;
             }
             if (level().isClientSide()) {
@@ -138,6 +153,42 @@ public final class CenterOfGravityAbility
             if (user != null
                     && ability instanceof CenterOfGravityAbility center) {
                 center.setCooldownOnUse(StandPower.get(user));
+                if (level() instanceof ServerLevel server && getPerformer() instanceof StandEntity stand) {
+                    unpublishWorldEffect = GravityWorldEffects.publish(server, id -> worldEffect(id, user, stand, server));
+                }
+            }
+        }
+
+        @Nullable
+        private Effect worldEffect(String id, LivingEntity user, StandEntity stand, ServerLevel level) {
+            if (getPhase() != ActionPhase.PERFORM || stand.getCurStandAction() != this
+                    || !stand.isAlive() || !stand.isAddedToLevel() || stand.level() != level
+                    || !user.isAlive() || user.level() != level) {
+                return null;
+            }
+            return new Effect(id, user, Type.GRAVITY, Component.translatable("rotp_cm.ability.center_of_gravity"),
+                    new Magnitude(strength, "multiplier"), STRENGTH_BOUNDS,
+                    by -> {
+                        forceStop();
+                        syncPhaseChanges();
+                        unpublishWorldEffect();
+                        return true;
+                    }, (by, value) -> {
+                        strength = value;
+                        return true;
+                    });
+        }
+
+        @Override
+        public void onActionCleared(@Nullable EntityActionInstance newAction) {
+            super.onActionCleared(newAction);
+            unpublishWorldEffect();
+        }
+
+        public void unpublishWorldEffect() {
+            if (unpublishWorldEffect != null) {
+                unpublishWorldEffect.run();
+                unpublishWorldEffect = null;
             }
         }
 
@@ -173,7 +224,7 @@ public final class CenterOfGravityAbility
                 // server-side motion only, as in 1.16: a player's own client
                 // is not resynced, so players stay rooted by the Slowness
                 target.setDeltaMovement(new Vec3(
-                        0.0D, 0.03D, 0.0D));
+                        0.0D, NATIVE_LIFT * strength, 0.0D));
                 // 1.16 field_76421_d: Slowness XXVI roots the target
                 target.addEffect(new MobEffectInstance(
                         MobEffects.MOVEMENT_SLOWDOWN,

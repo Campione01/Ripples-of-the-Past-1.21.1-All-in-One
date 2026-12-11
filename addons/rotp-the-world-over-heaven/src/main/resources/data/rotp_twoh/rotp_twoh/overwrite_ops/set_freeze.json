@@ -1,0 +1,24 @@
+{
+  "enabled": true,
+  "group": "vital",
+  "handler": "set_freeze",
+  "kind": "event",
+  "wave": 1,
+  "targets": [
+    "self",
+    "living"
+  ],
+  "beneficial": "by_sign",
+  "base_cost": 2,
+  "magnitude": {
+    "min": 0,
+    "max": 107374182.35,
+    "step": 0.05,
+    "default": 0,
+    "reference": 1,
+    "exponent": 1,
+    "unit": "seconds"
+  },
+  "voice": "release",
+  "category": "living"
+}

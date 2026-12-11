@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Predicate;
 
 import rotp.core.api.control.AttackOriginScope;
 import rotp.core.api.control.ControlledEntityCombatLeases;
@@ -414,6 +415,29 @@ public final class BookCommandLeaseService {
                 .forEach(BookCommandLeaseService::releaseCombatRuntime);
         List.copyOf(BEHAVIOR.values())
                 .forEach(BookCommandLeaseService::releaseBehaviorRuntime);
+    }
+
+    /** The commands on one subject whose issuer the filter names, released as an issuer's invalidation releases them. */
+    public static synchronized void releaseSubjectOf(
+            LivingEntity subject, Predicate<UUID> issuers) {
+        if (!initialized()
+                || subject == null
+                || subject.level().isClientSide()
+                || !subject.hasData(
+                        HeavensDoorAddon.BOOK_COMMAND_STATE)) {
+            return;
+        }
+        pruneInactive();
+        BookCommandState state =
+                HeavensDoorAddon.bookCommandState(subject);
+        if (state.combatActive()
+                && issuers.test(state.combatIssuerUuid())) {
+            releaseCombatPermanently(subject);
+        }
+        if (state.behaviorActive()
+                && issuers.test(state.behaviorIssuerUuid())) {
+            releaseBehaviorPermanently(subject);
+        }
     }
 
     private static void restoreCombat(

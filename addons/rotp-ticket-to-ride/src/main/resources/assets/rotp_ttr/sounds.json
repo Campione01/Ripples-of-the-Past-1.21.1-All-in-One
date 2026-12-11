@@ -1,3 +1,26 @@
 {
-  
+  "tand_summon_voiceline": {
+    "sounds": []
+  },
+  "stand_ost_30": {
+    "sounds": []
+  },
+  "stand_ost_60": {
+    "sounds": []
+  },
+  "stand_ost_75": {
+    "sounds": []
+  },
+  "stand_ost_90": {
+    "sounds": []
+  },
+  "stand_ost_120": {
+    "sounds": []
+  },
+  "stand_ost_full": {
+    "sounds": []
+  },
+  "stand_ost_cassette": {
+    "sounds": []
+  }
 }

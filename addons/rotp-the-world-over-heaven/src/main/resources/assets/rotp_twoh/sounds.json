@@ -1,0 +1,547 @@
+{
+  "twoh.punch_voice": {
+    "subtitle": "rotp_twoh.subtitle.punch_voice",
+    "sounds": [
+      "rotp_twoh:voice/pack_dio_muda_2",
+      "rotp_twoh:voice/pack_dio_muda_4",
+      "rotp_twoh:voice/10_muda_hit"
+    ]
+  },
+  "twoh.barrage_voice": {
+    "subtitle": "rotp_twoh.subtitle.barrage_voice",
+    "sounds": [
+      "rotp_twoh:voice/pack_dio_muda_muda_2",
+      "rotp_twoh:voice/28_mudamuda"
+    ]
+  },
+  "twoh.the_world_shout": {
+    "subtitle": "rotp_twoh.subtitle.the_world_shout",
+    "sounds": [
+      "rotp_twoh:voice/02_the_world"
+    ]
+  },
+  "twoh.barrage_stand": {
+    "subtitle": "rotp_twoh.subtitle.barrage_stand",
+    "sounds": [
+      "rotp_twoh:sfx/the_world_muda_muda_muda"
+    ]
+  },
+  "twoh.time_resume": {
+    "subtitle": "rotp_twoh.subtitle.time_resume",
+    "sounds": [
+      "rotp_twoh:sfx/the_world_time_resume"
+    ]
+  },
+  "twoh.time_stop": {
+    "subtitle": "rotp_twoh.subtitle.time_stop",
+    "sounds": [
+      "rotp_twoh:sfx/the_world_time_stop"
+    ]
+  },
+  "twoh.overwrite_negate": {
+    "subtitle": "rotp_twoh.subtitle.overwrite_negate",
+    "sounds": []
+  },
+  "twoh.realm_gather": {
+    "subtitle": "rotp_twoh.subtitle.realm_gather",
+    "sounds": [
+      "rotp_twoh:sfx/realm/gather_b2"
+    ]
+  },
+  "twoh.realm": {
+    "subtitle": "rotp_twoh.subtitle.realm",
+    "sounds": [
+      "rotp_twoh:sfx/realm/open_a"
+    ]
+  },
+  "twoh.black_hole_charge": {
+    "subtitle": "rotp_twoh.subtitle.black_hole_charge",
+    "sounds": [
+      "rotp_twoh:sfx/black_hole/charge_a"
+    ]
+  },
+  "twoh.black_hole_form": {
+    "subtitle": "rotp_twoh.subtitle.black_hole_form",
+    "sounds": [
+      {
+        "name": "rotp_twoh:sfx/black_hole/form_a",
+        "attenuation_distance": 48
+      }
+    ]
+  },
+  "twoh.black_hole_loop": {
+    "subtitle": "rotp_twoh.subtitle.black_hole_loop",
+    "sounds": [
+      {
+        "name": "rotp_twoh:sfx/black_hole/loop_a",
+        "attenuation_distance": 32
+      }
+    ]
+  },
+  "twoh.black_hole_consume": {
+    "subtitle": "rotp_twoh.subtitle.black_hole_consume",
+    "sounds": [
+      "rotp_twoh:sfx/black_hole/consume_a1",
+      "rotp_twoh:sfx/black_hole/consume_a2",
+      "rotp_twoh:sfx/black_hole/consume_a3"
+    ]
+  },
+  "twoh.black_hole_collapse": {
+    "subtitle": "rotp_twoh.subtitle.black_hole_collapse",
+    "sounds": [
+      {
+        "name": "rotp_twoh:sfx/black_hole/collapse_a",
+        "attenuation_distance": 48
+      }
+    ]
+  },
+  "twoh.black_hole_dissipate": {
+    "subtitle": "rotp_twoh.subtitle.black_hole_dissipate",
+    "sounds": [
+      {
+        "name": "rotp_twoh:sfx/black_hole/dissipate_a",
+        "attenuation_distance": 32
+      }
+    ]
+  },
+  "twoh.realm_close": {
+    "subtitle": "rotp_twoh.subtitle.realm_close",
+    "sounds": [
+      "rotp_twoh:sfx/realm/close_a"
+    ]
+  },
+  "twoh.realm_overtime": {
+    "subtitle": "rotp_twoh.subtitle.realm_overtime",
+    "sounds": [
+      "rotp_twoh:sfx/realm/overtime_a"
+    ]
+  },
+  "twoh.heavy_hit": {
+    "subtitle": "rotp_twoh.subtitle.heavy_hit",
+    "sounds": [
+      "rotp_twoh:sfx/heaven_heavy"
+    ]
+  },
+  "twoh.overwrite_offense": {
+    "subtitle": "rotp_twoh.subtitle.overwrite_offense",
+    "sounds": []
+  },
+  "twoh.overwrite_support": {
+    "subtitle": "rotp_twoh.subtitle.overwrite_support",
+    "sounds": []
+  },
+  "twoh.summon": {
+    "subtitle": "rotp_twoh.subtitle.summon",
+    "sounds": [
+      {
+        "name": "jojo_ripples:the_world_summon",
+        "type": "event"
+      }
+    ]
+  },
+  "twoh.ascension": {
+    "subtitle": "rotp_twoh.subtitle.ascension",
+    "sounds": [
+      "rotp_twoh:sfx/heaven_time_stop"
+    ]
+  },
+  "twoh.voice.over_heaven": {
+    "subtitle": "rotp_twoh.subtitle.voice.over_heaven",
+    "sounds": [
+      "rotp_twoh:voice/03_over_heaven"
+    ]
+  },
+  "twoh.voice.over_heaven_sp": {
+    "subtitle": "rotp_twoh.subtitle.voice.over_heaven_sp",
+    "sounds": [
+      "rotp_twoh:voice/38_keri_wo_tsukeru"
+    ]
+  },
+  "twoh.voice.over_heaven_success": {
+    "subtitle": "rotp_twoh.subtitle.voice.over_heaven_success",
+    "sounds": [
+      "rotp_twoh:voice/15b_hirefusu_gaii"
+    ]
+  },
+  "twoh.voice.over_heaven_success_sp": {
+    "subtitle": "rotp_twoh.subtitle.voice.over_heaven_success_sp",
+    "sounds": [
+      "rotp_twoh:voice/15_hirefusu_gaii"
+    ]
+  },
+  "twoh.voice.overwrite_charge": {
+    "subtitle": "rotp_twoh.subtitle.voice.overwrite_charge",
+    "sounds": [
+      "rotp_twoh:voice/04_shinjitsu_inomamani"
+    ]
+  },
+  "twoh.voice.overwrite_ready": {
+    "subtitle": "rotp_twoh.subtitle.voice.overwrite_ready",
+    "sounds": [
+      "rotp_twoh:voice/24_ki_wa_jukushita"
+    ]
+  },
+  "twoh.voice.overwrite_release": {
+    "subtitle": "rotp_twoh.subtitle.voice.overwrite_release",
+    "sounds": [
+      "rotp_twoh:voice/06_koregashinjitsu"
+    ]
+  },
+  "twoh.voice.erase_charge": {
+    "subtitle": "rotp_twoh.subtitle.voice.erase_charge",
+    "sounds": [
+      "rotp_twoh:voice/29a_shin_no_nouryoku"
+    ]
+  },
+  "twoh.voice.erase_release": {
+    "subtitle": "rotp_twoh.subtitle.voice.erase_release",
+    "sounds": [
+      "rotp_twoh:voice/29b_sonzaigoto_kiero"
+    ]
+  },
+  "twoh.voice.erase_release_sp": {
+    "subtitle": "rotp_twoh.subtitle.voice.erase_release_sp",
+    "sounds": [
+      "rotp_twoh:voice/29b_sp_sonzaigoto_kiero_jotaro"
+    ]
+  },
+  "twoh.voice.negate": {
+    "subtitle": "rotp_twoh.subtitle.voice.negate",
+    "sounds": [
+      "rotp_twoh:voice/22_daga"
+    ]
+  },
+  "twoh.voice.revive": {
+    "subtitle": "rotp_twoh.subtitle.voice.revive",
+    "sounds": [
+      "rotp_twoh:voice/23_tamashii_saidaigen"
+    ]
+  },
+  "twoh.voice.no_souls": {
+    "subtitle": "rotp_twoh.subtitle.voice.no_souls",
+    "sounds": [
+      {
+        "name": "rotp_twoh:voice/19_uwagaki_energy",
+        "stream": true
+      }
+    ]
+  },
+  "twoh.voice.countered": {
+    "subtitle": "rotp_twoh.subtitle.voice.countered",
+    "sounds": [
+      "rotp_twoh:voice/33b_uwagaki_shinaoshita"
+    ]
+  },
+  "twoh.voice.hit_by_overwrite": {
+    "subtitle": "rotp_twoh.subtitle.voice.hit_by_overwrite",
+    "sounds": [
+      "rotp_twoh:voice/32_korewa_over_heaven"
+    ]
+  },
+  "twoh.voice.world_rule": {
+    "subtitle": "rotp_twoh.subtitle.voice.world_rule",
+    "sounds": [
+      "rotp_twoh:voice/13_shin_no_teiou"
+    ]
+  },
+  "twoh.voice.world_rule_ritual": {
+    "subtitle": "rotp_twoh.subtitle.voice.world_rule_ritual",
+    "sounds": [
+      {
+        "name": "rotp_twoh:voice/14_shinjitsu_hitotsu",
+        "stream": true
+      }
+    ]
+  },
+  "twoh.voice.rush": {
+    "subtitle": "rotp_twoh.subtitle.voice.rush",
+    "sounds": [
+      "rotp_twoh:voice/12_jamamono_katazukeru"
+    ]
+  },
+  "twoh.voice.takedown": {
+    "subtitle": "rotp_twoh.subtitle.voice.takedown",
+    "sounds": [
+      "rotp_twoh:voice/08a_shinei"
+    ]
+  },
+  "twoh.voice.takedown_sp": {
+    "subtitle": "rotp_twoh.subtitle.voice.takedown_sp",
+    "sounds": [
+      "rotp_twoh:voice/08_shinei_jotaro",
+      "rotp_twoh:voice/46_chisujishoumetsu"
+    ]
+  },
+  "twoh.voice.blink": {
+    "subtitle": "rotp_twoh.subtitle.voice.blink",
+    "sounds": [
+      "rotp_twoh:voice/01_dokowomiteiru"
+    ]
+  },
+  "twoh.voice.dark_energy": {
+    "subtitle": "rotp_twoh.subtitle.voice.dark_energy",
+    "sounds": [
+      "rotp_twoh:voice/18_wryyyy"
+    ]
+  },
+  "twoh.voice.grab": {
+    "subtitle": "rotp_twoh.subtitle.voice.grab",
+    "sounds": [
+      "rotp_twoh:voice/18_wryyyy"
+    ]
+  },
+  "twoh.voice.knives": {
+    "subtitle": "rotp_twoh.subtitle.voice.knives",
+    "sounds": [
+      "rotp_twoh:voice/20_chuckle_fufu",
+      "rotp_twoh:voice/45_chuckle_fufu2"
+    ]
+  },
+  "twoh.voice.lightning": {
+    "subtitle": "rotp_twoh.subtitle.voice.lightning",
+    "sounds": [
+      "rotp_twoh:voice/62_shinjitsu_mudamuda"
+    ]
+  },
+  "twoh.voice.realm": {
+    "subtitle": "rotp_twoh.subtitle.voice.realm",
+    "sounds": [
+      {
+        "name": "rotp_twoh:voice/11_subete_shuchuni",
+        "attenuation_distance": 64
+      }
+    ]
+  },
+  "twoh.voice.realm_close": {
+    "subtitle": "rotp_twoh.subtitle.voice.realm_close",
+    "sounds": [
+      {
+        "name": "rotp_twoh:voice/06_koregashinjitsu",
+        "attenuation_distance": 64
+      }
+    ]
+  },
+  "twoh.voice.realm_collapse": {
+    "subtitle": "rotp_twoh.subtitle.voice.realm_collapse",
+    "sounds": [
+      {
+        "name": "rotp_twoh:voice/50a_panting_short",
+        "attenuation_distance": 64
+      }
+    ]
+  },
+  "twoh.voice.aura_armor": {
+    "subtitle": "rotp_twoh.subtitle.voice.aura_armor",
+    "sounds": [
+      "rotp_twoh:voice/17_shinjitsu_yaburen"
+    ]
+  },
+  "twoh.voice.hurt": {
+    "subtitle": "rotp_twoh.subtitle.voice.hurt",
+    "sounds": [
+      "rotp_twoh:voice/31_nani_hit_2"
+    ]
+  },
+  "twoh.voice.hurt_heavy": {
+    "subtitle": "rotp_twoh.subtitle.voice.hurt_heavy",
+    "sounds": [
+      "rotp_twoh:voice/30_nani_hit_1"
+    ]
+  },
+  "twoh.voice.guard_break": {
+    "subtitle": "rotp_twoh.subtitle.voice.guard_break",
+    "sounds": [
+      "rotp_twoh:voice/30_nani_hit_1"
+    ]
+  },
+  "twoh.voice.status": {
+    "subtitle": "rotp_twoh.subtitle.voice.status",
+    "sounds": [
+      "rotp_twoh:voice/48_nandakorewa",
+      "rotp_twoh:voice/49_kisama_ittai_nanio"
+    ]
+  },
+  "twoh.voice.low_health": {
+    "subtitle": "rotp_twoh.subtitle.voice.low_health",
+    "sounds": [
+      "rotp_twoh:voice/50_panting_exhausted"
+    ]
+  },
+  "twoh.voice.defeat": {
+    "subtitle": "rotp_twoh.subtitle.voice.defeat",
+    "sounds": [
+      "rotp_twoh:voice/47_uwaaa_nandato"
+    ]
+  },
+  "twoh.voice.defeat_sp": {
+    "subtitle": "rotp_twoh.subtitle.voice.defeat_sp",
+    "sounds": [
+      "rotp_twoh:voice/51_katta_jotaro_defeat"
+    ]
+  },
+  "twoh.voice.time_stop_intruder": {
+    "subtitle": "rotp_twoh.subtitle.voice.time_stop_intruder",
+    "sounds": [
+      "rotp_twoh:voice/34_masaka"
+    ]
+  },
+  "twoh.voice.time_stop_intruder_sp": {
+    "subtitle": "rotp_twoh.subtitle.voice.time_stop_intruder_sp",
+    "sounds": [
+      "rotp_twoh:voice/35_onaji_type_short",
+      "rotp_twoh:voice/36_onaji_type_full"
+    ]
+  },
+  "twoh.voice.kill": {
+    "subtitle": "rotp_twoh.subtitle.voice.kill",
+    "sounds": [
+      "rotp_twoh:voice/05_laugh_1",
+      "rotp_twoh:voice/43_laugh_4",
+      "rotp_twoh:voice/20_chuckle_fufu",
+      "rotp_twoh:voice/45_chuckle_fufu2",
+      "rotp_twoh:voice/13_shin_no_teiou"
+    ]
+  },
+  "twoh.voice.kill_sp": {
+    "subtitle": "rotp_twoh.subtitle.voice.kill_sp",
+    "sounds": [
+      "rotp_twoh:voice/25_watashi_no_monoto",
+      {
+        "name": "rotp_twoh:voice/42_joestar_shukumei",
+        "stream": true
+      }
+    ]
+  },
+  "twoh.voice.rampage": {
+    "subtitle": "rotp_twoh.subtitle.voice.rampage",
+    "sounds": [
+      "rotp_twoh:voice/39_laugh_3_long"
+    ]
+  },
+  "twoh.voice.sp_engage": {
+    "subtitle": "rotp_twoh.subtitle.voice.sp_engage",
+    "sounds": [
+      "rotp_twoh:voice/16_misetemiro_shinjitsu",
+      "rotp_twoh:voice/27_mazuwa_jotaro",
+      "rotp_twoh:voice/37_nyuumon_shitekuru"
+    ]
+  },
+  "twoh.voice.sp_low": {
+    "subtitle": "rotp_twoh.subtitle.voice.sp_low",
+    "sounds": [
+      "rotp_twoh:voice/44_chokusetsu_shimatsu"
+    ]
+  },
+  "twoh.voice.ascension_hold": {
+    "subtitle": "rotp_twoh.subtitle.voice.ascension_hold",
+    "sounds": [
+      "rotp_twoh:voice/61_heaven_toki"
+    ]
+  },
+  "twoh.voice.ascension": {
+    "subtitle": "rotp_twoh.subtitle.voice.ascension",
+    "sounds": [
+      "rotp_twoh:voice/03_over_heaven"
+    ]
+  },
+  "twoh.voice.ascension_laugh": {
+    "subtitle": "rotp_twoh.subtitle.voice.ascension_laugh",
+    "sounds": [
+      "rotp_twoh:voice/07_laugh_2_bgm"
+    ]
+  },
+  "twoh.voice.diary_intro": {
+    "subtitle": "rotp_twoh.subtitle.voice.diary_intro",
+    "sounds": [
+      "rotp_twoh:voice/52_54_diary_intro"
+    ]
+  },
+  "twoh.voice.diary_note_1": {
+    "subtitle": "rotp_twoh.subtitle.voice.diary_note",
+    "sounds": [
+      "rotp_twoh:voice/52_heaven_stand"
+    ]
+  },
+  "twoh.voice.diary_note_2": {
+    "subtitle": "rotp_twoh.subtitle.voice.diary_note",
+    "sounds": [
+      "rotp_twoh:voice/53_heaven_tomo"
+    ]
+  },
+  "twoh.voice.diary_note_3": {
+    "subtitle": "rotp_twoh.subtitle.voice.diary_note",
+    "sounds": [
+      "rotp_twoh:voice/54_heaven_36_tamashii"
+    ]
+  },
+  "twoh.voice.diary_note_4": {
+    "subtitle": "rotp_twoh.subtitle.voice.diary_note",
+    "sounds": [
+      "rotp_twoh:voice/55_heaven_14_kotoba"
+    ]
+  },
+  "twoh.voice.diary_note_5": {
+    "subtitle": "rotp_twoh.subtitle.voice.diary_note",
+    "sounds": [
+      "rotp_twoh:voice/56_heaven_yuuki"
+    ]
+  },
+  "twoh.voice.diary_note_6": {
+    "subtitle": "rotp_twoh.subtitle.voice.diary_note",
+    "sounds": [
+      "rotp_twoh:voice/57_heaven_kyuushuu"
+    ]
+  },
+  "twoh.voice.diary_note_7": {
+    "subtitle": "rotp_twoh.subtitle.voice.diary_note",
+    "sounds": [
+      "rotp_twoh:voice/58_heaven_basho"
+    ]
+  },
+  "twoh.voice.diary_note_8": {
+    "subtitle": "rotp_twoh.subtitle.voice.diary_note",
+    "sounds": [
+      "rotp_twoh:voice/59_heaven_zahyou"
+    ]
+  },
+  "twoh.voice.diary_note_9": {
+    "subtitle": "rotp_twoh.subtitle.voice.diary_note",
+    "sounds": [
+      "rotp_twoh:voice/60_heaven_shingetsu"
+    ]
+  },
+  "twoh.voice.diary_note_10": {
+    "subtitle": "rotp_twoh.subtitle.voice.diary_note",
+    "sounds": [
+      "rotp_twoh:voice/61_heaven_toki"
+    ]
+  },
+  "twoh.voice.diary_one_left": {
+    "subtitle": "rotp_twoh.subtitle.voice.diary_one_left",
+    "sounds": [
+      "rotp_twoh:voice/40_nokori_hitori"
+    ]
+  },
+  "twoh.voice.diary_complete": {
+    "subtitle": "rotp_twoh.subtitle.voice.diary_complete",
+    "sounds": [
+      "rotp_twoh:voice/57_heaven_kyuushuu"
+    ]
+  },
+  "twoh.voice.diary_locked": {
+    "subtitle": "rotp_twoh.subtitle.voice.diary_locked",
+    "sounds": [
+      "rotp_twoh:voice/52_heaven_stand"
+    ]
+  },
+  "twoh.voice.heaven_peerless": {"subtitle": "subtitles.rotp_twoh.voice.heaven_peerless", "sounds": ["rotp_twoh:voice/23_tamashii_saidaigen"]},
+  "twoh.voice.ascension_phrases": {
+    "subtitle": "rotp_twoh.subtitle.voice.ascension_phrases",
+    "sounds": [
+      {
+        "name": "rotp_twoh:voice/pucci_frases",
+        "stream": true
+      }
+    ]
+  }
+}

@@ -24,6 +24,7 @@ import net.minecraft.world.phys.Vec3;
 public class BarnacleBindEffect extends MobEffect {
     private static final RandomSource RANDOM = RandomSource.createThreadSafe();
     public static final int MIN_BARNACLES = 10;
+    public static final int LOCK_TICKS = 20;
 
     public BarnacleBindEffect() {
         super(MobEffectCategory.HARMFUL, 2771562);
@@ -53,7 +54,7 @@ public class BarnacleBindEffect extends MobEffect {
                 // in the no-cooldown mode
                 StandAbilityFatigue.withoutFatigue(() -> {
                     for (String ability : DarkBlueMoonAddon.BARNACLE_BIND_COOLDOWN_ABILITIES) {
-                        power.setAbilityCooldown(ability, 20);
+                        power.setAbilityCooldown(ability, LOCK_TICKS);
                     }
                 });
             }

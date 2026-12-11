@@ -1,14 +1,21 @@
 package rotp.addons.heavensdoor;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 
 import com.mojang.authlib.GameProfile;
+import io.netty.buffer.Unpooled;
 import io.netty.channel.embedded.EmbeddedChannel;
+import net.minecraft.ChatFormatting;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtOps;
 import net.minecraft.network.Connection;
+import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
@@ -17,22 +24,125 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Cow;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.TooltipFlag;
 import net.minecraft.world.level.GameType;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import net.neoforged.neoforge.network.registration.NetworkRegistry;
 import rotp.addons.heavensdoor.entity.HeavensDoorStandEntity;
+import rotp.addons.heavensdoor.item.PageData;
 import rotp.addons.heavensdoor.item.PageItem;
 import rotp.addons.heavensdoor.state.BookState;
 import rotp.addons.heavensdoor.state.BookStateService;
 import rotp.addons.heavensdoor.state.PageOwnerSavedData;
+import rotp.core.gametest.NoGameTestChunkMargin;
 import rotp.core.powersystem.standpower.StandPower;
 
 @GameTestHolder(HeavensDoorAddon.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class HeavensDoorPageLifetimeGameTests {
     private HeavensDoorPageLifetimeGameTests() {}
+
+    @GameTest(template = "empty", timeoutTicks = 40)
+    public static void tornPageTooltipKeepsTargetNameComponent(GameTestHelper helper) {
+        ServerPlayer owner = owner(helper, "HdPageName");
+        Cow target = helper.spawnWithNoFreeWill(EntityType.COW, 2, 2, 2);
+        try {
+            owner.setPos(target.position().add(-2.0D, 0.0D, 0.0D));
+            tear(helper, owner, target);
+            ItemStack page = takePage(helper, owner);
+            Component defaultName = pageTooltipName(helper, roundTripPage(helper, page));
+            helper.assertTrue(defaultName.getContents() instanceof TranslatableContents translation
+                            && translation.getKey().equals(EntityType.COW.getDescriptionId()),
+                    "Torn page tooltip lost the default entity translation key");
+            assertLegacyPageName(helper, page, target);
+
+            target.setCustomName(Component.literal(EntityType.COW.getDescriptionId())
+                    .withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD));
+            tear(helper, owner, target);
+            Component customName = pageTooltipName(helper, roundTripPage(helper, takePage(helper, owner)));
+            helper.assertTrue(customName.getContents().equals(target.getDisplayName().getContents())
+                            && customName.getStyle().isBold()
+                            && target.getDisplayName().getStyle().getColor().equals(customName.getStyle().getColor()),
+                    "Torn page tooltip changed the styled literal target name");
+
+            target.setCustomName(Component.literal("x".repeat(4097)));
+            tear(helper, owner, target);
+            Component oversized = pageTooltipName(helper, roundTripPage(helper, takePage(helper, owner)));
+            helper.assertTrue(oversized.equals(target.getType().getDescription()),
+                    "Oversized torn page target name did not fall back to the translated entity type");
+            helper.succeed();
+        }
+        finally {
+            target.discard();
+            disconnect(owner);
+        }
+    }
+
+    private static ItemStack roundTripPage(GameTestHelper helper, ItemStack page) {
+        var registries = helper.getLevel().registryAccess();
+        var ops = registries.createSerializationContext(NbtOps.INSTANCE);
+        ItemStack saved = ItemStack.CODEC.parse(ops, ItemStack.CODEC.encodeStart(ops, page).getOrThrow()).getOrThrow();
+        RegistryFriendlyByteBuf buffer = new RegistryFriendlyByteBuf(Unpooled.buffer(), registries);
+        try {
+            ItemStack.STREAM_CODEC.encode(buffer, saved);
+            ItemStack received = ItemStack.STREAM_CODEC.decode(buffer);
+            helper.assertTrue(!buffer.isReadable() && PageItem.data(page).equals(PageItem.data(received)),
+                    "Torn page persistence or item synchronization altered its data");
+            return received;
+        }
+        finally {
+            buffer.release();
+        }
+    }
+
+    private static Component pageTooltipName(GameTestHelper helper, ItemStack page) {
+        List<Component> tooltip = new ArrayList<>();
+        page.getItem().appendHoverText(page, Item.TooltipContext.EMPTY, tooltip, TooltipFlag.NORMAL);
+        helper.assertTrue(tooltip.size() == 1
+                        && tooltip.getFirst().getContents() instanceof TranslatableContents translation
+                        && translation.getKey().equals("rotp_hd.page.current_player")
+                        && translation.getArgs().length == 1,
+                "Torn page tooltip lost its translation or target argument");
+        Object argument = ((TranslatableContents) tooltip.getFirst().getContents()).getArgs()[0];
+        helper.assertTrue(argument instanceof Component, "Torn page flattened its target name before client translation");
+        return (Component) argument;
+    }
+
+    private static void assertLegacyPageName(GameTestHelper helper, ItemStack page, Cow target) {
+        PageData current = PageItem.data(page);
+        String oldName = EntityType.COW.getDescriptionId();
+        CompoundTag oldSave = new CompoundTag();
+        oldSave.putUUID("target", current.targetUuid());
+        oldSave.putUUID("creator", current.creatorUuid());
+        oldSave.putString("dimension", current.dimension().toString());
+        oldSave.putLong("generation", current.generation());
+        oldSave.putString("target_name", oldName);
+        PageData saved = PageData.CODEC.parse(NbtOps.INSTANCE, oldSave).getOrThrow();
+
+        RegistryFriendlyByteBuf buffer = new RegistryFriendlyByteBuf(Unpooled.buffer(), helper.getLevel().registryAccess());
+        try {
+            buffer.writeUUID(current.targetUuid());
+            buffer.writeUUID(current.creatorUuid());
+            buffer.writeResourceLocation(current.dimension());
+            buffer.writeVarLong(current.generation());
+            buffer.writeUtf(oldName, 128);
+            buffer.writeVarInt(123);
+            PageData received = PageData.STREAM_CODEC.decode(buffer);
+            helper.assertTrue(received.equals(saved) && BookStateService.pageMatches(target, received)
+                            && buffer.readVarInt() == 123 && !buffer.isReadable(),
+                    "Legacy torn page codecs altered its binding or wire boundary");
+            ItemStack legacy = page.copy();
+            legacy.set(HeavensDoorAddon.PAGE_DATA.get(), received);
+            helper.assertTrue(pageTooltipName(helper, legacy).equals(Component.literal(oldName)),
+                    "Legacy torn page interpreted saved text as a translation key");
+        }
+        finally {
+            buffer.release();
+        }
+    }
 
     @GameTest(template = "empty", timeoutTicks = 40)
     public static void tornPagesSurviveCloseTimeoutAndRangeThenReturn(GameTestHelper helper) {
@@ -93,6 +203,7 @@ public final class HeavensDoorPageLifetimeGameTests {
                 () -> unloadedTargetsKeepLowHealthPagesButReconcileDeathRevocationInLoadedArea(helper));
     }
 
+    @NoGameTestChunkMargin
     @GameTest(template = "empty", timeoutTicks = HeavensDoorGameTestArea.WAIT_TEST_TICKS + 40,
             batch = "hd_chunk_border")
     public static void unloadedTargetsKeepLowHealthPagesButReconcileDeathRevocationAcrossAChunkBorder(

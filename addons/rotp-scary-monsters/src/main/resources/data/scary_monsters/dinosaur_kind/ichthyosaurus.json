@@ -1,0 +1,32 @@
+{
+  "list": "living",
+  "body": "aquatic",
+  "sizes": [
+    "medium"
+  ],
+  "model": "scary_monsters:dinosaur_ichthyosaurus",
+  "health": 0.9,
+  "attack": 0.9,
+  "speed": 1.5,
+  "armor": 0.0,
+  "rarity": "common",
+  "habitat": "water",
+  "family": "swimmer_fish",
+  "rideable": false,
+  "instinct": {
+    "hunts": [
+      "small"
+    ],
+    "targets": [
+      "aquatic"
+    ],
+    "pack": false
+  },
+  "backpack": {
+    "medium": 3
+  },
+  "dimensions": [
+    1.6766,
+    1.2011
+  ]
+}

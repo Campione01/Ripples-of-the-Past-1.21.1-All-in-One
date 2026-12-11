@@ -1,5 +1,7 @@
 package rotp.addons.scarymonsters.entity;
 
+import javax.annotation.Nullable;
+
 import rotp.core.api.RotpAddonApi;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.powersystem.standpower.entity.StandEntity;
@@ -7,10 +9,14 @@ import rotp.core.powersystem.standpower.entity.StandOffsetFromUser;
 
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 
 public final class ScaryMonstersStandEntity extends StandEntity {
+    @Nullable private Projectile facedShot;
+    private long facedShotTime = Long.MIN_VALUE;
+
     public ScaryMonstersStandEntity(
             EntityType<? extends ScaryMonstersStandEntity> type,
             Level level) {
@@ -36,6 +42,23 @@ public final class ScaryMonstersStandEntity extends StandEntity {
     @Override
     protected boolean autoGuardsOnHit() {
         return false;
+    }
+
+    /**
+     * Scary Monsters' held guard goes by where a shot comes from (RangedCounter.guardTakes, owner's
+     * ruling after R773 review ae4a5f6a); the core's asks where the shot is. A shot this guard faced that way, met on
+     * its user's body this tick, counts as faced where its own hurt asks, so the core's frontal guard settles it once.
+     */
+    public void faceShot(Projectile shot) {
+        facedShot = shot;
+        facedShotTime = level().getGameTime();
+    }
+
+    @Override
+    public boolean canBlockFromAngle(Vec3 dmgPosition) {
+        if (super.canBlockFromAngle(dmgPosition)) return true;
+        return facedShot != null && dmgPosition != null && facedShotTime == level().getGameTime()
+                && dmgPosition.equals(facedShot.position());
     }
 
     @Override

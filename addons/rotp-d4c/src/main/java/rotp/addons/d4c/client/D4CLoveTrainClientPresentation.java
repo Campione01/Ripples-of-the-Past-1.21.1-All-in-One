@@ -9,7 +9,9 @@ import java.util.UUID;
 
 import rotp.addons.d4c.D4CAddon;
 import rotp.addons.d4c.D4CLoveTrainPresentationSpec;
+import rotp.addons.d4c.D4CLoveTrainVisualHooks;
 import rotp.addons.d4c.D4CLoveTrainPresentationSpec.Phase;
+import rotp.addons.d4c.network.LoveTrainChargeSnapshotPayload;
 import rotp.addons.d4c.network.LoveTrainPresentationPayload;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -49,6 +51,20 @@ public final class D4CLoveTrainClientPresentation {
             case COMMIT -> commit(payload.owner());
             case CANCEL -> cancel(payload.owner());
         }
+    }
+
+    public static void acceptChargeSnapshot(LoveTrainChargeSnapshotPayload payload) {
+        int elapsed = payload.elapsedTicks();
+        if (elapsed < 0 || elapsed >= D4CLoveTrainPresentationSpec.COMMIT_TICK) {
+            return;
+        }
+        Presentation presentation = PRESENTATIONS.computeIfAbsent(payload.owner(), owner -> new Presentation());
+        if (presentation.committed) {
+            return;
+        }
+        presentation.tick = Math.max(presentation.tick, elapsed);
+        LIFECYCLES.put(payload.owner(), new LifecycleState(
+                presentation.tick, D4CLoveTrainPresentationSpec.phaseAt(presentation.tick), false));
     }
 
     public static void tick() {
@@ -253,6 +269,11 @@ public final class D4CLoveTrainClientPresentation {
                             D4CAddon.LOVE_TRAIN_LIGHT_WALL)
                     || !running(player, D4CAddon.LOVE_TRAIN_LIGHT_WALL)
                     || !running(player, D4CAddon.LOVE_TRAIN)) {
+                continue;
+            }
+            // an add-on staging its own scene around this user holds the wall (D4CLoveTrainVisualHooks)
+            if (D4CLoveTrainVisualHooks.held(
+                    D4CLoveTrainVisualHooks.LIGHT_WALL, player)) {
                 continue;
             }
             activeNow.add(player.getUUID());
@@ -698,28 +719,33 @@ public final class D4CLoveTrainClientPresentation {
                 look.x, 0.0D, look.z).normalize();
         Vec3 center = owner.position();
         int count = 0;
-        for (Vec3 direction : new Vec3[] {
-                horizontal, horizontal.scale(-1.0D)}) {
-            for (double distance = 0.5D;
-                    distance <= 40.0D;
-                    distance += 2.0D) {
-                Vec3 base = center.add(
-                        direction.scale(distance));
-                for (double yOffset = -0.5D;
-                        yOffset <= 3.0D;
-                        yOffset += 0.1D) {
-                    add(
-                            level,
-                            D4CAddon.GOLDEN_LIGHT_PILLAR.get(),
-                            base.x,
-                            base.y + yOffset,
-                            base.z,
-                            0.0D,
-                            0.0D,
-                            0.0D);
-                    count++;
+        int previousEmitter = LightWallEmitter.begin(owner.getId());
+        try {
+            for (Vec3 direction : new Vec3[] {
+                    horizontal, horizontal.scale(-1.0D)}) {
+                for (double distance = 0.5D;
+                        distance <= 40.0D;
+                        distance += 2.0D) {
+                    Vec3 base = center.add(
+                            direction.scale(distance));
+                    for (double yOffset = -0.5D;
+                            yOffset <= 3.0D;
+                            yOffset += 0.1D) {
+                        add(
+                                level,
+                                D4CAddon.GOLDEN_LIGHT_PILLAR.get(),
+                                base.x,
+                                base.y + yOffset,
+                                base.z,
+                                0.0D,
+                                0.0D,
+                                0.0D);
+                        count++;
+                    }
                 }
             }
+        } finally {
+            LightWallEmitter.end(previousEmitter);
         }
         recordEmission(
                 owner.getUUID(), GOLDEN_PILLAR, count);

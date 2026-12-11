@@ -1,6 +1,6 @@
 {
   "entity.jojo.rhcp": "辛红辣椒",
-  "stand.rotp_rhcp.rhcp": "辛红辣椒",
+  "stand.rotp_rhcp.rhcp": "『辛红辣椒』",
   "action.rotp_rhcp.rhcp_punch_off": "拳击",
   "rotp_rhcp.ability.rhcp_punch_off": "拳击",
   "action.rotp_rhcp.rhcp_punch": "拳击",
@@ -48,5 +48,6 @@
   "rotp_rhcp.configuration.section.rotp.rhcp.common.toml": "通用设置",
   "rotp_rhcp.configuration.section.rotp.rhcp.common.toml.title": "辛红辣椒通用配置",
   "rotp_rhcp.configuration.SaveRHCPData": "保存电量与强度",
-  "rotp_rhcp.configuration.SaveRHCPData.tooltip": "收回替身后保留辛红辣椒的电量与强度。关闭时，每次召唤都从 0 电量、0 强度开始。"
+  "rotp_rhcp.configuration.SaveRHCPData.tooltip": "收回替身后保留辛红辣椒的电量与强度。",
+  "rotp_rhcp.configuration.SaveRHCPData.hover": "关闭时，每次召唤都从 0 电量、0 强度开始。"
 }

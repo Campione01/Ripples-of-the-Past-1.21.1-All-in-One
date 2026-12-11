@@ -2,9 +2,9 @@
 
 ## Public release
 
-- Module: `rotp-king-crimson`, mod id `rotp_kingcrimson`, version `1.0.3-port.32`.
+- Module: `rotp-king-crimson`, mod id `rotp_kingcrimson`, version `1.0.3-port.33`.
 - Original 1.16.5 add-on: `RotP-绯红之王-1.0.3.jar` (RotP 绯红之王, mod id `rotp_kingcrimson`), by HelloThere, DeezQuartz, StandoByte; declared license: GNU GPL v3.0; SHA-256 `72528112AC68750B0499414626AFEBDF5695F4C554F185FDFE19B5845B60E2F0`.
-- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-26 to 2026-11-13); it is a modified version of the original add-on, not the original.
+- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-26 to 2026-12-09); it is a modified version of the original add-on, not the original.
 - License of this module: GPL-3.0-only (see `LICENSE`).
 - The port record below is the one kept with the port; local file-system paths in it were reduced to file names, and links into the private port workspace to their titles.
 
@@ -82,8 +82,8 @@ creatures, players and Stands around him into a sealed room that changes
 nothing in the real world, runs that room ahead and shows it to the user. The
 real bodies are then led through what was foreseen, so it comes true; with the
 pull-back setting on, a foreseen player and what he changed meanwhile are first
-put back to the press. A Time Erase begun during that walk takes its user out
-of what was foreseen. The room is never saved.
+put back to the press. A successful Time Erase ends the caster's prediction
+immediately. The reflex and last-chance erases do the same. The room is never saved.
 
 Phase 4 adds the canonical heavy-punch replacement chain: ordinary Heavy Punch,
 Ground Punch, its Ground Slam finisher, and the low-health Desperate Eyejab
@@ -311,3 +311,22 @@ law for a far plan, for the far-terrain add-on. The keys of chop, impale, throw 
 no longer pass through the bind pose in their first tick (the donor's first pose of each was the
 bind pose; dropped as for the other add-ons' clips). On a pack that does not declare the void the
 universe fades off the returned world over half a second, so that the pack's exposure can follow.
+
+<!-- R773 grab-series icons -->
+### Grab-series icons
+
+The release icon
+`assets/rotp_kingcrimson/stand_skins/kingcrimson/assets/rotp_kingcrimson/textures/ability/stand_grab_release.png`
+is pixel art drawn for this port on the skin's own grab icon (`grab.png`): the same sleeve, pulled
+back, ends in an open hand in the grab hand's own colours, and the zombie drops below it under three
+fall lines; the zombie is the one of the grab icon, which comes from the grab icon of the GPLv3 RotP
+Echoes add-on by Day_GeE; the parts of it that the gripping hand hides there (its collar and hanging
+arm) are taken from the release icon of the same add-on. It replaces an earlier release icon made
+for this port that was not pixel art.
+
+### Voxy support (compat/voxy)
+
+Merged from the separate RotP King Crimson Voxy add-on (`rotp_kingcrimson_voxy` 0.1.0-port.2), unchanged in
+behaviour. Own code for this port, with no donor in 1.16.5 and no code copied from Voxy, Sodium or Iris. It patches
+Voxy's shader text at load time, at anchors it checks first, and does nothing unless Voxy, Sodium and Iris are all
+installed. The `src/stubs` source set holds empty compile-time stand-ins for two Sodium types and is not packaged.

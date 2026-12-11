@@ -1,0 +1,10 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "rotp.addons.weatherreport.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": ["ServerLevelWeatherMixin"],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

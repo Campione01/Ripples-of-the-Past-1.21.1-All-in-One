@@ -1,3 +1,26 @@
 {
-  
+  "survivor_summon_voiceline": {
+    "sounds": []
+  },
+  "survivor_ost_30": {
+    "sounds": []
+  },
+  "survivor_ost_60": {
+    "sounds": []
+  },
+  "survivor_ost_75": {
+    "sounds": []
+  },
+  "survivor_ost_90": {
+    "sounds": []
+  },
+  "survivor_ost_120": {
+    "sounds": []
+  },
+  "survivor_ost_full": {
+    "sounds": []
+  },
+  "survivor_ost_cassette": {
+    "sounds": []
+  }
 }

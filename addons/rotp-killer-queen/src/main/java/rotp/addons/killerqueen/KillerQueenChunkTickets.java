@@ -32,7 +32,7 @@ import net.minecraft.world.phys.Vec3;
  * time and the server thread runs the chunk tasks meanwhile, no game tick passing. The tickets go when the fixture
  * closes, at the latest when its test ends.
  */
-final class KillerQueenChunkTickets implements GameTestListener {
+public final class KillerQueenChunkTickets implements GameTestListener {
     static final double MARGIN = 3.0D;
     // Level 31 is the entity-ticking level, the one the template's chunk gets.
     static final int TICKET_RADIUS = 2;
@@ -43,13 +43,13 @@ final class KillerQueenChunkTickets implements GameTestListener {
     private final UUID id = UUID.randomUUID();
     private final Set<ChunkPos> chunks = new LinkedHashSet<>();
 
-    KillerQueenChunkTickets(GameTestHelper helper) {
+    public KillerQueenChunkTickets(GameTestHelper helper) {
         level = helper.getLevel();
         helper.testInfo.addListener(this);
     }
 
     /** Every chunk within MARGIN blocks of the box between the two corners; returns once they all tick entities. */
-    KillerQueenChunkTickets hold(Vec3 corner, Vec3 otherCorner) {
+    public KillerQueenChunkTickets hold(Vec3 corner, Vec3 otherCorner) {
         int minX = SectionPos.blockToSectionCoord(Mth.floor(Math.min(corner.x, otherCorner.x) - MARGIN));
         int maxX = SectionPos.blockToSectionCoord(Mth.floor(Math.max(corner.x, otherCorner.x) + MARGIN));
         int minZ = SectionPos.blockToSectionCoord(Mth.floor(Math.min(corner.z, otherCorner.z) - MARGIN));
@@ -59,7 +59,6 @@ final class KillerQueenChunkTickets implements GameTestListener {
                 ChunkPos key = new ChunkPos(x, z);
                 if (chunks.add(key)) {
                     level.getChunkSource().addRegionTicket(TICKET, key, TICKET_RADIUS, id);
-                    level.getChunk(key.x, key.z);
                 }
             }
         }

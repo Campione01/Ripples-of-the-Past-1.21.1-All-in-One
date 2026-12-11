@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Stream;
 
 import com.electronwill.nightconfig.core.UnmodifiableConfig;
 import com.google.gson.JsonObject;
@@ -23,28 +24,32 @@ import net.neoforged.neoforge.common.ModConfigSpec;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.scarymonsters.ScaryMonstersAddon;
-import rotp.addons.scarymonsters.ScaryMonstersConfig;
 
 /**
- * NeoForge's ConfigurationScreen names the screen, the config file's section, every config level and every value
+ * NeoForge's ConfigurationScreen names the screen, each config file's section, every config level and every value
  * by translation key, and takes a value's tooltip from its ".tooltip" key; a missing key shows raw or in English.
  */
 @GameTestHolder("scary_monsters_bleeding")
 @PrefixGameTestTemplate(false)
 public final class ScaryConfigScreenGameTests {
-    private static final List<String> LOCALES = List.of("en_us", "zh_cn");
-
     private ScaryConfigScreenGameTests() {}
 
     @GameTest(template = "empty", timeoutTicks = 20)
     public static void everyConfigScreenEntryIsNamedInEveryShippedLanguage(GameTestHelper helper) {
+        // the screen lists every file the addon registers (common and client), each under its own section
         List<ModConfig> configs = ModConfigs.getModConfigs(ScaryMonstersAddon.MOD_ID);
-        helper.assertTrue(configs.size() == 1 && configs.get(0).getSpec() == ScaryMonstersConfig.SPEC,
-                "Scary Monsters registers one config file, its common spec: got " + configs.size());
-        Set<String> keys = screenKeys(ScaryMonstersAddon.MOD_ID, configs.get(0));
-        helper.assertTrue(keys.contains("scary_monsters.configuration.dragonFormDamageReduction"),
-                "The config spec walk missed a value: " + keys);
-        for (String locale : LOCALES) {
+        helper.assertTrue(!configs.isEmpty(), "Scary Monsters registers no config file");
+        Set<String> keys = new LinkedHashSet<>();
+        for (ModConfig config : configs) {
+            keys.addAll(screenKeys(ScaryMonstersAddon.MOD_ID, config));
+        }
+        helper.assertTrue(keys.contains("scary_monsters.configuration.dragonFormDamageReduction")
+                        && keys.contains("scary_monsters.configuration.dinosaurizedTeeth"),
+                "The config spec walk missed a value of the " + configs.size() + " config files: " + keys);
+        List<String> locales = shippedLocales(ScaryMonstersAddon.MOD_ID);
+        helper.assertTrue(locales.containsAll(List.of("en_us", "zh_cn", "zh_tw")),
+                "The shipped languages were not found: " + locales);
+        for (String locale : locales) {
             JsonObject lang = lang(ScaryMonstersAddon.MOD_ID, locale);
             for (String key : keys) {
                 helper.assertTrue(lang.has(key) && !lang.get(key).getAsString().isBlank()
@@ -91,6 +96,17 @@ public final class ScaryConfigScreenGameTests {
                 }
                 collect(modId, spec, child, entryPath, keys);
             }
+        }
+    }
+
+    private static List<String> shippedLocales(String modId) {
+        Path dir = ModList.get().getModFileById(modId).getFile().findResource("assets", modId, "lang");
+        try (Stream<Path> files = Files.list(dir)) {
+            return files.map(file -> file.getFileName().toString()).filter(name -> name.endsWith(".json"))
+                    .map(name -> name.substring(0, name.length() - ".json".length())).sorted().toList();
+        }
+        catch (IOException e) {
+            throw new IllegalStateException("Could not list the " + modId + " languages", e);
         }
     }
 

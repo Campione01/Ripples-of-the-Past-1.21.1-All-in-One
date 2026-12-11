@@ -9,5 +9,6 @@
   "rotp_sws.configuration.useStandOrder": "Use Stand Order",
   "rotp_sws.configuration.useStandOrder.tooltip": "If true, stands are given in the order specified in standOrder. If false, eligible stands are selected randomly.",
   "rotp_sws.configuration.standOrder": "Stand Order",
-  "rotp_sws.configuration.standOrder.tooltip": "Ordered Stand IDs for successful first-login rolls, for example [\"jojo_ripples:the_world\", \"rotp_kingcrimson:kingcrimson\"]. After the list is exhausted, selection is random. An invalid entry consumes its ordered slot without a fallback."
+  "rotp_sws.configuration.standOrder.tooltip": "Stand ids given in turn on first login.",
+  "rotp_sws.configuration.standOrder.hover": "For example jojo_ripples:the_world.\nWhen the list runs out: random.\nAn invalid entry uses up its turn; no other Stand is given."
 }

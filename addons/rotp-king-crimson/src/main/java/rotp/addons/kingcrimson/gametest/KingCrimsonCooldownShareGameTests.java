@@ -1,15 +1,9 @@
 package rotp.addons.kingcrimson.gametest;
 
-import java.util.UUID;
-
 import com.google.gson.JsonObject;
-import com.mojang.authlib.GameProfile;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
-import net.minecraft.world.entity.Entity;
-import net.minecraft.world.level.GameType;
-import net.minecraft.world.phys.Vec3;
-import net.neoforged.neoforge.common.util.FakePlayer;
+import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.kingcrimson.KingCrimsonAddon;
@@ -33,9 +27,8 @@ import rotp.core.powersystem.standpower.StandTuning;
 /**
  * The Stands settings page gives each Stand a cooldown share: every cooldown its code sets is taken in it once. A
  * cooldown King Crimson puts back from one it read back is in that share already and must not be scaled again: the
- * step's sixth of what Time Erase took at an erase's end, the erase's stretch for a user held to a slower time of his
- * own, and the barrage's cooldown as it was when an input rollback puts the held barrage back. Each is shown at a share
- * of 50 %, where a second scaling halves it.
+ * step's sixth of what Time Erase took at an erase's end and the barrage's cooldown when an input rollback puts the
+ * held barrage back. A player held to half speed waits twice as long for the same number of cooldown steps.
  */
 @GameTestHolder(KingCrimsonAddon.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -60,73 +53,59 @@ public final class KingCrimsonCooldownShareGameTests {
         }
     }
 
-    @GameTest(template = "empty", timeoutTicks = 60, batch = "kc_cooldown_share_step")
+    @GameTest(template = "empty", timeoutTicks = 90, batch = "kc_cooldown_share_step")
     public static void atHalfTheCooldownShareAnErasesEndGivesTheStepASixthOfWhatTimeEraseTook(GameTestHelper helper) {
         eraseAtHalfTheShare(helper, "kc-share-step", false);
     }
 
-    @GameTest(template = "empty", timeoutTicks = 60, batch = "kc_cooldown_share_own_time")
+    @GameTest(template = "empty", timeoutTicks = 150, batch = "kc_cooldown_share_own_time")
     public static void atHalfTheCooldownShareAUserHeldToHalfHisTimeWaitsTwiceWhatTimeEraseTook(GameTestHelper helper) {
         registerProvider();
         eraseAtHalfTheShare(helper, "kc-share-time", true);
     }
 
     private static void eraseAtHalfTheShare(GameTestHelper helper, String name, boolean heldToHalfHisTime) {
-        FakePlayer player = new FakePlayer(helper.getLevel(), new GameProfile(UUID.randomUUID(), name));
-        player.moveTo(helper.absoluteVec(new Vec3(1.5D, 2.0D, 1.5D)));
-        helper.getLevel().addNewPlayer(player);
-        player.setGameMode(GameType.SURVIVAL);
+        KingCrimsonEraseFixture fixture = new KingCrimsonEraseFixture(helper);
+        fixture.floor(4, 4);
+        ServerPlayer player = fixture.player(name, 1.5D, 2.0D, 1.5D);
         StandPower power = PowerClass.STAND.attachGet(player);
         power.setStand(KingCrimsonAddon.KING_CRIMSON.get());
         power.skipProgression();
         StandTuning tuning = StandTuning.of(power);
         // The owner's rule of 2026-11-11: the cooldown goes by the ticks the erase ran, here the shortest it gives.
         int plain = KingCrimsonPhase5Spec.TIME_ERASE_MINIMUM_COOLDOWN_TICKS;
-        boolean began = false;
-        try {
+        fixture.guarded(() -> {
             helper.assertTrue(tuning != null && tuning.isDefault(), "Setup: King Crimson's rules are not at their defaults");
+            fixture.onClose(tuning::restoreDefaults);
             halveCooldowns(tuning);
             helper.assertTrue(plain >= 60 && power.getAbilityCooldownShare(plain) == plain / 2,
                     "Setup: at a share of 50 % a cooldown of " + plain + " ticks is "
                             + power.getAbilityCooldownShare(plain) + ", not " + plain / 2);
+            helper.assertTrue(KingCrimsonTemporalStateService.beginTimeErase(player), "Setup: the time erase did not start");
+        });
+        helper.runAfterDelay(10, () -> fixture.guarded(() -> {
             if (heldToHalfHisTime) {
                 player.addTag(HALF_TIME_TAG);
-                helper.assertTrue(EntityTimeRates.rate(EntityTimeRates.Channel.BEING, player) == 0.5F
-                                && EntityTimeRates.rate(EntityTimeRates.Channel.STAND_ACTIONS, player) == 1.0F,
-                        "Setup: the user is not held to half his own time with his Stand's cooldowns counted in full");
+                helper.assertTrue(EntityTimeRates.rate(EntityTimeRates.Channel.STAND_ACTIONS, player) == 1.0F
+                                && EntityTimeRates.standRate(EntityTimeRates.Channel.STAND_ACTIONS, player) == 0.5F,
+                        "Setup: the player's BEING slowdown must set the effective cooldown rate to one half");
             }
-            began = KingCrimsonTemporalStateService.beginTimeErase(player);
-            helper.assertTrue(began, "Setup: the time erase did not start");
-        } finally {
-            if (!began) {
-                if (tuning != null) {
-                    tuning.restoreDefaults();
-                }
-                helper.getLevel().removePlayerImmediately(player, Entity.RemovalReason.UNLOADED_WITH_PLAYER);
-            }
-        }
-        helper.runAfterDelay(10, () -> {
-            int erase;
-            int step;
-            try {
-                KingCrimsonTemporalStateService.terminate(player);
-                erase = power.getAbilityCooldown(ERASE);
-                step = power.getAbilityCooldown(STEP);
-            } finally {
-                tuning.restoreDefaults();
-                KingCrimsonTemporalStateService.terminate(player);
-                helper.getLevel().removePlayerImmediately(player, Entity.RemovalReason.UNLOADED_WITH_PLAYER);
-            }
-            // In the share Time Erase takes half; a user held to half his own time waits twice that, in his time.
-            int expected = heldToHalfHisTime ? plain : plain / 2;
-            helper.assertTrue(erase == expected, "A cooldown share of 50 %"
-                    + (heldToHalfHisTime ? ", its user held to half his own time" : "") + ": after an erase Time Erase waits "
-                    + erase + " ticks, not " + expected);
-            helper.assertTrue(step == Math.round(expected / 6.0F), "A cooldown share of 50 %: after an erase that left "
-                    + "Time Erase " + erase + " ticks the step waits " + step + ", not a sixth of it, "
-                    + Math.round(expected / 6.0F));
-            helper.succeed();
-        });
+            KingCrimsonTemporalStateService.terminate(player);
+            int expected = plain / 2;
+            int erase = power.getAbilityCooldown(ERASE);
+            int step = power.getAbilityCooldown(STEP);
+            helper.assertTrue(erase == expected && step == Math.round(expected / 6.0F),
+                    "At a 50% cooldown share, Erase/Step started at " + erase + "/" + step
+                            + " cooldown steps, expected " + expected + "/" + Math.round(expected / 6.0F));
+            int wait = heldToHalfHisTime ? 2 * expected : expected;
+            helper.runAfterDelay(wait - 1, () -> fixture.guarded(() ->
+                    helper.assertTrue(power.getAbilityCooldown(ERASE) == 1, "Erase must have one step left after "
+                            + (wait - 1) + " server ticks at this rate")));
+            helper.runAfterDelay(wait, () -> fixture.guarded(() -> {
+                helper.assertTrue(!power.isAbilityOnCooldown(ERASE), "Erase was still cooling down after " + wait + " server ticks");
+                fixture.succeed();
+            }));
+        }));
     }
 
     @GameTest(template = "empty", timeoutTicks = 100, batch = "kc_cooldown_share_barrage")

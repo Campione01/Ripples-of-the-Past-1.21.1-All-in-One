@@ -1,0 +1,29 @@
+{
+    "entities":  [
+                     "minecraft:ocelot"
+                 ],
+    "traits":  [
+                   {
+                       "type":  "fall_immunity"
+                   }
+               ],
+    "weaknesses":  [
+
+                   ],
+    "relations":  {
+                      "allies":  [
+
+                                 ],
+                      "hostile_to_him":  [
+
+                                         ],
+                      "flee_from_him":  [
+                                            "minecraft:creeper",
+                                            "minecraft:phantom",
+                                            "minecraft:chicken"
+                                        ]
+                  },
+    "abilities":  [
+
+                  ]
+}

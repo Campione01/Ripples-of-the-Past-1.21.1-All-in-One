@@ -1,0 +1,16 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "rotp.addons.twoh.overwrite.conversion.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "VesselBlockBreakMixin",
+    "VesselBlockExplosionMixin",
+    "VesselCreativeCopyMixin",
+    "VesselDamageMixin",
+    "VesselKillCreditAccessor"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

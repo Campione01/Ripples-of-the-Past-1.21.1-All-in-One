@@ -1,0 +1,46 @@
+{
+  "list": "living",
+  "body": "ground",
+  "sizes": [
+    "small",
+    "medium"
+  ],
+  "model": "scary_monsters:dinosaur_velociraptor",
+  "health": 0.85,
+  "attack": 1.0,
+  "speed": 1.15,
+  "armor": 0.0,
+  "rarity": "common",
+  "habitat": "land",
+  "family": "biped_raptor",
+  "rideable": false,
+  "instinct": {
+    "hunts": [
+      "small",
+      "medium"
+    ],
+    "targets": [
+      "animals",
+      "monsters",
+      "players"
+    ],
+    "pack": true
+  },
+  "backpack": {
+    "small": 0,
+    "medium": 3
+  },
+  "morphs": [
+    "arid",
+    "frost"
+  ],
+  "melee": {
+    "bite": 2,
+    "attack": 1
+  },
+  "manga": "SBR ch. 31: the wild cougars in the army (raptor-like)",
+  "dimensions": [
+    0.9062,
+    2.7369
+  ]
+}

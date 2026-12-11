@@ -1,0 +1,25 @@
+{
+  "enabled": true,
+  "group": "vital",
+  "handler": "set_health",
+  "kind": "event",
+  "wave": 1,
+  "targets": [
+    "self",
+    "living"
+  ],
+  "beneficial": "by_sign",
+  "base_cost": 1,
+  "magnitude": {
+    "min": 0,
+    "max": 3.4028234663852886e+38,
+    "step": 0.5,
+    "default": 20,
+    "reference": 1,
+    "exponent": 1,
+    "unit": "health"
+  },
+  "batch": true,
+  "voice": "release",
+  "category": "living"
+}

@@ -100,14 +100,14 @@ public abstract class TimeEraseReachEntityMixin {
 
     @Inject(method = "isAttackable", at = @At("HEAD"), cancellable = true)
     private void kingCrimson$notAttackable(CallbackInfoReturnable<Boolean> cir) {
-        if (KingCrimsonEraseReach.isOutOfReach((Entity) (Object) this)) {
+        if (KingCrimsonEraseReach.isOutOfReachForTargeting((Entity) (Object) this)) {
             cir.setReturnValue(false);
         }
     }
 
     @Inject(method = "canBeHitByProjectile", at = @At("HEAD"), cancellable = true)
     private void kingCrimson$projectilesPass(CallbackInfoReturnable<Boolean> cir) {
-        if (KingCrimsonEraseReach.isOutOfReach((Entity) (Object) this)) {
+        if (KingCrimsonEraseReach.isOutOfReachForTargeting((Entity) (Object) this)) {
             cir.setReturnValue(false);
         }
     }

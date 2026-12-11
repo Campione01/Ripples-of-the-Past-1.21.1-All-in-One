@@ -1,0 +1,35 @@
+{
+    "entities":  [
+                     "minecraft:frog"
+                 ],
+    "traits":  [
+                   {
+                       "type":  "water_breathing"
+                   }
+               ],
+    "weaknesses":  [
+
+                   ],
+    "relations":  {
+                      "allies":  [
+
+                                 ],
+                      "hostile_to_him":  [
+
+                                         ],
+                      "flee_from_him":  [
+
+                                        ]
+                  },
+    "abilities":  [
+                      {
+                          "slot":  "primary",
+                          "type":  "tongue",
+                          "cooldown":  60,
+                          "range":  3,
+                          "targets":  [
+                                          "#minecraft:frog_food"
+                                      ]
+                      }
+                  ]
+}

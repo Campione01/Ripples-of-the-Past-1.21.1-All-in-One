@@ -239,15 +239,22 @@ public final class KingCrimsonDecoyKeptKeysGameTests {
 
     @GameTest(template = "empty", timeoutTicks = ARENA_LOAD_TICKS + 60, batch = "kcDecoyKeysRider")
     public static void aRidersKeysSteerHisMountNotTheDecoy(GameTestHelper helper) {
+        Pig[] mount = new Pig[1];
         runWith(helper, Keys.WALK, 30, h -> {}, player -> {
             Pig pig = EntityType.PIG.create(helper.getLevel());
             helper.assertTrue(pig != null, "Setup: no pig");
             pig.setPos(player.position());
             pig.setNoAi(true);
             helper.getLevel().addFreshEntity(pig);
+            mount[0] = pig;
             helper.assertTrue(player.startRiding(pig, true), "Setup: the user did not mount");
-        }, scene -> {}, scene -> helper.assertTrue(Math.abs(scene.moved().x) < 1.0D,
-                "The decoy walked off on a rider's keys: " + scene.moved()), 1, scene -> {});
+        }, scene -> {}, scene -> {
+            // the mount is no entity of the arena's: it would stay in the level after the test, where later tests meet it
+            double moved = scene.moved().x;
+            scene.player.stopRiding();
+            mount[0].discard();
+            helper.assertTrue(Math.abs(moved) < 1.0D, "The decoy walked off on a rider's keys: " + moved);
+        }, 1, scene -> {});
     }
 
     @GameTest(template = "empty", timeoutTicks = ARENA_LOAD_TICKS + 80, batch = "kcDecoyKeysFrozen")

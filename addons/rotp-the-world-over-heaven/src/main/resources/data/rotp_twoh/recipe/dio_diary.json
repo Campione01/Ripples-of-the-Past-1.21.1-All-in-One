@@ -1,0 +1,19 @@
+{
+  "neoforge:conditions": [
+    { "type": "rotp_twoh:config_enabled" }
+  ],
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "PLP",
+    "P P",
+    "PPP"
+  ],
+  "key": {
+    "P": { "tag": "rotp_twoh:diary_pages" },
+    "L": { "item": "minecraft:leather" }
+  },
+  "result": {
+    "id": "rotp_twoh:dio_diary"
+  }
+}

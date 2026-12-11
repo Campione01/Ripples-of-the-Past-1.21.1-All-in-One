@@ -1,0 +1,47 @@
+{
+  "world_rule": {
+    "base": {
+      "max_radius": 16,
+      "max_active": 2,
+      "maintained": 1,
+      "written": 0,
+      "sanctuary": 0,
+      "keep_inventory": 0,
+      "dimension": 0,
+      "lock_weather": 0,
+      "lock_time": 0,
+      "lock_gravity": 0,
+      "min_gravity": 0.5,
+      "max_gravity": 2
+    },
+    "parts": {
+      "ears": {
+        "max_radius": 64,
+        "max_active": 6,
+        "written": 1,
+        "sanctuary": 1,
+        "keep_inventory": 1,
+        "min_gravity": 0,
+        "max_gravity": 4
+      }
+    },
+    "peak": {
+      "dimension": 1,
+      "max_active": 2147483647,
+      "lock_weather": 1,
+      "lock_time": 1,
+      "lock_gravity": 1
+    },
+    "gates": {
+      "lock_weather": {
+        "all_nine": true
+      },
+      "lock_time": {
+        "all_nine": true
+      },
+      "lock_gravity": {
+        "all_nine": true
+      }
+    }
+  }
+}

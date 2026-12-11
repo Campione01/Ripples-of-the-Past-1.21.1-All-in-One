@@ -1,0 +1,39 @@
+{
+  "list": "object",
+  "body": "ground",
+  "sizes": [
+    "small",
+    "medium"
+  ],
+  "model": "scary_monsters:dinosaur_circuit_raptor",
+  "health": 0.8,
+  "attack": 0.8,
+  "speed": 1.1,
+  "armor": 0.0,
+  "rarity": "common",
+  "habitat": "land",
+  "family": "biped_small",
+  "rideable": false,
+  "instinct": {
+    "hunts": [],
+    "targets": [],
+    "pack": false
+  },
+  "backpack": {
+    "small": 0,
+    "medium": 0
+  },
+  "classes": [
+    "redstone"
+  ],
+  "orders": [
+    "pose_as_source"
+  ],
+  "tint": {
+    "紅石": "none"
+  },
+  "dimensions": [
+    0.8125,
+    2.5806
+  ]
+}

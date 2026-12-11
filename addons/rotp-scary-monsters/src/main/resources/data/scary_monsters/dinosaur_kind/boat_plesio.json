@@ -1,0 +1,42 @@
+{
+  "list": "object",
+  "body": "aquatic",
+  "sizes": [
+    "medium",
+    "large"
+  ],
+  "model": "scary_monsters:dinosaur_boat_plesio",
+  "health": 1.0,
+  "attack": 0.7,
+  "speed": 0.9,
+  "armor": 2.0,
+  "rarity": "common",
+  "habitat": "water",
+  "family": "swimmer_long",
+  "rideable": true,
+  "instinct": {
+    "hunts": [],
+    "targets": [],
+    "pack": false
+  },
+  "backpack": {
+    "medium": 9,
+    "large": 9
+  },
+  "classes": [
+    "vehicle"
+  ],
+  "orders": [
+    "ride",
+    "pose_as_source"
+  ],
+  "seat": [
+    0.0,
+    0.71875,
+    -0.0625
+  ],
+  "dimensions": [
+    2.125,
+    1.2799
+  ]
+}

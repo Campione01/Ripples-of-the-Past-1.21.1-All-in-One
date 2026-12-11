@@ -4,6 +4,8 @@ import java.util.List;
 
 import rotp.addons.diegosworld.DiegosTheWorldAddon;
 import rotp.addons.diegosworld.entity.DiegoRevolverBulletEntity;
+import rotp.core.client.input.controlscheme.VariationKeyName;
+import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
@@ -32,7 +34,7 @@ public final class RevolverItem extends Item {
     public InteractionResultHolder<ItemStack> use(
             Level level, Player player, InteractionHand hand) {
         ItemStack stack = player.getItemInHand(hand);
-        if (player.isShiftKeyDown()) {
+        if (StandManualInput.isShiftHeld(player)) {
             int loaded = reloadableAmmo(player, stack);
             if (loaded <= 0) {
                 return InteractionResultHolder.fail(stack);
@@ -157,7 +159,7 @@ public final class RevolverItem extends Item {
             TooltipFlag flag) {
         tooltip.add(Component.translatable(
                         "item.rotp_theworld.revolver.reload_prompt",
-                        Component.keybind("key.sneak"),
+                        VariationKeyName.get(),
                         Component.keybind("key.use"))
                 .withStyle(ChatFormatting.GRAY));
         tooltip.add(Component.translatable(

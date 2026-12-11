@@ -122,12 +122,12 @@ public final class GerRtzTimeStatesGameTests {
         return key;
     }
 
-    private static String keyAnswer(GerMeleeGameTestScene scene, Actor actor, String name) {
+    static String keyAnswer(GerMeleeGameTestScene scene, Actor actor, String name) {
         return answer(freshKey(scene, actor.power(), name).conditionCheck);
     }
 
     // as the server takes a press: the slot's check, then the press
-    private static boolean pressReturnToZero(GerMeleeGameTestScene scene, Actor actor) {
+    static boolean pressReturnToZero(GerMeleeGameTestScene scene, Actor actor) {
         AbilityConditionCheck key = freshKey(scene, actor.power(), RTZ);
         boolean taken = AbilityInput.withConditionCheck(key, actor.user(), InputMethod.CLICK);
         if (taken) {
@@ -167,11 +167,11 @@ public final class GerRtzTimeStatesGameTests {
     }
 
     /**
-     * Someone else's stop, older than the mark, holds the holder; a later one comes, and the press comes one tick before
-     * the automatic response would have. Both end, because they hold him (owner Q9), and he stands where he stood (a rewind
-     * leaves its owner's place alone); a stop elsewhere, older than the mark, runs on (G1) and the mob stays where the
-     * rewind put it; the press took its stamina and its cooldown; nobody stays locked. With his Stand away the press
-     * summons it, as out of stopped time.
+     * Someone else's stop, older than the mark, holds the holder; a later one comes, and he presses. Both end, because they
+     * hold him (owner Q9) and their stopper is within his four chunks, and he stands where he stood (a rewind leaves its
+     * owner's place alone); a stop elsewhere, older than the mark, runs on (G1) and the mob stays where the rewind put it;
+     * the press took its stamina and its cooldown; nobody stays locked. With his Stand away the stop has brought it out
+     * (GerInvasion); he calls it back, and his press summons it again, as out of stopped time.
      */
     private static final class FrozenPressSequence extends Sequence {
         private final boolean standOut;
@@ -219,6 +219,8 @@ public final class GerRtzTimeStatesGameTests {
                     stops().removeInstance(OLDER_STOP);
                     stops().removeInstance(LATER_STOP);
                     stops().removeInstance(FAR_STOP);
+                    stops().endAbsoluteStopForDepartingOwner(stopper.user());
+                    TimeStopState.removeClientInstance(stopper.user().getId());
                     AbilityInput.keyRelease(RTZ_KEY, actor.user());
                 });
                 if (!standOut) {
@@ -238,6 +240,14 @@ public final class GerRtzTimeStatesGameTests {
             if (!pressed) {
                 pressed = true;
                 pressedAt = tick;
+                scene.premise(GoldExperienceRequiemAddon.activeStand(actor.user()) != null,
+                        "the stop that holds the holder has his Requiem out" + (standOut ? "" : " (brought out by it)"));
+                if (!standOut) {
+                    // he calls it back: his press, not the stop, puts it out again
+                    actor.type().forceUnsummon(actor.user(), actor.power());
+                    scene.premise(GoldExperienceRequiemAddon.activeStand(actor.user()) == null,
+                            "his Requiem is away again when he presses");
+                }
                 press();
                 return false;
             }
@@ -256,7 +266,33 @@ public final class GerRtzTimeStatesGameTests {
                     scene.id + ": the presentation is over, " + (tick - pressedAt) + " ticks after the press, and"
                             + " left the mob locked " + locked(mob) + ", the Stand locked "
                             + locked(actor.power().getSummonedStandEntity()));
+            if (standOut) {
+                verifyAbsoluteMovement();
+            }
             return true;
+        }
+
+        private TimeStopState.Instance putAbsolute(ChunkPos center, int range) {
+            int ownerId = stopper.user().getId();
+            var instance = new TimeStopState.Instance(ownerId, 100, 100, center, range, ownerId,
+                    "ger_rtz_time_states").withAbsolute(true);
+            scene.premise(stops().tryPutInstance(instance), "the absolute stop starts");
+            return stops().getInstance(ownerId).orElseThrow();
+        }
+
+        // The owner, R773: Over Heaven's stop holds the holder like any user, and leaves only his Stand moving.
+        private void verifyAbsoluteMovement() {
+            // The holder, summoned Stand and control mob can straddle a chunk boundary.
+            TimeStopState.Instance absolute = putAbsolute(actor.user().chunkPosition(), 2);
+            StandEntity body = actor.power().getSummonedStandEntity();
+            scene.premise(body != null && absolute.covers(body.chunkPosition()) && stops().shouldFreeze(mob),
+                    "the absolute stop covers the summoned Requiem and freezes a nearby control mob");
+            TimeStopState.putClientInstance(scene.level, absolute);
+            helper.assertTrue(stops().shouldFreeze(actor.user()) && !stops().shouldFreeze(body)
+                            && TimeStopState.shouldFreezeClientEntity(actor.user())
+                            && !TimeStopState.shouldFreezeClientEntity(body)
+                            && TimeStopState.shouldFreezeClientEntity(mob),
+                    "C4 GerWorldState: the absolute stop must hold the Requiem holder and leave only his body moving, on both sides");
         }
 
         private void press() {

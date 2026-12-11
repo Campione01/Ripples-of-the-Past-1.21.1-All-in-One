@@ -2,10 +2,12 @@ package rotp.addons.ger.gametest;
 
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.monster.Husk;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.gametest.GameTestHolder;
@@ -15,23 +17,21 @@ import rotp.addons.ger.gametest.GerMeleeGameTestScene.Actor;
 import rotp.addons.ger.gametest.GerMeleeGameTestScene.Client;
 import rotp.addons.ger.gametest.GerMeleeGameTestScene.Sequence;
 import rotp.addons.ger.network.GerAnswerPayloads;
-import rotp.addons.ger.state.GerCoreSeams;
 import rotp.core.api.time.TimeEraseWitnesses;
 import rotp.core.api.time.event.BitesTheDustDetonateEvent;
 import rotp.core.api.time.event.TimeEraseRunningEvent;
 import rotp.core.api.time.event.TimeEraseStartEvent;
+import rotp.core.impl.stands._entitybase.StandEntityManualControlToggle;
+import rotp.core.subsystems.entity_puppetcontrol.EntityComponentController;
 
 /**
- * What Requiem answers by itself through the core's events: a bomb that would
- * go off, an erase that starts, an erase that runs, and what its holder
- * witnesses of one. Each test has its own batch: a summoned Requiem answers
- * within chunks, across scenes.
+ * What Requiem answers by itself through the core's events: a bomb that would go off, and, since the owner's R773 rule,
+ * no erase: an erase that starts or runs is not answered by it at any range, and what its holder witnesses of an erase
+ * is only the one his Requiem is in. Each test has its own batch: a summoned Requiem answers within chunks, across scenes.
  */
 @GameTestHolder(GoldExperienceRequiemAddon.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class GerCoreAnswersGameTests {
-    private static final ResourceLocation RETURN_TO_ZERO = GoldExperienceRequiemAddon.id("return_to_zero");
-
     private GerCoreAnswersGameTests() {}
 
     private static Husk husk(GerMeleeGameTestScene scene, Vec3 position) {
@@ -78,96 +78,150 @@ public final class GerCoreAnswersGameTests {
         }.start();
     }
 
-    /** A full Time Erase is returned to zero within the rewind's 8 chunks, King Crimson's step within 4. */
+    /** The owner, R773: Requiem no longer returns an erase to zero by itself, a full one or a step, near or far. */
     @GameTest(template = "empty",
             timeoutTicks = GerMeleeGameTestScene.WAIT_TEST_TICKS + 100, batch = "ger_answers_erase_start")
-    public static void aStartingEraseIsAnsweredWithinEightChunksAndAStepWithinFour(GameTestHelper helper) {
+    public static void aStartingEraseIsNotAnsweredByRequiemAtAnyRange(GameTestHelper helper) {
         new Sequence(helper, "answers/erase-start", 100) {
             @Override
             boolean step() {
                 Actor actor = scene.actor();
                 Husk eraser = husk(scene, scene.origin.add(0, 0, 3));
-                scene.premise(GerCoreSeams.ERASE_ANSWER_CHUNKS == 8 && GerCoreSeams.ERASE_NEAR_CHUNKS == 4,
-                        "8 chunks for an erase, 4 for a step");
-                boolean erase8 = startAnswered(scene, eraser, actor.user(), 8, TimeEraseStartEvent.Kind.ERASE);
-                boolean erase9 = startAnswered(scene, eraser, actor.user(), 9, TimeEraseStartEvent.Kind.ERASE);
-                boolean step4 = startAnswered(scene, eraser, actor.user(), 4, TimeEraseStartEvent.Kind.STEP);
-                boolean step5 = startAnswered(scene, eraser, actor.user(), 5, TimeEraseStartEvent.Kind.STEP);
-                scene.log("erase at 8=" + erase8 + " at 9=" + erase9 + "; step at 4=" + step4 + " at 5=" + step5);
-                helper.assertTrue(erase8 && !erase9,
-                        scene.id + ": a full erase is answered at 8 chunks " + erase8 + ", at 9 " + erase9);
-                helper.assertTrue(step4 && !step5,
-                        scene.id + ": a step is answered at 4 chunks " + step4 + ", at 5 " + step5);
-                actor.type().forceUnsummon(actor.user(), actor.power());
-                helper.assertTrue(!startAnswered(scene, eraser, actor.user(), 0, TimeEraseStartEvent.Kind.ERASE)
-                                && !startAnswered(scene, eraser, actor.user(), 0, TimeEraseStartEvent.Kind.STEP),
-                        scene.id + ": an erase was answered with Requiem away");
+                StringBuilder answered = new StringBuilder();
+                for (TimeEraseStartEvent.Kind kind : TimeEraseStartEvent.Kind.values()) {
+                    for (int chunks : new int[] {0, 1, 4, 5, 8, 9}) {
+                        if (startAnswered(scene, eraser, actor.user(), chunks, kind)) {
+                            answered.append(kind).append(" at ").append(chunks).append(" chunks; ");
+                        }
+                    }
+                }
+                helper.assertTrue(answered.length() == 0,
+                        scene.id + ": a summoned Requiem returned a starting erase to zero: " + answered);
                 return true;
             }
         }.start();
     }
 
-    /** The owner: "直接被強制退出時刪並顯示黃鎮的歸零特效", within 4 chunks of a summoned Requiem's user. */
+    /** The owner, R773: an eraser who comes near a summoned Requiem in a running erase is no longer thrown out of it. */
     @GameTest(template = "empty",
             timeoutTicks = GerMeleeGameTestScene.WAIT_TEST_TICKS + 100, batch = "ger_answers_erase_running")
-    public static void anEraserWhoComesNearInARunningEraseIsThrownOut(GameTestHelper helper) {
+    public static void anEraserWhoComesNearInARunningEraseIsNotThrownOut(GameTestHelper helper) {
         new Sequence(helper, "answers/erase-running", 100) {
             @Override
             boolean step() {
                 Actor actor = scene.actor();
                 // not in the level: the event reads only where he is
                 Husk eraser = EntityType.HUSK.create(scene.level);
-                Vec3 far = chunksAway(actor.user(), 5);
-                eraser.setPos(far.x, far.y, far.z);
-                TimeEraseRunningEvent outside = TimeEraseRunningEvent.post(eraser, 20);
-                helper.assertTrue(!outside.isCanceled() && outside.getAnsweredBy() == null,
-                        scene.id + ": an eraser 5 chunks off was thrown out by " + outside.getAnsweredBy());
-
-                Vec3 near = chunksAway(actor.user(), 4);
-                eraser.setPos(near.x, near.y, near.z);
-                TimeEraseRunningEvent inside = TimeEraseRunningEvent.post(eraser, 21);
-                scene.log("at 4 chunks: cancelled=" + inside.isCanceled() + " by " + inside.getAnsweredBy()
-                        + " answerer=" + inside.getAnswerer());
-                helper.assertTrue(inside.isCanceled() && RETURN_TO_ZERO.equals(inside.getAnsweredBy())
-                                && inside.getAnswerer() == actor.user(),
-                        scene.id + ": an eraser 4 chunks off was not thrown out by the Requiem user: cancelled "
-                                + inside.isCanceled() + ", by " + inside.getAnsweredBy());
-                helper.assertTrue(actor.received().stream().anyMatch(payload ->
-                                payload instanceof GerAnswerPayloads.FlashPayload flash && flash.full()
-                                        && flash.userId() == eraser.getId()),
-                        scene.id + ": Requiem's gold effect was not shown on the eraser");
-
-                actor.type().forceUnsummon(actor.user(), actor.power());
-                helper.assertTrue(!TimeEraseRunningEvent.post(eraser, 22).isCanceled(),
-                        scene.id + ": the eraser was thrown out with Requiem away");
+                StringBuilder thrownOut = new StringBuilder();
+                int ticks = 20;
+                for (int chunks : new int[] {5, 4, 1, 0}) {
+                    Vec3 at = chunksAway(actor.user(), chunks);
+                    eraser.setPos(at.x, at.y, at.z);
+                    TimeEraseRunningEvent event = TimeEraseRunningEvent.post(eraser, ticks++);
+                    if (event.isCanceled() || event.getAnsweredBy() != null) {
+                        thrownOut.append("at ").append(chunks).append(" chunks by ").append(event.getAnsweredBy())
+                                .append("; ");
+                    }
+                }
+                helper.assertTrue(thrownOut.length() == 0,
+                        scene.id + ": an eraser in a running erase was thrown out: " + thrownOut);
+                helper.assertTrue(actor.received().stream().noneMatch(payload ->
+                                payload instanceof GerAnswerPayloads.FlashPayload flash && flash.userId() == eraser.getId()),
+                        scene.id + ": Requiem's gold effect was shown on the eraser");
                 return true;
             }
         }.start();
     }
 
-    /** The owner: a Requiem holder sees the player in his erase and is not moved to his image at its end. */
+    /**
+     * The owner, R773: a Requiem holder is an ordinary witness of an erase, and sees the eraser, keeps his place and acts
+     * freely in it only with his Requiem in his own control, and only within its four chunks, in its dimension.
+     */
     @GameTest(template = "empty",
             timeoutTicks = GerMeleeGameTestScene.WAIT_TEST_TICKS + 100, batch = "ger_answers_witness")
-    public static void aRequiemHolderWitnessesAnErase(GameTestHelper helper) {
+    public static void aRequiemHolderWitnessesOnlyTheEraseHisRequiemIsIn(GameTestHelper helper) {
         new Sequence(helper, "answers/witness", 100) {
+            private Actor holder;
+            private Client other;
+            private Husk eraser;
+            private int stage;
+
+            private String answers(Player witness, LivingEntity of) {
+                return "sees " + TimeEraseWitnesses.seesEraser(witness, of)
+                        + ", keeps his place " + TimeEraseWitnesses.keepsPlace(witness, of)
+                        + ", acts freely " + TimeEraseWitnesses.actsFreely(witness, of);
+            }
+
+            private boolean witnesses(Player witness, LivingEntity of) {
+                return TimeEraseWitnesses.seesEraser(witness, of)
+                        && TimeEraseWitnesses.keepsPlace(witness, of)
+                        && TimeEraseWitnesses.actsFreely(witness, of);
+            }
+
+            private boolean witnessesAnything(Player witness, LivingEntity of) {
+                return TimeEraseWitnesses.seesEraser(witness, of)
+                        || TimeEraseWitnesses.keepsPlace(witness, of)
+                        || TimeEraseWitnesses.actsFreely(witness, of);
+            }
+
+            private void eraserAt(int chunks) {
+                Vec3 at = chunksAway(holder.user(), chunks);
+                eraser.setPos(at.x, at.y, at.z);
+            }
+
             @Override
             boolean step() {
-                Actor holder = scene.actor();
-                Client other = scene.client(scene.origin.add(0, 0, 3));
-                Husk eraser = husk(scene, scene.origin.add(3, 0, 0));
-                helper.assertTrue(TimeEraseWitnesses.seesEraser(holder.user(), eraser)
-                                && TimeEraseWitnesses.keepsPlace(holder.user(), eraser),
-                        scene.id + ": a Requiem holder sees the eraser "
-                                + TimeEraseWitnesses.seesEraser(holder.user(), eraser) + ", keeps his place "
-                                + TimeEraseWitnesses.keepsPlace(holder.user(), eraser));
-                helper.assertTrue(!TimeEraseWitnesses.seesEraser(other.player(), eraser)
-                                && !TimeEraseWitnesses.keepsPlace(other.player(), eraser),
-                        scene.id + ": a player without Requiem witnesses the erase");
-                holder.type().forceUnsummon(holder.user(), holder.power());
-                helper.assertTrue(TimeEraseWitnesses.seesEraser(holder.user(), eraser)
-                                && TimeEraseWitnesses.keepsPlace(holder.user(), eraser),
-                        scene.id + ": with his Stand away a Requiem holder no longer witnesses the erase");
-                return true;
+                switch (stage) {
+                    case 0 -> {
+                        holder = scene.actor();
+                        other = scene.client(scene.origin.add(0, 0, 3));
+                        // not in the level: the witnesses read only where he is
+                        eraser = EntityType.HUSK.create(scene.level);
+                        eraserAt(1);
+                        scene.premise(GoldExperienceRequiemAddon.activeStand(holder.user()) != null
+                                        && EntityComponentController.getControlTarget(holder.user()) != holder.stand(),
+                                "the holder has his Requiem out and is not in control of it");
+                        helper.assertTrue(!witnessesAnything(holder.user(), eraser),
+                                scene.id + ": a Requiem holder who does not control his Requiem witnesses an erase: "
+                                        + answers(holder.user(), eraser));
+                        stage = 1;
+                    }
+                    case 1 -> {
+                        StandEntityManualControlToggle.on(scene.level, holder.stand());
+                        scene.premise(EntityComponentController.getControlTarget(holder.user()) == holder.stand(),
+                                "the holder controls his Requiem");
+                        helper.assertTrue(witnesses(holder.user(), eraser),
+                                scene.id + ": a holder who controls his Requiem does not witness an erase 1 chunk off: "
+                                        + answers(holder.user(), eraser));
+                        eraserAt(4);
+                        helper.assertTrue(witnesses(holder.user(), eraser),
+                                scene.id + ": ... nor 4 chunks off: " + answers(holder.user(), eraser));
+                        eraserAt(5);
+                        helper.assertTrue(!witnessesAnything(holder.user(), eraser),
+                                scene.id + ": ... but he witnesses an erase 5 chunks off: " + answers(holder.user(), eraser));
+                        helper.assertTrue(!witnessesAnything(other.player(), eraser),
+                                scene.id + ": a player without Requiem witnesses the erase: " + answers(other.player(), eraser));
+                        stage = 2;
+                    }
+                    case 2 -> {
+                        ServerLevel nether = scene.level.getServer().getLevel(Level.NETHER);
+                        scene.premise(nether != null, "the Nether is loaded");
+                        Husk there = EntityType.HUSK.create(nether);
+                        Vec3 at = chunksAway(holder.user(), 1);
+                        there.setPos(at.x, at.y, at.z);
+                        helper.assertTrue(!witnessesAnything(holder.user(), there),
+                                scene.id + ": a holder witnesses the erase of one in another dimension: "
+                                        + answers(holder.user(), there));
+                        eraserAt(1);
+                        holder.type().forceUnsummon(holder.user(), holder.power());
+                        helper.assertTrue(!witnessesAnything(holder.user(), eraser),
+                                scene.id + ": with his Stand away a Requiem holder witnesses the erase: "
+                                        + answers(holder.user(), eraser));
+                        return true;
+                    }
+                    default -> throw new IllegalStateException();
+                }
+                return false;
             }
         }.start();
     }

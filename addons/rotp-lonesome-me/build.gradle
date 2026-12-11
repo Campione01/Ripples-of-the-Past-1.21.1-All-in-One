@@ -1,0 +1,17 @@
+// Public build of RotP Oh! Lonesome Me (rotp_lonesomeme). The module identity is in gradle.properties;
+// the shared logic is in ../gradle/addon-module.gradle.
+plugins {
+    id 'java-library'
+    id 'net.neoforged.moddev'
+}
+
+ext.gameTestStructures = [
+        'data/rotp_lonesomeme/structure/empty.nbt': 'core',
+]
+
+apply from: rootProject.file('gradle/addon-module.gradle')
+
+dependencies {
+    compileOnly project(':rotp-king-crimson')
+    compileOnly project(':rotp-stand-bearing-creatures')
+}

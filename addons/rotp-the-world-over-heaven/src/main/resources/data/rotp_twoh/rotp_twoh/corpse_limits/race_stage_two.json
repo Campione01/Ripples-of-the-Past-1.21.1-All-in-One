@@ -1,0 +1,31 @@
+{
+  "race_change": {
+    "base": {"race_stage_two": true},
+    "gates": {
+      "marked_other": {"part": "head"},
+      "full_vampire": {"part": "heart"},
+      "pillar": {"part": "spine", "minimum_parts": 3},
+      "pillar_peak": {"all_nine": true},
+      "ultimate": {"all_nine": true}
+    }
+  },
+  "race_trait/weakness": {
+    "base": {"race_stage_two": true},
+    "gates": {"marked_other": {"part": "head"}}
+  },
+  "race_trait/weakness/jojo_ripples/hamon": {
+    "base": {"race_stage_two": true},
+    "gates": {"jojo_ripples:full": {"all_nine": true}}
+  },
+  "race_trait/weakness/rotp_ul/high_altitude_freeze": {
+    "base": {"race_stage_two": true},
+    "gates": {"rotp_ul:full": {"part": "spine", "minimum_parts": 3}}
+  },
+  "race_trait/weakness/rotp_ul/environmental_power_loss": {
+    "base": {"race_stage_two": true},
+    "gates": {"rotp_ul:full": {"all_nine": true}}
+  },
+  "race_trait/weakness/rotp_ul/stone_form_pickaxe": {
+    "base": {"race_stage_two": true}
+  }
+}

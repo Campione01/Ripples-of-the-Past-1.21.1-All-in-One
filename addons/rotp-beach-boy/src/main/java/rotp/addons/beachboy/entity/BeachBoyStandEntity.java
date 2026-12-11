@@ -10,6 +10,7 @@ import rotp.addons.beachboy.util.BeachBoyCombatUtil;
 import rotp.addons.beachboy.util.BeachBoyLine;
 import rotp.addons.beachboy.util.BeachBoySettings;
 import rotp.addons.beachboy.util.BeachBoyStandUtil;
+import rotp.core.api.simulation.EntitySimulations;
 import rotp.core.impl.stands._entitybase.StandEntityManualControlToggle;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
@@ -39,6 +40,7 @@ import net.minecraft.world.phys.Vec3;
  */
 public class BeachBoyStandEntity extends StandEntity {
     private static final String ROD_TRACKER_KEY = "BeachBoyRodTracker";
+    private static final double REMOTE_CAMERA_CLEARANCE = 0.5;
     private static final EntityDataAccessor<Float> DATA_MAX_LENGTH = define(EntityDataSerializers.FLOAT);
     private static final EntityDataAccessor<Boolean> DATA_BLOCK_COLLISION = define(EntityDataSerializers.BOOLEAN);
     private static final EntityDataAccessor<Boolean> DATA_THORNS = define(EntityDataSerializers.BOOLEAN);
@@ -148,7 +150,7 @@ public class BeachBoyStandEntity extends StandEntity {
             }
             Entity host = hook.getHookedEntity();
             if (host != null && host.isAlive()) {
-                setPos(host.getX(), host.getY(0.85), host.getZ());
+                setPos(host.getX(), host.getBoundingBox().maxY + REMOTE_CAMERA_CLEARANCE, host.getZ());
             }
             else {
                 setPos(hook.getX(), hook.getY(), hook.getZ());
@@ -241,7 +243,9 @@ public class BeachBoyStandEntity extends StandEntity {
         ItemStack rod = new ItemStack(BeachBoyAddon.BEACH_BOY_ROD.get());
         BeachBoyRodItem.setReel(rod, getMaxLineLength());
         BeachBoyRodItem.setCast(rod, BeachBoyStandUtil.findHook(user) != null);
-        if (user instanceof ServerPlayer && level() instanceof ServerLevel serverLevel) {
+        // A simulated user still needs the rod to act, but its inventory needs no persistent tracker.
+        if (user instanceof ServerPlayer && level() instanceof ServerLevel serverLevel
+                && !EntitySimulations.isSimulated(user)) {
             clearTrackedRod(user);
             ItemTracker tracker = ItemTracking.getItemTracking(serverLevel).startTracking(rod, serverLevel);
             if (tracker != null) {
@@ -402,6 +406,9 @@ public class BeachBoyStandEntity extends StandEntity {
 
     @Nullable
     private static UUID getRodTrackerId(Player user) {
+        if (EntitySimulations.isSimulated(user)) {
+            return null;
+        }
         CompoundTag data = user.getPersistentData();
         return data.hasUUID(ROD_TRACKER_KEY) ? data.getUUID(ROD_TRACKER_KEY) : null;
     }

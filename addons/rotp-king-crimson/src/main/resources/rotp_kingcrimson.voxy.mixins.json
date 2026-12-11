@@ -1,0 +1,16 @@
+{
+  "required": false,
+  "minVersion": "0.8",
+  "package": "rotp.addons.kingcrimson.compat.voxy.mixin",
+  "plugin": "rotp.addons.kingcrimson.compat.voxy.KcVoxyMixinPlugin",
+  "compatibilityLevel": "JAVA_21",
+  "client": [
+    "IrisEntityIdMixin",
+    "ObserverPoliciesMixin",
+    "SodiumChunkRendererMixin",
+    "VoxyRenderCountMixin",
+    "VoxyShaderBuilderMixin",
+    "VoxyShaderLoaderMixin"
+  ],
+  "injectors": {"defaultRequire": 0}
+}

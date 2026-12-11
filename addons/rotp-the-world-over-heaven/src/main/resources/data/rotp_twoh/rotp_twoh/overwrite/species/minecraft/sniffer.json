@@ -1,0 +1,30 @@
+{
+    "entities":  [
+                     "minecraft:sniffer"
+                 ],
+    "traits":  [
+
+               ],
+    "weaknesses":  [
+
+                   ],
+    "relations":  {
+                      "allies":  [
+
+                                 ],
+                      "hostile_to_him":  [
+
+                                         ],
+                      "flee_from_him":  [
+
+                                        ]
+                  },
+    "abilities":  [
+                      {
+                          "slot":  "primary",
+                          "type":  "dig",
+                          "cooldown":  9600,
+                          "loot":  "minecraft:gameplay/sniffer_digging"
+                      }
+                  ]
+}

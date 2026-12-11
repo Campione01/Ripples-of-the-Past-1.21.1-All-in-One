@@ -1,0 +1,19 @@
+{
+  "batch": true,
+  "enabled": true,
+  "group": "will",
+  "handler": "will_stop",
+  "kind": "state",
+  "wave": 1,
+  "targets": [
+    "mob",
+    "area"
+  ],
+  "beneficial": false,
+  "base_cost": 100,
+  "options": [],
+  "shapes": [],
+  "params": {},
+  "voice": "release",
+  "category": "living"
+}

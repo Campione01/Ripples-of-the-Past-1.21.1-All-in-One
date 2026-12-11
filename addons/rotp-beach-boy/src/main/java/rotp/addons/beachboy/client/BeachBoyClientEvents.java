@@ -251,9 +251,25 @@ public final class BeachBoyClientEvents {
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onRenderHand(RenderHandEvent event) {
-        Entity camera = Minecraft.getInstance().getCameraEntity();
-        if (camera instanceof BeachBoyStandEntity || camera instanceof BeachBoyHookEntity) {
-            event.setCanceled(true);
+        Minecraft mc = Minecraft.getInstance();
+        LocalPlayer player = mc.player;
+        Entity camera = mc.getCameraEntity();
+        if (player == null || mc.level == null || camera == null || camera.level() != mc.level
+                || !mc.options.getCameraType().isFirstPerson()) {
+            return;
+        }
+        if (camera instanceof BeachBoyStandEntity stand) {
+            BeachBoyStandEntity currentStand = BeachBoyStandUtil.getStand(player);
+            if (mc.getCameraEntity() == currentStand && stand.getUser() == player
+                    && stand.isAlive() && stand.isManuallyControlled()) {
+                event.setCanceled(true);
+            }
+        }
+        else if (camera instanceof BeachBoyHookEntity hook && hook.getOwner() == player && hook.isAlive()) {
+            BeachBoyHookEntity currentHook = BeachBoyStandUtil.findHook(player);
+            if (mc.getCameraEntity() == currentHook) {
+                event.setCanceled(true);
+            }
         }
     }
 

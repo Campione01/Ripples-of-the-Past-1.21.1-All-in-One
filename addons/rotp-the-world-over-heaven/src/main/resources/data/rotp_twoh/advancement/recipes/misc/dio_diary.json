@@ -1,0 +1,28 @@
+{
+  "neoforge:conditions": [
+    { "type": "rotp_twoh:config_enabled" }
+  ],
+  "parent": "minecraft:recipes/root",
+  "criteria": {
+    "has_page": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          { "items": "#rotp_twoh:diary_pages" }
+        ]
+      }
+    },
+    "has_recipe": {
+      "trigger": "minecraft:recipe_unlocked",
+      "conditions": {
+        "recipe": "rotp_twoh:dio_diary"
+      }
+    }
+  },
+  "requirements": [
+    ["has_page", "has_recipe"]
+  ],
+  "rewards": {
+    "recipes": ["rotp_twoh:dio_diary"]
+  }
+}

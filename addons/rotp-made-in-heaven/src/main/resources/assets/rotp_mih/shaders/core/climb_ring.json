@@ -1,0 +1,25 @@
+{
+  "vertex": "rotp_mih:universe_sky",
+  "fragment": "rotp_mih:climb_ring",
+  "attributes": ["Position"],
+  "samplers": [
+    {"name": "Sampler0"},
+    {"name": "Sampler1"}
+  ],
+  "uniforms": [
+    {"name": "InvViewProj", "type": "matrix4x4", "count": 16, "values": [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]},
+    {"name": "PixelAngle", "type": "float", "count": 1, "values": [0.00194]},
+    {"name": "MaskSize", "type": "float", "count": 2, "values": [1.0, 1.0]},
+    {"name": "UseMask", "type": "int", "count": 1, "values": [0]},
+    {"name": "UseBackdrop", "type": "int", "count": 1, "values": [0]},
+    {"name": "MarkerA", "type": "int", "count": 1, "values": [0]},
+    {"name": "MarkerB", "type": "int", "count": 1, "values": [0]},
+    {"name": "PathE1", "type": "float", "count": 3, "values": [-1.0, 0.0, 0.0]},
+    {"name": "PathE2", "type": "float", "count": 3, "values": [0.0, 1.0, 0.0]},
+    {"name": "SunAngle", "type": "float", "count": 1, "values": [0.0]},
+    {"name": "RingDegrees", "type": "float", "count": 1, "values": [0.0]},
+    {"name": "Whole", "type": "float", "count": 1, "values": [0.0]},
+    {"name": "Strength", "type": "float", "count": 1, "values": [0.0]},
+    {"name": "Seconds", "type": "float", "count": 1, "values": [0.0]}
+  ]
+}

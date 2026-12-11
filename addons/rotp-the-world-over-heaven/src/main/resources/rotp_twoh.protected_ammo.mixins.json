@@ -1,0 +1,16 @@
+{
+  "required": true,
+  "package": "rotp.addons.twoh.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "ProjectileWeaponAmmoMixin",
+    "NeverConsumedFoodMixin",
+    "NeverConsumedThrowMixin",
+    "NeverConsumedThrownPayloadMixin",
+    "NeverConsumedFuelMixin",
+    "ItemMealUseMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

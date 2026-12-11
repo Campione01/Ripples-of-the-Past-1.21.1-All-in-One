@@ -129,14 +129,13 @@ public final class KingCrimsonRecallGameTests {
         helper.runAfterDelay(2, () -> {
             try {
                 StandEntity stand = power.getSummonedStandEntity();
-                holdErase(helper, power, player);
-                EntityActionInstance erase = LivingComponentAction.getCurEntityAction(stand);
+                EntityActionInstance erase = hold(helper, power, player, "kingcrimson_timeerase", ERASE_KEY);
                 KingCrimsonAddon.KING_CRIMSON.get().unsummon(player, power);
                 helper.assertTrue(LivingComponentAction.getCurEntityAction(stand) == erase
-                                && KingCrimsonTemporalStateService.isErasing(player),
-                        "The summon key took the Stand from under a held erase");
+                                && !KingCrimsonTemporalStateService.isErasing(player),
+                        "The summon key took the Stand from under an active charge");
                 AbilityInput.keyRelease(ERASE_KEY, player);
-                helper.assertTrue(KingCrimsonAddon.temporalState(player).isIdle(), "Setup: the erase's key did not end it");
+                helper.assertTrue(KingCrimsonAddon.temporalState(player).isIdle(), "A release below minimum started an erase");
                 LivingComponentAction.getComponent(stand).setAction(null, player, SyncType.NO_SYNC);
                 power.setAbilityCooldown("kingcrimson_timeerase", 0, 0);
 
@@ -166,7 +165,8 @@ public final class KingCrimsonRecallGameTests {
         tickets.force(player.position());
         helper.runAfterDelay(2, () -> {
             try {
-                holdErase(helper, power, player);
+                helper.assertTrue(KingCrimsonTemporalStateService.beginTimeErase(player),
+                        "Setup: the legacy erase did not start");
             } catch (RuntimeException | AssertionError failure) {
                 close(power, player);
                 tickets.release();
@@ -201,8 +201,11 @@ public final class KingCrimsonRecallGameTests {
                             "A Stand summoned during the erase is not hidden");
 
                     AbilityInput.keyRelease(ERASE_KEY, player);
+                    helper.assertTrue(KingCrimsonTemporalStateService.isErasing(player),
+                            "Releasing X ended the erase that went on through recall");
+                    pressHeldSlot(helper, power, player, "kingcrimson_timeerase", ERASE_KEY);
                     helper.assertTrue(KingCrimsonAddon.temporalState(player).isIdle(),
-                            "The key's release did not end the erase that went on through a recall");
+                            "End Time Erase did not end the erase that went on through recall");
                     helper.assertTrue(power.getAbilityCooldown("kingcrimson_timeerase") > 0,
                             "An erase that went on through a recall ended with no cooldown");
                     helper.assertTrue(!next.hasEffect(MobEffects.INVISIBILITY),
@@ -260,25 +263,35 @@ public final class KingCrimsonRecallGameTests {
 
     private static void assertEnds(GameTestHelper helper, StandPower power, ServerPlayer player, String end,
             boolean endsThePrediction, Runnable ending) {
+        prepareRecalledEffect(helper, power, player);
+        EpitaphSession session = pressEpitaph(helper, power, player);
+        recall(helper, power, player);
+        helper.assertTrue(!session.ended(), "Setup: recall ended the prediction before " + end);
+        ending.run();
+        helper.assertTrue(session.ended() == endsThePrediction,
+                end + (endsThePrediction ? " must end the prediction" : " must not end the prediction"));
+        session.end(EpitaphEnd.CANCELLED);
+
+        prepareRecalledEffect(helper, power, player);
+        holdErase(helper, power, player);
+        recall(helper, power, player);
+        helper.assertTrue(KingCrimsonTemporalStateService.isErasing(player),
+                "Setup: recall ended the erase before " + end);
+        ending.run();
+        helper.assertTrue(KingCrimsonAddon.temporalState(player).isIdle(), end + " must end the erase");
+        player.getData(ModDataAttachmentTypes.ENTITY_ABILITY_INPUT.get()).heldKeys.clear();
+    }
+
+    private static void prepareRecalledEffect(GameTestHelper helper, StandPower power, ServerPlayer player) {
         power.setStand(KingCrimsonAddon.KING_CRIMSON.get());
         power.skipProgression();
         power.setAbilityCooldown("kingcrimson_epitaph", 0, 0);
         power.setAbilityCooldown("kingcrimson_timeerase", 0, 0);
+        KingCrimsonAddon.temporalState(player).noteManualEndPress(player.level().getGameTime());
         if (!power.isSummoned()) {
             helper.assertTrue(KingCrimsonAddon.KING_CRIMSON.get().summon(player, power), "Setup: summon failed");
         }
         power.getSummonedStandEntity().summonLockTicks = 0;
-        EpitaphSession session = pressEpitaph(helper, power, player);
-        holdErase(helper, power, player);
-        recall(helper, power, player);
-        helper.assertTrue(!session.ended() && KingCrimsonTemporalStateService.isErasing(player),
-                "Setup: the prediction and the erase did not go on through the recall before: " + end);
-        ending.run();
-        helper.assertTrue(session.ended() == endsThePrediction,
-                end + (endsThePrediction ? " must end the prediction" : " must not end the prediction"));
-        helper.assertTrue(KingCrimsonAddon.temporalState(player).isIdle(), end + " must end the erase");
-        session.end(EpitaphEnd.CANCELLED);
-        player.getData(ModDataAttachmentTypes.ENTITY_ABILITY_INPUT.get()).heldKeys.clear();
     }
 
     // Pressed by its key as ClAbilityInputPacket does; the moves are resolved again, since the test does not tick the power.
@@ -291,10 +304,13 @@ public final class KingCrimsonRecallGameTests {
                 "Setup: Epitaph was refused");
         BufferingState state = BufferingState.clickCanBuffer();
         FriendlyByteBuf input = new FriendlyByteBuf(Unpooled.buffer());
+        Runnable restore = rotp.addons.kingcrimson.KingCrimsonConfig.TestOverrides.form(
+                rotp.addons.kingcrimson.KingCrimsonConfig.EpitaphForm.FULL_PREDICTION);
         try {
             AbilityInput.keyPress(EPITAPH_KEY, container.ability, player, input, InputMethod.CLICK, 0.0F, state, base.getAbilityId());
         } finally {
             input.release();
+            restore.run();
         }
         AbilityInput.keyRelease(EPITAPH_KEY, player);
         EpitaphSession session = EpitaphSessions.of(player);
@@ -320,6 +336,15 @@ public final class KingCrimsonRecallGameTests {
     // Pressed by its key as ClAbilityInputPacket does; the moves are resolved again, since the test does not tick the power.
     private static EntityActionInstance hold(GameTestHelper helper, StandPower power, ServerPlayer player,
             String name, short key) {
+        Ability pressed = pressHeldSlot(helper, power, player, name, key);
+        EntityActionInstance action = LivingComponentAction.getCurEntityAction(power.getSummonedStandEntity());
+        helper.assertTrue(action != null && action.ability == pressed,
+                "Setup: " + name + " did not start: " + action);
+        return action;
+    }
+
+    private static Ability pressHeldSlot(GameTestHelper helper, StandPower power, ServerPlayer player,
+            String name, short key) {
         power.setStamina(power.getMaxStamina());
         Ability base = power.getAbility(name);
         power._curAvailableMoves.update(power, power.getMoveset());
@@ -333,10 +358,8 @@ public final class KingCrimsonRecallGameTests {
         } finally {
             input.release();
         }
-        EntityActionInstance action = LivingComponentAction.getCurEntityAction(power.getSummonedStandEntity());
-        helper.assertTrue(state.isActionSuccess && action != null && action.ability == container.ability,
-                "Setup: " + name + " did not start: " + action);
-        return action;
+        helper.assertTrue(state.isActionSuccess, "Setup: " + name + " did not accept the press");
+        return container.ability;
     }
 
     private static void recall(GameTestHelper helper, StandPower power, ServerPlayer player) {

@@ -14,11 +14,20 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.WeakHashMap;
 
+import rotp.core.api.history.BlockEntityRecord;
+import rotp.core.api.history.BlockRecord;
+import rotp.core.api.history.HistorySession;
+import rotp.core.api.history.OpenResult;
+import rotp.core.api.history.RangedMarkRequest;
+import rotp.core.api.history.RangedMarkSession;
+import rotp.core.api.history.SilentBlocks;
+import rotp.core.api.history.WorldHistory;
+import rotp.core.api.stand.ZeroingEvent;
 import rotp.core.api.time.EntityTimeRates;
 import rotp.core.api.time.LevelTimeRates;
+import rotp.core.api.time.TimeImmunities;
 import rotp.core.api.time.event.RewindAppliedEvent;
 import rotp.core.init.ModDataAttachmentTypes;
-import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.type.StandType;
@@ -28,9 +37,6 @@ import com.mojang.datafixers.util.Pair;
 import com.mojang.logging.LogUtils;
 
 import rotp.addons.ger.GoldExperienceRequiemAddon;
-import rotp.addons.ger.ability.GerReturnToZeroAbility;
-import rotp.addons.ger.ability.GerReturnToZeroMarkAbility;
-import rotp.addons.ger.entity.GerStandEntity;
 import rotp.addons.ger.network.GerRtzPayloads;
 import rotp.addons.ger.network.GerRtzPayloads.GhostTrail;
 import rotp.addons.ger.network.GerRtzPayloads.MarkStatePayload;
@@ -41,11 +47,11 @@ import rotp.addons.ger.state.GerRtzTimeStopPolicy.InstanceKey;
 import rotp.addons.ger.state.GerRtzTimeStopPolicy.InstanceRegion;
 import javax.annotation.Nullable;
 import rotp.addons.kingcrimson.epitaph.api.EpitaphPredictions;
-import rotp.addons.kingcrimson.state.KingCrimsonCreatureErase;
 import rotp.addons.kingcrimson.state.KingCrimsonTemporalStateService;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.DoubleTag;
 import net.minecraft.nbt.FloatTag;
@@ -63,11 +69,13 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.tags.TagKey;
 import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectCategory;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.Entity.RemovalReason;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
@@ -79,7 +87,6 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.entity.EntityTypeTest;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.fml.ModList;
@@ -105,16 +112,15 @@ public final class GerRtzRewindService {
     public static final int VFX_CLOSE_TICKS = 0;
     public static final int VFX_MODE_NORMAL = 0;
     public static final int VFX_MODE_TIME_ERASE = 1;
-    public static final int AUTOMATIC_RTZ_DELAY_TICKS = 1;
     public static final int ENEMY_AI_PAUSE_TICKS = 10;
     public static final ResourceLocation RETURN_TO_ZERO_SOURCE =
             GoldExperienceRequiemAddon.id("return_to_zero");
 
+    private static final TagKey<EntityType<?>> RTZ_KEEP_LANDED_VISUAL = TagKey.create(
+            Registries.ENTITY_TYPE, GoldExperienceRequiemAddon.id("rtz_keep_landed_visual"));
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final String KING_CRIMSON_MOD_ID =
             "rotp_kingcrimson";
-    private static final int BLOCK_UPDATE_FLAGS =
-            Block.UPDATE_CLIENTS | Block.UPDATE_NEIGHBORS;
     private static final Map<MinecraftServer, ServerHistory> HISTORIES =
             new WeakHashMap<>();
     private static final ThreadLocal<Integer> APPLY_DEPTH =
@@ -192,11 +198,96 @@ public final class GerRtzRewindService {
                     exception);
             return Result.UNSAFE_HISTORY;
         }
-        history.pendingAutomaticRtz.remove(owner.getUUID());
         history.marks.put(owner.getUUID(), mark);
+        openBlockJournal(level, history, mark);
         refreshAnyMark();
         syncMark(owner, true);
         return Result.SUCCESS;
+    }
+
+    /**
+     * The core's journal of the mark's chunks. It sees every block change at the chunk itself, whatever makes it (a
+     * mod, a command, the world), where the records taken at the game's block events miss what posts none; and it
+     * holds what each block entity of those chunks held at the mark.
+     */
+    private static void openBlockJournal(
+            ServerLevel level, ServerHistory history, Mark mark) {
+        closeBlockJournal(
+                level.getServer(),
+                history.blockJournals.remove(mark.owner));
+        if (mark.chunkRadius > RangedMarkRequest.MAX_CHUNK_RADIUS) {
+            return;
+        }
+        OpenResult<RangedMarkSession> opened =
+                WorldHistory.openRangedMark(
+                        level,
+                        new RangedMarkRequest(
+                                RETURN_TO_ZERO_SOURCE,
+                                mark.owner,
+                                new ChunkPos(
+                                        mark.centerChunkX,
+                                        mark.centerChunkZ),
+                                mark.chunkRadius,
+                                MAX_BLOCK_OPS,
+                                true));
+        if (opened.opened()) {
+            history.blockJournals.put(
+                    mark.owner, opened.session().id());
+        }
+    }
+
+    private static void closeBlockJournal(
+            MinecraftServer server, @Nullable UUID journal) {
+        if (journal != null) {
+            WorldHistory.find(server, journal)
+                    .ifPresent(HistorySession::close);
+        }
+    }
+
+    /**
+     * Every block of the mark's chunks that is not what it was at the mark, with what it was then. Null if the core's
+     * journal of this mark is gone (it reached its cap, or a rewind of the whole world undid the mark): what is left
+     * would put back only a part.
+     */
+    @Nullable
+    private static Map<BlockPos, BlockPreimage> changedBlocks(
+            ServerLevel level, ServerHistory history, Mark mark) {
+        Map<BlockPos, BlockPreimage> changed =
+                new LinkedHashMap<>(mark.blocks());
+        UUID journalId = history.blockJournals.get(mark.owner);
+        if (journalId == null) {
+            return changed;
+        }
+        if (!(WorldHistory.find(level.getServer(), journalId)
+                        .orElse(null)
+                instanceof RangedMarkSession journal)) {
+            return null;
+        }
+        // The journal's state is the block's first state since the mark; a record taken at a block event can be later.
+        Set<BlockPos> journalled = new HashSet<>();
+        for (BlockRecord record : journal.changedBlocks()) {
+            journalled.add(record.pos());
+            changed.put(record.pos(), new BlockPreimage(
+                    mark.tick,
+                    record.pos(),
+                    NbtUtils.writeBlockState(record.stateAtMark()),
+                    journal.blockEntityAtMark(record.pos()),
+                    true));
+        }
+        // A container filled or emptied with its block unchanged: what it held at the mark, whoever changed it since.
+        for (BlockEntityRecord record :
+                journal.changedBlockEntities(level)) {
+            if (!journalled.contains(record.pos())) {
+                changed.put(record.pos(), new BlockPreimage(
+                        mark.tick,
+                        record.pos(),
+                        NbtUtils.writeBlockState(
+                                level.getBlockState(record.pos())),
+                        record.dataAtMark(),
+                        true));
+            }
+        }
+        return changed;
     }
 
     public static boolean hasMark(
@@ -213,80 +304,6 @@ public final class GerRtzRewindService {
         return history(owner.server)
                 .presentations
                 .containsKey(owner.getUUID());
-    }
-
-    /**
-     * Owner Q4 (row T3-15): a summoned Requiem returns to zero, mark or no
-     * mark, an erase that starts on its user or inside the region its Return
-     * to Zero takes (the chunks within MARK_CHUNK_RADIUS of the user's chunk).
-     */
-    public static boolean returnsTimeEraseToZero(
-            ServerLevel level,
-            LivingEntity eraser,
-            Vec3 position) {
-        return summonedRequiemWithin(
-                level,
-                eraser,
-                position,
-                GerReturnToZeroMarkAbility.MARK_CHUNK_RADIUS);
-    }
-
-    /**
-     * The owner, 2026-11-08: an eraser who comes within 4 chunks of a living
-     * user with a summoned Requiem in a running erase is thrown out of it,
-     * where he stands, with Requiem's gold on him ("直接被強制退出時刪並顯示
-     * 黃鎮的歸零特效"). For the handler of the core's event of a running
-     * erase.
-     *
-     * @return the user whose Requiem throws him out, or null
-     */
-    @Nullable
-    public static LivingEntity throwsEraserOut(
-            ServerLevel level, LivingEntity eraser, Vec3 position) {
-        LivingEntity holder = summonedRequiemUserWithin(
-                level, eraser, position, GerCoreSeams.ERASE_NEAR_CHUNKS);
-        if (holder != null) {
-            GerHitAnswerService.showOn(eraser);
-        }
-        return holder;
-    }
-
-    public static boolean summonedRequiemWithin(
-            ServerLevel level,
-            LivingEntity eraser,
-            Vec3 position,
-            int chunkRadius) {
-        return summonedRequiemUserWithin(
-                level, eraser, position, chunkRadius) != null;
-    }
-
-    /** Chunk distance from the real place of a living user whose Requiem is out; never the eraser's own. */
-    @Nullable
-    private static LivingEntity summonedRequiemUserWithin(
-            ServerLevel level,
-            LivingEntity eraser,
-            Vec3 position,
-            int chunkRadius) {
-        ChunkPos erased = new ChunkPos(BlockPos.containing(position));
-        for (GerStandEntity stand : level.getEntities(
-                EntityTypeTest.forClass(GerStandEntity.class),
-                stand -> true)) {
-            LivingEntity user = stand.getUser();
-            if (user == null
-                    || user == eraser
-                    || !user.isAlive()
-                    || user.level() != level
-                    || GoldExperienceRequiemAddon.activeStand(user)
-                            != stand) {
-                continue;
-            }
-            ChunkPos home = user.chunkPosition();
-            if (Math.abs(erased.x - home.x) <= chunkRadius
-                    && Math.abs(erased.z - home.z) <= chunkRadius) {
-                return user;
-            }
-        }
-        return null;
     }
 
     /**
@@ -319,37 +336,8 @@ public final class GerRtzRewindService {
         if (!instance.isActive()) {
             return;
         }
-        ServerHistory history = history(level.getServer());
-        InstanceKey key = registerTimeStopAdded(
-                history, level, instance);
-        InstanceRegion region = new InstanceRegion(
-                key,
-                instance.centerPos().x,
-                instance.centerPos().z,
-                instance.chunkRange());
-        history.marks.entrySet().stream()
-                .sorted(Map.Entry.comparingByKey(
-                        Comparator.comparing(UUID::toString)))
-                .forEach(entry -> {
-                    UUID owner = entry.getKey();
-                    Mark mark = entry.getValue();
-                    if (mark.dimension().equals(level.dimension())
-                            && GerRtzTimeStopPolicy.shouldTerminate(
-                                    mark.timeStopInstances(),
-                                    mark.centerChunkX(),
-                                    mark.centerChunkZ(),
-                                    mark.chunkRadius(),
-                                    region)) {
-                        history.pendingAutomaticRtz.putIfAbsent(
-                                owner,
-                                new PendingAutomaticRtz(
-                                        level.dimension(),
-                                        (long) level.getServer()
-                                                .getTickCount()
-                                                + AUTOMATIC_RTZ_DELAY_TICKS,
-                                        mark));
-                    }
-                });
+        registerTimeStopAdded(
+                history(level.getServer()), level, instance);
     }
 
     public static void timeStopRemoved(
@@ -379,22 +367,32 @@ public final class GerRtzRewindService {
             StandPower power,
             float staminaCost) {
         ServerHistory history = history(level.getServer());
+        lastRefusal = "";
         if (history.presentations.containsKey(owner.getUUID())) {
             closePresentation(
                     level.getServer(), history, owner.getUUID(), true);
+            lastRefusal = "a rewind of his was still being shown";
             return Result.FORCE_CLOSED;
         }
         Mark mark = history.marks.get(owner.getUUID());
         if (mark == null) {
             syncMark(owner, false);
+            lastRefusal = "he has no mark";
             return Result.NO_MARK;
         }
         if (owner.level() != level
                 || !mark.dimension().equals(level.dimension())) {
+            lastRefusal = "he is not in the mark's level";
             return Result.WRONG_DIMENSION;
         }
         Set<UUID> activeTimeEraseUsers =
                 captureActiveTimeEraseUsers(level);
+        // The owner, R773: it takes a stop or an erase only of one within Requiem's four chunks, and it counts them
+        // where they stand as the key is pressed, before the rewind moves anyone.
+        ReachedTimes reached = reachedTimes(
+                level,
+                GerReach.Point.of(GerReach.reference(owner)),
+                activeTimeEraseUsers);
 
         StageResult staged;
         try {
@@ -405,9 +403,11 @@ public final class GerRtzRewindService {
             LOGGER.error(
                     "Could not stage GER Return to Zero",
                     exception);
+            lastRefusal = "the staging threw " + exception;
             return Result.UNSAFE_HISTORY;
         }
         if (staged.failure() != null) {
+            lastRefusal = staged.why();
             return staged.failure();
         }
         RewindPlan plan = staged.plan();
@@ -418,32 +418,41 @@ public final class GerRtzRewindService {
             if (power != null) {
                 power.setStamina(inverseStamina);
             }
+            lastRefusal = "the stamina does not pay for it";
             return Result.NOT_ENOUGH_STAMINA;
         }
         if (!commit(level, plan)) {
             power.setStamina(inverseStamina);
+            lastRefusal = "the commit failed and was taken back";
             return Result.COMMIT_FAILED;
         }
 
         pauseEnemies(plan);
-        terminatePostMarkTimeStops(history, level, mark);
-        terminateTimeStopsHolding(level, owner);
+        terminatePostMarkTimeStops(history, level, mark, reached.stops());
+        terminateTimeStopsHolding(level, owner, reached.stops());
         // Rule G1 (A2-EVENTS): the core ends the stops and the erase add-on
         // the erases that began after the mark inside its region (D6).
+        AABB region = mark.region(level);
+        Set<UUID> eventExcluded = new HashSet<>(plan.excluded());
+        eventExcluded.addAll(reached.farErasers());
         RewindAppliedEvent.post(
                 owner,
                 level,
                 mark.tick(),
-                mark.region(level),
-                RETURN_TO_ZERO_SOURCE);
+                region,
+                RETURN_TO_ZERO_SOURCE,
+                Set.copyOf(eventExcluded),
+                reached.farStoppers());
         boolean timeEraseReturned =
                 anyTimeEraseEnded(level, activeTimeEraseUsers);
         // Rule G1 (T3-15): an erase the event left running began before the
         // mark and goes on, but the lockdown would end its held action.
         Set<UUID> erasingAfterRewind = captureActiveTimeEraseUsers(level);
         history.marks.remove(owner.getUUID());
+        closeBlockJournal(
+                level.getServer(),
+                history.blockJournals.remove(owner.getUUID()));
         refreshAnyMark();
-        history.pendingAutomaticRtz.remove(owner.getUUID());
         syncMark(owner, false);
         int elapsed = (int) Math.min(
                 Integer.MAX_VALUE,
@@ -476,6 +485,7 @@ public final class GerRtzRewindService {
                             Vec3.atCenterOf(mark.center()),
                             owner.getUUID()));
         }
+        ZeroingEvent.post(owner, level, region, false);
         return Result.SUCCESS;
     }
 
@@ -492,7 +502,6 @@ public final class GerRtzRewindService {
 
     public static void tick(MinecraftServer server) {
         ServerHistory history = history(server);
-        processAutomaticRtz(server, history);
         for (Mark mark : List.copyOf(history.marks.values())) {
             ServerLevel level =
                     server.getLevel(mark.dimension());
@@ -537,97 +546,57 @@ public final class GerRtzRewindService {
         dueSounds.forEach(history.pendingEndSounds::remove);
     }
 
-    private static void processAutomaticRtz(
-            MinecraftServer server,
-            ServerHistory history) {
-        List<UUID> owners = new ArrayList<>(
-                history.pendingAutomaticRtz.keySet());
-        owners.sort(Comparator.comparing(UUID::toString));
-        for (UUID ownerId : owners) {
-            PendingAutomaticRtz pending =
-                    history.pendingAutomaticRtz.get(ownerId);
-            if (pending == null) {
-                continue;
-            }
-            ServerLevel level = server.getLevel(
-                    pending.dimension());
-            if (level == null) {
-                history.pendingAutomaticRtz.remove(
-                        ownerId, pending);
-                continue;
-            }
-            if ((long) server.getTickCount()
-                    < pending.executeServerTick()) {
-                continue;
-            }
-            // Consume first so rewind lifecycle hooks cannot re-enter it.
-            if (!history.pendingAutomaticRtz.remove(
-                    ownerId, pending)) {
-                continue;
-            }
-            try {
-                tryAutomaticRtz(
-                        server,
-                        history,
-                        level,
-                        ownerId,
-                        pending);
-            }
-            catch (RuntimeException exception) {
-                LOGGER.error(
-                        "Could not execute the automatic GER "
-                                + "Return to Zero time-stop response",
-                        exception);
-            }
-        }
-    }
-
-    private static void tryAutomaticRtz(
-            MinecraftServer server,
-            ServerHistory history,
-            ServerLevel level,
-            UUID ownerId,
-            PendingAutomaticRtz pending) {
-        Mark mark = pending.mark();
-        if (history.marks.get(ownerId) != mark
-                || !mark.dimension().equals(level.dimension())
-                || level.getGameTime() <= mark.tick()) {
-            return;
-        }
-        ServerPlayer owner = server.getPlayerList()
-                .getPlayer(ownerId);
-        if (owner == null
-                || owner.serverLevel() != level
-                || !owner.isAlive()
-                || !level.hasData(
-                        ModDataAttachmentTypes.TIME_STOP.get())) {
-            return;
-        }
-        TimeStopState state = level.getData(
-                ModDataAttachmentTypes.TIME_STOP.get());
-        if (!state.shouldFreeze(owner)
-                || !hasPostMarkIntersectingTimeStop(
-                        history, level, mark, state)) {
-            return;
-        }
-        StandPower power = StandPower.get(owner);
-        if (power == null || power.getMoveset() == null) {
-            return;
-        }
-        Ability configured = power.getMoveset().getAbility(
-                GoldExperienceRequiemAddon
-                        .GER_RETURN_TO_ZERO_NAME);
-        if (configured instanceof GerReturnToZeroAbility rtz) {
-            rtz.tryAutomaticTimeStopResponse(
-                    level, owner, power);
-        }
-    }
-
     public static void clear(MinecraftServer server) {
+        ServerHistory removed;
         synchronized (HISTORIES) {
-            HISTORIES.remove(server);
+            removed = HISTORIES.remove(server);
+        }
+        if (removed != null) {
+            for (UUID journal : removed.blockJournals.values()) {
+                closeBlockJournal(server, journal);
+            }
         }
         refreshAnyMark();
+    }
+
+    /**
+     * A Stand nullification over the box (R773, the Disabler): the mark of this level whose region meets the box ends,
+     * with its journal, for every owner but the spared one. The owner keeps the ability.
+     *
+     * @return the owners whose mark ended
+     */
+    public static List<UUID> dropMarksMeeting(
+            ServerLevel level, AABB box, @Nullable UUID spared) {
+        ServerHistory history;
+        synchronized (HISTORIES) {
+            history = HISTORIES.get(level.getServer());
+        }
+        if (history == null) {
+            return List.of();
+        }
+        List<UUID> dropped = new ArrayList<>();
+        for (Map.Entry<UUID, Mark> entry : history.marks.entrySet()) {
+            Mark mark = entry.getValue();
+            if (!entry.getKey().equals(spared)
+                    && mark.dimension().equals(level.dimension())
+                    && mark.region(level).intersects(box)) {
+                dropped.add(entry.getKey());
+            }
+        }
+        for (UUID owner : dropped) {
+            history.marks.remove(owner);
+            closeBlockJournal(
+                    level.getServer(),
+                    history.blockJournals.remove(owner));
+            ServerPlayer player = level.getServer().getPlayerList().getPlayer(owner);
+            if (player != null) {
+                syncMark(player, false);
+            }
+        }
+        if (!dropped.isEmpty()) {
+            refreshAnyMark();
+        }
+        return dropped;
     }
 
     private static void refreshAnyMark() {
@@ -714,8 +683,6 @@ public final class GerRtzRewindService {
     }
 
     public static void playerLoggedOut(ServerPlayer player) {
-        history(player.server).pendingAutomaticRtz.remove(
-                player.getUUID());
         GoldExperienceRequiemAddon.playerState(player)
                 .setReturnToZeroMarkAvailable(false);
         GoldExperienceRequiemAddon.playerState(player)
@@ -790,10 +757,14 @@ public final class GerRtzRewindService {
         }
         if (!invalidated.isEmpty()) {
             invalidated.forEach(history.marks::remove);
+            for (UUID owner : invalidated) {
+                closeBlockJournal(
+                        level.getServer(),
+                        history.blockJournals.remove(owner));
+            }
             refreshAnyMark();
         }
         for (UUID owner : invalidated) {
-            history.pendingAutomaticRtz.remove(owner);
             ServerPlayer player = level.getServer()
                     .getPlayerList()
                     .getPlayer(owner);
@@ -845,26 +816,49 @@ public final class GerRtzRewindService {
         return APPLY_DEPTH.get() > 0;
     }
 
+    /** Set by rewind when it refuses, for the tests: the result alone does not tell which thing it stopped at. */
+    private static String lastRefusal = "";
+
     private static StageResult stage(
             ServerLevel level,
             ServerPlayer owner,
             LivingEntity performer,
             Mark mark) {
-        List<BlockPreimage> blocks =
-                new ArrayList<>(mark.blocks().values());
-        blocks.sort(Comparator.comparingLong(
+        Map<BlockPos, BlockPreimage> changed = changedBlocks(
+                level, history(level.getServer()), mark);
+        if (changed == null) {
+            return StageResult.failure(Result.UNSAFE_HISTORY,
+                    "the core's block journal of the mark is gone");
+        }
+        boolean protectItems = GerStandProof.hasTaggedItems();
+        List<BlockPreimage> candidates = new ArrayList<>(changed.values());
+        candidates.removeIf(block -> TimeImmunities.exemptFromRewind(
+                level, block.position(), mark.tick()));
+        candidates.sort(Comparator.comparingLong(
                         BlockPreimage::tick)
                 .reversed());
-        for (BlockPreimage target : blocks) {
+        List<BlockPreimage> blocks = new ArrayList<>(candidates.size());
+        for (BlockPreimage target : candidates) {
             if (!target.restorable()) {
                 return StageResult.failure(
-                        Result.UNSAFE_HISTORY);
+                        Result.UNSAFE_HISTORY,
+                        "the block at " + target.position().toShortString()
+                                + " cannot be put back");
             }
             if (!level.isLoaded(target.position())
                     || !level.getWorldBorder()
                             .isWithinBounds(target.position())) {
                 return StageResult.failure(
-                        Result.UNLOADED_TARGET);
+                        Result.UNLOADED_TARGET,
+                        "the changed block at "
+                                + target.position().toShortString()
+                                + " is in a chunk that is not loaded");
+            }
+            if (protectItems) {
+                target = keepCurrentBlockItems(level, target);
+                if (target == null) {
+                    continue;
+                }
             }
             BlockState state = decodeState(level, target.state());
             if (!validateBlockEntity(
@@ -873,8 +867,12 @@ public final class GerRtzRewindService {
                     state,
                     target.blockEntity())) {
                 return StageResult.failure(
-                        Result.UNSAFE_HISTORY);
+                        Result.UNSAFE_HISTORY,
+                        "the block entity data of "
+                                + target.position().toShortString()
+                                + " cannot be read");
             }
+            blocks.add(target);
         }
 
         UUID protectedPerformer =
@@ -883,9 +881,11 @@ public final class GerRtzRewindService {
                         : null;
         List<EntityMutation> entities = new ArrayList<>();
         Set<UUID> stagedEntities = new HashSet<>();
-        for (Entity live : snapshotEntities(
-                level.getAllEntities())) {
-            if (live instanceof Player
+        List<Entity> liveEntities = snapshotEntities(level.getAllEntities());
+        Set<UUID> excluded = rewindExclusions(level, owner, mark, liveEntities, protectItems);
+        for (Entity live : liveEntities) {
+            if (excluded.contains(live.getUUID())
+                    || live instanceof Player
                     || live instanceof StandEntity) {
                 continue;
             }
@@ -899,7 +899,10 @@ public final class GerRtzRewindService {
                         || !liveType.toString().equals(
                                 target.typeId())) {
                     return StageResult.failure(
-                            Result.UNSAFE_HISTORY);
+                            Result.UNSAFE_HISTORY,
+                            target.uuid() + " was a " + target.typeId()
+                                    + " at the mark and is a "
+                                    + liveType + " now");
                 }
                 Side side = sideOf(owner, live);
                 // His side keeps its place, so only where the others go back to has to be loaded.
@@ -907,7 +910,8 @@ public final class GerRtzRewindService {
                         && !isLoadedTarget(
                                 level, target.position())) {
                     return StageResult.failure(
-                            Result.UNLOADED_TARGET);
+                            Result.UNLOADED_TARGET,
+                            unloaded(target, "goes back to"));
                 }
                 entities.add(
                         EntityMutation.restore(live, target, side));
@@ -917,20 +921,28 @@ public final class GerRtzRewindService {
             if (mark.contains(live.blockPosition())
                     && !live.getUUID().equals(
                             protectedPerformer)) {
+                if (protectItems && GerStandProof.hasProtectedStacks(
+                        live.saveWithoutId(new CompoundTag()), level.registryAccess())) {
+                    excluded.add(live.getUUID());
+                    continue;
+                }
                 entities.add(EntityMutation.remove(live));
                 stagedEntities.add(live.getUUID());
             }
         }
         for (EntitySnapshot target :
                 mark.entities().values()) {
-            if (stagedEntities.contains(target.uuid())) {
+            if (stagedEntities.contains(target.uuid())
+                    || excluded.contains(target.uuid())) {
                 continue;
             }
             Entity existing = findEntity(
                     level.getServer(), target.uuid());
             if (existing != null) {
                 return StageResult.failure(
-                        Result.WRONG_DIMENSION);
+                        Result.WRONG_DIMENSION,
+                        target.typeId() + " " + target.uuid()
+                                + " of the mark is in another level");
             }
             // A creature that died since the mark comes back if it was not
             // the user's enemy when it died; one whose end nobody saw (it
@@ -942,11 +954,15 @@ public final class GerRtzRewindService {
             }
             if (!isLoadedTarget(level, target.position())) {
                 return StageResult.failure(
-                        Result.UNLOADED_TARGET);
+                        Result.UNLOADED_TARGET,
+                        unloaded(target,
+                                "is no longer in the level and was at"));
             }
             if (!canRecreate(target)) {
                 return StageResult.failure(
-                        Result.UNSAFE_HISTORY);
+                        Result.UNSAFE_HISTORY,
+                        target.typeId() + " " + target.uuid()
+                                + " of the mark is gone and cannot be made again");
             }
             entities.add(EntityMutation.recreate(target));
             stagedEntities.add(target.uuid());
@@ -957,6 +973,9 @@ public final class GerRtzRewindService {
         List<PlayerMutation> players = new ArrayList<>();
         for (PlayerSnapshot snapshot :
                 mark.players().values()) {
+            if (excluded.contains(snapshot.uuid())) {
+                continue;
+            }
             ServerPlayer live = snapshot.uuid().equals(owner.getUUID())
                     ? owner
                     : level.getServer()
@@ -973,7 +992,9 @@ public final class GerRtzRewindService {
             }
             if (live.serverLevel() != level) {
                 return StageResult.failure(
-                        Result.WRONG_DIMENSION);
+                        Result.WRONG_DIMENSION,
+                        "the player " + live.getGameProfile().getName()
+                                + " of the mark is in another level");
             }
             boolean restorePosition =
                     !live.getUUID().equals(owner.getUUID());
@@ -981,7 +1002,12 @@ public final class GerRtzRewindService {
                     && !isLoadedTarget(
                             level, snapshot.position())) {
                 return StageResult.failure(
-                        Result.UNLOADED_TARGET);
+                        Result.UNLOADED_TARGET,
+                        "the player " + live.getGameProfile().getName()
+                                + " goes back to "
+                                + BlockPos.containing(snapshot.position())
+                                        .toShortString()
+                                + ", a chunk that is not loaded");
             }
             players.add(new PlayerMutation(
                     live, snapshot, restorePosition));
@@ -994,11 +1020,16 @@ public final class GerRtzRewindService {
         List<StandMutation> stands = new ArrayList<>();
         for (StandSnapshot snapshot :
                 mark.stands().values()) {
+            if (excluded.contains(snapshot.uuid())) {
+                continue;
+            }
             Entity live = findEntity(
                     level.getServer(), snapshot.uuid());
             if (live != null && live.level() != level) {
                 return StageResult.failure(
-                        Result.WRONG_DIMENSION);
+                        Result.WRONG_DIMENSION,
+                        "the Stand " + snapshot.uuid()
+                                + " of the mark is in another level");
             }
             if (!(live instanceof StandEntity stand)
                     || stand.getUser() == owner) {
@@ -1007,7 +1038,11 @@ public final class GerRtzRewindService {
             if (!isLoadedTarget(
                     level, snapshot.position())) {
                 return StageResult.failure(
-                        Result.UNLOADED_TARGET);
+                        Result.UNLOADED_TARGET,
+                        "the Stand " + snapshot.uuid() + " goes back to "
+                                + BlockPos.containing(snapshot.position())
+                                        .toShortString()
+                                + ", a chunk that is not loaded");
             }
             stands.add(new StandMutation(stand, snapshot));
         }
@@ -1017,13 +1052,13 @@ public final class GerRtzRewindService {
                         .toString()));
 
         Set<UUID> disabledLiving = new HashSet<>();
-        for (Entity entity :
-                snapshotEntities(level.getAllEntities())) {
+        for (Entity entity : liveEntities) {
             // The owner, 2026-11-08: never the user's own power.
             if (entity instanceof LivingEntity
                     && entity != owner
                     && !(entity instanceof StandEntity stand
                             && stand.getUser() == owner)
+                    && !excluded.contains(entity.getUUID())
                     && mark.contains(entity.blockPosition())) {
                 disabledLiving.add(entity.getUUID());
             }
@@ -1035,7 +1070,77 @@ public final class GerRtzRewindService {
                 List.copyOf(entities),
                 List.copyOf(players),
                 List.copyOf(stands),
-                Set.copyOf(disabledLiving)));
+                Set.copyOf(disabledLiving),
+                Set.copyOf(excluded)));
+    }
+
+    @Nullable
+    private static BlockPreimage keepCurrentBlockItems(ServerLevel level, BlockPreimage target) {
+        BlockEntity current = level.getBlockEntity(target.position());
+        CompoundTag historical = target.blockEntity();
+        if (current == null && historical == null) {
+            return target;
+        }
+        var registries = level.registryAccess();
+        CompoundTag present = current != null
+                ? current.saveWithFullMetadata(registries)
+                : new CompoundTag();
+        if ((historical == null || !present.getString("id").equals(historical.getString("id")))
+                && GerStandProof.hasProtectedStacks(present, registries)) {
+            // Replacing this container would erase the protected items it holds.
+            return null;
+        }
+        if (historical == null) {
+            return target;
+        }
+        CompoundTag restored = historical.copy();
+        GerStandProof.restoreSlots(restored, present, registries);
+        return new BlockPreimage(target.tick(), target.position(),
+                target.state(), restored, target.restorable());
+    }
+
+    private static Set<UUID> rewindExclusions(
+            ServerLevel level, ServerPlayer owner, Mark mark, List<Entity> liveEntities, boolean protectItems) {
+        Set<UUID> excluded = new HashSet<>();
+        Set<UUID> absent = new HashSet<>(mark.entities().keySet());
+        absent.addAll(mark.players().keySet());
+        absent.addAll(mark.stands().keySet());
+        absent.remove(owner.getUUID());
+        AABB region = mark.region(level);
+        var registries = level.registryAccess();
+        for (Entity entity : liveEntities) {
+            UUID id = entity.getUUID();
+            boolean recorded = absent.remove(id);
+            // The owner's own zeroing still restores the owner.
+            if (entity == owner || entity instanceof StandEntity stand && stand.getUser() == owner) {
+                continue;
+            }
+            if (!recorded && !mark.contains(entity.blockPosition()) && !region.intersects(entity.getBoundingBox())) {
+                continue;
+            }
+            EntitySnapshot saved = mark.entities().get(id);
+            if (entity.getType().is(RTZ_KEEP_LANDED_VISUAL)
+                    || TimeImmunities.exemptFromRewind(entity, mark.tick())
+                    || protectItems && (GerStandProof.keepsDrop(entity)
+                            || saved != null && GerStandProof.wasProtectedDrop(saved.tag(), registries))) {
+                excluded.add(id);
+            }
+        }
+        for (UUID id : absent) {
+            EntitySnapshot saved = mark.entities().get(id);
+            if (TimeImmunities.exemptFromRewind(level, id, mark.tick())
+                    || saved != null && (keepsLandedVisual(saved)
+                            || protectItems && GerStandProof.wasProtectedDrop(saved.tag(), registries))) {
+                excluded.add(id);
+            }
+        }
+        return excluded;
+    }
+
+    private static boolean keepsLandedVisual(EntitySnapshot snapshot) {
+        // A datapack can add the tag after the mark captured this entity.
+        return EntityType.byString(snapshot.typeId())
+                .filter(type -> type.is(RTZ_KEEP_LANDED_VISUAL)).isPresent();
     }
 
     /**
@@ -1157,25 +1262,28 @@ public final class GerRtzRewindService {
                                 mutation.live())));
             }
 
+            List<BlockPos> written = new ArrayList<>();
             for (BlockPreimage target : plan.blocks()) {
                 applyBlockState(
                         level,
                         target.position(),
                         target.state(),
-                        target.blockEntity());
+                        target.blockEntity(),
+                        written);
             }
+            SilentBlocks.wake(level, written);
             for (EntityMutation mutation : plan.entities()) {
                 switch (mutation.operation()) {
                     case RESTORE -> applyEntitySnapshot(
                             level,
                             mutation.live(),
-                            mutation.target(),
+                            mutation.target().keepingCurrentItems(level, mutation.live()),
                             mutation.side());
                     case REMOVE -> mutation.live().remove(
                             RemovalReason.DISCARDED);
                     case RECREATE -> {
                         Entity recreated = recreate(
-                                level, mutation.target());
+                                level, mutation.target().keepingCurrentItems(level, null));
                         created.add(recreated.getUUID());
                     }
                 }
@@ -1185,7 +1293,8 @@ public final class GerRtzRewindService {
                         level,
                         mutation.live(),
                         mutation.target(),
-                        mutation.restorePosition());
+                        mutation.restorePosition(),
+                        inventoryForRewind(mutation.live(), mutation.target()));
                 if (!mutation.restorePosition()) {
                     restoreOwner(mutation.live(), mutation.target());
                 }
@@ -1280,7 +1389,8 @@ public final class GerRtzRewindService {
                         level,
                         inverse.live(),
                         inverse.snapshot(),
-                        true);
+                        true,
+                        inverse.snapshot().inventory().copy());
                 restoreBodyExactly(
                         inverse.live(), inverse.snapshot());
             }
@@ -1316,6 +1426,7 @@ public final class GerRtzRewindService {
                     "Could not inverse-restore RTZ relationships",
                     exception);
         }
+        List<BlockPos> written = new ArrayList<>();
         for (int index = blocks.size() - 1;
                 index >= 0;
                 index--) {
@@ -1325,7 +1436,8 @@ public final class GerRtzRewindService {
                         level,
                         inverse.position(),
                         inverse.snapshot().state(),
-                        inverse.snapshot().blockEntity());
+                        inverse.snapshot().blockEntity(),
+                        written);
             }
             catch (RuntimeException exception) {
                 complete = false;
@@ -1334,6 +1446,16 @@ public final class GerRtzRewindService {
                         inverse.position(),
                         exception);
             }
+        }
+        try {
+            SilentBlocks.wake(level, written);
+        }
+        catch (RuntimeException exception) {
+            complete = false;
+            LOGGER.error(
+                    "Could not update the neighbours of the "
+                            + "inverse-restored RTZ blocks",
+                    exception);
         }
         try {
             if (restoreDayTime) {
@@ -1581,7 +1703,8 @@ public final class GerRtzRewindService {
     private static void terminatePostMarkTimeStops(
             ServerHistory history,
             ServerLevel level,
-            Mark mark) {
+            Mark mark,
+            Set<Integer> reachedStops) {
         if (!level.hasData(
                 ModDataAttachmentTypes.TIME_STOP.get())) {
             return;
@@ -1591,7 +1714,8 @@ public final class GerRtzRewindService {
         List<InstanceRegion> currentInstances = new ArrayList<>();
         for (TimeStopState.Instance instance :
                 state.getInstances()) {
-            if (instance.isActive()) {
+            if (instance.isActive() && !instance.absolute()
+                    && reachedStops.contains(instance.id())) {
                 currentInstances.add(instanceRegion(
                         history, level, instance));
             }
@@ -1607,9 +1731,11 @@ public final class GerRtzRewindService {
 
     // Owner Q9: a Return to Zero that goes off frees its frozen owner, past rule
     // G1, whatever the age of the stop that holds him and its place to the mark.
+    // The owner, R773: only a stop whose stopper is within Requiem's four chunks.
     private static void terminateTimeStopsHolding(
             ServerLevel level,
-            ServerPlayer owner) {
+            ServerPlayer owner,
+            Set<Integer> reachedStops) {
         if (!TimeStopState.shouldFreezeOnServer(owner)) {
             return;
         }
@@ -1618,31 +1744,61 @@ public final class GerRtzRewindService {
         ChunkPos ownerChunk = new ChunkPos(owner.blockPosition());
         for (TimeStopState.Instance instance :
                 List.copyOf(state.getInstances())) {
-            if (instance.isActive() && instance.covers(ownerChunk)) {
+            if (instance.isActive() && !instance.absolute() && instance.covers(ownerChunk)
+                    && reachedStops.contains(instance.id())) {
                 state.removeInstance(instance.id());
             }
         }
     }
 
-    private static boolean hasPostMarkIntersectingTimeStop(
-            ServerHistory history,
+    /**
+     * What Requiem's four chunks take of the times that run in the level, as they stand before the rewind: the ordinary
+     * stops whose stopper is within them, the stoppers and the erasers who are not (the rewind leaves their stops and
+     * erases alone). A stop with no stopper to be found (held without a user, or his entity is gone) is taken, as it was
+     * before the reach counted; an eraser who cannot be found is beyond it.
+     */
+    private record ReachedTimes(
+            Set<Integer> stops,
+            Set<UUID> farStoppers,
+            Set<UUID> farErasers) {}
+
+    private static ReachedTimes reachedTimes(
             ServerLevel level,
-            Mark mark,
-            TimeStopState state) {
-        for (TimeStopState.Instance instance :
-                state.getInstances()) {
-            if (instance.isActive()
-                    && GerRtzTimeStopPolicy.shouldTerminate(
-                            mark.timeStopInstances(),
-                            mark.centerChunkX(),
-                            mark.centerChunkZ(),
-                            mark.chunkRadius(),
-                            instanceRegion(
-                                    history, level, instance))) {
-                return true;
+            GerReach.Point reach,
+            Set<UUID> erasing) {
+        Set<Integer> stops = new HashSet<>();
+        Set<UUID> farStoppers = new HashSet<>();
+        if (level.hasData(ModDataAttachmentTypes.TIME_STOP.get())) {
+            for (TimeStopState.Instance instance :
+                    level.getData(ModDataAttachmentTypes.TIME_STOP.get())
+                            .getInstances()) {
+                if (!instance.isActive() || instance.absolute()) {
+                    continue;
+                }
+                Entity stopper = instance.userId() >= 0
+                        ? level.getEntity(instance.userId())
+                        : null;
+                if (stopper == null
+                        || reach.within(GerReach.Point.of(stopper))) {
+                    stops.add(instance.id());
+                }
+                else {
+                    farStoppers.add(stopper.getUUID());
+                }
             }
         }
-        return false;
+        Set<UUID> farErasers = new HashSet<>();
+        for (UUID id : erasing) {
+            Entity eraser = level.getEntity(id);
+            if (eraser == null
+                    || !reach.within(GerReach.Point.of(eraser))) {
+                farErasers.add(id);
+            }
+        }
+        return new ReachedTimes(
+                Set.copyOf(stops),
+                Set.copyOf(farStoppers),
+                Set.copyOf(farErasers));
     }
 
     private static InstanceRegion instanceRegion(
@@ -1718,11 +1874,11 @@ public final class GerRtzRewindService {
     }
 
     /**
-     * King Crimson's two hooks for a Requiem holder, when it is loaded:
-     * Epitaph tells him of a prediction aimed at him instead of walking him,
-     * and a creature's erase against him (the player it fights, or the one
-     * whose hit would kill it) is returned to zero as it would begin, with
-     * Requiem's effect on the creature (rule C6).
+     * King Crimson's hook for a Requiem holder, when it is loaded: Epitaph
+     * tells him of a prediction aimed at him instead of walking him. A
+     * creature's erase against him has no hook: Requiem answers no erase,
+     * and one within four chunks of him takes Requiem to him (GerInvasion)
+     * as a player's does (the owner, 2026-12-06).
      */
     public static void registerKingCrimsonHooks() {
         if (!ModList.get().isLoaded(KING_CRIMSON_MOD_ID)) {
@@ -1768,22 +1924,6 @@ public final class GerRtzRewindService {
             EpitaphPredictions.registerExemption(
                     GoldExperienceRequiemAddon.id("requiem_holder"),
                     GoldExperienceRequiemAddon::isGerUser);
-            KingCrimsonCreatureErase.registerAnswer(
-                    GoldExperienceRequiemAddon.id("requiem_holder"),
-                    new KingCrimsonCreatureErase.Answer() {
-                        @Override
-                        public boolean answers(
-                                ServerPlayer holder, Mob creature) {
-                            return GoldExperienceRequiemAddon
-                                    .isGerUser(holder);
-                        }
-
-                        @Override
-                        public void show(
-                                ServerPlayer holder, Mob creature) {
-                            GerHitAnswerService.showOn(creature);
-                        }
-                    });
         }
 
         private static boolean breakPrediction(ServerPlayer owner) {
@@ -1821,16 +1961,20 @@ public final class GerRtzRewindService {
             ServerLevel level,
             BlockPos position,
             CompoundTag stateTag,
-            CompoundTag blockEntityTag) {
+            CompoundTag blockEntityTag,
+            List<BlockPos> written) {
         BlockState target = decodeState(level, stateTag);
         BlockState current = level.getBlockState(position);
-        if (!current.equals(target)
-                && !level.setBlock(
-                        position,
-                        target,
-                        BLOCK_UPDATE_FLAGS)) {
-            throw new IllegalStateException(
-                    "Could not restore RTZ block " + position);
+        if (!current.equals(target)) {
+            // Without the block's own reactions. A container that goes must not drop what it holds, nor what stands
+            // on a removed block break into an item: Return to Zero gives those items back where they were at the mark,
+            // and they would exist twice. The neighbours are told once every block is back.
+            SilentBlocks.set(level, position, target);
+            if (!level.getBlockState(position).equals(target)) {
+                throw new IllegalStateException(
+                        "Could not restore RTZ block " + position);
+            }
+            written.add(position);
         }
         if (blockEntityTag != null) {
             BlockEntity currentBlockEntity =
@@ -2021,13 +2165,21 @@ public final class GerRtzRewindService {
         }
     }
 
+    private static ListTag inventoryForRewind(ServerPlayer player, PlayerSnapshot snapshot) {
+        ListTag inventory = snapshot.inventory().copy();
+        if (GerStandProof.hasTaggedItems()) {
+            GerStandProof.mergeSlotted(inventory, player.getInventory().save(new ListTag()), player.registryAccess());
+        }
+        return inventory;
+    }
+
     private static void applyPlayerSnapshot(
             ServerLevel level,
             ServerPlayer player,
             PlayerSnapshot snapshot,
-            boolean restorePosition) {
-        player.getInventory().load(
-                snapshot.inventory().copy());
+            boolean restorePosition,
+            ListTag inventory) {
+        player.getInventory().load(inventory);
         player.getInventory().selected =
                 snapshot.selectedSlot();
         if (restorePosition) {
@@ -2279,6 +2431,13 @@ public final class GerRtzRewindService {
                         "id", Tag.TAG_STRING);
     }
 
+    private static String unloaded(EntitySnapshot target, String what) {
+        return target.typeId() + " " + target.uuid() + " of the mark "
+                + what + " "
+                + BlockPos.containing(target.position()).toShortString()
+                + ", a chunk that is not loaded";
+    }
+
     private static boolean isLoadedTarget(
             ServerLevel level, Vec3 position) {
         BlockPos block = BlockPos.containing(position);
@@ -2338,6 +2497,28 @@ public final class GerRtzRewindService {
     }
 
     // Read by the game tests.
+    /** Why the last rewind was refused, for a test's message; empty after one that ran. Server thread. */
+    public static String lastRefusalForTests() {
+        return lastRefusal;
+    }
+
+    /**
+     * What a rewind of this mark would be refused for right now, with nothing changed; empty if it would be staged.
+     * A mark holds every thing of its chunks, also what a test did not put there: this tells which of them stands in
+     * the way.
+     */
+    public static String stagingRefusalForTests(
+            ServerLevel level, ServerPlayer owner, LivingEntity performer) {
+        Mark mark = history(level.getServer()).marks.get(owner.getUUID());
+        if (mark == null) {
+            return Result.NO_MARK + ": he has no mark";
+        }
+        StageResult staged = stage(level, owner, performer, mark);
+        return staged.failure() != null
+                ? staged.failure() + ": " + staged.why()
+                : "";
+    }
+
     public static boolean hasHistoryForTests(MinecraftServer server) {
         synchronized (HISTORIES) {
             return HISTORIES.containsKey(server);
@@ -2406,6 +2587,17 @@ public final class GerRtzRewindService {
             UUID mobTarget,
             UUID vehicle,
             UUID projectileOwner) {
+        private EntitySnapshot keepingCurrentItems(ServerLevel level, @Nullable Entity live) {
+            if (!GerStandProof.hasTaggedItems()) {
+                return this;
+            }
+            CompoundTag restored = tag.copy();
+            CompoundTag present = live != null ? live.saveWithoutId(new CompoundTag()) : new CompoundTag();
+            GerStandProof.restoreSlots(restored, present, level.registryAccess());
+            return new EntitySnapshot(uuid, tick, typeId, restored, position, noPhysics,
+                    living, frozen, mobTarget, vehicle, projectileOwner);
+        }
+
         /** The same state at the place where the entity stands now. */
         private EntitySnapshot at(Entity entity) {
             CompoundTag placed = tag.copy();
@@ -2635,7 +2827,7 @@ public final class GerRtzRewindService {
                             stand.getUUID(),
                             StandSnapshot.capture(stand));
                 }
-                else {
+                else if (!entity.getType().is(RTZ_KEEP_LANDED_VISUAL)) {
                     entities.put(
                             entity.getUUID(),
                             EntitySnapshot.capture(
@@ -2785,8 +2977,10 @@ public final class GerRtzRewindService {
     private static final class ServerHistory {
         private final Map<UUID, Mark> marks =
                 new HashMap<>();
-        private final Map<UUID, PendingAutomaticRtz>
-                pendingAutomaticRtz = new HashMap<>();
+        // Each owner's journal in the core, by its id only: a session reaches its server, and nothing a history holds
+        // may, or the histories' weak map would keep a stopped server.
+        private final Map<UUID, UUID> blockJournals =
+                new HashMap<>();
         private final Map<ResourceKey<Level>,
                 GenerationTracker<TimeStopState.Instance>>
                 activeTimeStops = new HashMap<>();
@@ -2795,11 +2989,6 @@ public final class GerRtzRewindService {
         private final Map<UUID, PendingEndSound>
                 pendingEndSounds = new HashMap<>();
     }
-
-    private record PendingAutomaticRtz(
-            ResourceKey<Level> dimension,
-            long executeServerTick,
-            Mark mark) {}
 
     private record EntityMutation(
             EntityOperation operation,
@@ -2853,19 +3042,21 @@ public final class GerRtzRewindService {
             List<EntityMutation> entities,
             List<PlayerMutation> players,
             List<StandMutation> stands,
-            Set<UUID> disabledLiving) {}
+            Set<UUID> disabledLiving,
+            Set<UUID> excluded) {}
 
     private record StageResult(
             RewindPlan plan,
-            Result failure) {
+            Result failure,
+            String why) {
         private static StageResult success(
                 RewindPlan plan) {
-            return new StageResult(plan, null);
+            return new StageResult(plan, null, "");
         }
 
         private static StageResult failure(
-                Result result) {
-            return new StageResult(null, result);
+                Result result, String why) {
+            return new StageResult(null, result, why);
         }
     }
 

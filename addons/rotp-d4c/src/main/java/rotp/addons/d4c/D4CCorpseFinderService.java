@@ -12,6 +12,8 @@ import javax.annotation.Nullable;
 import rotp.addons.d4c.network.DevilPalmMarkerPayload;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Holder;
+import net.minecraft.core.QuartPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
@@ -31,17 +33,19 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.CustomData;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.level.biome.Biomes;
+import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.Mirror;
 import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.TrappedChestBlockEntity;
 import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.levelgen.structure.templatesystem.BlockIgnoreProcessor;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructurePlaceSettings;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.common.Tags;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 /**
@@ -51,13 +55,17 @@ import net.neoforged.neoforge.network.PacketDistributor;
  *
  * <p>A player holding at least one Saint Corpse part is pointed at a desert location 5000-25000 blocks away for
  * the next part they neither hold nor have already obtained through the finder. Within 200 blocks of that
- * location the {@code rotp_d4c:devil_palm} structure is placed and, three seconds later, the part is put into
- * one of its trapped chests (tagged {@code from_finder_system}; picking it up records the part as obtained).
- * Once every part has been obtained through the finder the system closes for that player.</p>
+ * location the {@code rotp_d4c:devil_palm} structure is placed on the ground and, three seconds later, the part is
+ * put into one of its trapped chests (tagged {@code from_finder_system}). Once every part has been obtained through
+ * the finder the system closes for that player.</p>
+ *
+ * <p>Deserts are the biomes in {@code c:is_desert}, so modded deserts count; the target's height comes from the
+ * world generator without loading the chunk, and the Palm stands on the real surface once its chunk is loaded. The
+ * pending chest fill is part of the player's saved finder data (1.16 lost it with its sleeping thread on a stop), and a
+ * target whose part has left its chest, or whose Palm never got its part, is dropped at the next use.</p>
  *
  * <p>Storage follows the donor: the current target lives in the root persistent data (dropped on respawn, as in
- * 1.16), the obtained-parts record in {@link Player#PERSISTED_NBT_TAG} (the donor copied its capability on
- * clone). The donor's {@code Thread.sleep} timers become server-tick tasks.</p>
+ * 1.16), the obtained-parts record in {@link Player#PERSISTED_NBT_TAG}.</p>
  */
 public final class D4CCorpseFinderService {
     static final String FINDER_TAG = "CorpseFinder";
@@ -65,7 +73,13 @@ public final class D4CCorpseFinderService {
     private static final String TARGET_X = "TargetPosX";
     private static final String TARGET_Y = "TargetPosY";
     private static final String TARGET_Z = "TargetPosZ";
-    private static final String CHEST_GENERATED = "ChestGenerated";
+    // the donor's key: the Palm stands
+    private static final String PALM_PLACED = "ChestGenerated";
+    private static final String FILL_AT = "FillAtGameTime";
+    private static final String FILLED = "ChestFilled";
+    private static final String CHEST_X = "ChestPosX";
+    private static final String CHEST_Y = "ChestPosY";
+    private static final String CHEST_Z = "ChestPosZ";
     private static final String LAST_USE_TIME = "LastUseTime";
     static final String OBTAINED_PARTS = "FinderObtainedParts";
     static final String FROM_FINDER_SYSTEM = "from_finder_system";
@@ -74,17 +88,21 @@ public final class D4CCorpseFinderService {
     private static final double MARKER_BROADCAST_DISTANCE_SQR = 62500.0D;
     private static final int CHEST_FILL_DELAY_TICKS = 60;
     private static final int GUIDE_FRAMES = 60;
+    private static final int CHEST_SEARCH_RADIUS = 50;
+    // the Palm template is 46 x 26 x 47 from its corner
+    static final int PALM_FOOTPRINT = 48;
 
     private static final List<ScheduledTask> TASKS = new ArrayList<>();
 
     private D4CCorpseFinderService() {}
 
-    /** Donor order ({@code al.ab.am}): heart, right arm, eyes, ears, legs, thorax, head, spine, left arm. */
+    /** Donor order ({@code al.ab.am}) with the left eye followed by the right eye. */
     static List<Item> parts() {
         return List.of(
                 D4CAddon.SAINT_CORPSE_HEART.get(),
                 D4CAddon.SAINT_CORPSE_RIGHT_ARM.get(),
-                D4CAddon.SAINT_CORPSE_EYES.get(),
+                D4CAddon.SAINT_CORPSE_LEFT_EYE.get(),
+                D4CAddon.SAINT_CORPSE_RIGHT_EYE.get(),
                 D4CAddon.SAINT_CORPSE_EARS.get(),
                 D4CAddon.SAINT_CORPSE_LEGS.get(),
                 D4CAddon.SAINT_CORPSE_THORAX.get(),
@@ -150,13 +168,31 @@ public final class D4CCorpseFinderService {
             if (has(player, currentTarget)) {
                 clearTarget(player);
             }
-            else {
+            else if (targetStillHolds(player, currentTarget)) {
                 repeatGuidance(player);
                 markUsed(player);
                 return;
             }
+            else {
+                clearTarget(player);
+                message(player, Component.translatable(
+                        "message.rotp_d4c.corpse_finder.target_lost",
+                        Component.translatable(partNameKey(currentTarget))));
+            }
         }
         Item next = nextPart(player);
+        if (next == null && D4CCorpseRegistry.enforced(player.server) && !allHeldOrObtained(player)) {
+            // every part is out in the world: the finder points at the nearest one someone else holds
+            D4CCorpseGuidance.Pull pull = D4CCorpseGuidance.nearestPull(player);
+            message(player, pull != null
+                    ? Component.translatable("message.rotp_d4c.corpse_finder.all_out",
+                            Component.translatable("direction.rotp_d4c." + pull.direction()),
+                            Component.literal(String.format("%.0f", pull.distance()))
+                                    .append(Component.translatable("unit.rotp_d4c.blocks")))
+                    : Component.translatable("message.rotp_d4c.corpse_finder.all_out_unknown"));
+            markUsed(player);
+            return;
+        }
         if (next == null) {
             message(player, Component.translatable(
                     has(player, D4CAddon.COMPLETE_SAINT_CORPSE.get())
@@ -178,18 +214,72 @@ public final class D4CCorpseFinderService {
     }
 
     static boolean has(Player player, Item item) {
-        return D4CPhase2BService.hasCorpseItem(player, item);
+        return D4CSaintCorpse.hasPart(player, D4CSaintCorpse.id(item));
     }
 
+    // with uniqueness on, only a part that is free (or already the player's reservation) can be pointed at
     @Nullable
     private static Item nextPart(ServerPlayer player) {
+        boolean enforced = D4CCorpseRegistry.enforced(player.server);
+        D4CCorpseRegistry registry = enforced ? D4CCorpseRegistry.get(player.server) : null;
+        List<Item> free = enforced ? registry.discoverable(player.serverLevel()) : List.of();
         for (Item item : parts()) {
             if (!has(player, item)
-                    && !hasObtainedThroughFinder(player, item)) {
+                    && !hasObtainedThroughFinder(player, item)
+                    && (!enforced || free.contains(item) || registry.reservedFor(player, item))) {
                 return item;
             }
         }
         return null;
+    }
+
+    private static boolean allHeldOrObtained(ServerPlayer player) {
+        for (Item item : parts()) {
+            if (!has(player, item) && !hasObtainedThroughFinder(player, item)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    // A target waits for its Palm or its fill, or its part still lies in the Palm's chest.
+    private static boolean targetStillHolds(ServerPlayer player, Item part) {
+        CompoundTag finder = player.getPersistentData().getCompound(FINDER_TAG);
+        if (!finder.getBoolean(PALM_PLACED) || (finder.contains(FILLED) && !finder.getBoolean(FILLED))) {
+            // before the fill the part waits as his reservation, which can lapse
+            return !D4CCorpseRegistry.enforced(player.server)
+                    || D4CCorpseRegistry.get(player.server).reservedFor(player, part);
+        }
+        ServerLevel level = player.server.getLevel(Level.OVERWORLD);
+        if (level == null) {
+            return false;
+        }
+        if (finder.contains(CHEST_X)) {
+            BlockPos chest = new BlockPos(finder.getInt(CHEST_X), finder.getInt(CHEST_Y), finder.getInt(CHEST_Z));
+            // an unloaded chest is not loaded to look: the target is kept until its chest can be seen
+            return !level.isLoaded(chest)
+                    || level.getBlockEntity(chest) instanceof TrappedChestBlockEntity found && holds(found, part);
+        }
+        // a Palm placed before the fill was saved: look for the part in its loaded chests
+        BlockPos center = targetPos(finder);
+        if (!level.isLoaded(center)) {
+            return true;
+        }
+        for (TrappedChestBlockEntity chest : trappedChestsAround(level, center)) {
+            if (holds(chest, part)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean holds(TrappedChestBlockEntity chest, Item part) {
+        for (int slot = 0; slot < chest.getContainerSize(); slot++) {
+            if (chest.getItem(slot).is(part)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     // ------------------------------------------------------------------ target selection
@@ -203,41 +293,63 @@ public final class D4CCorpseFinderService {
                     "message.rotp_d4c.corpse_finder.no_suitable_location"));
             return;
         }
+        if (D4CCorpseRegistry.enforced(player.server)
+                && !D4CCorpseRegistry.get(player.server).reserve(player, part)) {
+            message(player, Component.translatable("message.rotp_d4c.corpse_finder.all_out_unknown"));
+            return;
+        }
+        setTarget(player, part, target);
+        sendGuidance(player, target);
+    }
+
+    static void setTarget(ServerPlayer player, Item part, BlockPos target) {
         CompoundTag finder = new CompoundTag();
         finder.putString(CURRENT_TARGET, partNameKey(part));
         finder.putInt(TARGET_X, target.getX());
         finder.putInt(TARGET_Y, target.getY());
         finder.putInt(TARGET_Z, target.getZ());
-        finder.putBoolean(CHEST_GENERATED, false);
+        finder.putBoolean(PALM_PLACED, false);
         player.getPersistentData().put(FINDER_TAG, finder);
-        sendGuidance(player, target);
     }
 
     @Nullable
     private static BlockPos findDesertLocation(
             ServerLevel level, BlockPos origin, RandomSource random) {
+        // generator samples only: no chunk is loaded or generated for a candidate
+        var generator = level.getChunkSource().getGenerator();
+        var randomState = level.getChunkSource().randomState();
+        var biomes = generator.getBiomeSource();
         for (int attempt = 0; attempt < 50; attempt++) {
             double angle = random.nextDouble() * 2.0D * Math.PI;
             int distance = 5000 + random.nextInt(20001);
-            BlockPos candidate = new BlockPos(
-                    origin.getX() + (int) (Math.cos(angle) * distance),
-                    64 + random.nextInt(2),
-                    origin.getZ() + (int) (Math.sin(angle) * distance));
-            // The 1.16 desert set (desert, desert_hills, desert_lakes) collapsed into minecraft:desert in 1.18.
-            if (level.getBiome(candidate).is(Biomes.DESERT)) {
-                return candidate;
+            int x = origin.getX() + (int) (Math.cos(angle) * distance);
+            int z = origin.getZ() + (int) (Math.sin(angle) * distance);
+            // the biome first (cheap), then the generator's surface
+            if (!isDesert(biomes.getNoiseBiome(QuartPos.fromBlock(x), QuartPos.fromBlock(level.getSeaLevel()),
+                    QuartPos.fromBlock(z), randomState.sampler()))) {
+                continue;
+            }
+            int y = generator.getBaseHeight(x, z, Heightmap.Types.WORLD_SURFACE_WG, level, randomState);
+            if (isDesert(biomes.getNoiseBiome(QuartPos.fromBlock(x), QuartPos.fromBlock(y), QuartPos.fromBlock(z),
+                    randomState.sampler()))) {
+                return new BlockPos(x, y, z);
             }
         }
         return null;
     }
 
+    // The 1.16 desert set (desert, desert_hills, desert_lakes) collapsed into minecraft:desert in 1.18; the common tag
+    // also holds modded and generator deserts.
+    static boolean isDesert(Holder<Biome> biome) {
+        return biome.is(Tags.Biomes.IS_DESERT);
+    }
+
     private static void repeatGuidance(ServerPlayer player) {
-        CompoundTag finder = player.getPersistentData()
-                .getCompound(FINDER_TAG);
-        sendGuidance(player, new BlockPos(
-                finder.getInt(TARGET_X),
-                finder.getInt(TARGET_Y),
-                finder.getInt(TARGET_Z)));
+        sendGuidance(player, targetPos(player.getPersistentData().getCompound(FINDER_TAG)));
+    }
+
+    private static BlockPos targetPos(CompoundTag finder) {
+        return new BlockPos(finder.getInt(TARGET_X), finder.getInt(TARGET_Y), finder.getInt(TARGET_Z));
     }
 
     private static void sendGuidance(ServerPlayer player, BlockPos target) {
@@ -252,39 +364,10 @@ public final class D4CCorpseFinderService {
         playGuide(player, target);
     }
 
-    private static MutableComponent direction(BlockPos from, BlockPos to) {
+    static MutableComponent direction(BlockPos from, BlockPos to) {
         double dx = to.getX() - from.getX();
         double dy = to.getY() - from.getY();
         double dz = to.getZ() - from.getZ();
-        double degrees = Math.atan2(dz, dx) * 180.0D / Math.PI;
-        if (degrees < 0.0D) {
-            degrees += 360.0D;
-        }
-        String horizontal;
-        if (degrees >= 337.5D || degrees < 22.5D) {
-            horizontal = "east";
-        }
-        else if (degrees < 67.5D) {
-            horizontal = "southeast";
-        }
-        else if (degrees < 112.5D) {
-            horizontal = "south";
-        }
-        else if (degrees < 157.5D) {
-            horizontal = "southwest";
-        }
-        else if (degrees < 202.5D) {
-            horizontal = "west";
-        }
-        else if (degrees < 247.5D) {
-            horizontal = "northwest";
-        }
-        else if (degrees < 292.5D) {
-            horizontal = "north";
-        }
-        else {
-            horizontal = "northeast";
-        }
         MutableComponent text = Component.empty();
         if (dy > 10.0D) {
             text.append(Component.translatable("direction.rotp_d4c.above"));
@@ -293,7 +376,36 @@ public final class D4CCorpseFinderService {
             text.append(Component.translatable("direction.rotp_d4c.below"));
         }
         return text.append(Component.translatable(
-                "direction.rotp_d4c." + horizontal));
+                "direction.rotp_d4c." + horizontalDirection(dx, dz)));
+    }
+
+    static String horizontalDirection(double dx, double dz) {
+        double degrees = Math.atan2(dz, dx) * 180.0D / Math.PI;
+        if (degrees < 0.0D) {
+            degrees += 360.0D;
+        }
+        if (degrees >= 337.5D || degrees < 22.5D) {
+            return "east";
+        }
+        if (degrees < 67.5D) {
+            return "southeast";
+        }
+        if (degrees < 112.5D) {
+            return "south";
+        }
+        if (degrees < 157.5D) {
+            return "southwest";
+        }
+        if (degrees < 202.5D) {
+            return "west";
+        }
+        if (degrees < 247.5D) {
+            return "northwest";
+        }
+        if (degrees < 292.5D) {
+            return "north";
+        }
+        return "northeast";
     }
 
     /** Donor {@code al.ae.aa}: guide sound plus a 3-second flame arrow pointing 6 blocks toward the target. */
@@ -346,8 +458,13 @@ public final class D4CCorpseFinderService {
     // ------------------------------------------------------------------ proximity check (donor al.ab.am, every 20 ticks)
 
     public static void tickPlayer(ServerPlayer player) {
-        if (player.tickCount % 20 != 0
-                || !player.level().dimension().equals(Level.OVERWORLD)) {
+        if (player.tickCount % 20 == 0) {
+            checkTarget(player);
+        }
+    }
+
+    static void checkTarget(ServerPlayer player) {
+        if (!player.level().dimension().equals(Level.OVERWORLD)) {
             return;
         }
         CompoundTag data = player.getPersistentData();
@@ -355,37 +472,81 @@ public final class D4CCorpseFinderService {
             return;
         }
         CompoundTag finder = data.getCompound(FINDER_TAG);
-        if (!finder.contains(CURRENT_TARGET) || finder.getBoolean(CHEST_GENERATED)) {
-            return;
-        }
-        BlockPos target = new BlockPos(
-                finder.getInt(TARGET_X),
-                finder.getInt(TARGET_Y),
-                finder.getInt(TARGET_Z));
-        if (Math.sqrt(player.blockPosition().distSqr(target))
-                > STRUCTURE_TRIGGER_DISTANCE) {
+        if (!finder.contains(CURRENT_TARGET)) {
             return;
         }
         String partKey = finder.getString(CURRENT_TARGET);
-        placeDevilPalm(player.serverLevel(), target, partFromNameKey(partKey));
-        finder.putBoolean(CHEST_GENERATED, true);
-        data.put(FINDER_TAG, finder);
-        message(player, Component.translatable(
-                "message.rotp_d4c.corpse_finder.structure_appeared",
-                Component.translatable(partKey)));
+        Item part = partFromNameKey(partKey);
+        if (part == null) {
+            clearTarget(player);
+            return;
+        }
+        BlockPos target = targetPos(finder);
+        if (Math.sqrt(player.blockPosition().distSqr(target)) > STRUCTURE_TRIGGER_DISTANCE) {
+            return;
+        }
+        ServerLevel level = player.serverLevel();
+        // the Palm is built and filled only where the world is already loaded: nothing is loaded or generated for it
+        if (!footprintLoaded(level, target)) {
+            return;
+        }
+        if (!finder.getBoolean(PALM_PLACED)) {
+            BlockPos placed = placeDevilPalm(level, target);
+            if (placed == null) {
+                return;
+            }
+            finder.putInt(TARGET_Y, placed.getY());
+            D4CCorpseRegistry.get(player.server).recordFinderPalm(level, placed);
+            finder.putBoolean(PALM_PLACED, true);
+            finder.putBoolean(FILLED, false);
+            finder.putLong(FILL_AT, level.getGameTime() + CHEST_FILL_DELAY_TICKS);
+            data.put(FINDER_TAG, finder);
+            message(player, Component.translatable(
+                    "message.rotp_d4c.corpse_finder.structure_appeared",
+                    Component.translatable(partKey)));
+            return;
+        }
+        if (finder.contains(FILLED) && !finder.getBoolean(FILLED)
+                && level.getGameTime() >= finder.getLong(FILL_AT)) {
+            ItemStack stack = D4CCorpseRegistry.enforced(player.server)
+                    ? D4CCorpseRegistry.get(player.server).issueReserved(player, part, level, target)
+                    : new ItemStack(part);
+            BlockPos chest = stack.isEmpty() ? null : fillTrappedChest(level, target, stack);
+            finder.putBoolean(FILLED, true);
+            if (chest != null) {
+                finder.putInt(CHEST_X, chest.getX());
+                finder.putInt(CHEST_Y, chest.getY());
+                finder.putInt(CHEST_Z, chest.getZ());
+            }
+            data.put(FINDER_TAG, finder);
+        }
     }
 
-    private static void placeDevilPalm(
-            ServerLevel level, BlockPos requested, @Nullable Item part) {
-        BlockPos pos = new BlockPos(
-                requested.getX(),
-                Math.max(1, Math.min(255, requested.getY())),
-                requested.getZ());
+    static boolean footprintLoaded(ServerLevel level, BlockPos corner) {
+        for (int chunkX = (corner.getX() - 1) >> 4; chunkX <= (corner.getX() + PALM_FOOTPRINT) >> 4; chunkX++) {
+            for (int chunkZ = (corner.getZ() - 1) >> 4; chunkZ <= (corner.getZ() + PALM_FOOTPRINT) >> 4; chunkZ++) {
+                if (level.getChunkSource().getChunkNow(chunkX, chunkZ) == null) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    // The Palm stands on the ground the chunk really has; null if the template is missing.
+    @Nullable
+    private static BlockPos placeDevilPalm(ServerLevel level, BlockPos requested) {
         Optional<StructureTemplate> template = level.getStructureManager()
                 .get(D4CAddon.id("devil_palm"));
         if (template.isEmpty()) {
-            return;
+            return null;
         }
+        int surface = level.getHeight(Heightmap.Types.WORLD_SURFACE, requested.getX(), requested.getZ());
+        int top = level.getMaxBuildHeight() - template.get().getSize().getY() - 1;
+        BlockPos pos = new BlockPos(
+                requested.getX(),
+                Math.max(level.getMinBuildHeight() + 1, Math.min(top, surface)),
+                requested.getZ());
         StructurePlaceSettings settings = new StructurePlaceSettings()
                 .setRotation(Rotation.NONE)
                 .setMirror(Mirror.NONE)
@@ -396,28 +557,60 @@ public final class D4CCorpseFinderService {
         template.get().placeInWorld(
                 level, origin, origin, settings, level.getRandom(), 2);
         broadcastMarker(level, pos);
-        if (part != null) {
-            schedule(level.getServer(),
-                    level.getServer().getTickCount() + CHEST_FILL_DELAY_TICKS,
-                    () -> fillTrappedChest(level, pos, part));
-        }
+        return pos;
+    }
+
+    static ItemStack finderStack(ItemStack part) {
+        ItemStack stack = part.copy();
+        CustomData.update(DataComponents.CUSTOM_DATA, stack,
+                tag -> tag.putBoolean(FROM_FINDER_SYSTEM, true));
+        return stack;
     }
 
     /** Donor {@code al.ab.aa(ServerWorld, BlockPos, Item)}: first trapped chest in x → y → z scan order. */
-    private static void fillTrappedChest(ServerLevel level, BlockPos center, Item part) {
-        ItemStack stack = new ItemStack(part);
-        CustomData.update(DataComponents.CUSTOM_DATA, stack,
-                tag -> tag.putBoolean(FROM_FINDER_SYSTEM, true));
+    @Nullable
+    private static BlockPos fillTrappedChest(ServerLevel level, BlockPos center, ItemStack part) {
+        ItemStack stack = finderStack(part);
+        for (TrappedChestBlockEntity chest : trappedChestsAround(level, center)) {
+            if (chest.getItem(13).isEmpty()) {
+                chest.setItem(13, stack.copy());
+                chest.setChanged();
+                broadcastMarker(level, center);
+                return chest.getBlockPos();
+            }
+            for (int slot = 0; slot < chest.getContainerSize(); slot++) {
+                if (chest.getItem(slot).isEmpty()) {
+                    chest.setItem(slot, stack.copy());
+                    chest.setChanged();
+                    broadcastMarker(level, center);
+                    return chest.getBlockPos();
+                }
+            }
+        }
+        level.setBlock(center, Blocks.TRAPPED_CHEST.defaultBlockState(), 3);
+        if (level.getBlockEntity(center) instanceof TrappedChestBlockEntity chest) {
+            chest.setItem(13, stack.copy());
+            chest.setChanged();
+            broadcastMarker(level, center);
+            return center;
+        }
+        return null;
+    }
+
+    private static List<TrappedChestBlockEntity> trappedChestsAround(ServerLevel level, BlockPos center) {
         List<TrappedChestBlockEntity> chests = new ArrayList<>();
-        int minX = center.getX() - 50;
-        int maxX = center.getX() + 50;
-        int minY = Math.max(0, center.getY() - 25);
-        int maxY = Math.min(255, center.getY() + 50);
-        int minZ = center.getZ() - 50;
-        int maxZ = center.getZ() + 50;
+        int minX = center.getX() - CHEST_SEARCH_RADIUS;
+        int maxX = center.getX() + CHEST_SEARCH_RADIUS;
+        int minY = Math.max(level.getMinBuildHeight(), center.getY() - 25);
+        int maxY = Math.min(level.getMaxBuildHeight(), center.getY() + 50);
+        int minZ = center.getZ() - CHEST_SEARCH_RADIUS;
+        int maxZ = center.getZ() + CHEST_SEARCH_RADIUS;
         for (int chunkX = minX >> 4; chunkX <= maxX >> 4; chunkX++) {
             for (int chunkZ = minZ >> 4; chunkZ <= maxZ >> 4; chunkZ++) {
-                LevelChunk chunk = level.getChunk(chunkX, chunkZ);
+                LevelChunk chunk = level.getChunkSource().getChunkNow(chunkX, chunkZ);
+                if (chunk == null) {
+                    continue;
+                }
                 for (Map.Entry<BlockPos, BlockEntity> entry
                         : chunk.getBlockEntities().entrySet()) {
                     BlockPos pos = entry.getKey();
@@ -434,35 +627,16 @@ public final class D4CCorpseFinderService {
                 .comparingInt((TrappedChestBlockEntity chest) -> chest.getBlockPos().getX())
                 .thenComparingInt(chest -> chest.getBlockPos().getY())
                 .thenComparingInt(chest -> chest.getBlockPos().getZ()));
-        for (TrappedChestBlockEntity chest : chests) {
-            if (chest.getItem(13).isEmpty()) {
-                chest.setItem(13, stack.copy());
-                chest.setChanged();
-                broadcastMarker(level, center);
-                return;
-            }
-            for (int slot = 0; slot < chest.getContainerSize(); slot++) {
-                if (chest.getItem(slot).isEmpty()) {
-                    chest.setItem(slot, stack.copy());
-                    chest.setChanged();
-                    broadcastMarker(level, center);
-                    return;
-                }
-            }
-        }
-        level.setBlock(center, Blocks.TRAPPED_CHEST.defaultBlockState(), 3);
-        if (level.getBlockEntity(center) instanceof TrappedChestBlockEntity chest) {
-            chest.setItem(13, stack.copy());
-            chest.setChanged();
-            broadcastMarker(level, center);
-        }
+        return chests;
     }
 
     private static void broadcastMarker(ServerLevel level, BlockPos pos) {
         DevilPalmMarkerPayload payload = new DevilPalmMarkerPayload(pos);
         for (ServerPlayer player : level.players()) {
             if (player.distanceToSqr(pos.getX(), pos.getY(), pos.getZ())
-                    < MARKER_BROADCAST_DISTANCE_SQR) {
+                    < MARKER_BROADCAST_DISTANCE_SQR
+                    && player.connection != null
+                    && player.connection.hasChannel(DevilPalmMarkerPayload.TYPE)) {
                 PacketDistributor.sendToPlayer(player, payload);
             }
         }
@@ -471,11 +645,40 @@ public final class D4CCorpseFinderService {
     // ------------------------------------------------------------------ state
 
     @Nullable
-    private static Item currentTarget(ServerPlayer player) {
+    static Item currentTarget(ServerPlayer player) {
         CompoundTag finder = player.getPersistentData().getCompound(FINDER_TAG);
         return finder.contains(CURRENT_TARGET)
                 ? partFromNameKey(finder.getString(CURRENT_TARGET))
                 : null;
+    }
+
+    @Nullable
+    static BlockPos filledChest(ServerPlayer player) {
+        CompoundTag finder = player.getPersistentData().getCompound(FINDER_TAG);
+        return finder.contains(CHEST_X)
+                ? new BlockPos(finder.getInt(CHEST_X), finder.getInt(CHEST_Y), finder.getInt(CHEST_Z))
+                : null;
+    }
+
+    @Nullable
+    static BlockPos targetPos(ServerPlayer player) {
+        CompoundTag finder = player.getPersistentData().getCompound(FINDER_TAG);
+        return finder.contains(TARGET_X) && finder.contains(TARGET_Y) && finder.contains(TARGET_Z)
+                ? targetPos(finder) : null;
+    }
+
+    /** Drops the player's finder target and cooldown, as the donor's {@code corpseadmin reset}; false if none. */
+    static boolean resetFinder(ServerPlayer player) {
+        D4CCorpseRegistry.get(player.server).dropReservations(player.getUUID());
+        if (!player.getPersistentData().contains(FINDER_TAG)) {
+            return false;
+        }
+        clearTarget(player);
+        return true;
+    }
+
+    static boolean palmPlaced(ServerPlayer player) {
+        return player.getPersistentData().getCompound(FINDER_TAG).getBoolean(PALM_PLACED);
     }
 
     private static void clearTarget(ServerPlayer player) {
@@ -489,6 +692,13 @@ public final class D4CCorpseFinderService {
         }
         long elapsed = System.currentTimeMillis() - finder.getLong(LAST_USE_TIME);
         return elapsed >= COOLDOWN_MILLIS ? 0L : COOLDOWN_MILLIS - elapsed;
+    }
+
+    static void clearCooldown(ServerPlayer player) {
+        CompoundTag data = player.getPersistentData();
+        if (data.contains(FINDER_TAG, Tag.TAG_COMPOUND)) {
+            data.getCompound(FINDER_TAG).remove(LAST_USE_TIME);
+        }
     }
 
     private static void markUsed(ServerPlayer player) {

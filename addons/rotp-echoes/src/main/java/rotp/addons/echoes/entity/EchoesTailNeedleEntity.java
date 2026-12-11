@@ -166,7 +166,7 @@ public final class EchoesTailNeedleEntity extends ThrowableProjectile {
         }
     }
 
-    private void releaseTail() {
+    public void releaseTail() {
         ServerPlayer owner = ownerPlayer();
         if (owner != null) {
             RotpEchoes.userState(owner).setTailOut(false);

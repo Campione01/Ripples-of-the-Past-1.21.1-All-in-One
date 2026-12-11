@@ -1,0 +1,61 @@
+{
+  "race_training/hamon_strength": {
+    "base": {"race_stage_one": true, "max": 30},
+    "parts": {"right_arm": {"max": 60}},
+    "gates": {"marked_other": {"part": "head"}}
+  },
+  "race_training/hamon_control": {
+    "base": {"race_stage_one": true, "max": 30},
+    "parts": {"left_arm": {"max": 60}},
+    "gates": {"marked_other": {"part": "head"}}
+  },
+  "race_training/hamon_breathing": {
+    "base": {"race_stage_one": true, "max": 50},
+    "parts": {"thorax": {"max": 100}},
+    "gates": {"marked_other": {"part": "head"}}
+  },
+  "race_training/spin_lesson": {
+    "base": {"race_stage_one": true, "max": 3},
+    "parts": {"right_arm": {"max": 4}},
+    "peak": {"max": 5},
+    "gates": {"marked_other": {"part": "head"}}
+  },
+  "race_training/vampire_full_power": {
+    "base": {"race_stage_one": true},
+    "gates": {"marked_other": {"part": "head"}, "full": {"part": "heart"}}
+  },
+  "race_training/pillarman_stage": {
+    "base": {"race_stage_one": true, "max": 1},
+    "parts": {"spine": {"max": 2}},
+    "tiers": [{"require": {"part": "spine", "minimum_parts": 3}, "values": {"max": 3}}],
+    "peak": {"max": 4},
+    "gates": {"marked_other": {"part": "head"}}
+  },
+  "race_training/pillarman_mode": {
+    "base": {"race_stage_one": true},
+    "gates": {"marked_other": {"part": "head"}, "mode": {"part": "spine", "minimum_parts": 3}}
+  },
+  "race_trait/sunlight": {
+    "base": {"race_stage_one": true},
+    "gates": {"marked_other": {"part": "head"}}
+  },
+  "race_trait/hamon": {
+    "base": {"race_stage_one": true},
+    "gates": {"marked_other": {"part": "head"}}
+  },
+  "stand_training/xp": {
+    "base": {"race_stage_one": true, "max": 1000},
+    "parts": {"left_eye": {"max": 10000}},
+    "peak": {"max": 2147483647}
+  },
+  "stand_training/ability": {
+    "base": {"race_stage_one": true, "max": 50},
+    "parts": {"right_eye": {"max": 90}},
+    "peak": {"max": 100}
+  },
+  "stand_training/resolve": {
+    "base": {"race_stage_one": true, "max": 50},
+    "parts": {"right_eye": {"max": 90}},
+    "peak": {"max": 100}
+  }
+}

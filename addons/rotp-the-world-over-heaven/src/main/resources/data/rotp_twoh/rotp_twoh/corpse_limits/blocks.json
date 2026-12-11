@@ -1,0 +1,76 @@
+{
+  "block_harden": {
+    "base": {
+      "cube_radius": 1,
+      "vein": false,
+      "vein_blocks": 0,
+      "total": 256
+    },
+    "parts": {
+      "ears": {
+        "cube_radius": 3,
+        "vein": true,
+        "vein_blocks": 64,
+        "total": 4096
+      }
+    }
+  },
+  "block_fireproof": {
+    "base": {
+      "cube_radius": 1,
+      "vein": false,
+      "vein_blocks": 0,
+      "total": 256
+    },
+    "parts": {
+      "ears": {
+        "cube_radius": 3,
+        "vein": true,
+        "vein_blocks": 64,
+        "total": 4096
+      }
+    }
+  },
+  "block_no_fall": {
+    "base": {
+      "cube_radius": 1,
+      "vein": false,
+      "vein_blocks": 0,
+      "total": 256
+    },
+    "parts": {
+      "ears": {
+        "cube_radius": 3,
+        "vein": true,
+        "vein_blocks": 64,
+        "total": 4096
+      }
+    }
+  },
+  "block_stasis": {
+    "base": {
+      "cube_radius": 1,
+      "vein": false,
+      "vein_blocks": 0,
+      "total": 256
+    },
+    "parts": {
+      "ears": {
+        "cube_radius": 3,
+        "vein": true,
+        "vein_blocks": 64,
+        "total": 4096
+      }
+    }
+  },
+  "block_lock": {
+    "base": {
+      "total": 4
+    },
+    "parts": {
+      "ears": {
+        "total": 64
+      }
+    }
+  }
+}

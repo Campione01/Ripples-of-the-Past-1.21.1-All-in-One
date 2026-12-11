@@ -1,0 +1,10 @@
+{
+  "replace": false,
+  "values": [
+    "minecraft:lantern",
+    "minecraft:soul_lantern",
+    "#minecraft:flower_pots",
+    {"id": "mcwfurnitures:oak_stool_chair", "required": false},
+    {"id": "mcwfurnitures:oak_modern_chair", "required": false}
+  ]
+}

@@ -408,6 +408,13 @@ public final class StoneFreeAddon {
                             + "player action gate (a core from the "
                             + "same release).");
         }
+        if (!RotpAddonApi.supportsFeature(
+                RotpAddonApi.FEATURE_STAND_NULLIFICATION_V1)) {
+            throw new IllegalStateException(
+                    "RotP Stone Free requires the core's Stand "
+                            + "nullification event "
+                            + "(stand_nullification_v1).");
+        }
 
         ABILITY_TYPES.register(modEventBus);
         ATTACHMENT_TYPES.register(modEventBus);

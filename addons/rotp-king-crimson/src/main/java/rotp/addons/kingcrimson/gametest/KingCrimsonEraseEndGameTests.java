@@ -94,7 +94,7 @@ public final class KingCrimsonEraseEndGameTests {
                     }
                 }
                 case 2 -> {
-                    // The held erase runs out by itself.
+                    // The erase runs out by itself.
                     if (idle) {
                         scene.fixture.release(eraser, KingCrimsonEraseFixture.ERASE_KEY);
                         wait[0] = helper.getTick() + 45;
@@ -112,7 +112,7 @@ public final class KingCrimsonEraseEndGameTests {
                 }
                 case 4 -> {
                     if (!idle && elapsed >= 100) {
-                        scene.fixture.release(eraser, KingCrimsonEraseFixture.ERASE_KEY);
+                        scene.fixture.endErase(eraser);
                         scene.rule(MobAiPause.remainingTicks(pig) == 15, "after an erase let go at " + elapsed
                                 + " of 200 ticks a pig stops thinking for " + MobAiPause.remainingTicks(pig)
                                 + " ticks, not 15");
@@ -313,7 +313,7 @@ public final class KingCrimsonEraseEndGameTests {
         }
 
         private void press() {
-            helper.assertTrue(fixture.holdErase(eraser).isActionSuccess, "Setup: the held Time Erase did not start");
+            helper.assertTrue(fixture.startFullErase(eraser).isActionSuccess, "Setup: Time Erase did not start");
         }
 
         private void pressAgain() {

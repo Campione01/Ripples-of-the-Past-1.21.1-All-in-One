@@ -1,9 +1,11 @@
 package rotp.addons.kingcrimson.state;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Predicate;
 
 import javax.annotation.Nullable;
 
@@ -11,6 +13,7 @@ import org.slf4j.Logger;
 
 import com.mojang.logging.LogUtils;
 import rotp.core.api.stand.BlinkLanding;
+import rotp.core.api.stand.WorldEffects.Effect;
 import rotp.core.api.time.event.TimeEraseRunningEvent;
 import rotp.core.api.time.event.TimeEraseStartEvent;
 import rotp.core.impl.stands._entitybase.StandAbilityStamina;
@@ -47,6 +50,7 @@ import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.monster.Creeper;
 import net.minecraft.world.entity.monster.RangedAttackMob;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -240,6 +244,24 @@ public final class KingCrimsonCreatureErase {
     }
 
     /**
+     * Disabler row KC3: every erase in this level whose creature or fake body meets the box, but those keep names, is
+     * thrown out as a player's is: it ends where the creature stands, its cost is kept and its cooldown starts. Its fake
+     * body and drift bodies go with it. Returns how many ended.
+     */
+    public static int throwOutWithin(ServerLevel level, AABB box, Predicate<Mob> keep) {
+        int ended = 0;
+        for (Erase erase : running) {
+            if (erase.level == level && !erase.ended && !keep.test(erase.creature)
+                    && (erase.creature.getBoundingBox().intersects(box) || erase.fake.getBoundingBox().intersects(box))) {
+                shut(erase, 0);
+                KingCrimsonTemporalStateService.sendTimeEraseEndSound(erase.creature);
+                ended++;
+            }
+        }
+        return ended;
+    }
+
+    /**
      * The key of a creature. True when its erase began. False with nothing spent when it may not begin now; false with
      * the cost paid and the cooldown started when it was returned to zero as it began.
      */
@@ -332,6 +354,44 @@ public final class KingCrimsonCreatureErase {
                 tick(erase);
             }
         }
+    }
+
+    static void listWorldEffects(ServerLevel level, List<Effect> effects) {
+        for (Erase erase : running) {
+            if (isActiveIn(erase, level)) {
+                effects.add(KingCrimsonEraseWorldEffects.entry("creature:" + erase.fake.getUUID(), erase.creature,
+                        erase.lengthTicks - erase.elapsed(), by -> cancelWorldEffect(erase, by),
+                        (by, ticks) -> alterWorldEffect(erase, by, ticks)));
+            }
+        }
+    }
+
+    private static boolean isActiveIn(Erase erase, ServerLevel level) {
+        return erase.level == level && erase.creature.level() == level && erase.creature.isAlive()
+                && !erase.ended && erase.world < erase.lengthTicks;
+    }
+
+    private static boolean cancelWorldEffect(Erase erase, LivingEntity by) {
+        if (by.level() != erase.level || !isActiveIn(erase, erase.level) || of(erase.creature) != erase) {
+            return false;
+        }
+        shut(erase, 0);
+        KingCrimsonTemporalStateService.sendTimeEraseEndSound(erase.creature);
+        return true;
+    }
+
+    private static boolean alterWorldEffect(Erase erase, LivingEntity by, double ticks) {
+        int remaining = erase.lengthTicks - erase.elapsed();
+        if (by.level() != erase.level || !isActiveIn(erase, erase.level) || of(erase.creature) != erase
+                || !KingCrimsonEraseWorldEffects.canShorten(ticks, remaining)) {
+            return false;
+        }
+        if (ticks == 0) {
+            end(erase.creature);
+        } else {
+            erase.lengthTicks = erase.elapsed() + (int) ticks;
+        }
+        return true;
     }
 
     private static void tick(Erase erase) {
@@ -462,7 +522,7 @@ public final class KingCrimsonCreatureErase {
         }
         shut(erase, skippedTicks);
         // Owner 2026-11-11: what an erase that ends early did not use of its start comes back, as a player's does.
-        KingCrimsonEraseStamina.refundUnused(erase.creature, erase.startCharged, erase.lengthTicks, erase.elapsed());
+        KingCrimsonEraseStamina.refundUnused(erase.creature, erase.startCharged, erase.paidLengthTicks, erase.elapsed());
     }
 
     private static void shut(Erase erase, int skippedTicks) {
@@ -638,6 +698,7 @@ public final class KingCrimsonCreatureErase {
     @SubscribeEvent
     public static void onServerStopped(ServerStoppedEvent event) {
         running = NONE;
+        KingCrimsonAmnesia.forget();
     }
 
     /** A blow reached a drift body: the strike of its erase, if it came from the fake body of that erase. */
@@ -752,7 +813,8 @@ public final class KingCrimsonCreatureErase {
         private final Mob fake;
         @Nullable
         private final KingCrimsonTimeEraseShiftService.Session shift;
-        private final int lengthTicks;
+        private int lengthTicks;
+        private final int paidLengthTicks;
         // What its start really took from the bar of the creature.
         private final float startCharged;
         // The body kept for each player the fake body has turned on.
@@ -779,6 +841,7 @@ public final class KingCrimsonCreatureErase {
             this.fake = fake;
             this.shift = shift;
             this.lengthTicks = lengthTicks;
+            this.paidLengthTicks = lengthTicks;
             this.startCharged = startCharged;
         }
 

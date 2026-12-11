@@ -1,9 +1,6 @@
 {
   "replace": false,
   "values": [
-    "minecraft:evoker",
-    "minecraft:illusioner",
-    "minecraft:pillager",
-    "minecraft:vindicator"
+    "#jojo_ripples:sinners"
   ]
 }

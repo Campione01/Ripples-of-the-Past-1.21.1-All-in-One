@@ -9,6 +9,16 @@ ext.gameTestStructures = [
         'data/scary_monsters/structure/empty.nbt': 'core',
         'data/scary_monsters_bleeding/structure/empty.nbt': 'core',
         'data/scary_monsters_owner_death/structure/empty.nbt': 'core',
+        'data/scary_monsters_part_two/structure/empty.nbt': 'core',
 ]
 
 apply from: rootProject.file('gradle/addon-module.gradle')
+
+dependencies {
+    compileOnly('top.theillusivec4.curios:curios-neoforge:9.5.1+1.21.1:api') {
+        transitive = false
+    }
+    runtimeOnly('top.theillusivec4.curios:curios-neoforge:9.5.1+1.21.1') {
+        transitive = false
+    }
+}

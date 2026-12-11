@@ -6,6 +6,7 @@ import rotp.core.mechanics.standarrow.StandArrowEntity;
 import rotp.core.init.ModItems;
 import rotp.core.powersystem.PowerData;
 import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
 
 import rotp.addons.killerqueen.KillerQueenAddon;
 import rotp.addons.killerqueen.state.KillerQueenState;
@@ -22,10 +23,10 @@ public final class BitesTheDustAwakening {
                 && unlock(player);
     }
 
-    public static boolean unlockFromCrouchingArrowUse(
+    public static boolean unlockFromStandArrowUse(
             ServerPlayer player, ItemStack itemStack) {
         return player != null
-                && player.isShiftKeyDown()
+                && StandManualInput.isShiftHeld(player)
                 && itemStack != null
                 && (itemStack.is(ModItems.STAND_ARROW)
                         || itemStack.is(

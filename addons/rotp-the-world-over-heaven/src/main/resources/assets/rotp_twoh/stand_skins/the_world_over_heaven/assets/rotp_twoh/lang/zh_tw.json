@@ -1,0 +1,7 @@
+{
+  "jojo_ripples.ability.time_resume": "時間開始『流動』",
+  "jojo_ripples.ability.time_stop": "『時間停止』（%s 秒）",
+  "jojo_ripples.ability.time_stop_blink": "『時停瞬移』",
+  "jojo_ripples.skill.time_stop": "『時間停止』",
+  "jojo_ripples.skill.time_stop.desc": "『世界·超越天堂』停止時間的流動，只有你能在凍結的時間中行動。上限比『世界』更長：一般 10 秒，強化種族 18 秒，練得也更快。\n長按蓄力，蓄力不到一半就放開不會發動。情況緊急時快速連按兩次，可以立刻停止時間，但只能停很短一瞬。"
+}

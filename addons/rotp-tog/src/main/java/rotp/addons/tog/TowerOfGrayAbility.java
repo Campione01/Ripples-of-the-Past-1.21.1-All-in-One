@@ -68,6 +68,10 @@ final class TowerOfGrayAbility extends StandEntityAbility {
         return move.stamina;
     }
 
+    boolean isNeedlePursuit() {
+        return move == Move.NEEDLE_PURSUIT;
+    }
+
     @Override
     public boolean shouldSetCooldownOnKeyPress(InputMethod inputMethod) {
         return move != Move.NEEDLE_PURSUIT;

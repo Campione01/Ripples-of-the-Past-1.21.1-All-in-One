@@ -1,0 +1,40 @@
+{
+    "entities":  [
+                     "minecraft:shulker"
+                 ],
+    "traits":  [
+                   {
+                       "type":  "fire_immunity"
+                   },
+                   {
+                       "type":  "fall_immunity"
+                   },
+                   {
+                       "type":  "shell",
+                       "armor":  20
+                   }
+               ],
+    "weaknesses":  [
+
+                   ],
+    "relations":  {
+                      "allies":  [
+                                     "minecraft:shulker"
+                                 ],
+                      "hostile_to_him":  [
+
+                                         ],
+                      "flee_from_him":  [
+
+                                        ]
+                  },
+    "abilities":  [
+                      {
+                          "slot":  "primary",
+                          "type":  "shoot_projectile",
+                          "cooldown":  80,
+                          "needs_target":  true,
+                          "projectile":  "minecraft:shulker_bullet"
+                      }
+                  ]
+}

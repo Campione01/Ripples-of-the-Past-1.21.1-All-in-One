@@ -41,15 +41,18 @@ public final class GerReturnToZeroPostEffect {
     public static void tick() {
         boolean active = GerRtzClientState.activeMode()
                 == Mode.TIME_ERASE;
+        boolean oldMix = active && GerRtzVoidShell.needsOldMix();
         // The cosmos stands behind the world now, so the chain is only the bad signal; the mix over the image is what is left to a pack
         // the shell cannot serve.
         if (active) {
             EFFECT.setPostChainLocation(
-                    GerRtzVoidShell.needsOldMix()
+                    oldMix
                             ? SHADER_PACK_CHAIN
                             : DONOR_CHAIN);
         }
-        EFFECT.setActive(active);
+        // The cosmos of an invasion is the background alone: no bad signal over the world he plays in.
+        EFFECT.setActive(active
+                && (!GerRtzClientState.sustainedActive() || oldMix));
     }
 
     public static void reset() {

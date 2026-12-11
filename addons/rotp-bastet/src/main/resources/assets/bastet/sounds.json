@@ -1,3 +1,26 @@
 {
-  
+  "bastet_summon_voiceline": {
+    "sounds": []
+  },
+  "bastet_ost_30": {
+    "sounds": []
+  },
+  "bastet_ost_60": {
+    "sounds": []
+  },
+  "bastet_ost_75": {
+    "sounds": []
+  },
+  "bastet_ost_90": {
+    "sounds": []
+  },
+  "bastet_ost_120": {
+    "sounds": []
+  },
+  "bastet_ost_full": {
+    "sounds": []
+  },
+  "bastet_ost_cassette": {
+    "sounds": []
+  }
 }

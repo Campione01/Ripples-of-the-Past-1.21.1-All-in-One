@@ -1,0 +1,10 @@
+{
+  "enabled": true,
+  "group": "sky",
+  "handler": "time_hold",
+  "params": {},
+  "base_cost": 10,
+  "scopes": ["realm", "dimension"],
+  "forms": ["inscribed", "held"],
+  "wave": 3
+}

@@ -43,6 +43,7 @@ import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.playerpower.PlayerPower;
+import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
 import rotp.core.subsystems.target.ActionTarget;
 
 /**
@@ -886,28 +887,37 @@ public final class UltimateReleaseAndCostGameTests {
         net.minecraft.core.BlockPos pool = pool(helper,
                 new net.minecraft.core.BlockPos(2, 1, 2),
                 net.minecraft.world.level.block.Blocks.WATER);
-        String[] cases = {"no Hamon", "burning", "double shift"};
-        for (int step = 0; step < cases.length; step++) {
-            setHamon(holder.data, step == 0 ? 0 : 3_000);
-            holder.player.setRemainingFireTicks(step == 1 ? 100 : 0);
-            if (step == 2) {
-                holder.player.setShiftKeyDown(true);
-                holder.data.setDoubleShiftPress(holder.player);
+        String[] cases = {"no Hamon", "burning", "double-tapped Variation without Sneak"};
+        try {
+            for (int step = 0; step < cases.length; step++) {
+                setHamon(holder.data, step == 0 ? 0 : 3_000);
+                holder.player.setRemainingFireTicks(step == 1 ? 100 : 0);
+                if (step == 2) {
+                    StandManualInput.setServerVariationKey(holder.player, true);
+                    holder.data.setDoubleShiftPress(holder.player);
+                }
+                holder.player.setOnGround(false);
+                holder.player.setPos(pool.getX() + 0.5D, pool.getY() + 1.0D,
+                        pool.getZ() + 0.5D);
+                holder.player.move(net.minecraft.world.entity.MoverType.SELF,
+                        new Vec3(0.0D, -0.5D, 0.0D));
+                helper.assertTrue(
+                        Math.abs(holder.player.getY() - (pool.getY() + 0.5D))
+                                < 1.0E-4D,
+                        "The Ultimate Lifeform did not sink into the water with "
+                                + cases[step] + "; y=" + holder.player.getY());
             }
-            holder.player.setOnGround(false);
-            holder.player.setPos(pool.getX() + 0.5D, pool.getY() + 1.0D,
-                    pool.getZ() + 0.5D);
-            holder.player.move(net.minecraft.world.entity.MoverType.SELF,
-                    new Vec3(0.0D, -0.5D, 0.0D));
-            helper.assertTrue(
-                    Math.abs(holder.player.getY() - (pool.getY() + 0.5D))
-                            < 1.0E-4D,
-                    "1.16 let the Ultimate Lifeform sink into the water with "
-                            + cases[step] + "; y=" + holder.player.getY());
+            holder.player.setShiftKeyDown(true);
+            StandManualInput.setServerVariationKey(holder.player, false);
+            holder.data.tick(holder.power);
+            helper.assertTrue(!holder.data.getDoubleShiftPress(),
+                    "Releasing Variation while holding Sneak did not clear the liquid-walking opt-out");
+        } finally {
+            StandManualInput.clear(holder.player);
+            holder.player.setShiftKeyDown(false);
+            holder.player.clearFire();
+            holder.close((short) 32_139);
         }
-        holder.player.setShiftKeyDown(false);
-        holder.player.clearFire();
-        holder.close((short) 32_139);
         helper.succeed();
     }
 

@@ -1,6 +1,7 @@
 {
-  "stand.rotp_pj.pearl_jam": "珍珠果酱",
+  "stand.rotp_pj.pearl_jam": "『珍珠果酱』",
   "entity.rotp_pj.pearl_jam": "珍珠果酱",
+  "rotp_pj.message.mob_served_dish": "%s 端上了一份珍珠果酱料理",
   "rotp_pj.ability.pj_diagnose": "诊断",
   "rotp_pj.ability.pj_inject": "注入食物",
   "rotp_pj.ability.pj_inject.param": "注入 %s",

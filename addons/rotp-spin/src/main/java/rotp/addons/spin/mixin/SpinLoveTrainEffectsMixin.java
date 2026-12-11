@@ -17,7 +17,7 @@ abstract class SpinLoveTrainEffectsMixin {
                             + "setResult(Lnet/neoforged/neoforge/event/entity/living/MobEffectEvent$Applicable$Result;)V"),
             cancellable = true, require = 0, expect = 1)
     private static void rotp_spin$skipLoveTrainEffectDenial(MobEffectEvent.Applicable event, CallbackInfo ci) {
-        if (SpinLoveTrain.allowEffectApplication(event.getEntity(), event.getEffectInstance())) {
+        if (SpinLoveTrain.allowEffectApplication(event.getEntity(), event.getEffectInstance(), event.getEffectSource())) {
             ci.cancel();
         }
     }

@@ -1,0 +1,13 @@
+{
+  "enabled": true,
+  "group": "combat",
+  "handler": "deny",
+  "params": {
+    "what": "damage_type",
+    "damage_tag": "minecraft:is_projectile"
+  },
+  "base_cost": 350,
+  "scopes": ["area", "realm", "dimension", "universe"],
+  "forms": ["inscribed", "held"],
+  "wave": 3
+}

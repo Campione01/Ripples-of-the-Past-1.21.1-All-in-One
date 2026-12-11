@@ -1,0 +1,14 @@
+{
+  "parent": "minecraft:item/generated",
+  "textures": {
+    "layer0": "rotp_twoh:item/dio_diary"
+  },
+  "overrides": [
+    {
+      "predicate": {
+        "rotp_twoh:souls": 1
+      },
+      "model": "rotp_twoh:item/dio_diary_souls"
+    }
+  ]
+}

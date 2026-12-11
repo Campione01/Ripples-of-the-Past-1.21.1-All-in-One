@@ -2,6 +2,7 @@ package rotp.addons.harvest.entity;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -11,12 +12,15 @@ import rotp.core.customobjects.EntityWithStandSkin;
 import rotp.core.init.ModEntityDataSerializers;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.subsystems.nullification.StandStatusOrigins;
 import rotp.core.util.functions.DamageUtil;
 import rotp.core.util.functions.JojoModUtil;
 import com.mojang.datafixers.util.Pair;
+import com.google.common.collect.MapMaker;
 
 import rotp.addons.harvest.HarvestAddon;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Holder;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -33,6 +37,7 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.damagesource.DamageType;
+import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
@@ -69,6 +74,7 @@ public final class HarvestMemberEntity extends PathfinderMob
     public static final float ATTACK_DAMAGE = 0.2F;
     public static final float STAB_DAMAGE = 0.3F;
     public static final float BITE_DAMAGE = 0.5F;
+    private static final Map<MobEffectInstance, StatusStack> STATUS_STACKS = new MapMaker().weakKeys().makeMap();
     // 1.16 HarvestUtil punch/stab/bite sources (bypass armor)
     public static final ResourceKey<DamageType> PUNCH_DAMAGE_TYPE =
             ResourceKey.create(Registries.DAMAGE_TYPE,
@@ -233,10 +239,12 @@ public final class HarvestMemberEntity extends PathfinderMob
     }
 
     public boolean isOwnedBy(@Nullable UUID ownerUuid) {
-        return ownerUuid != null
-                && entityData.get(OWNER_UUID)
-                        .filter(ownerUuid::equals)
-                        .isPresent();
+        return ownerUuid != null && ownerUuid.equals(ownerId());
+    }
+
+    @Nullable
+    public UUID ownerId() {
+        return entityData.get(OWNER_UUID).orElse(null);
     }
 
     public boolean isBoundTo(@Nullable UUID coordinatorUuid) {
@@ -333,6 +341,29 @@ public final class HarvestMemberEntity extends PathfinderMob
                 Optional.empty(),
                 BlockPos.ZERO);
         clearSearchAssignment();
+    }
+
+    public boolean isEngaging(LivingEntity target) {
+        HarvestMemberMode mode = getMode();
+        UUID directTarget = entityData.get(TARGET_UUID).orElse(null);
+        if (mode == HarvestMemberMode.ATTACK || mode == HarvestMemberMode.STAY_WITH) {
+            if (target.getUUID().equals(directTarget)) return true;
+        }
+        return mode == HarvestMemberMode.STAY_WITH && resolveLiving(directTarget) instanceof Mob anchor
+                && anchor.getTarget() == target;
+    }
+
+    public void releaseCommandOn(LivingEntity target) {
+        UUID targetId = target.getUUID();
+        if (entityData.get(TARGET_UUID).filter(targetId::equals).isPresent()) {
+            releaseCarriedItem();
+            recall();
+        }
+        else {
+            getNavigation().stop();
+        }
+        HarvestStandEntity coordinator = resolveCoordinator();
+        if (coordinator != null && coordinator.isOwnedBy(ownerId())) coordinator.excludeTarget(targetId);
     }
 
     public void goTo(BlockPos destination) {
@@ -485,9 +516,9 @@ public final class HarvestMemberEntity extends PathfinderMob
 
         switch (mode) {
             case FOLLOW -> follow(owner, coordinator);
-            case ATTACK -> attack(owner);
+            case ATTACK -> attack(owner, coordinator);
             case GO_TO -> goToDestination(owner);
-            case STAY_WITH -> stayWithTarget(owner);
+            case STAY_WITH -> stayWithTarget(owner, coordinator);
             case SEARCH -> searchForItem(owner);
             case RETURN_ITEM -> returnItem(owner);
         }
@@ -513,17 +544,16 @@ public final class HarvestMemberEntity extends PathfinderMob
                 1.0D);
     }
 
-    private void attack(LivingEntity owner) {
+    private void attack(LivingEntity owner, HarvestStandEntity coordinator) {
         LivingEntity target = resolveLiving(
                 entityData.get(TARGET_UUID).orElse(null));
+        if (target != null && coordinator.isReleasedTarget(target.getUUID())) {
+            releaseCommandOn(target);
+            return;
+        }
         if (!isValidTarget(owner, target)) {
             if (target != null && !target.isAlive()) {
-                HarvestStandEntity coordinator =
-                        resolveCoordinator();
-                if (coordinator != null) {
-                    coordinator.onTargetDefeated(
-                            target.getUUID());
-                }
+                coordinator.onTargetDefeated(target.getUUID());
             }
             recall();
             return;
@@ -550,44 +580,14 @@ public final class HarvestMemberEntity extends PathfinderMob
             LivingEntity owner, LivingEntity target) {
         if (biteCooldown <= 0) {
             target.hurt(harvestDamage(owner, BITE_DAMAGE_TYPE), BITE_DAMAGE);
-            int duration = 60;
-            int amplifier = 0;
-            MobEffectInstance existing =
-                    target.getEffect(ModStatusEffects.BLEEDING);
-            if (existing != null) {
-                duration += existing.getDuration();
-                amplifier = Math.min(
-                        existing.getAmplifier() + 1, 3);
-            }
-            target.addEffect(new MobEffectInstance(
-                    ModStatusEffects.BLEEDING,
-                    duration,
-                    amplifier,
-                    false,
-                    false,
-                    true));
+            applyStackedStatus(owner, target, ModStatusEffects.BLEEDING, 60, 0, 3);
             biteCooldown = BITE_COOLDOWN_TICKS;
         }
         else if (stabCooldown <= 0
                 && !potionPayload.isEmpty()) {
             for (MobEffectInstance effect
                     : List.copyOf(potionPayload)) {
-                int duration = effect.getDuration();
-                int amplifier = effect.getAmplifier();
-                MobEffectInstance existing =
-                        target.getEffect(effect.getEffect());
-                if (existing != null) {
-                    duration += existing.getDuration();
-                    amplifier = Math.min(
-                            existing.getAmplifier() + 1, 5);
-                }
-                target.addEffect(new MobEffectInstance(
-                        effect.getEffect(),
-                        duration,
-                        amplifier,
-                        false,
-                        false,
-                        true));
+                applyStackedStatus(owner, target, effect.getEffect(), effect.getDuration(), effect.getAmplifier(), 5);
             }
             clearPotionPayload();
             target.hurt(harvestDamage(owner, STAB_DAMAGE_TYPE), STAB_DAMAGE);
@@ -614,6 +614,35 @@ public final class HarvestMemberEntity extends PathfinderMob
                 coordinator.onTargetDefeated(
                         target.getUUID());
             }
+        }
+    }
+
+    private static void applyStackedStatus(LivingEntity owner, LivingEntity target, Holder<MobEffect> type,
+            int duration, int amplifier, int maximumAmplifier) {
+        MobEffectInstance existing = target.getEffect(type);
+        StatusStack stack = existing == null ? null : STATUS_STACKS.remove(existing);
+        UUID ownerId = owner.getUUID();
+        long now = target.level().getGameTime();
+        if (existing != null) {
+            duration += existing.getDuration();
+            amplifier = Math.min(existing.getAmplifier() + 1, maximumAmplifier);
+        }
+        MobEffectInstance incoming = new MobEffectInstance(type, duration, amplifier, false, false, true);
+        // Keep the donor's combined strength and duration. An overlap of tracked grants cannot safely inherit
+        // one user's attribution, so keep that composite with the other unknown applications.
+        if (StandStatusOrigins.hasTrackedEffect(target, type)
+                && (stack == null || !stack.matches(ownerId, existing, now))) {
+            target.addEffect(incoming);
+        }
+        else if (StandStatusOrigins.apply(target, incoming, owner)) {
+            MobEffectInstance active = target.getEffect(type);
+            if (active != null) STATUS_STACKS.put(active, new StatusStack(ownerId, active.getAmplifier(), now + active.getDuration()));
+        }
+    }
+
+    private record StatusStack(UUID owner, int amplifier, long expiresAt) {
+        private boolean matches(UUID ownerId, MobEffectInstance effect, long now) {
+            return owner.equals(ownerId) && amplifier == effect.getAmplifier() && expiresAt == now + effect.getDuration();
         }
     }
 
@@ -675,9 +704,13 @@ public final class HarvestMemberEntity extends PathfinderMob
         replanToward(offsetDestination(destination), 1.0D);
     }
 
-    private void stayWithTarget(LivingEntity owner) {
+    private void stayWithTarget(LivingEntity owner, HarvestStandEntity coordinator) {
         LivingEntity target = resolveLiving(
                 entityData.get(TARGET_UUID).orElse(null));
+        if (target != null && coordinator.isReleasedTarget(target.getUUID())) {
+            releaseCommandOn(target);
+            return;
+        }
         if (target == null
                 || !target.isAlive()
                 || target.level() != level()
@@ -690,7 +723,7 @@ public final class HarvestMemberEntity extends PathfinderMob
         }
         if (target instanceof Mob anchor) {
             LivingEntity anchorTarget = anchor.getTarget();
-            if (isValidTarget(owner, anchorTarget)) {
+            if (isValidTarget(owner, anchorTarget) && !coordinator.isReleasedTarget(anchorTarget.getUUID())) {
                 engageTarget(owner, anchorTarget);
                 return;
             }

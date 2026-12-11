@@ -1,0 +1,25 @@
+{
+  "required": true,
+  "package": "rotp.addons.twoh.mixin.blocks",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "BlockPropertyStateMixin",
+    "BlockPropertyLevelMixin",
+    "BlockPropertyServerLevelMixin",
+    "BlockPropertyPistonMixin",
+    "BlockPropertyFireMixin",
+    "BlockPropertyTntMixin",
+    "BlockPropertyCoreFireMixin",
+    "BlockPropertyFallingMixin",
+    "BlockPropertyContainerMixin",
+    "BlockPropertyMobBreakMixin",
+    "BlockPropertyEndermanMixin",
+    "BlockPropertyMobReplacementMixin",
+    "BlockPropertyGrazingMixin",
+    "BlockPropertySilverfishMixin",
+    "BlockPropertyTurtleEggMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

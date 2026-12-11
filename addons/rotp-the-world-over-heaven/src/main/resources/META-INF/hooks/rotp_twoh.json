@@ -1,0 +1,1241 @@
+{
+  "schema": 1,
+  "addon": "rotp_twoh",
+  "addonVersion": "1.0.0",
+  "hosts": [
+    {
+      "modId": "eclipticseasons",
+      "verified": [
+        {
+          "version": "0.15.6.0.1",
+          "jar": "[节气] EclipticSeasons-1.21.1-neoforge-0.15.6.0.1.jar",
+          "sha256": "94eb633df9a27ec9bcdaafd3836f85c816b9236cffaed554764ad1d355551070",
+          "date": "2026-12-03"
+        }
+      ],
+      "hooks": [
+        {
+          "branch": "ecliptic_season_set",
+          "kind": "api",
+          "class": "com/teamtea/eclipticseasons/common/core/map/MapChecker",
+          "method": "isValidDimension",
+          "desc": "(Lnet/minecraft/world/level/Level;)Z",
+          "members": [
+            {
+              "kind": "method",
+              "owner": "com/teamtea/eclipticseasons/common/core/map/MapChecker",
+              "name": "isValidDimension",
+              "desc": "(Lnet/minecraft/world/level/Level;)Z",
+              "access": [
+                "public",
+                "static"
+              ]
+            }
+          ]
+        },
+        {
+          "branch": "ecliptic_season_set",
+          "kind": "api",
+          "class": "com/teamtea/eclipticseasons/common/core/SolarHolders",
+          "method": "getSaveDataLazy",
+          "desc": "(Lnet/minecraft/world/level/Level;)Ljava/util/Optional;",
+          "members": [
+            {
+              "kind": "method",
+              "owner": "com/teamtea/eclipticseasons/common/core/SolarHolders",
+              "name": "getSaveDataLazy",
+              "desc": "(Lnet/minecraft/world/level/Level;)Ljava/util/Optional;",
+              "access": [
+                "public",
+                "static"
+              ]
+            }
+          ]
+        },
+        {
+          "branch": "ecliptic_season_set",
+          "kind": "api",
+          "class": "com/teamtea/eclipticseasons/common/core/solar/SolarDataManager",
+          "method": "getSolarTermsDay",
+          "desc": "()I",
+          "members": [
+            {
+              "kind": "method",
+              "owner": "com/teamtea/eclipticseasons/common/core/solar/SolarDataManager",
+              "name": "getSolarTermsDay",
+              "desc": "()I",
+              "access": [
+                "public",
+                "!static"
+              ]
+            }
+          ]
+        },
+        {
+          "branch": "ecliptic_season_set",
+          "kind": "api",
+          "class": "com/teamtea/eclipticseasons/common/core/solar/SolarDataManager",
+          "method": "getSolarTermLastingDays",
+          "desc": "()I",
+          "members": [
+            {
+              "kind": "method",
+              "owner": "com/teamtea/eclipticseasons/common/core/solar/SolarDataManager",
+              "name": "getSolarTermLastingDays",
+              "desc": "()I",
+              "access": [
+                "public",
+                "!static"
+              ]
+            }
+          ]
+        },
+        {
+          "branch": "ecliptic_season_set",
+          "kind": "api",
+          "class": "com/teamtea/eclipticseasons/common/core/solar/SolarDataManager",
+          "method": "setSolarTermsDay",
+          "desc": "(I)V",
+          "members": [
+            {
+              "kind": "method",
+              "owner": "com/teamtea/eclipticseasons/common/core/solar/SolarDataManager",
+              "name": "setSolarTermsDay",
+              "desc": "(I)V",
+              "access": [
+                "public",
+                "!static"
+              ]
+            }
+          ]
+        },
+        {
+          "branch": "ecliptic_season_set",
+          "kind": "api",
+          "class": "com/teamtea/eclipticseasons/common/core/solar/SolarDataManager",
+          "method": "sendAndUpdate",
+          "desc": "(Lnet/minecraft/server/level/ServerLevel;)V",
+          "members": [
+            {
+              "kind": "method",
+              "owner": "com/teamtea/eclipticseasons/common/core/solar/SolarDataManager",
+              "name": "sendAndUpdate",
+              "desc": "(Lnet/minecraft/server/level/ServerLevel;)V",
+              "access": [
+                "public",
+                "!static"
+              ]
+            }
+          ]
+        },
+        {
+          "branch": "ecliptic_season_set",
+          "kind": "api",
+          "class": "com/teamtea/eclipticseasons/api/constant/solar/SolarTerm",
+          "members": [
+            {
+              "kind": "field",
+              "owner": "com/teamtea/eclipticseasons/api/constant/solar/SolarTerm",
+              "name": "BEGINNING_OF_SPRING",
+              "desc": "Lcom/teamtea/eclipticseasons/api/constant/solar/SolarTerm;",
+              "access": [
+                "public",
+                "static",
+                "final"
+              ]
+            }
+          ]
+        },
+        {
+          "branch": "ecliptic_season_set",
+          "kind": "api",
+          "class": "com/teamtea/eclipticseasons/api/constant/solar/SolarTerm",
+          "members": [
+            {
+              "kind": "field",
+              "owner": "com/teamtea/eclipticseasons/api/constant/solar/SolarTerm",
+              "name": "BEGINNING_OF_SUMMER",
+              "desc": "Lcom/teamtea/eclipticseasons/api/constant/solar/SolarTerm;",
+              "access": [
+                "public",
+                "static",
+                "final"
+              ]
+            }
+          ]
+        },
+        {
+          "branch": "ecliptic_season_set",
+          "kind": "api",
+          "class": "com/teamtea/eclipticseasons/api/constant/solar/SolarTerm",
+          "members": [
+            {
+              "kind": "field",
+              "owner": "com/teamtea/eclipticseasons/api/constant/solar/SolarTerm",
+              "name": "BEGINNING_OF_AUTUMN",
+              "desc": "Lcom/teamtea/eclipticseasons/api/constant/solar/SolarTerm;",
+              "access": [
+                "public",
+                "static",
+                "final"
+              ]
+            }
+          ]
+        },
+        {
+          "branch": "ecliptic_season_set",
+          "kind": "api",
+          "class": "com/teamtea/eclipticseasons/api/constant/solar/SolarTerm",
+          "members": [
+            {
+              "kind": "field",
+              "owner": "com/teamtea/eclipticseasons/api/constant/solar/SolarTerm",
+              "name": "BEGINNING_OF_WINTER",
+              "desc": "Lcom/teamtea/eclipticseasons/api/constant/solar/SolarTerm;",
+              "access": [
+                "public",
+                "static",
+                "final"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "modId": "jojo_ripples",
+      "verified": [
+        {
+          "version": "0.2.2.2",
+          "jar": "RipplesOfThePast-Unofficial-NeoForge-1.21.1-0.2.2.2.jar",
+          "sha256": "877b700d951d9f49737625f29d480e50ff0fe28af67ac7aad0dd4b0dcb4f9ee4",
+          "date": "2026-12-03"
+        }
+      ],
+      "hooks": [
+        {
+          "branch": "ecliptic_season_set",
+          "kind": "api",
+          "class": "rotp/core/api/time/DailyClock",
+          "method": "isHeld",
+          "desc": "(Lnet/minecraft/world/level/Level;)Z",
+          "members": [
+            {
+              "kind": "method",
+              "owner": "rotp/core/api/time/DailyClock",
+              "name": "isHeld",
+              "desc": "(Lnet/minecraft/world/level/Level;)Z",
+              "access": [
+                "public",
+                "static"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "modId": "eternal_starlight",
+      "verified": [
+        {
+          "version": "0.9.2-hotfix+1.21.1-neoforge",
+          "jar": "[永恒星光] eternalstarlight-0.9.2-hotfix-1.21.1-neoforge.jar",
+          "sha256": "3ab07895244d3eb28ec9beed75abf1418eadbb2006d312c5c5928f186295cdda",
+          "date": "2026-12-03"
+        }
+      ],
+      "hooks": [
+        {
+          "branch": "starlight_weather_set",
+          "kind": "api",
+          "class": "cn/leolezury/eternalstarlight/common/data/ESDimensions",
+          "members": [
+            {
+              "kind": "field",
+              "owner": "cn/leolezury/eternalstarlight/common/data/ESDimensions",
+              "name": "STARLIGHT_KEY",
+              "desc": "Lnet/minecraft/resources/ResourceKey;",
+              "access": [
+                "public",
+                "static",
+                "final"
+              ]
+            }
+          ]
+        },
+        {
+          "branch": "starlight_weather_set",
+          "kind": "api",
+          "class": "cn/leolezury/eternalstarlight/common/registry/ESWeathers",
+          "members": [
+            {
+              "kind": "field",
+              "owner": "cn/leolezury/eternalstarlight/common/registry/ESWeathers",
+              "name": "METEOR_SHOWER",
+              "desc": "Lcn/leolezury/eternalstarlight/common/platform/registry/RegistryObject;",
+              "access": [
+                "public",
+                "static",
+                "final"
+              ]
+            }
+          ]
+        },
+        {
+          "branch": "starlight_weather_set",
+          "kind": "api",
+          "class": "cn/leolezury/eternalstarlight/common/registry/ESWeathers",
+          "members": [
+            {
+              "kind": "field",
+              "owner": "cn/leolezury/eternalstarlight/common/registry/ESWeathers",
+              "name": "AURORA",
+              "desc": "Lcn/leolezury/eternalstarlight/common/platform/registry/RegistryObject;",
+              "access": [
+                "public",
+                "static",
+                "final"
+              ]
+            }
+          ]
+        },
+        {
+          "branch": "starlight_weather_set",
+          "kind": "api",
+          "class": "cn/leolezury/eternalstarlight/common/platform/registry/RegistryObject",
+          "method": "get",
+          "desc": "()Ljava/lang/Object;",
+          "members": [
+            {
+              "kind": "method",
+              "owner": "cn/leolezury/eternalstarlight/common/platform/registry/RegistryObject",
+              "name": "get",
+              "desc": "()Ljava/lang/Object;",
+              "access": [
+                "public",
+                "!static"
+              ]
+            }
+          ]
+        },
+        {
+          "branch": "starlight_weather_set",
+          "kind": "api",
+          "class": "cn/leolezury/eternalstarlight/common/platform/registry/RegistryObject",
+          "method": "getId",
+          "desc": "()Lnet/minecraft/resources/ResourceLocation;",
+          "members": [
+            {
+              "kind": "method",
+              "owner": "cn/leolezury/eternalstarlight/common/platform/registry/RegistryObject",
+              "name": "getId",
+              "desc": "()Lnet/minecraft/resources/ResourceLocation;",
+              "access": [
+                "public",
+                "!static"
+              ]
+            }
+          ]
+        },
+        {
+          "branch": "starlight_weather_set",
+          "kind": "api",
+          "class": "cn/leolezury/eternalstarlight/common/util/ESWeatherUtil",
+          "method": "getOrCreateWeathers",
+          "desc": "(Lnet/minecraft/server/level/ServerLevel;)Lcn/leolezury/eternalstarlight/common/weather/Weathers;",
+          "anchors": [
+            {
+              "type": "INVOKE",
+              "owner": "cn/leolezury/eternalstarlight/common/weather/Weathers",
+              "name": "factory",
+              "desc": "(Lnet/minecraft/server/level/ServerLevel;)Lnet/minecraft/world/level/saveddata/SavedData$Factory;"
+            },
+            {
+              "type": "LDC",
+              "owner": "java/lang/String",
+              "desc": "weathers"
+            },
+            {
+              "type": "INVOKE",
+              "owner": "net/minecraft/world/level/storage/DimensionDataStorage",
+              "name": "computeIfAbsent",
+              "desc": "(Lnet/minecraft/world/level/saveddata/SavedData$Factory;Ljava/lang/String;)Lnet/minecraft/world/level/saveddata/SavedData;"
+            }
+          ],
+          "members": [
+            {
+              "kind": "method",
+              "owner": "cn/leolezury/eternalstarlight/common/util/ESWeatherUtil",
+              "name": "getOrCreateWeathers",
+              "desc": "(Lnet/minecraft/server/level/ServerLevel;)Lcn/leolezury/eternalstarlight/common/weather/Weathers;",
+              "access": [
+                "public",
+                "static"
+              ]
+            }
+          ]
+        },
+        {
+          "branch": "starlight_weather_set",
+          "kind": "api",
+          "class": "cn/leolezury/eternalstarlight/common/weather/Weathers",
+          "method": "factory",
+          "desc": "(Lnet/minecraft/server/level/ServerLevel;)Lnet/minecraft/world/level/saveddata/SavedData$Factory;",
+          "members": [
+            {
+              "kind": "method",
+              "owner": "cn/leolezury/eternalstarlight/common/weather/Weathers",
+              "name": "factory",
+              "desc": "(Lnet/minecraft/server/level/ServerLevel;)Lnet/minecraft/world/level/saveddata/SavedData$Factory;",
+              "access": [
+                "public",
+                "static"
+              ]
+            }
+          ]
+        },
+        {
+          "branch": "starlight_weather_set",
+          "kind": "api",
+          "class": "cn/leolezury/eternalstarlight/common/weather/Weathers",
+          "method": "getActiveWeather",
+          "desc": "()Ljava/util/Optional;",
+          "members": [
+            {
+              "kind": "method",
+              "owner": "cn/leolezury/eternalstarlight/common/weather/Weathers",
+              "name": "getActiveWeather",
+              "desc": "()Ljava/util/Optional;",
+              "access": [
+                "public",
+                "!static"
+              ]
+            }
+          ]
+        },
+        {
+          "branch": "starlight_weather_set",
+          "kind": "api",
+          "class": "cn/leolezury/eternalstarlight/common/weather/Weathers",
+          "method": "setActiveWeather",
+          "desc": "(Lcn/leolezury/eternalstarlight/common/weather/AbstractWeather;I)V",
+          "members": [
+            {
+              "kind": "method",
+              "owner": "cn/leolezury/eternalstarlight/common/weather/Weathers",
+              "name": "setActiveWeather",
+              "desc": "(Lcn/leolezury/eternalstarlight/common/weather/AbstractWeather;I)V",
+              "access": [
+                "public",
+                "!static"
+              ]
+            }
+          ]
+        },
+        {
+          "branch": "starlight_weather_set",
+          "kind": "api",
+          "class": "cn/leolezury/eternalstarlight/common/weather/AbstractWeather",
+          "method": "weatherProperties",
+          "desc": "()Lcn/leolezury/eternalstarlight/common/weather/AbstractWeather$Properties;",
+          "members": [
+            {
+              "kind": "method",
+              "owner": "cn/leolezury/eternalstarlight/common/weather/AbstractWeather",
+              "name": "weatherProperties",
+              "desc": "()Lcn/leolezury/eternalstarlight/common/weather/AbstractWeather$Properties;",
+              "access": [
+                "public",
+                "!static"
+              ]
+            }
+          ]
+        },
+        {
+          "branch": "starlight_weather_set",
+          "kind": "api",
+          "class": "cn/leolezury/eternalstarlight/common/weather/AbstractWeather$Properties",
+          "method": "duration",
+          "desc": "()Lnet/minecraft/util/valueproviders/IntProvider;",
+          "members": [
+            {
+              "kind": "method",
+              "owner": "cn/leolezury/eternalstarlight/common/weather/AbstractWeather$Properties",
+              "name": "duration",
+              "desc": "()Lnet/minecraft/util/valueproviders/IntProvider;",
+              "access": [
+                "public",
+                "!static"
+              ]
+            }
+          ]
+        },
+        {
+          "branch": "starlight_weather_set",
+          "kind": "api",
+          "class": "cn/leolezury/eternalstarlight/common/weather/WeatherInstance",
+          "method": "getWeather",
+          "desc": "()Lcn/leolezury/eternalstarlight/common/weather/AbstractWeather;",
+          "members": [
+            {
+              "kind": "method",
+              "owner": "cn/leolezury/eternalstarlight/common/weather/WeatherInstance",
+              "name": "getWeather",
+              "desc": "()Lcn/leolezury/eternalstarlight/common/weather/AbstractWeather;",
+              "access": [
+                "public",
+                "!static"
+              ]
+            }
+          ]
+        },
+        {
+          "branch": "starlight_weather_set",
+          "kind": "api",
+          "class": "cn/leolezury/eternalstarlight/common/weather/WeatherInstance",
+          "members": [
+            {
+              "kind": "field",
+              "owner": "cn/leolezury/eternalstarlight/common/weather/WeatherInstance",
+              "name": "currentDuration",
+              "desc": "I",
+              "access": [
+                "public",
+                "!static"
+              ]
+            }
+          ]
+        },
+        {
+          "branch": "starlight_weather_set",
+          "kind": "api",
+          "class": "cn/leolezury/eternalstarlight/common/weather/WeatherInstance",
+          "method": "stop",
+          "desc": "()V",
+          "members": [
+            {
+              "kind": "method",
+              "owner": "cn/leolezury/eternalstarlight/common/weather/WeatherInstance",
+              "name": "stop",
+              "desc": "()V",
+              "access": [
+                "public",
+                "!static"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "modId": "minecraft",
+      "verified": [
+        {
+          "version": "1.21.1+neoforge-21.1.268",
+          "jar": "neoforge-21.1.268-client.jar",
+          "sha256": "374997701b28d3c9374d5dd5fa8bdd96e4143a6786ccba660246b4451a0be23d",
+          "date": "2026-12-03"
+        }
+      ],
+      "hooks": [
+        {
+          "branch": "gamerule_origin",
+          "kind": "mixin",
+          "class": "net/minecraft/world/level/GameRules",
+          "method": "register",
+          "desc": "(Ljava/lang/String;Lnet/minecraft/world/level/GameRules$Category;Lnet/minecraft/world/level/GameRules$Type;)Lnet/minecraft/world/level/GameRules$Key;",
+          "anchors": [
+            {
+              "type": "FIELD",
+              "owner": "net/minecraft/world/level/GameRules",
+              "name": "GAME_RULE_TYPES",
+              "desc": "Ljava/util/Map;"
+            },
+            {
+              "type": "INVOKE",
+              "owner": "java/util/Map",
+              "name": "put",
+              "desc": "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;"
+            }
+          ],
+          "members": [
+            {
+              "kind": "method",
+              "owner": "net/minecraft/world/level/GameRules",
+              "name": "register",
+              "desc": "(Ljava/lang/String;Lnet/minecraft/world/level/GameRules$Category;Lnet/minecraft/world/level/GameRules$Type;)Lnet/minecraft/world/level/GameRules$Key;",
+              "access": [
+                "static"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "modId": "openpartiesandclaims",
+      "verified": [
+        {
+          "version": "0.34.1",
+          "jar": "open-parties-and-claims-neoforge-1.21.1-0.34.1.jar",
+          "sha256": "55891dca028337ede5ac540aff8362ecf946c3e00ca39818485eed7636298f96",
+          "date": "2026-12-03"
+        }
+      ],
+      "hooks": [
+        {
+          "branch": "opac-break",
+          "kind": "api",
+          "class": "xaero/pac/common/server/claims/protection/api/IChunkProtectionAPI",
+          "method": "onBlockInteraction",
+          "desc": "(Lnet/minecraft/world/entity/Entity;Lnet/minecraft/world/InteractionHand;Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/core/BlockPos;Lnet/minecraft/core/Direction;ZZ)Z",
+          "anchors": [],
+          "members": [
+            {
+              "kind": "method",
+              "owner": "xaero/pac/common/server/claims/protection/api/IChunkProtectionAPI",
+              "name": "onBlockInteraction",
+              "desc": "(Lnet/minecraft/world/entity/Entity;Lnet/minecraft/world/InteractionHand;Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/core/BlockPos;Lnet/minecraft/core/Direction;ZZ)Z",
+              "access": [
+                "public",
+                "!static"
+              ]
+            }
+          ]
+        },
+        {
+          "branch": "opac-break",
+          "kind": "api",
+          "class": "xaero/pac/common/server/api/OpenPACServerAPI",
+          "method": "get",
+          "desc": "(Lnet/minecraft/server/MinecraftServer;)Lxaero/pac/common/server/api/OpenPACServerAPI;",
+          "anchors": [
+            {
+              "type": "INVOKE",
+              "owner": "xaero/pac/common/server/IOpenPACMinecraftServer",
+              "name": "getXaero_OPAC_ServerData",
+              "desc": "()Lxaero/pac/common/server/IServerDataAPI;"
+            }
+          ],
+          "members": [
+            {
+              "kind": "method",
+              "owner": "xaero/pac/common/server/api/OpenPACServerAPI",
+              "name": "get",
+              "desc": "(Lnet/minecraft/server/MinecraftServer;)Lxaero/pac/common/server/api/OpenPACServerAPI;",
+              "access": [
+                "public",
+                "static"
+              ]
+            },
+            {
+              "kind": "method",
+              "owner": "xaero/pac/common/server/api/OpenPACServerAPI",
+              "name": "getChunkProtection",
+              "desc": "()Lxaero/pac/common/server/claims/protection/api/IChunkProtectionAPI;",
+              "access": [
+                "public",
+                "!static"
+              ]
+            }
+          ]
+        },
+        {
+          "branch": "opac-explosion",
+          "kind": "api",
+          "class": "xaero/pac/common/server/claims/protection/ChunkProtection",
+          "method": "onExplosionDetonate",
+          "desc": "(Lxaero/pac/common/server/IServerData;Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/world/level/Explosion;Ljava/util/List;Ljava/util/List;)V",
+          "anchors": [
+            {
+              "type": "INVOKE",
+              "owner": "net/minecraft/world/level/Explosion",
+              "name": "getDirectSourceEntity",
+              "desc": "()Lnet/minecraft/world/entity/Entity;"
+            },
+            {
+              "type": "INVOKE",
+              "owner": "net/minecraft/world/level/Explosion",
+              "name": "getIndirectSourceEntity",
+              "desc": "()Lnet/minecraft/world/entity/LivingEntity;"
+            },
+            {
+              "type": "INVOKE",
+              "owner": "net/minecraft/world/level/Explosion",
+              "name": "getBlockInteraction",
+              "desc": "()Lnet/minecraft/world/level/Explosion$BlockInteraction;"
+            },
+            {
+              "type": "INVOKE",
+              "owner": "xaero/pac/common/server/claims/protection/ChunkProtection",
+              "name": "blockAccessCheck",
+              "desc": "(Lnet/minecraft/world/level/block/Block;Lnet/minecraft/resources/ResourceLocation;Lnet/minecraft/core/BlockPos;Lxaero/pac/common/server/player/config/IPlayerConfig;Lnet/minecraft/world/entity/Entity;Lnet/minecraft/world/entity/Entity;Ljava/util/UUID;ZZZ)Lxaero/pac/common/server/claims/protection/ChunkProtection$InteractionTargetResult;"
+            },
+            {
+              "type": "INVOKE",
+              "owner": "java/util/Iterator",
+              "name": "remove",
+              "desc": "()V"
+            }
+          ],
+          "members": [
+            {
+              "kind": "method",
+              "owner": "xaero/pac/common/server/claims/protection/ChunkProtection",
+              "name": "onExplosionDetonate",
+              "desc": "(Lxaero/pac/common/server/IServerData;Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/world/level/Explosion;Ljava/util/List;Ljava/util/List;)V",
+              "access": [
+                "public",
+                "!static"
+              ]
+            },
+            {
+              "kind": "method",
+              "owner": "xaero/pac/common/server/IServerData",
+              "name": "getChunkProtection",
+              "desc": "()Lxaero/pac/common/server/claims/protection/ChunkProtection;",
+              "access": [
+                "public",
+                "!static"
+              ]
+            }
+          ]
+        },
+        {
+          "branch": "opac-explosion",
+          "kind": "api",
+          "class": "xaero/pac/common/server/ServerData",
+          "method": "from",
+          "desc": "(Lnet/minecraft/server/MinecraftServer;)Lxaero/pac/common/server/IServerData;",
+          "anchors": [
+            {
+              "type": "INVOKE",
+              "owner": "xaero/pac/common/server/IOpenPACMinecraftServer",
+              "name": "getXaero_OPAC_ServerData",
+              "desc": "()Lxaero/pac/common/server/IServerDataAPI;"
+            }
+          ],
+          "members": [
+            {
+              "kind": "method",
+              "owner": "xaero/pac/common/server/ServerData",
+              "name": "from",
+              "desc": "(Lnet/minecraft/server/MinecraftServer;)Lxaero/pac/common/server/IServerData;",
+              "access": [
+                "public",
+                "static"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "modId": "pylons",
+      "verified": [
+        {
+          "version": "5.4.2",
+          "jar": "pylons-1.21.1-5.4.2.jar",
+          "sha256": "aa650d4741dfc5506468d6472d30c2a98f91e38c4f5cde259eda471895d02ba7",
+          "date": "2026-12-03"
+        }
+      ],
+      "hooks": [
+        {
+          "branch": "pylons-break-event",
+          "kind": "event",
+          "class": "net/permutated/pylons/util/ProtectionManager",
+          "method": "onBlockBreakEvent",
+          "desc": "(Lnet/neoforged/neoforge/event/level/BlockEvent$BreakEvent;)V",
+          "anchors": [
+            {
+              "type": "FIELD",
+              "owner": "net/permutated/pylons/util/ProtectionManager",
+              "name": "chunkMap",
+              "desc": "Ljava/util/Map;"
+            },
+            {
+              "type": "INVOKE",
+              "owner": "net/permutated/pylons/util/ProtectionManager$Filter",
+              "name": "matches",
+              "desc": "(Ljava/util/UUID;Lnet/minecraft/resources/ResourceLocation;)Z"
+            },
+            {
+              "type": "INVOKE",
+              "owner": "net/neoforged/neoforge/event/level/BlockEvent$BreakEvent",
+              "name": "setCanceled",
+              "desc": "(Z)V"
+            }
+          ],
+          "members": [
+            {
+              "kind": "method",
+              "owner": "net/permutated/pylons/util/ProtectionManager",
+              "name": "onBlockBreakEvent",
+              "desc": "(Lnet/neoforged/neoforge/event/level/BlockEvent$BreakEvent;)V",
+              "access": [
+                "public",
+                "static"
+              ]
+            },
+            {
+              "kind": "method",
+              "owner": "net/permutated/pylons/util/ProtectionManager$Filter",
+              "name": "matches",
+              "desc": "(Ljava/util/UUID;Lnet/minecraft/resources/ResourceLocation;)Z",
+              "access": [
+                "public",
+                "!static"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "modId": "dimdungeons",
+      "verified": [
+        {
+          "version": "210",
+          "jar": "[维度地牢] dimdungeons-210-neoforge-1.21.1.jar",
+          "sha256": "8cc55efc96ad15ec4b9ab7ea649f8a281f19b527e3692c17cf912dac91f94f41",
+          "date": "2026-12-03"
+        }
+      ],
+      "hooks": [
+        {
+          "branch": "dimdungeons-dungeon",
+          "kind": "api",
+          "class": "com/catastrophe573/dimdungeons/utils/DungeonUtils",
+          "method": "isDimensionDungeon",
+          "desc": "(Lnet/minecraft/world/level/Level;)Z",
+          "anchors": [
+            {
+              "type": "INVOKE",
+              "owner": "net/minecraft/resources/ResourceLocation",
+              "name": "getPath",
+              "desc": "()Ljava/lang/String;"
+            },
+            {
+              "type": "LDC",
+              "owner": "java/lang/String",
+              "desc": "dungeon_dimension"
+            }
+          ],
+          "members": [
+            {
+              "kind": "method",
+              "owner": "com/catastrophe573/dimdungeons/utils/DungeonUtils",
+              "name": "isDimensionDungeon",
+              "desc": "(Lnet/minecraft/world/level/Level;)Z",
+              "access": [
+                "public",
+                "static"
+              ]
+            }
+          ]
+        },
+        {
+          "branch": "dimdungeons-dungeon",
+          "kind": "event",
+          "class": "com/catastrophe573/dimdungeons/PlayerDungeonEvents",
+          "method": "explosionModify",
+          "desc": "(Lnet/neoforged/neoforge/event/level/ExplosionEvent$Detonate;)V",
+          "anchors": [
+            {
+              "type": "INVOKE",
+              "owner": "com/catastrophe573/dimdungeons/utils/DungeonUtils",
+              "name": "isDimensionDungeon",
+              "desc": "(Lnet/minecraft/world/level/Level;)Z"
+            },
+            {
+              "type": "INVOKE",
+              "owner": "net/minecraft/world/level/Explosion",
+              "name": "clearToBlow",
+              "desc": "()V"
+            }
+          ],
+          "members": []
+        },
+        {
+          "branch": "dimdungeons-build",
+          "kind": "api",
+          "class": "com/catastrophe573/dimdungeons/utils/DungeonUtils",
+          "method": "isDimensionPersonalBuild",
+          "desc": "(Lnet/minecraft/world/level/Level;)Z",
+          "anchors": [
+            {
+              "type": "INVOKE",
+              "owner": "net/minecraft/resources/ResourceLocation",
+              "name": "getPath",
+              "desc": "()Ljava/lang/String;"
+            },
+            {
+              "type": "LDC",
+              "owner": "java/lang/String",
+              "desc": "build_dimension"
+            }
+          ],
+          "members": [
+            {
+              "kind": "method",
+              "owner": "com/catastrophe573/dimdungeons/utils/DungeonUtils",
+              "name": "isDimensionPersonalBuild",
+              "desc": "(Lnet/minecraft/world/level/Level;)Z",
+              "access": [
+                "public",
+                "static"
+              ]
+            }
+          ]
+        },
+        {
+          "branch": "dimdungeons-build",
+          "kind": "event",
+          "class": "com/catastrophe573/dimdungeons/PlayerDungeonEvents",
+          "method": "blockBreak",
+          "desc": "(Lnet/neoforged/neoforge/event/level/BlockEvent$BreakEvent;)V",
+          "anchors": [
+            {
+              "type": "INVOKE",
+              "owner": "com/catastrophe573/dimdungeons/utils/DungeonUtils",
+              "name": "isDimensionPersonalBuild",
+              "desc": "(Lnet/minecraft/world/level/Level;)Z"
+            },
+            {
+              "type": "INVOKE",
+              "owner": "net/neoforged/neoforge/event/level/BlockEvent$BreakEvent",
+              "name": "setCanceled",
+              "desc": "(Z)V"
+            }
+          ],
+          "members": []
+        }
+      ]
+    },
+    {
+      "modId": "iris",
+      "verified": [
+        {
+          "version": "1.8.13-snapshot+mc1.21.1-local",
+          "jar": "iris-neoforge-1.8.13-snapshot+mc1.21.1-local.jar",
+          "sha256": "f7282fb0d1cb140cf055a71a0d9a9370c765429c110795ee996ba38f05b5e458",
+          "date": "2026-12-04"
+        },
+        {
+          "version": "1.8.14-beta.1+mc1.21.1",
+          "jar": "iris-neoforge-1.8.14-beta.1+mc1.21.1.jar",
+          "sha256": "60d5f8bf52f25e9986440f4a4270a6bd986d9cff994510e1108ac1547063b314",
+          "date": "2026-12-04"
+        }
+      ],
+      "hooks": [
+        {
+          "branch": "iris-realm-pipeline-retention",
+          "kind": "mixin",
+          "class": "net/irisshaders/iris/pipeline/PipelineManager",
+          "method": "destroyPipeline",
+          "desc": "()V",
+          "anchors": [
+            {
+              "type": "FIELD",
+              "owner": "net/irisshaders/iris/pipeline/PipelineManager",
+              "name": "versionCounterForSodiumShaderReload",
+              "desc": "I"
+            }
+          ],
+          "members": [
+            {
+              "kind": "method",
+              "owner": "net/irisshaders/iris/pipeline/PipelineManager",
+              "name": "destroyPipeline",
+              "desc": "()V",
+              "access": [
+                "!static"
+              ]
+            },
+            {
+              "kind": "field",
+              "owner": "net/irisshaders/iris/pipeline/PipelineManager",
+              "name": "versionCounterForSodiumShaderReload",
+              "desc": "I",
+              "access": [
+                "!static",
+                "!final"
+              ]
+            }
+          ]
+        },
+        {
+          "branch": "iris-realm-pipeline-alias",
+          "kind": "mixin",
+          "class": "net/irisshaders/iris/pipeline/PipelineManager",
+          "method": "preparePipeline",
+          "desc": "(Lnet/irisshaders/iris/shaderpack/materialmap/NamespacedId;)Lnet/irisshaders/iris/pipeline/WorldRenderingPipeline;",
+          "anchors": [
+            {
+              "type": "INVOKE",
+              "owner": "java/util/Map",
+              "name": "containsKey",
+              "desc": "(Ljava/lang/Object;)Z"
+            },
+            {
+              "type": "INVOKE",
+              "owner": "java/util/Map",
+              "name": "get",
+              "desc": "(Ljava/lang/Object;)Ljava/lang/Object;"
+            },
+            {
+              "type": "INVOKE",
+              "owner": "java/util/Map",
+              "name": "put",
+              "desc": "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;"
+            },
+            {
+              "type": "INVOKE",
+              "owner": "java/util/function/Function",
+              "name": "apply",
+              "desc": "(Ljava/lang/Object;)Ljava/lang/Object;"
+            }
+          ],
+          "members": [
+            {
+              "kind": "method",
+              "owner": "net/irisshaders/iris/pipeline/PipelineManager",
+              "name": "preparePipeline",
+              "desc": "(Lnet/irisshaders/iris/shaderpack/materialmap/NamespacedId;)Lnet/irisshaders/iris/pipeline/WorldRenderingPipeline;",
+              "access": [
+                "!static"
+              ]
+            },
+            {
+              "kind": "method",
+              "owner": "net/irisshaders/iris/Iris",
+              "name": "getCurrentPack",
+              "desc": "()Ljava/util/Optional;",
+              "access": [
+                "public",
+                "static"
+              ]
+            },
+            {
+              "kind": "method",
+              "owner": "net/irisshaders/iris/shaderpack/ShaderPack",
+              "name": "getDimensionMap",
+              "desc": "()Ljava/util/Map;",
+              "access": [
+                "public",
+                "!static"
+              ]
+            },
+            {
+              "kind": "method",
+              "owner": "net/irisshaders/iris/shaderpack/materialmap/NamespacedId",
+              "name": "<init>",
+              "desc": "(Ljava/lang/String;Ljava/lang/String;)V",
+              "access": [
+                "public",
+                "!static"
+              ]
+            }
+          ]
+        },
+        {
+          "branch": "iris-pack-depth-of-field",
+          "kind": "api",
+          "class": "net/irisshaders/iris/shaderpack/ShaderPack",
+          "method": "getShaderPackOptions",
+          "desc": "()Lnet/irisshaders/iris/shaderpack/option/ShaderPackOptions;",
+          "members": [
+            {
+              "kind": "method",
+              "owner": "net/irisshaders/iris/Iris",
+              "name": "getCurrentPack",
+              "desc": "()Ljava/util/Optional;",
+              "access": [
+                "public",
+                "static"
+              ]
+            },
+            {
+              "kind": "method",
+              "owner": "net/irisshaders/iris/shaderpack/ShaderPack",
+              "name": "getShaderPackOptions",
+              "desc": "()Lnet/irisshaders/iris/shaderpack/option/ShaderPackOptions;",
+              "access": [
+                "public",
+                "!static"
+              ]
+            },
+            {
+              "kind": "method",
+              "owner": "net/irisshaders/iris/shaderpack/option/ShaderPackOptions",
+              "name": "getOptionValues",
+              "desc": "()Lnet/irisshaders/iris/shaderpack/option/values/OptionValues;",
+              "access": [
+                "public",
+                "!static"
+              ]
+            },
+            {
+              "kind": "method",
+              "owner": "net/irisshaders/iris/shaderpack/option/values/OptionValues",
+              "name": "getOptionSet",
+              "desc": "()Lnet/irisshaders/iris/shaderpack/option/OptionSet;",
+              "access": [
+                "public",
+                "!static"
+              ]
+            },
+            {
+              "kind": "method",
+              "owner": "net/irisshaders/iris/shaderpack/option/OptionSet",
+              "name": "getBooleanOptions",
+              "desc": "()Lcom/google/common/collect/ImmutableMap;",
+              "access": [
+                "public",
+                "!static"
+              ]
+            },
+            {
+              "kind": "method",
+              "owner": "net/irisshaders/iris/shaderpack/option/OptionSet",
+              "name": "getStringOptions",
+              "desc": "()Lcom/google/common/collect/ImmutableMap;",
+              "access": [
+                "public",
+                "!static"
+              ]
+            },
+            {
+              "kind": "method",
+              "owner": "net/irisshaders/iris/shaderpack/option/values/OptionValues",
+              "name": "getBooleanValueOrDefault",
+              "desc": "(Ljava/lang/String;)Z",
+              "access": [
+                "public",
+                "!static"
+              ]
+            },
+            {
+              "kind": "method",
+              "owner": "net/irisshaders/iris/shaderpack/option/values/OptionValues",
+              "name": "getStringValueOrDefault",
+              "desc": "(Ljava/lang/String;)Ljava/lang/String;",
+              "access": [
+                "public",
+                "!static"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "modId": "rotp_mwp",
+      "verified": [
+        {
+          "version": "1.1.2-port.16",
+          "jar": "rotp-stand-bearing-creatures-1.1.2-port.16.jar",
+          "sha256": "e367f21429bb34510543e3bc4ff6d9ed62d862908aa9b9000c15020ace77a7e5",
+          "date": "2026-12-04"
+        }
+      ],
+      "hooks": [
+        {
+          "branch": "mob-diary-awakening",
+          "kind": "mixin",
+          "class": "rotp/addons/stand_bearing_creatures/api/MobStandRollAdjusters",
+          "method": "adjust",
+          "desc": "(Lnet/minecraft/world/entity/LivingEntity;Lrotp/core/powersystem/standpower/type/StandType;Lrotp/core/api/stand/StandUniquenessApi$MobStandSource;)Lrotp/core/powersystem/standpower/type/StandType;",
+          "members": [
+            {
+              "kind": "method",
+              "owner": "rotp/addons/stand_bearing_creatures/api/MobStandRollAdjusters",
+              "name": "adjust",
+              "desc": "(Lnet/minecraft/world/entity/LivingEntity;Lrotp/core/powersystem/standpower/type/StandType;Lrotp/core/api/stand/StandUniquenessApi$MobStandSource;)Lrotp/core/powersystem/standpower/type/StandType;",
+              "access": [
+                "static"
+              ]
+            },
+            {
+              "kind": "method",
+              "owner": "rotp/addons/stand_bearing_creatures/api/MobStandRollAdjusters",
+              "name": "allowed",
+              "desc": "(Lnet/minecraft/server/MinecraftServer;Lrotp/core/powersystem/standpower/type/StandType;Lrotp/core/api/stand/StandUniquenessApi$MobStandSource;)Z",
+              "access": [
+                "public",
+                "static"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "modId": "rotp_ul",
+      "verified": [
+        {
+          "version": "1.0.0-port.29",
+          "jar": "rotp-ultimate-lifeform-1.0.0-port.29.jar",
+          "sha256": "02a32dab6cb528cab902b05489fe906bfb6823e1c5a64f3b9ad4ee93e02b1eab",
+          "date": "2026-12-04"
+        }
+      ],
+      "hooks": [
+        {
+          "branch": "ultimate_lifeform_mode",
+          "kind": "api",
+          "class": "rotp/addons/ultimate_lifeform/power/UltimateLifeformData",
+          "method": "setPreviousMode",
+          "desc": "(Lnet/minecraft/world/entity/LivingEntity;Lrotp/core/impl/powers/pillarman/PillarmanMode;)V",
+          "members": [
+            {
+              "kind": "method",
+              "owner": "rotp/addons/ultimate_lifeform/power/UltimateLifeformData",
+              "name": "setPreviousMode",
+              "desc": "(Lnet/minecraft/world/entity/LivingEntity;Lrotp/core/impl/powers/pillarman/PillarmanMode;)V",
+              "access": [
+                "public",
+                "!static"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "modId": "rotp_mih",
+      "verified": [
+        {
+          "version": "1.0.0-port.20",
+          "jar": "rotp-made-in-heaven-1.0.0-port.20.jar",
+          "sha256": "4e7b59362f9dc77c277ca208a13617e58d750afbce604297c16ec1d21a2c28b0",
+          "date": "2026-12-04"
+        }
+      ],
+      "hooks": [
+        {
+          "branch": "black_hole_mih_universe_cut",
+          "kind": "event",
+          "class": "rotp/addons/madeinheaven/api/UniverseEvent$Cut",
+          "members": [
+            {
+              "kind": "method",
+              "owner": "rotp/addons/madeinheaven/api/UniverseEvent",
+              "name": "server",
+              "desc": "()Lnet/minecraft/server/MinecraftServer;",
+              "access": [
+                "public",
+                "!static"
+              ]
+            }
+          ],
+          "supertypes": [
+            "net/neoforged/bus/api/Event"
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -9,6 +9,7 @@ import rotp.core.powersystem.standpower.entity.StandEntity;
 
 import rotp.addons.purplehaze.PurpleHazeAddon;
 import rotp.addons.purplehaze.effect.PurpleHazeVirusEffect;
+import rotp.addons.purplehaze.effect.PurpleHazeVirusField;
 import rotp.addons.purplehaze.particle.PurpleHazeVirusParticleOptions;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.syncher.EntityDataAccessor;
@@ -42,6 +43,9 @@ public final class PurpleHazeCloudEntity extends Entity {
             SynchedEntityData.defineId(
                     PurpleHazeCloudEntity.class,
                     EntityDataSerializers.OPTIONAL_UUID);
+
+    @Nullable
+    private PurpleHazeVirusField virusField;
 
     public PurpleHazeCloudEntity(
             EntityType<? extends PurpleHazeCloudEntity> type,
@@ -86,20 +90,24 @@ public final class PurpleHazeCloudEntity extends Entity {
         entityData.set(AGE, age);
         refreshControllerId(serverLevel);
 
+        PurpleHazeVirusField field = virusField();
+        UUID ownerUuid = getOwnerUuid();
         double radius = getRadius();
         for (LivingEntity target :
                 serverLevel.getEntitiesOfClass(
                         LivingEntity.class,
                         getBoundingBox().inflate(radius),
                         target -> !(target instanceof StandEntity)
-                                && target.isAlive())) {
+                                && target.isAlive()
+                                && field.canInfect(target))) {
             PurpleHazeVirusEffect.applyVirus(
                     target,
                     Math.round(age / 80.0F),
-                    age / 2);
+                    age / 2,
+                    ownerUuid,
+                    field.id());
         }
 
-        UUID ownerUuid = getOwnerUuid();
         if (ownerUuid != null) {
             double horizontal =
                     radius
@@ -167,6 +175,17 @@ public final class PurpleHazeCloudEntity extends Entity {
         return entityData.get(OWNER_UUID).orElse(null);
     }
 
+    public void releaseInfection(LivingEntity target) {
+        virusField().release(target);
+    }
+
+    private PurpleHazeVirusField virusField() {
+        if (virusField == null) {
+            virusField = new PurpleHazeVirusField(getUUID());
+        }
+        return virusField;
+    }
+
     @Override
     protected void defineSynchedData(
             SynchedEntityData.Builder builder) {
@@ -183,6 +202,9 @@ public final class PurpleHazeCloudEntity extends Entity {
         UUID ownerUuid = getOwnerUuid();
         if (ownerUuid != null) {
             tag.putUUID("Owner", ownerUuid);
+        }
+        if (virusField != null) {
+            virusField.saveRelief(tag);
         }
     }
 
@@ -202,5 +224,9 @@ public final class PurpleHazeCloudEntity extends Entity {
                         ? Optional.of(tag.getUUID("Owner"))
                         : Optional.empty());
         entityData.set(CONTROLLER_ID, -1);
+        virusField = null;
+        if (tag.contains("ReleasedTargets")) {
+            virusField().loadRelief(tag);
+        }
     }
 }

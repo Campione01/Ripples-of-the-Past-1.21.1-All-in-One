@@ -1,0 +1,39 @@
+{
+    "entities":  [
+                     "minecraft:husk"
+                 ],
+    "traits":  [
+                   {
+                       "type":  "water_breathing"
+                   },
+                   {
+                       "type":  "undead"
+                   },
+                   {
+                       "type":  "attack_effect",
+                       "effect":  "minecraft:hunger",
+                       "duration":  140
+                   }
+               ],
+    "weaknesses":  [
+                       {
+                           "type":  "hamon"
+                       }
+                   ],
+    "relations":  {
+                      "allies":  [
+                                     "#minecraft:zombies"
+                                 ],
+                      "hostile_to_him":  [
+                                             "minecraft:iron_golem",
+                                             "minecraft:snow_golem"
+                                         ],
+                      "flee_from_him":  [
+                                            "minecraft:villager",
+                                            "minecraft:wandering_trader"
+                                        ]
+                  },
+    "abilities":  [
+
+                  ]
+}

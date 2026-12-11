@@ -301,5 +301,11 @@
                            "sounds":  [
                                           "rotp_kingcrimson:stand_user/doppio_barrage"
                                       ]
-                       }
+                       },
+    "doppio_damnit":  {
+                          "subtitle":  "rotp_kingcrimson.subtitle.doppio_damnit",
+                          "sounds":  [
+                                         "rotp_kingcrimson:stand_user/doppio_damnit"
+                                     ]
+                      }
 }

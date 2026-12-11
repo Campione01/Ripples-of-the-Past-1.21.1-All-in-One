@@ -16,7 +16,10 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.Renderable;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.locale.Language;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.FormattedText;
+import net.minecraft.network.chat.Style;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
@@ -128,9 +131,7 @@ public final class HeavensDoorBookScreen extends Screen {
         }
 
         drawPageInterior(graphics, left, top);
-        draw(graphics, left, top, drawState,
-                HeavensDoorBookLayout.LEFT_FIELDS.get(0),
-                "name", snapshot.name());
+        drawTargetName(graphics, left, top, drawState);
         draw(graphics, left, top, drawState,
                 HeavensDoorBookLayout.LEFT_FIELDS.get(1),
                 "entity", Component.translatable(
@@ -299,6 +300,27 @@ public final class HeavensDoorBookScreen extends Screen {
                 new BookCommandIntentPayload(
                         snapshot.sessionNonce(), command));
         super.onClose();
+    }
+
+    private void drawTargetName(
+            GuiGraphics graphics, int left, int top, BookDrawState drawState) {
+        HeavensDoorBookLayout.Area area = HeavensDoorBookLayout.LEFT_FIELDS.getFirst();
+        Component message = Component.translatable("gui.rotp_hd.book.name", snapshot.name());
+        int textWidth = area.width() - 4;
+        FormattedText rendered = message;
+        if (font.width(message) > textWidth) {
+            FormattedText suffix = FormattedText.of("...");
+            int prefixWidth = Math.max(0, textWidth - font.width(suffix));
+            rendered = FormattedText.composite(
+                    font.getSplitter().headByWidth(message, prefixWidth, Style.EMPTY), suffix);
+        }
+        int x = left + area.x();
+        int y = top + area.y();
+        graphics.enableScissor(x, y, x + area.width(), y + area.height());
+        graphics.drawString(font, Language.getInstance().getVisualOrder(rendered),
+                x + 2, y + 1, INK_COLOR, false);
+        graphics.disableScissor();
+        drawState.record("name", area, message.getString(), List.of(rendered.getString()));
     }
 
     private void draw(

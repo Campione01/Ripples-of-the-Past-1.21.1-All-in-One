@@ -161,7 +161,13 @@
     "rotp_ul.configuration.section.rotp.ul.common.toml.title": "Ultimate Lifeform Common Configuration",
     "rotp_ul.configuration.global": "Global",
     "rotp_ul.configuration.skyLaunchEnergyPercent": "Sky Launch Energy Percent",
-    "rotp_ul.configuration.skyLaunchEnergyPercent.tooltip": "An Ultimate Lifeform caught in an explosion is launched into the sky while its energy is at or below this percentage.",
+    "rotp_ul.configuration.skyLaunchEnergyPercent.tooltip": "Explosions launch it at this energy or less.",
+    "rotp_ul.configuration.skyLaunchEnergyPercent.hover": "It gets Levitation.",
     "rotp_ul.configuration.ulfEssenceDropPercent": "Essence Drop Chance",
-    "rotp_ul.configuration.ulfEssenceDropPercent.tooltip": "Independent chance for each essence on a non-kept Ultimate Lifeform death."
+    "rotp_ul.configuration.ulfEssenceDropPercent.tooltip": "Each essence's own drop chance on death.",
+    "rotp_ul.configuration.ulfEssenceDropPercent.hover": "Only when the inventory is not kept.",
+    "weakness.rotp_ul.high_altitude_freeze": "High-altitude freezing",
+    "weakness.rotp_ul.environmental_power_loss": "Loss of Ultimate Lifeform on death in lava or at high altitude",
+    "weakness.rotp_ul.stone_form_pickaxe": "Pickaxe vulnerability in stone form",
+    "weakness.rotp_ul.grade.full": "Fully suppressed"
 }

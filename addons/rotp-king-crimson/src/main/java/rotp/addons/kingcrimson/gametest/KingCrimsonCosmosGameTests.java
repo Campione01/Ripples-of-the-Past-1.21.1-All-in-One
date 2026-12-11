@@ -3,7 +3,9 @@ package rotp.addons.kingcrimson.gametest;
 import java.nio.FloatBuffer;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.TreeSet;
 
 import javax.annotation.Nullable;
 
@@ -198,6 +200,14 @@ public final class KingCrimsonCosmosGameTests {
         for (int i = 0; i < floorOnly.under().length; i += 3) {
             helper.assertTrue(floorOnly.under()[i + 1] == 0.0F, "The floor's lines lie on its top");
         }
+        // PF6 (2026-11-20): near the feet the floor's lines run every 2 blocks, so that a road's width can be counted.
+        TreeSet<Float> across = new TreeSet<>();
+        float[] floor = floorOnly.under();
+        for (int i = 0; i < floor.length; i += 6) {
+            if (floor[i] == floor[i + 3] && floor[i + 2] != floor[i + 5] && Math.abs(floor[i]) <= 6.0F) across.add(floor[i]);
+        }
+        helper.assertTrue(across.equals(new TreeSet<>(List.of(-6.0F, -4.0F, -2.0F, 0.0F, 2.0F, 4.0F, 6.0F))),
+                "The floor's lines near the feet are 2 blocks apart, were at " + across);
 
         Blocks3 grass = new Blocks3();
         grass.floor(Blocks.STONE);

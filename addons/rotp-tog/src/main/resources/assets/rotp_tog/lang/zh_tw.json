@@ -1,0 +1,19 @@
+{
+  "stand.rotp_tog.tower_of_gray": "『灰之塔』",
+  "action.rotp_tog.dash": "塔之針",
+  "action.rotp_tog.fly": "飛行",
+  "action.rotp_tog.quick_reposition": "快速歸位",
+  "action.rotp_tog.needle_pursuit": "針刺追擊",
+  "action.rotp_tog.gray_stinger": "灰之刺",
+  "action.rotp_tog.gray_swarm": "灰色蟲群",
+  "action.rotp_tog.dodge": "閃避",
+  "rotp_tog.ability.dash": "塔之針",
+  "rotp_tog.ability.fly": "飛行",
+  "rotp_tog.ability.quick_reposition": "快速歸位",
+  "rotp_tog.ability.needle_pursuit": "針刺追擊",
+  "rotp_tog.ability.gray_stinger": "灰之刺",
+  "rotp_tog.ability.gray_swarm": "灰色蟲群",
+  "rotp_tog.ability.dodge": "閃避",
+  "rotp_tog.ability.manual_control": "手動控制",
+  "entity.rotp_tog.tower_of_gray": "灰之塔"
+}

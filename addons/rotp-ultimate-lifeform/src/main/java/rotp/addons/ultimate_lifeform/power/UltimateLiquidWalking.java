@@ -7,6 +7,7 @@ import rotp.core.impl.powers.hamon.HamonUtil;
 import rotp.core.init.ModParticles;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.powersystem.playerpower.PlayerPower;
+import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleOptions;
@@ -128,7 +129,7 @@ public final class UltimateLiquidWalking {
     }
 
     private static boolean isLiquidWalking(LivingEntity entity, UltimateLifeformData data, FluidState fluidState) {
-        if (entity.isShiftKeyDown() && data.getDoubleShiftPress()) {
+        if (data.getDoubleShiftPress() && StandManualInput.isShiftHeld(entity)) {
             return false;
         }
         if (fluidState.is(FluidTags.WATER) && entity.isOnFire() || data.getHamonCharge() <= 0) {

@@ -2,9 +2,9 @@
 
 ## Public release
 
-- Module: `rotp-grateful-dead`, mod id `rotp_grateful_dead`, version `0.1.13-port.15`.
+- Module: `rotp-grateful-dead`, mod id `rotp_grateful_dead`, version `0.1.13-port.16`.
 - Original 1.16.5 add-on: `RotP-Next-Album-0.1.11.jar` (RotP:NextAlbum, mod id `rotp_nextalbum`), by Babelmoth; declared license: GNU GPL v3.0; SHA-256 `749AF3B9F710490534BDA502BCE4A2A734921FF2A1C84CB1007EF892EF2FB19D`.
-- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-27 to 2026-11-14); it is a modified version of the original add-on, not the original.
+- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-27 to 2026-11-26); it is a modified version of the original add-on, not the original.
 - License of this module: GPL-3.0-only (see `LICENSE`).
 - The port record below is the one kept with the port; local file-system paths in it were reduced to file names, and links into the private port workspace to their titles.
 
@@ -78,3 +78,11 @@ PlayerRenderer cancellation, framebuffer replacement, chunk force-loading,
 or optional scale-library dependency is packaged. Exact visual and gameplay
 parity limitations are recorded in
 `META-INF/migration/blocker-ledger.json`.
+
+<!-- R773 grab-series icons -->
+### Grab-series icons
+
+`assets/rotp_nextalbum/stand_skins/the_grateful_dead/assets/rotp_nextalbum/textures/ability/grab_barrage.png`
+is pixel art drawn for this port on the Stand's own grab icon (`grab.png`), with three impact sparks
+in the core's heavy-punch colours and two speed lines. It replaces a semi-transparent copy of the
+barrage icon that was made for this port.

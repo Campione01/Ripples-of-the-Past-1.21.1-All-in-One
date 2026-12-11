@@ -18,6 +18,8 @@ import net.minecraft.world.item.component.ItemContainerContents;
 import net.minecraft.world.level.Level;
 import rotp.addons.spin.config.SpinConfig;
 import rotp.addons.spin.item.SteelBallItem;
+import rotp.core.client.input.controlscheme.VariationKeyName;
+import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
 
 public final class GyrosHolsterItem extends Item {
     public static final String THROW_KEY = "key.rotp_spin.holster_throw";
@@ -30,7 +32,7 @@ public final class GyrosHolsterItem extends Item {
     public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
         ItemStack holster = player.getItemInHand(hand);
         if (!level.isClientSide()) {
-            boolean changed = player.isShiftKeyDown() ? unload(player, holster) : load(player, holster);
+            boolean changed = StandManualInput.isShiftHeld(player) ? unload(player, holster) : load(player, holster);
             if (changed) {
                 level.playSound(null, player, SoundEvents.ARMOR_EQUIP_LEATHER.value(), SoundSource.PLAYERS, 1.0F, 1.0F);
             }
@@ -103,6 +105,7 @@ public final class GyrosHolsterItem extends Item {
         tooltip.add(ballCountText(stack).copy().withStyle(ChatFormatting.GRAY));
         tooltip.add(Component.translatable("item.rotp_spin.gyros_holster.throw_hint", Component.keybind(THROW_KEY))
                 .withStyle(ChatFormatting.GRAY));
-        tooltip.add(Component.translatable("item.rotp_spin.gyros_holster.usage").withStyle(ChatFormatting.DARK_GRAY));
+        tooltip.add(Component.translatable("item.rotp_spin.gyros_holster.usage",
+                Component.keybind("key.use"), VariationKeyName.get()).withStyle(ChatFormatting.DARK_GRAY));
     }
 }

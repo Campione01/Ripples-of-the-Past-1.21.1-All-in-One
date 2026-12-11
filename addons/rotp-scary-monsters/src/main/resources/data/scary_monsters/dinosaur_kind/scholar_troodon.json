@@ -1,0 +1,37 @@
+{
+  "list": "object",
+  "body": "ground",
+  "sizes": [
+    "small"
+  ],
+  "model": "scary_monsters:dinosaur_scholar_troodon",
+  "health": 0.8,
+  "attack": 0.8,
+  "speed": 1.1,
+  "armor": 0.0,
+  "rarity": "rare",
+  "habitat": "land",
+  "family": "biped_small",
+  "rideable": false,
+  "instinct": {
+    "hunts": [],
+    "targets": [],
+    "pack": false
+  },
+  "backpack": {
+    "small": 3
+  },
+  "classes": [
+    "workstation"
+  ],
+  "orders": [
+    "pose_as_source"
+  ],
+  "tint": {
+    "書背": "none"
+  },
+  "dimensions": [
+    0.8125,
+    2.2056
+  ]
+}

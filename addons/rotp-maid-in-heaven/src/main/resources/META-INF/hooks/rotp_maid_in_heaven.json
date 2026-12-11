@@ -1,0 +1,900 @@
+{
+    "schema":  1,
+    "addon":  "rotp_maid_in_heaven",
+    "addonVersion":  "1.0.0",
+    "hosts":  [
+                  {
+                      "modId":  "touhou_little_maid",
+                      "verified":  [
+                                       {
+                                           "version":  "1.5.3-neoforge+mc1.21.1",
+                                           "jar":  "tlm-1.5.3.jar",
+                                           "sha256":  "f6db04195820c8508704277ea76d63723804ff236a7b780369ba59ebe5cd9c27",
+                                           "date":  "2026-12-03"
+                                       },
+                                       {
+                                           "version":  "1.5.4-neoforge+mc1.21.1",
+                                           "jar":  "[车万女仆] touhoulittlemaid-1.5.4-neoforge-mc1.21.1.jar",
+                                           "sha256":  "c09434ae9678877867676888b78bba25bee764dce2ab07e2c2190f653dcd8712",
+                                           "date":  "2026-12-03"
+                                       }
+                                   ],
+                      "hooks":  [
+                                    {
+                                        "branch":  "maid-task",
+                                        "kind":  "mixin",
+                                        "class":  "com/github/tartaricacid/touhoulittlemaid/entity/task/TaskManager",
+                                        "method":  "init",
+                                        "desc":  "()V",
+                                        "anchors":  [
+                                                        {
+                                                            "type":  "FIELD",
+                                                            "owner":  "com/github/tartaricacid/touhoulittlemaid/TouhouLittleMaid",
+                                                            "name":  "EXTENSIONS",
+                                                            "desc":  "Ljava/util/List;"
+                                                        },
+                                                        {
+                                                            "type":  "INVOKE",
+                                                            "owner":  "com/github/tartaricacid/touhoulittlemaid/api/ILittleMaid",
+                                                            "name":  "addMaidTask",
+                                                            "desc":  "(Lcom/github/tartaricacid/touhoulittlemaid/entity/task/TaskManager;)V"
+                                                        }
+                                                    ],
+                                        "members":  [
+                                                        {
+                                                            "kind":  "method",
+                                                            "owner":  "com/github/tartaricacid/touhoulittlemaid/entity/task/TaskManager",
+                                                            "name":  "init",
+                                                            "desc":  "()V",
+                                                            "access":  [
+                                                                           "public",
+                                                                           "static"
+                                                                       ]
+                                                        },
+                                                        {
+                                                            "kind":  "field",
+                                                            "owner":  "com/github/tartaricacid/touhoulittlemaid/TouhouLittleMaid",
+                                                            "name":  "EXTENSIONS",
+                                                            "desc":  "Ljava/util/List;",
+                                                            "access":  [
+                                                                           "public",
+                                                                           "static"
+                                                                       ]
+                                                        }
+                                                    ]
+                                    },
+                                    {
+                                        "branch":  "maid-task",
+                                        "kind":  "api",
+                                        "class":  "com/github/tartaricacid/touhoulittlemaid/api/ILittleMaid",
+                                        "method":  "addMaidTask",
+                                        "desc":  "(Lcom/github/tartaricacid/touhoulittlemaid/entity/task/TaskManager;)V",
+                                        "members":  [
+                                                        {
+                                                            "kind":  "method",
+                                                            "owner":  "com/github/tartaricacid/touhoulittlemaid/api/ILittleMaid",
+                                                            "name":  "addMaidTask",
+                                                            "desc":  "(Lcom/github/tartaricacid/touhoulittlemaid/entity/task/TaskManager;)V",
+                                                            "access":  [
+                                                                           "public",
+                                                                           "!static"
+                                                                       ]
+                                                        },
+                                                        {
+                                                            "kind":  "method",
+                                                            "owner":  "com/github/tartaricacid/touhoulittlemaid/entity/task/TaskManager",
+                                                            "name":  "add",
+                                                            "desc":  "(Lcom/github/tartaricacid/touhoulittlemaid/api/task/IMaidTask;)V",
+                                                            "access":  [
+                                                                           "public",
+                                                                           "!static"
+                                                                       ]
+                                                        },
+                                                        {
+                                                            "kind":  "method",
+                                                            "owner":  "com/github/tartaricacid/touhoulittlemaid/entity/task/TaskManager",
+                                                            "name":  "getIdleTask",
+                                                            "desc":  "()Lcom/github/tartaricacid/touhoulittlemaid/api/task/IMaidTask;",
+                                                            "access":  [
+                                                                           "public",
+                                                                           "static"
+                                                                       ]
+                                                        },
+                                                        {
+                                                            "kind":  "method",
+                                                            "owner":  "com/github/tartaricacid/touhoulittlemaid/entity/passive/EntityMaid",
+                                                            "name":  "getTask",
+                                                            "desc":  "()Lcom/github/tartaricacid/touhoulittlemaid/api/task/IMaidTask;",
+                                                            "access":  [
+                                                                           "public",
+                                                                           "!static"
+                                                                       ]
+                                                        },
+                                                        {
+                                                            "kind":  "method",
+                                                            "owner":  "com/github/tartaricacid/touhoulittlemaid/entity/passive/EntityMaid",
+                                                            "name":  "setTask",
+                                                            "desc":  "(Lcom/github/tartaricacid/touhoulittlemaid/api/task/IMaidTask;)V",
+                                                            "access":  [
+                                                                           "public",
+                                                                           "!static"
+                                                                       ]
+                                                        }
+                                                    ]
+                                    },
+                                    {
+                                        "branch":  "maid-task",
+                                        "kind":  "api",
+                                        "class":  "com/github/tartaricacid/touhoulittlemaid/api/task/IMaidTask",
+                                        "method":  "createBrainTasks",
+                                        "desc":  "(Lcom/github/tartaricacid/touhoulittlemaid/entity/passive/EntityMaid;)Ljava/util/List;",
+                                        "members":  [
+                                                        {
+                                                            "kind":  "method",
+                                                            "owner":  "com/github/tartaricacid/touhoulittlemaid/api/task/IMaidTask",
+                                                            "name":  "createBrainTasks",
+                                                            "desc":  "(Lcom/github/tartaricacid/touhoulittlemaid/entity/passive/EntityMaid;)Ljava/util/List;",
+                                                            "access":  [
+                                                                           "public",
+                                                                           "!static"
+                                                                       ]
+                                                        },
+                                                        {
+                                                            "kind":  "method",
+                                                            "owner":  "com/github/tartaricacid/touhoulittlemaid/api/task/IMaidTask",
+                                                            "name":  "getUid",
+                                                            "desc":  "()Lnet/minecraft/resources/ResourceLocation;",
+                                                            "access":  [
+                                                                           "public",
+                                                                           "!static"
+                                                                       ]
+                                                        },
+                                                        {
+                                                            "kind":  "method",
+                                                            "owner":  "com/github/tartaricacid/touhoulittlemaid/api/task/IMaidTask",
+                                                            "name":  "getIcon",
+                                                            "desc":  "()Lnet/minecraft/world/item/ItemStack;",
+                                                            "access":  [
+                                                                           "public",
+                                                                           "!static"
+                                                                       ]
+                                                        },
+                                                        {
+                                                            "kind":  "method",
+                                                            "owner":  "com/github/tartaricacid/touhoulittlemaid/api/task/IMaidTask",
+                                                            "name":  "getAmbientSound",
+                                                            "desc":  "(Lcom/github/tartaricacid/touhoulittlemaid/entity/passive/EntityMaid;)Lnet/minecraft/sounds/SoundEvent;",
+                                                            "access":  [
+                                                                           "public",
+                                                                           "!static"
+                                                                       ]
+                                                        },
+                                                        {
+                                                            "kind":  "method",
+                                                            "owner":  "com/github/tartaricacid/touhoulittlemaid/api/task/IMaidTask",
+                                                            "name":  "isEnable",
+                                                            "desc":  "(Lcom/github/tartaricacid/touhoulittlemaid/entity/passive/EntityMaid;)Z",
+                                                            "access":  [
+                                                                           "public",
+                                                                           "!static"
+                                                                       ]
+                                                        },
+                                                        {
+                                                            "kind":  "method",
+                                                            "owner":  "com/github/tartaricacid/touhoulittlemaid/api/task/IMaidTask",
+                                                            "name":  "isHidden",
+                                                            "desc":  "(Lcom/github/tartaricacid/touhoulittlemaid/entity/passive/EntityMaid;)Z",
+                                                            "access":  [
+                                                                           "public",
+                                                                           "!static"
+                                                                       ]
+                                                        },
+                                                        {
+                                                            "kind":  "method",
+                                                            "owner":  "com/github/tartaricacid/touhoulittlemaid/api/task/IMaidTask",
+                                                            "name":  "getEnableConditionDesc",
+                                                            "desc":  "(Lcom/github/tartaricacid/touhoulittlemaid/entity/passive/EntityMaid;)Ljava/util/List;",
+                                                            "access":  [
+                                                                           "public",
+                                                                           "!static"
+                                                                       ]
+                                                        },
+                                                        {
+                                                            "kind":  "method",
+                                                            "owner":  "com/github/tartaricacid/touhoulittlemaid/api/task/IMaidTask",
+                                                            "name":  "getTaskConfigGuiProvider",
+                                                            "desc":  "(Lcom/github/tartaricacid/touhoulittlemaid/entity/passive/EntityMaid;)Lnet/minecraft/world/MenuProvider;",
+                                                            "access":  [
+                                                                           "public",
+                                                                           "!static"
+                                                                       ]
+                                                        }
+                                                    ]
+                                    },
+                                    {
+                                        "branch":  "disc-gift",
+                                        "kind":  "event",
+                                        "class":  "com/github/tartaricacid/touhoulittlemaid/entity/passive/EntityMaid",
+                                        "method":  "mobInteract",
+                                        "desc":  "(Lnet/minecraft/world/entity/player/Player;Lnet/minecraft/world/InteractionHand;)Lnet/minecraft/world/InteractionResult;",
+                                        "anchors":  [
+                                                        {
+                                                            "type":  "NEW",
+                                                            "owner":  "com/github/tartaricacid/touhoulittlemaid/api/event/InteractMaidEvent"
+                                                        }
+                                                    ]
+                                    },
+                                    {
+                                        "branch":  "disc-gift",
+                                        "kind":  "event",
+                                        "class":  "com/github/tartaricacid/touhoulittlemaid/api/event/InteractMaidEvent",
+                                        "method":  "getMaid",
+                                        "desc":  "()Lcom/github/tartaricacid/touhoulittlemaid/entity/passive/EntityMaid;",
+                                        "members":  [
+                                                        {
+                                                            "kind":  "method",
+                                                            "owner":  "com/github/tartaricacid/touhoulittlemaid/api/event/InteractMaidEvent",
+                                                            "name":  "getMaid",
+                                                            "desc":  "()Lcom/github/tartaricacid/touhoulittlemaid/entity/passive/EntityMaid;",
+                                                            "access":  [
+                                                                           "public",
+                                                                           "!static"
+                                                                       ]
+                                                        },
+                                                        {
+                                                            "kind":  "method",
+                                                            "owner":  "com/github/tartaricacid/touhoulittlemaid/api/event/InteractMaidEvent",
+                                                            "name":  "getPlayer",
+                                                            "desc":  "()Lnet/minecraft/world/entity/player/Player;",
+                                                            "access":  [
+                                                                           "public",
+                                                                           "!static"
+                                                                       ]
+                                                        },
+                                                        {
+                                                            "kind":  "method",
+                                                            "owner":  "com/github/tartaricacid/touhoulittlemaid/api/event/InteractMaidEvent",
+                                                            "name":  "getStack",
+                                                            "desc":  "()Lnet/minecraft/world/item/ItemStack;",
+                                                            "access":  [
+                                                                           "public",
+                                                                           "!static"
+                                                                       ]
+                                                        },
+                                                        {
+                                                            "kind":  "method",
+                                                            "owner":  "com/github/tartaricacid/touhoulittlemaid/api/event/InteractMaidEvent",
+                                                            "name":  "setCanceled",
+                                                            "desc":  "(Z)V",
+                                                            "access":  [
+                                                                           "public",
+                                                                           "!static"
+                                                                       ]
+                                                        }
+                                                    ]
+                                    },
+                                    {
+                                        "branch":  "disc-tombstone",
+                                        "kind":  "event",
+                                        "class":  "com/github/tartaricacid/touhoulittlemaid/entity/passive/EntityMaid",
+                                        "method":  "dropEquipment",
+                                        "desc":  "()V",
+                                        "anchors":  [
+                                                        {
+                                                            "type":  "NEW",
+                                                            "owner":  "com/github/tartaricacid/touhoulittlemaid/api/event/MaidTombstoneEvent"
+                                                        }
+                                                    ]
+                                    },
+                                    {
+                                        "branch":  "disc-tombstone",
+                                        "kind":  "event",
+                                        "class":  "com/github/tartaricacid/touhoulittlemaid/api/event/MaidTombstoneEvent",
+                                        "method":  "getTombstone",
+                                        "desc":  "()Lcom/github/tartaricacid/touhoulittlemaid/entity/item/EntityTombstone;",
+                                        "members":  [
+                                                        {
+                                                            "kind":  "method",
+                                                            "owner":  "com/github/tartaricacid/touhoulittlemaid/api/event/MaidTombstoneEvent",
+                                                            "name":  "getTombstone",
+                                                            "desc":  "()Lcom/github/tartaricacid/touhoulittlemaid/entity/item/EntityTombstone;",
+                                                            "access":  [
+                                                                           "public",
+                                                                           "!static"
+                                                                       ]
+                                                        },
+                                                        {
+                                                            "kind":  "method",
+                                                            "owner":  "com/github/tartaricacid/touhoulittlemaid/api/event/MaidTombstoneEvent",
+                                                            "name":  "getMaid",
+                                                            "desc":  "()Lcom/github/tartaricacid/touhoulittlemaid/entity/passive/EntityMaid;",
+                                                            "access":  [
+                                                                           "public",
+                                                                           "!static"
+                                                                       ]
+                                                        },
+                                                        {
+                                                            "kind":  "method",
+                                                            "owner":  "com/github/tartaricacid/touhoulittlemaid/api/event/MaidTombstoneEvent",
+                                                            "name":  "isCanceled",
+                                                            "desc":  "()Z",
+                                                            "access":  [
+                                                                           "public",
+                                                                           "!static"
+                                                                       ]
+                                                        },
+                                                        {
+                                                            "kind":  "method",
+                                                            "owner":  "com/github/tartaricacid/touhoulittlemaid/entity/item/EntityTombstone",
+                                                            "name":  "insertItem",
+                                                            "desc":  "(Lnet/minecraft/world/item/ItemStack;)V",
+                                                            "access":  [
+                                                                           "public",
+                                                                           "!static"
+                                                                       ]
+                                                        }
+                                                    ]
+                                    },
+                                    {
+                                        "branch":  "revival-film",
+                                        "kind":  "event",
+                                        "class":  "com/github/tartaricacid/touhoulittlemaid/item/ItemFilm",
+                                        "method":  "maidToFilm",
+                                        "desc":  "(Lcom/github/tartaricacid/touhoulittlemaid/entity/passive/EntityMaid;)Lnet/minecraft/world/item/ItemStack;",
+                                        "anchors":  [
+                                                        {
+                                                            "type":  "NEW",
+                                                            "owner":  "com/github/tartaricacid/touhoulittlemaid/api/event/MaidAndItemTransformEvent$ToItem"
+                                                        }
+                                                    ]
+                                    },
+                                    {
+                                        "branch":  "revival-film",
+                                        "kind":  "event",
+                                        "class":  "com/github/tartaricacid/touhoulittlemaid/item/ItemFilm",
+                                        "method":  "filmToMaid",
+                                        "desc":  "(Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/entity/player/Player;)V",
+                                        "anchors":  [
+                                                        {
+                                                            "type":  "NEW",
+                                                            "owner":  "com/github/tartaricacid/touhoulittlemaid/api/event/MaidAndItemTransformEvent$ToMaid"
+                                                        }
+                                                    ]
+                                    },
+                                    {
+                                        "branch":  "revival-film",
+                                        "kind":  "event",
+                                        "class":  "com/github/tartaricacid/touhoulittlemaid/api/event/MaidAndItemTransformEvent$ToItem",
+                                        "members":  [
+                                                        {
+                                                            "kind":  "method",
+                                                            "owner":  "com/github/tartaricacid/touhoulittlemaid/api/event/MaidAndItemTransformEvent$ToItem",
+                                                            "name":  "getMaid",
+                                                            "desc":  "()Lcom/github/tartaricacid/touhoulittlemaid/entity/passive/EntityMaid;",
+                                                            "access":  [
+                                                                           "public",
+                                                                           "!static"
+                                                                       ]
+                                                        },
+                                                        {
+                                                            "kind":  "method",
+                                                            "owner":  "com/github/tartaricacid/touhoulittlemaid/api/event/MaidAndItemTransformEvent$ToItem",
+                                                            "name":  "getData",
+                                                            "desc":  "()Lnet/minecraft/nbt/CompoundTag;",
+                                                            "access":  [
+                                                                           "public",
+                                                                           "!static"
+                                                                       ]
+                                                        }
+                                                    ]
+                                    },
+                                    {
+                                        "branch":  "revival-film",
+                                        "kind":  "event",
+                                        "class":  "com/github/tartaricacid/touhoulittlemaid/api/event/MaidAndItemTransformEvent$ToMaid",
+                                        "members":  [
+                                                        {
+                                                            "kind":  "method",
+                                                            "owner":  "com/github/tartaricacid/touhoulittlemaid/api/event/MaidAndItemTransformEvent$ToMaid",
+                                                            "name":  "getMaid",
+                                                            "desc":  "()Lcom/github/tartaricacid/touhoulittlemaid/entity/passive/EntityMaid;",
+                                                            "access":  [
+                                                                           "public",
+                                                                           "!static"
+                                                                       ]
+                                                        },
+                                                        {
+                                                            "kind":  "method",
+                                                            "owner":  "com/github/tartaricacid/touhoulittlemaid/api/event/MaidAndItemTransformEvent$ToMaid",
+                                                            "name":  "getData",
+                                                            "desc":  "()Lnet/minecraft/nbt/CompoundTag;",
+                                                            "access":  [
+                                                                           "public",
+                                                                           "!static"
+                                                                       ]
+                                                        }
+                                                    ]
+                                    },
+                                    {
+                                        "branch":  "disc-panel",
+                                        "kind":  "api",
+                                        "class":  "com/github/tartaricacid/touhoulittlemaid/inventory/container/task/TaskConfigContainer",
+                                        "method":  "\u003cinit\u003e",
+                                        "desc":  "(Lnet/minecraft/world/inventory/MenuType;ILnet/minecraft/world/entity/player/Inventory;I)V",
+                                        "members":  [
+                                                        {
+                                                            "kind":  "method",
+                                                            "owner":  "com/github/tartaricacid/touhoulittlemaid/inventory/container/task/TaskConfigContainer",
+                                                            "name":  "\u003cinit\u003e",
+                                                            "desc":  "(Lnet/minecraft/world/inventory/MenuType;ILnet/minecraft/world/entity/player/Inventory;I)V",
+                                                            "access":  [
+                                                                           "public",
+                                                                           "!static"
+                                                                       ]
+                                                        },
+                                                        {
+                                                            "kind":  "field",
+                                                            "owner":  "com/github/tartaricacid/touhoulittlemaid/inventory/container/task/TaskConfigContainer",
+                                                            "name":  "maid",
+                                                            "desc":  "Lcom/github/tartaricacid/touhoulittlemaid/entity/passive/EntityMaid;",
+                                                            "access":  [
+                                                                           "protected",
+                                                                           "!static"
+                                                                       ]
+                                                        },
+                                                        {
+                                                            "kind":  "method",
+                                                            "owner":  "com/github/tartaricacid/touhoulittlemaid/inventory/container/task/TaskConfigContainer",
+                                                            "name":  "removed",
+                                                            "desc":  "(Lnet/minecraft/world/entity/player/Player;)V",
+                                                            "access":  [
+                                                                           "public",
+                                                                           "!static"
+                                                                       ]
+                                                        },
+                                                        {
+                                                            "kind":  "method",
+                                                            "owner":  "com/github/tartaricacid/touhoulittlemaid/inventory/container/task/TaskConfigContainer",
+                                                            "name":  "stillValid",
+                                                            "desc":  "(Lnet/minecraft/world/entity/player/Player;)Z",
+                                                            "access":  [
+                                                                           "public",
+                                                                           "!static"
+                                                                       ]
+                                                        },
+                                                        {
+                                                            "kind":  "method",
+                                                            "owner":  "com/github/tartaricacid/touhoulittlemaid/inventory/container/task/TaskConfigContainer",
+                                                            "name":  "getMaid",
+                                                            "desc":  "()Lcom/github/tartaricacid/touhoulittlemaid/entity/passive/EntityMaid;",
+                                                            "access":  [
+                                                                           "public",
+                                                                           "!static"
+                                                                       ]
+                                                        }
+                                                    ]
+                                    },
+                                    {
+                                        "branch":  "disc-panel",
+                                        "kind":  "api",
+                                        "class":  "com/github/tartaricacid/touhoulittlemaid/entity/passive/EntityMaid",
+                                        "method":  "getGuiProvider",
+                                        "desc":  "(I)Lnet/minecraft/world/MenuProvider;",
+                                        "anchors":  [
+                                                        {
+                                                            "type":  "INVOKE",
+                                                            "owner":  "com/github/tartaricacid/touhoulittlemaid/api/task/IMaidTask",
+                                                            "name":  "getTaskConfigGuiProvider",
+                                                            "desc":  "(Lcom/github/tartaricacid/touhoulittlemaid/entity/passive/EntityMaid;)Lnet/minecraft/world/MenuProvider;"
+                                                        }
+                                                    ]
+                                    },
+                                    {
+                                        "branch":  "disc-panel",
+                                        "kind":  "api",
+                                        "class":  "com/github/tartaricacid/touhoulittlemaid/client/gui/entity/maid/task/MaidTaskConfigGui",
+                                        "method":  "\u003cinit\u003e",
+                                        "desc":  "(Lcom/github/tartaricacid/touhoulittlemaid/inventory/container/task/TaskConfigContainer;Lnet/minecraft/world/entity/player/Inventory;Lnet/minecraft/network/chat/Component;)V",
+                                        "members":  [
+                                                        {
+                                                            "kind":  "method",
+                                                            "owner":  "com/github/tartaricacid/touhoulittlemaid/client/gui/entity/maid/task/MaidTaskConfigGui",
+                                                            "name":  "\u003cinit\u003e",
+                                                            "desc":  "(Lcom/github/tartaricacid/touhoulittlemaid/inventory/container/task/TaskConfigContainer;Lnet/minecraft/world/entity/player/Inventory;Lnet/minecraft/network/chat/Component;)V",
+                                                            "access":  [
+                                                                           "public",
+                                                                           "!static"
+                                                                       ]
+                                                        },
+                                                        {
+                                                            "kind":  "method",
+                                                            "owner":  "com/github/tartaricacid/touhoulittlemaid/client/gui/entity/maid/task/MaidTaskConfigGui",
+                                                            "name":  "getMaid",
+                                                            "desc":  "()Lcom/github/tartaricacid/touhoulittlemaid/entity/passive/EntityMaid;",
+                                                            "access":  [
+                                                                           "public",
+                                                                           "!static"
+                                                                       ]
+                                                        },
+                                                        {
+                                                            "kind":  "method",
+                                                            "owner":  "com/github/tartaricacid/touhoulittlemaid/client/gui/entity/maid/task/MaidTaskConfigGui",
+                                                            "name":  "initAdditionWidgets",
+                                                            "desc":  "()V",
+                                                            "access":  [
+                                                                           "protected",
+                                                                           "!static",
+                                                                           "!final"
+                                                                       ]
+                                                        },
+                                                        {
+                                                            "kind":  "method",
+                                                            "owner":  "com/github/tartaricacid/touhoulittlemaid/client/gui/entity/maid/task/MaidTaskConfigGui",
+                                                            "name":  "containerTick",
+                                                            "desc":  "()V",
+                                                            "access":  [
+                                                                           "protected",
+                                                                           "!static",
+                                                                           "!final"
+                                                                       ]
+                                                        },
+                                                        {
+                                                            "kind":  "method",
+                                                            "owner":  "com/github/tartaricacid/touhoulittlemaid/client/gui/entity/maid/task/MaidTaskConfigGui",
+                                                            "name":  "renderBg",
+                                                            "desc":  "(Lnet/minecraft/client/gui/GuiGraphics;FII)V",
+                                                            "access":  [
+                                                                           "protected",
+                                                                           "!static",
+                                                                           "!final"
+                                                                       ]
+                                                        },
+                                                        {
+                                                            "kind":  "method",
+                                                            "owner":  "com/github/tartaricacid/touhoulittlemaid/client/gui/entity/maid/task/MaidTaskConfigGui",
+                                                            "name":  "renderAddition",
+                                                            "desc":  "(Lnet/minecraft/client/gui/GuiGraphics;IIF)V",
+                                                            "access":  [
+                                                                           "protected",
+                                                                           "!static",
+                                                                           "!final"
+                                                                       ]
+                                                        }
+                                                    ]
+                                    },
+                                    {
+                                        "branch":  "disc-backpack",
+                                        "kind":  "api",
+                                        "class":  "com/github/tartaricacid/touhoulittlemaid/inventory/container/AbstractMaidContainer",
+                                        "method":  "\u003cinit\u003e",
+                                        "desc":  "(Lnet/minecraft/world/inventory/MenuType;ILnet/minecraft/world/entity/player/Inventory;I)V",
+                                        "members":  [
+                                                        {
+                                                            "kind":  "method",
+                                                            "owner":  "com/github/tartaricacid/touhoulittlemaid/inventory/container/AbstractMaidContainer",
+                                                            "name":  "\u003cinit\u003e",
+                                                            "desc":  "(Lnet/minecraft/world/inventory/MenuType;ILnet/minecraft/world/entity/player/Inventory;I)V",
+                                                            "access":  [
+                                                                           "public",
+                                                                           "!static"
+                                                                       ]
+                                                        },
+                                                        {
+                                                            "kind":  "field",
+                                                            "owner":  "com/github/tartaricacid/touhoulittlemaid/inventory/container/AbstractMaidContainer",
+                                                            "name":  "maid",
+                                                            "desc":  "Lcom/github/tartaricacid/touhoulittlemaid/entity/passive/EntityMaid;",
+                                                            "access":  [
+                                                                           "protected",
+                                                                           "!static"
+                                                                       ]
+                                                        },
+                                                        {
+                                                            "kind":  "method",
+                                                            "owner":  "com/github/tartaricacid/touhoulittlemaid/inventory/container/AbstractMaidContainer",
+                                                            "name":  "removed",
+                                                            "desc":  "(Lnet/minecraft/world/entity/player/Player;)V",
+                                                            "access":  [
+                                                                           "public",
+                                                                           "!static"
+                                                                       ]
+                                                        },
+                                                        {
+                                                            "kind":  "method",
+                                                            "owner":  "com/github/tartaricacid/touhoulittlemaid/inventory/container/AbstractMaidContainer",
+                                                            "name":  "stillValid",
+                                                            "desc":  "(Lnet/minecraft/world/entity/player/Player;)Z",
+                                                            "access":  [
+                                                                           "public",
+                                                                           "!static"
+                                                                       ]
+                                                        },
+                                                        {
+                                                            "kind":  "method",
+                                                            "owner":  "com/github/tartaricacid/touhoulittlemaid/inventory/container/AbstractMaidContainer",
+                                                            "name":  "getMaid",
+                                                            "desc":  "()Lcom/github/tartaricacid/touhoulittlemaid/entity/passive/EntityMaid;",
+                                                            "access":  [
+                                                                           "public",
+                                                                           "!static"
+                                                                       ]
+                                                        }
+                                                    ]
+                                    },
+                                    {
+                                        "branch":  "disc-backpack",
+                                        "kind":  "api",
+                                        "class":  "com/github/tartaricacid/touhoulittlemaid/client/gui/entity/maid/AbstractMaidContainerGui",
+                                        "method":  "\u003cinit\u003e",
+                                        "desc":  "(Lcom/github/tartaricacid/touhoulittlemaid/inventory/container/AbstractMaidContainer;Lnet/minecraft/world/entity/player/Inventory;Lnet/minecraft/network/chat/Component;)V",
+                                        "members":  [
+                                                        {
+                                                            "kind":  "method",
+                                                            "owner":  "com/github/tartaricacid/touhoulittlemaid/client/gui/entity/maid/AbstractMaidContainerGui",
+                                                            "name":  "\u003cinit\u003e",
+                                                            "desc":  "(Lcom/github/tartaricacid/touhoulittlemaid/inventory/container/AbstractMaidContainer;Lnet/minecraft/world/entity/player/Inventory;Lnet/minecraft/network/chat/Component;)V",
+                                                            "access":  [
+                                                                           "public",
+                                                                           "!static"
+                                                                       ]
+                                                        },
+                                                        {
+                                                            "kind":  "method",
+                                                            "owner":  "com/github/tartaricacid/touhoulittlemaid/client/gui/entity/maid/AbstractMaidContainerGui",
+                                                            "name":  "getMaid",
+                                                            "desc":  "()Lcom/github/tartaricacid/touhoulittlemaid/entity/passive/EntityMaid;",
+                                                            "access":  [
+                                                                           "public",
+                                                                           "!static"
+                                                                       ]
+                                                        },
+                                                        {
+                                                            "kind":  "method",
+                                                            "owner":  "com/github/tartaricacid/touhoulittlemaid/client/gui/entity/maid/AbstractMaidContainerGui",
+                                                            "name":  "initAdditionWidgets",
+                                                            "desc":  "()V",
+                                                            "access":  [
+                                                                           "protected",
+                                                                           "!static",
+                                                                           "!final"
+                                                                       ]
+                                                        },
+                                                        {
+                                                            "kind":  "method",
+                                                            "owner":  "com/github/tartaricacid/touhoulittlemaid/client/gui/entity/maid/AbstractMaidContainerGui",
+                                                            "name":  "containerTick",
+                                                            "desc":  "()V",
+                                                            "access":  [
+                                                                           "protected",
+                                                                           "!static",
+                                                                           "!final"
+                                                                       ]
+                                                        },
+                                                        {
+                                                            "kind":  "method",
+                                                            "owner":  "com/github/tartaricacid/touhoulittlemaid/client/gui/entity/maid/AbstractMaidContainerGui",
+                                                            "name":  "renderBg",
+                                                            "desc":  "(Lnet/minecraft/client/gui/GuiGraphics;FII)V",
+                                                            "access":  [
+                                                                           "protected",
+                                                                           "!static",
+                                                                           "!final"
+                                                                       ]
+                                                        },
+                                                        {
+                                                            "kind":  "method",
+                                                            "owner":  "com/github/tartaricacid/touhoulittlemaid/client/gui/entity/maid/AbstractMaidContainerGui",
+                                                            "name":  "renderAddition",
+                                                            "desc":  "(Lnet/minecraft/client/gui/GuiGraphics;IIF)V",
+                                                            "access":  [
+                                                                           "protected",
+                                                                           "!static",
+                                                                           "!final"
+                                                                       ]
+                                                        },
+                                                        {
+                                                            "kind":  "method",
+                                                            "owner":  "com/github/tartaricacid/touhoulittlemaid/client/gui/entity/maid/AbstractMaidContainerGui",
+                                                            "name":  "mouseScrolled",
+                                                            "desc":  "(DDDD)Z",
+                                                            "access":  [
+                                                                           "public",
+                                                                           "!static",
+                                                                           "!final"
+                                                                       ]
+                                                        }
+                                                    ]
+                                    },
+                                    {
+                                        "branch":  "backpack-button",
+                                        "kind":  "event",
+                                        "class":  "com/github/tartaricacid/touhoulittlemaid/client/gui/entity/maid/AbstractMaidContainerGui",
+                                        "method":  "init",
+                                        "desc":  "()V",
+                                        "anchors":  [
+                                                        {
+                                                            "type":  "NEW",
+                                                            "owner":  "com/github/tartaricacid/touhoulittlemaid/api/event/client/MaidContainerGuiEvent$Init"
+                                                        }
+                                                    ]
+                                    },
+                                    {
+                                        "branch":  "backpack-button",
+                                        "kind":  "event",
+                                        "class":  "com/github/tartaricacid/touhoulittlemaid/api/event/client/MaidContainerGuiEvent$Init",
+                                        "method":  "addButton",
+                                        "desc":  "(Ljava/lang/String;Lnet/minecraft/client/gui/components/AbstractWidget;)V",
+                                        "members":  [
+                                                        {
+                                                            "kind":  "method",
+                                                            "owner":  "com/github/tartaricacid/touhoulittlemaid/api/event/client/MaidContainerGuiEvent$Init",
+                                                            "name":  "addButton",
+                                                            "desc":  "(Ljava/lang/String;Lnet/minecraft/client/gui/components/AbstractWidget;)V",
+                                                            "access":  [
+                                                                           "public",
+                                                                           "!static"
+                                                                       ]
+                                                        },
+                                                        {
+                                                            "kind":  "method",
+                                                            "owner":  "com/github/tartaricacid/touhoulittlemaid/api/event/client/MaidContainerGuiEvent$Init",
+                                                            "name":  "getGui",
+                                                            "desc":  "()Lcom/github/tartaricacid/touhoulittlemaid/client/gui/entity/maid/AbstractMaidContainerGui;",
+                                                            "access":  [
+                                                                           "public",
+                                                                           "!static"
+                                                                       ]
+                                                        },
+                                                        {
+                                                            "kind":  "method",
+                                                            "owner":  "com/github/tartaricacid/touhoulittlemaid/api/event/client/MaidContainerGuiEvent$Init",
+                                                            "name":  "getLeftPos",
+                                                            "desc":  "()I",
+                                                            "access":  [
+                                                                           "public",
+                                                                           "!static"
+                                                                       ]
+                                                        },
+                                                        {
+                                                            "kind":  "method",
+                                                            "owner":  "com/github/tartaricacid/touhoulittlemaid/api/event/client/MaidContainerGuiEvent$Init",
+                                                            "name":  "getTopPos",
+                                                            "desc":  "()I",
+                                                            "access":  [
+                                                                           "public",
+                                                                           "!static"
+                                                                       ]
+                                                        },
+                                                        {
+                                                            "kind":  "method",
+                                                            "owner":  "com/github/tartaricacid/touhoulittlemaid/client/gui/entity/maid/AbstractMaidContainerGui",
+                                                            "name":  "getMaid",
+                                                            "desc":  "()Lcom/github/tartaricacid/touhoulittlemaid/entity/passive/EntityMaid;",
+                                                            "access":  [
+                                                                           "public",
+                                                                           "!static"
+                                                                       ]
+                                                        }
+                                                    ]
+                                    },
+                                    {
+                                        "branch":  "maid-combat-target",
+                                        "kind":  "api",
+                                        "class":  "com/github/tartaricacid/touhoulittlemaid/entity/passive/EntityMaid",
+                                        "method":  "getTarget",
+                                        "desc":  "()Lnet/minecraft/world/entity/LivingEntity;",
+                                        "members":  [
+                                                        {
+                                                            "kind":  "method",
+                                                            "owner":  "com/github/tartaricacid/touhoulittlemaid/entity/passive/EntityMaid",
+                                                            "name":  "getTarget",
+                                                            "desc":  "()Lnet/minecraft/world/entity/LivingEntity;",
+                                                            "access":  [
+                                                                           "public",
+                                                                           "!static"
+                                                                       ]
+                                                        },
+                                                        {
+                                                            "kind":  "method",
+                                                            "owner":  "com/github/tartaricacid/touhoulittlemaid/entity/passive/EntityMaid",
+                                                            "name":  "getTask",
+                                                            "desc":  "()Lcom/github/tartaricacid/touhoulittlemaid/api/task/IMaidTask;",
+                                                            "access":  [
+                                                                           "public",
+                                                                           "!static"
+                                                                       ]
+                                                        }
+                                                    ]
+                                    },
+                                    {
+                                        "branch":  "maid-combat-target",
+                                        "kind":  "api",
+                                        "class":  "com/github/tartaricacid/touhoulittlemaid/api/task/IAttackTask"
+                                    },
+                                    {
+                                        "branch":  "support-backpack",
+                                        "kind":  "api",
+                                        "class":  "com/github/tartaricacid/touhoulittlemaid/entity/passive/EntityMaid",
+                                        "method":  "getAvailableBackpackInv",
+                                        "desc":  "()Lnet/neoforged/neoforge/items/wrapper/CombinedInvWrapper;",
+                                        "members":  [
+                                                        {
+                                                            "kind":  "method",
+                                                            "owner":  "com/github/tartaricacid/touhoulittlemaid/entity/passive/EntityMaid",
+                                                            "name":  "getAvailableBackpackInv",
+                                                            "desc":  "()Lnet/neoforged/neoforge/items/wrapper/CombinedInvWrapper;",
+                                                            "access":  [
+                                                                           "public",
+                                                                           "!static"
+                                                                       ]
+                                                        }
+                                                    ]
+                                    },
+                                    {
+                                        "branch":  "maid-screen-task-name",
+                                        "kind":  "mixin",
+                                        "class":  "com/github/tartaricacid/touhoulittlemaid/client/gui/entity/maid/AbstractMaidContainerGui",
+                                        "method":  "drawCurrentTaskText",
+                                        "desc":  "(Lnet/minecraft/client/gui/GuiGraphics;)V"
+                                    },
+                                    {
+                                        "branch":  "maid-screen-task-name",
+                                        "kind":  "api",
+                                        "class":  "com/github/tartaricacid/touhoulittlemaid/client/gui/entity/maid/AbstractMaidContainerGui",
+                                        "members":  [
+                                                        {
+                                                            "kind":  "method",
+                                                            "owner":  "com/github/tartaricacid/touhoulittlemaid/client/gui/entity/maid/AbstractMaidContainerGui",
+                                                            "name":  "getMaid",
+                                                            "desc":  "()Lcom/github/tartaricacid/touhoulittlemaid/entity/passive/EntityMaid;",
+                                                            "access":  [
+                                                                           "public",
+                                                                           "!static"
+                                                                       ]
+                                                        },
+                                                        {
+                                                            "kind":  "method",
+                                                            "owner":  "com/github/tartaricacid/touhoulittlemaid/entity/passive/EntityMaid",
+                                                            "name":  "getTask",
+                                                            "desc":  "()Lcom/github/tartaricacid/touhoulittlemaid/api/task/IMaidTask;",
+                                                            "access":  [
+                                                                           "public",
+                                                                           "!static"
+                                                                       ]
+                                                        },
+                                                        {
+                                                            "kind":  "method",
+                                                            "owner":  "com/github/tartaricacid/touhoulittlemaid/api/task/IMaidTask",
+                                                            "name":  "getUid",
+                                                            "desc":  "()Lnet/minecraft/resources/ResourceLocation;",
+                                                            "access":  [
+                                                                           "public",
+                                                                           "!static"
+                                                                       ]
+                                                        },
+                                                        {
+                                                            "kind":  "method",
+                                                            "owner":  "com/github/tartaricacid/touhoulittlemaid/api/task/IMaidTask",
+                                                            "name":  "getName",
+                                                            "desc":  "()Lnet/minecraft/network/chat/MutableComponent;",
+                                                            "access":  [
+                                                                           "public",
+                                                                           "!static"
+                                                                       ]
+                                                        },
+                                                        {
+                                                            "kind":  "method",
+                                                            "owner":  "com/github/tartaricacid/touhoulittlemaid/api/task/IMaidTask",
+                                                            "name":  "getIcon",
+                                                            "desc":  "()Lnet/minecraft/world/item/ItemStack;",
+                                                            "access":  [
+                                                                           "public",
+                                                                           "!static"
+                                                                       ]
+                                                        }
+                                                    ]
+                                    }
+                                ]
+                  }
+              ]
+}

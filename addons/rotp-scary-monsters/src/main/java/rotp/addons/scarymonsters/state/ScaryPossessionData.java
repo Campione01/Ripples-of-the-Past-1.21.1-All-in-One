@@ -1,6 +1,7 @@
 package rotp.addons.scarymonsters.state;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -19,6 +20,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraft.world.phys.Vec3;
 
+/** Legacy save reader. Imported entries live in the core vessel ledger. */
 public final class ScaryPossessionData extends SavedData {
     private static final String DATA_NAME = "scary_monsters_possessions";
     private static final Factory<ScaryPossessionData> FACTORY =
@@ -37,23 +39,10 @@ public final class ScaryPossessionData extends SavedData {
         return possessions.get(player);
     }
 
-    public boolean begin(UUID player, UUID dinosaur, GameType originalMode, boolean legacy) {
-        if (possessions.containsKey(player)) return false;
-        possessions.put(player, new Possession(dinosaur, originalMode, false, legacy, null, null));
-        setDirty();
-        return true;
-    }
-
-    /** The spot is where the dinosaur (or its camouflage stone) ended; an offline captive is put there on login. */
-    public void markTerminal(UUID player, UUID dinosaur,
-            @Nullable ResourceKey<Level> releaseDimension, @Nullable Vec3 releaseSpot) {
-        Possession current = possessions.get(player);
-        if (current != null && current.dinosaur().equals(dinosaur) && !current.terminal()) {
-            boolean located = releaseDimension != null && releaseSpot != null;
-            possessions.put(player, new Possession(dinosaur, current.originalMode(), true, current.legacy(),
-                    located ? releaseDimension : null, located ? releaseSpot : null));
-            setDirty();
-        }
+    public List<UUID> ownedBy(UUID owner) {
+        return possessions.entrySet().stream()
+                .filter(entry -> owner.equals(entry.getValue().owner()))
+                .map(Map.Entry::getKey).toList();
     }
 
     public boolean remove(UUID player, UUID dinosaur) {
@@ -81,7 +70,8 @@ public final class ScaryPossessionData extends SavedData {
                     GameType.byId(mode), entry.getBoolean("Terminal"), entry.getBoolean("Legacy"),
                     located ? ResourceKey.create(Registries.DIMENSION, dimension) : null,
                     located ? new Vec3(entry.getDouble("ReleaseX"), entry.getDouble("ReleaseY"),
-                            entry.getDouble("ReleaseZ")) : null));
+                            entry.getDouble("ReleaseZ")) : null,
+                    entry.hasUUID("Owner") ? entry.getUUID("Owner") : null));
         }
         return data;
     }
@@ -96,6 +86,7 @@ public final class ScaryPossessionData extends SavedData {
             entry.putInt("GameMode", possession.originalMode().getId());
             entry.putBoolean("Terminal", possession.terminal());
             entry.putBoolean("Legacy", possession.legacy());
+            if (possession.owner() != null) entry.putUUID("Owner", possession.owner());
             if (possession.releaseDimension() != null && possession.releaseSpot() != null) {
                 entry.putString("ReleaseDimension", possession.releaseDimension().location().toString());
                 entry.putDouble("ReleaseX", possession.releaseSpot().x);
@@ -109,5 +100,5 @@ public final class ScaryPossessionData extends SavedData {
     }
 
     public record Possession(UUID dinosaur, GameType originalMode, boolean terminal, boolean legacy,
-            @Nullable ResourceKey<Level> releaseDimension, @Nullable Vec3 releaseSpot) {}
+            @Nullable ResourceKey<Level> releaseDimension, @Nullable Vec3 releaseSpot, @Nullable UUID owner) {}
 }

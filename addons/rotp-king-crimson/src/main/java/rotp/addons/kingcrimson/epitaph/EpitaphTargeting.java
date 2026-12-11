@@ -24,8 +24,10 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.util.FakePlayer;
+import rotp.addons.kingcrimson.epitaph.replay.EpitaphProtectedItems;
 import rotp.addons.kingcrimson.epitaph.sandbox.SandboxGuards;
 import rotp.core.api.perception.PerceptionBlockers;
+import rotp.core.api.time.TimeImmunities;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
@@ -100,13 +102,14 @@ public final class EpitaphTargeting {
     public static List<Entity> select(ServerPlayer user, @Nullable Entity crosshair, double radius, int maxTargets) {
         ServerLevel level = user.serverLevel();
         StandEntity own = ownStand(user);
+        boolean slowsTargets = EpitaphSessions.isAlone(user.server);
         List<Entity> targets = new ArrayList<>();
-        if (crosshair != null && crosshair != user && crosshair != own && predictable(crosshair)
+        if (crosshair != null && crosshair != user && crosshair != own && predictable(crosshair, slowsTargets)
                 && (!(crosshair instanceof Player) || isPlayerTarget(crosshair))) {
             targets.add(crosshair);
         }
         List<Mob> hunters = level.getEntitiesOfClass(Mob.class, user.getBoundingBox().inflate(radius),
-                mob -> mob != crosshair && mob.isAlive() && predictable(mob) && hunts(mob, user, own)
+                mob -> mob != crosshair && mob.isAlive() && predictable(mob, slowsTargets) && hunts(mob, user, own)
                         && mob.distanceToSqr(user) <= radius * radius);
         hunters.sort(Comparator.comparingDouble(mob -> mob.distanceToSqr(user)));
         for (Mob hunter : hunters) {
@@ -119,15 +122,195 @@ public final class EpitaphTargeting {
         for (Entity target : targets) {
             // What it rides and what rides it, as one group; a player among them is predicted only as a target.
             target.getRootVehicle().getSelfAndPassengers()
-                    .filter(member -> member == target || !(member instanceof Player) && predictable(member))
+                    .filter(member -> member == target || !(member instanceof Player) && predictable(member, slowsTargets))
                     .forEach(roots::add);
         }
         for (Projectile shot : level.getEntitiesOfClass(Projectile.class, user.getBoundingBox().inflate(radius),
-                shot -> predictable(shot) && shot.getOwner() != null && targets.contains(shot.getOwner()))) {
+                shot -> predictable(shot, slowsTargets) && shot.getOwner() != null && targets.contains(shot.getOwner()))) {
             roots.add(shot);
         }
         roots.remove(user);
         return new ArrayList<>(roots);
+    }
+
+    /**
+     * The roots of a press of the manga form (revision 3, R6; EP3-14): at most {@code maxTargets} independent targets in
+     * all, the crosshair entity first among them. Then, nearest first, what hunts the user and the players hostile to him
+     * (§11.11 P2), ranked together; then shots in flight whose path passes by him, each with its living maker (a shot and
+     * its maker take a slot each, so that the shot keeps its maker's identity in the room; a shot whose maker cannot be
+     * taken too is left out, one of nobody's is taken alone); then the creatures that would attack him: hostile or angry
+     * at him, within their own follow range of him and seeing him, ranged ones first. Each target with what it rides and
+     * what rides it; the shots of the targets in flight, up to as many as the targets.
+     */
+    public static List<Entity> selectClip(ServerPlayer user, @Nullable Entity crosshair, double radius, int maxTargets) {
+        return selectClip(user, crosshair, radius, maxTargets, true);
+    }
+
+    /**
+     * The same, with or without the other players. The prediction that comes ahead of a fate takes none (UF4-CK-D02): the
+     * mind the room gives a player hostile to him is a guess, and in the room it struck him down before his node, which
+     * then had nobody to come to. What hunts him and what flies at him are taken as for the press.
+     */
+    public static List<Entity> selectClip(ServerPlayer user, @Nullable Entity crosshair, double radius, int maxTargets,
+            boolean players) {
+        ServerLevel level = user.serverLevel();
+        StandEntity own = ownStand(user);
+        Set<Entity> targets = new LinkedHashSet<>();
+        if (crosshair != null && crosshair != user && crosshair != own && predictable(crosshair, true)
+                && (!(crosshair instanceof Player) || isPlayerTarget(crosshair))) {
+            targets.add(crosshair);
+        }
+        AABB around = user.getBoundingBox().inflate(radius);
+        double reach = radius * radius;
+        List<Entity> foes = new ArrayList<>(level.getEntitiesOfClass(Mob.class, around, mob -> mob.isAlive()
+                && predictable(mob, true) && hunts(mob, user, own) && mob.distanceToSqr(user) <= reach));
+        for (ServerPlayer player : players ? rotp.addons.kingcrimson.epitaph.human.PlayerHostility.hostileTo(user, radius)
+                : List.<ServerPlayer>of()) {
+            if (isPlayerTarget(player) && !TimeImmunities.exemptFromSlow(player)) {
+                foes.add(player);
+            }
+        }
+        foes.sort(Comparator.comparingDouble(foe -> foe.distanceToSqr(user)));
+        for (Entity foe : foes) {
+            if (targets.size() >= maxTargets) {
+                break;
+            }
+            targets.add(foe);
+        }
+        List<Projectile> passing = level.getEntitiesOfClass(Projectile.class, around,
+                shot -> predictable(shot, true) && passesBy(shot, user));
+        passing.sort(Comparator.comparingDouble(shot -> shot.distanceToSqr(user)));
+        for (Projectile shot : passing) {
+            Entity maker = shot.getOwner();
+            boolean known = maker == null || targets.contains(maker);
+            boolean takeable = maker instanceof LivingEntity living && living.isAlive() && predictable(living, true)
+                    && (!(living instanceof Player) || players && isPlayerTarget(living)) && living != user;
+            int slots = 1 + (known ? 0 : 1);
+            if (targets.size() + slots > maxTargets || !known && !takeable) {
+                continue;
+            }
+            targets.add(shot);
+            if (!known) {
+                targets.add(maker);
+            }
+        }
+        if (targets.size() < maxTargets) {
+            List<Mob> wouldBe = level.getEntitiesOfClass(Mob.class, around, mob -> !targets.contains(mob) && mob.isAlive()
+                    && predictable(mob, true) && wouldAttack(mob, user));
+            wouldBe.sort(Comparator.comparing((Mob mob) -> !ranged(mob)).thenComparingDouble(mob -> mob.distanceToSqr(user)));
+            for (Mob mob : wouldBe) {
+                if (targets.size() >= maxTargets) {
+                    break;
+                }
+                targets.add(mob);
+            }
+        }
+        Set<Entity> roots = new LinkedHashSet<>();
+        for (Entity target : targets) {
+            target.getRootVehicle().getSelfAndPassengers()
+                    .filter(member -> member == target || !(member instanceof Player) && predictable(member, true))
+                    .forEach(roots::add);
+        }
+        int extra = 0;
+        for (Projectile shot : level.getEntitiesOfClass(Projectile.class, around,
+                shot -> predictable(shot, true) && shot.getOwner() != null && targets.contains(shot.getOwner()) && !targets.contains(shot))) {
+            if (extra++ >= maxTargets) {
+                break;
+            }
+            roots.add(shot);
+        }
+        roots.remove(user);
+        return new ArrayList<>(roots);
+    }
+
+    /** A shot whose path over the next two seconds, flown on as it flies, passes within two blocks of him. */
+    static boolean passesBy(Projectile shot, Player user) {
+        if (shot.getOwner() == user || shot.getDeltaMovement().lengthSqr() < 1.0E-4D) {
+            return false;
+        }
+        AABB near = user.getBoundingBox().inflate(2.0D);
+        Vec3 at = shot.position();
+        Vec3 speed = shot.getDeltaMovement();
+        for (int tick = 0; tick <= 40; tick++) {
+            if (near.contains(at)) {
+                return true;
+            }
+            at = at.add(speed);
+            speed = speed.scale(0.99D).subtract(0.0D, shot.getGravity(), 0.0D);
+        }
+        return false;
+    }
+
+    /**
+     * A creature that would attack him: hostile, or angry at him, near enough for its own follow range (no creature
+     * targets farther) and seeing him now (its target goals need that too).
+     */
+    public static boolean wouldAttack(Mob mob, ServerPlayer user) {
+        boolean hostile = mob instanceof net.minecraft.world.entity.monster.Enemy
+                || mob instanceof net.minecraft.world.entity.NeutralMob neutral && neutral.isAngryAt(user);
+        if (!hostile) {
+            return false;
+        }
+        double follow = mob.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.FOLLOW_RANGE);
+        return mob.distanceToSqr(user) <= follow * follow && mob.hasLineOfSight(user);
+    }
+
+    private static boolean ranged(Mob mob) {
+        return mob instanceof net.minecraft.world.entity.monster.RangedAttackMob
+                || mob instanceof net.minecraft.world.entity.monster.CrossbowAttackMob
+                || mob.getMainHandItem().getItem() instanceof net.minecraft.world.item.ProjectileWeaponItem;
+    }
+
+    /**
+     * The roots of a vision of fate (DESIGN D.2): each player of the cluster with what he rides and what rides it, the
+     * nearest creatures within the radius of any of them up to the cap with their own groups, and the projectiles any of
+     * these has in flight. A player whose group cannot be foreseen is left out of it, as a user who rides such a thing is.
+     */
+    public static List<Entity> cluster(List<ServerPlayer> players, double radius, int maxCreatures) {
+        Set<Entity> roots = new LinkedHashSet<>();
+        AABB around = null;
+        for (ServerPlayer player : players) {
+            List<Entity> group = player.isPassenger() ? groupOf(player) : predictable(player) ? List.of(player) : List.of();
+            roots.addAll(group);
+            AABB near = player.getBoundingBox().inflate(radius);
+            around = around == null ? near : around.minmax(near);
+        }
+        if (around == null) {
+            return List.of();
+        }
+        ServerLevel level = players.get(0).serverLevel();
+        double reach = radius * radius;
+        List<Mob> near = level.getEntitiesOfClass(Mob.class, around, mob -> mob.isAlive() && !roots.contains(mob) && predictable(mob)
+                && nearest(mob, players) <= reach);
+        near.sort(Comparator.comparingDouble(mob -> nearest(mob, players)));
+        int taken = 0;
+        for (Mob mob : near) {
+            if (taken >= maxCreatures) {
+                break;
+            }
+            if (roots.contains(mob)) {
+                continue;
+            }
+            // What it rides and what rides it, as one group; a player among them is foreseen only as one of the cluster.
+            List<Entity> group = mob.getRootVehicle().getSelfAndPassengers().filter(member -> !(member instanceof Player)).toList();
+            if (group.stream().allMatch(member -> member == mob || predictable(member))) {
+                roots.addAll(group);
+                taken++;
+            }
+        }
+        for (Projectile shot : level.getEntitiesOfClass(Projectile.class, around,
+                shot -> predictable(shot) && shot.getOwner() != null && roots.contains(shot.getOwner()))) {
+            roots.add(shot);
+        }
+        return new ArrayList<>(roots);
+    }
+
+    private static double nearest(Entity entity, List<ServerPlayer> players) {
+        double best = Double.MAX_VALUE;
+        for (ServerPlayer player : players) {
+            best = Math.min(best, entity.distanceToSqr(player));
+        }
+        return best;
     }
 
     /**
@@ -151,7 +334,11 @@ public final class EpitaphTargeting {
 
     private static boolean predictable(Entity entity) {
         return !entity.isRemoved() && !(entity instanceof StandEntity) && !SandboxGuards.denied(entity.getType())
-                && !EpitaphSessions.holds(entity);
+                && !EpitaphProtectedItems.protectsDrop(entity) && !EpitaphSessions.holds(entity);
+    }
+
+    private static boolean predictable(Entity entity, boolean respectsSlowImmunity) {
+        return predictable(entity) && (!respectsSlowImmunity || !TimeImmunities.exemptFromSlow(entity));
     }
 
     private static boolean hunts(Mob mob, ServerPlayer user, @Nullable StandEntity own) {

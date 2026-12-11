@@ -1,0 +1,21 @@
+{
+  "stand.rotp_mandom.mandom": "『男人領域』",
+  "action.rotp_mandom.time_rewind": "時間回溯",
+  "item.rotp_mandom.ringo_clock": "林可的手表",
+  "item.rotp_mandom.ringo_clock.reference_quote": "這就是，男子漢的世界",
+  "tooltip.rotp_mandom.ringo_clock": "%s秒，不多也不少，剛剛好%s秒",
+  "rotp_mandom.stand_skins.purple": "男人領域（紫）",
+  "rotp_mandom.stand_skins.gray": "男人領域（灰）",
+  "rotp_mandom.stand_skins.acid": "男人領域（酸綠）",
+  "rotp_mandom.stand_skins.shadow": "男人領域（暗影）",
+  "rotp_mandom.subtitle.summon": "林可呼喊",
+  "rotp_mandom.subtitle.stand_summon": "男人領域顯現",
+  "rotp_mandom.subtitle.stand_unsummon": "男人領域消散",
+  "rotp_mandom.ability.time_rewind": "時間回溯",
+  "message.rotp_mandom.rewind.history_not_ready": "男人領域需要六秒的歷史紀錄。",
+  "message.rotp_mandom.rewind.wrong_dimension": "男人領域無法跨維度回溯。",
+  "message.rotp_mandom.rewind.unloaded_target": "男人領域無法安全回溯未載入的地形。",
+  "message.rotp_mandom.rewind.unsafe_history": "男人領域發現了無法安全還原的歷史。",
+  "message.rotp_mandom.rewind.commit_failed": "回溯失敗，男人領域已恢復現在的狀態。",
+  "entity.rotp_mandom.mandom": "男人領域"
+}

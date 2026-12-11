@@ -21,22 +21,23 @@ import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.standpower.StandStats;
 
 /**
- * The owner's panel of 2026-11-08: power 20, speed 17.5, range 7 / 10.5,
- * durability 20, precision 20. Every basic move is the core's formula on
- * those stats, read here from real presses on a real target.
+ * The owner's panel of 2026-11-25 ("破壞力改為23，速度改為20，持續力30，精密度25"):
+ * power 23, speed 20, range 7 / 10.5 (as on 2026-11-08), durability 30,
+ * precision 25. Every basic move is the core's formula on those stats, read
+ * here from real presses on a real target.
  */
 @GameTestHolder(GoldExperienceRequiemAddon.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class GerBasicMovesGameTests {
-    static final float PUNCH = 5.0F;
-    static final float HEAVY = 20.0F;
-    static final float BARRAGE_HIT = 0.315F;
-    static final int BARRAGE_HITS_A_TICK = 6;
-    static final int BARRAGE_LONGEST_TICKS = 120;
-    static final int HEAVY_WINDUP_TICKS = 13;
-    static final int HEAVY_RECOVERY_TICKS = 13;
+    static final float PUNCH = 5.75F;
+    static final float HEAVY = 23.0F;
+    static final float BARRAGE_HIT = 0.37546873F;
+    static final int BARRAGE_HITS_A_TICK = 7;
+    static final int BARRAGE_LONGEST_TICKS = 170;
+    static final int HEAVY_WINDUP_TICKS = 10;
+    static final int HEAVY_RECOVERY_TICKS = 11;
     /** Today's core: power x 1.5. */
-    static final float CHARGED_BY_POWER = 30.0F;
+    static final float CHARGED_BY_POWER = 34.5F;
     /** The core's coming rule: the larger of it and 1.1 x the barrage's damage a second. */
     static final float CHARGED_BY_BARRAGE = 1.1F * BARRAGE_HIT * BARRAGE_HITS_A_TICK * 20;
     static final double REACH = 10.5D;
@@ -179,8 +180,8 @@ public final class GerBasicMovesGameTests {
             boolean step() {
                 Actor actor = scene.actor();
                 StandStats stats = actor.type().getStandStats();
-                helper.assertTrue(stats.power() == 20 && stats.speed() == 17.5 && stats.durability() == 20
-                                && stats.precision() == 20 && stats.rangeEffective() == 7 && stats.rangeMax() == 10.5,
+                helper.assertTrue(stats.power() == 23 && stats.speed() == 20 && stats.durability() == 30
+                                && stats.precision() == 25 && stats.rangeEffective() == 7 && stats.rangeMax() == 10.5,
                         scene.id + ": the panel reads " + stats.power() + " " + stats.speed() + " "
                                 + stats.rangeEffective() + "/" + stats.rangeMax() + " " + stats.durability() + " "
                                 + stats.precision());

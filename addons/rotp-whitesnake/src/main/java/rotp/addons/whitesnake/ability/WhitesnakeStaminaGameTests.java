@@ -8,6 +8,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -40,6 +41,7 @@ import net.minecraft.network.protocol.game.ClientboundSetEntityDataPacket;
 import net.minecraft.server.level.ChunkMap;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.level.TicketType;
 import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.util.Mth;
@@ -261,10 +263,10 @@ public final class WhitesnakeStaminaGameTests {
         }
     }
 
-    // The owner's rule of 2026-11-06, over 1.16's: the disguise goes on with the Stand recalled, and the next summon
-    // takes it over, so its key ends it.
+    // The owner's rule of 2026-11-18, over his rule of 2026-11-06: the disguise ends when the Stand is recalled, as 1.16's
+    // did. The next summon starts with none, and the skill offers a new disguise again.
     @GameTest(template = "empty", templateNamespace = "rotp_ws_memory", timeoutTicks = 60)
-    public static void theDisguiseGoesOnThroughARecall(GameTestHelper helper) {
+    public static void theDisguiseEndsWithTheRecall(GameTestHelper helper) {
         Recorder user = player(helper, "ws-dis-recall");
         try {
             WhitesnakeEntity stand = (WhitesnakeEntity) summon(helper, user);
@@ -273,26 +275,20 @@ public final class WhitesnakeStaminaGameTests {
             disguise(helper, stand, user);
             helper.assertTrue(WhitesnakeDisguiseState.of(user).type().equals(Optional.of(DISGUISE)),
                     "The Stand's disguise must be on its user too, got " + WhitesnakeDisguiseState.of(user));
+            helper.assertTrue("disguise_disable".equals(ability.getSpriteName(power)),
+                    "Fixture: with the disguise on the skill shows that it ends it, got " + ability.getSpriteName(power));
 
             power.getPowerType().forceUnsummon(user, power);
             helper.assertTrue(power.getSummonedStandEntity() == null, "Fixture: the recall left a Stand");
-            helper.assertTrue(WhitesnakeDisguiseState.of(user).type().equals(Optional.of(DISGUISE)),
-                    "The disguise ended with the recall");
-            helper.assertTrue("disguise_disable".equals(ability.getSpriteName(power)),
-                    "With the Stand recalled the skill still shows that it ends the disguise, got "
-                            + ability.getSpriteName(power));
+            helper.assertTrue(!WhitesnakeDisguiseState.of(user).isDisguised(),
+                    "The disguise must end with the recall, got " + WhitesnakeDisguiseState.of(user));
+            helper.assertTrue("disguise".equals(ability.getSpriteName(power)),
+                    "With the Stand recalled the skill offers a disguise again, got " + ability.getSpriteName(power));
 
             helper.assertTrue(WhitesnakeAddon.WHITESNAKE.get().summon(user, power), "Fixture: the next summon failed");
             WhitesnakeEntity next = (WhitesnakeEntity) power.getSummonedStandEntity();
-            helper.assertTrue(next != stand && next.getDisguiseType().equals(Optional.of(DISGUISE)),
-                    "The next summon takes the disguise over, got " + next.getDisguiseType());
-            helper.assertTrue(next.getDisguiseChangedTick() < -20,
-                    "A Stand taking a disguise over does not grow it in again, changed at " + next.getDisguiseChangedTick());
-
-            perform(ability, next, user);
-            helper.assertTrue(!next.isDisguised() && !WhitesnakeDisguiseState.of(user).isDisguised(),
-                    "After the next summon its key ends the disguise; Stand " + next.getDisguiseType()
-                            + ", user " + WhitesnakeDisguiseState.of(user));
+            helper.assertTrue(next != stand && !next.isDisguised() && !WhitesnakeDisguiseState.of(user).isDisguised(),
+                    "The next summon must start with no disguise, got " + next.getDisguiseType());
             helper.succeed();
         }
         finally {
@@ -300,10 +296,36 @@ public final class WhitesnakeStaminaGameTests {
         }
     }
 
-    // R772.1 OQ-C04: the HUD lights a slot whose skill goes on with the Stand recalled; the disguise's does while the
-    // disguise is on, and stops once it is off.
+    // The same end by the unsummon action a player's recall runs, not by the forced unsummon alone.
+    @GameTest(template = "empty", templateNamespace = "rotp_ws_memory", timeoutTicks = 200)
+    public static void theDisguiseEndsWhenTheRecallsUnsummonFinishes(GameTestHelper helper) {
+        Recorder user = player(helper, "ws-dis-unsummon");
+        WhitesnakeEntity stand = (WhitesnakeEntity) summon(helper, user);
+        StandPower power = StandPower.get(user);
+        try {
+            disguise(helper, stand, user);
+            power.getPowerType().unsummon(user, power);
+            helper.assertTrue(stand.getCurStandAction() != null, "Fixture: the recall started no unsummon");
+        }
+        catch (RuntimeException | Error error) {
+            disconnect(user);
+            throw error;
+        }
+        helper.succeedWhen(() -> {
+            helper.assertTrue(stand.isRemoved(), "The recall has not ended yet");
+            try {
+                helper.assertTrue(!WhitesnakeDisguiseState.of(user).isDisguised(),
+                        "The disguise must end when the recall's unsummon finishes");
+            }
+            finally {
+                disconnect(user);
+            }
+        });
+    }
+
+    // The HUD lights a slot only for a skill that goes on with the Stand recalled; the disguise's never does.
     @GameTest(template = "empty", templateNamespace = "rotp_ws_memory", timeoutTicks = 60)
-    public static void theDisguiseSlotSaysItGoesOnWithTheStandRecalled(GameTestHelper helper) {
+    public static void theDisguiseSlotDoesNotRunWithTheStandRecalled(GameTestHelper helper) {
         Recorder user = player(helper, "ws-dis-sign");
         try {
             WhitesnakeEntity stand = (WhitesnakeEntity) summon(helper, user);
@@ -311,22 +333,18 @@ public final class WhitesnakeStaminaGameTests {
             Ability ability = power.getAbility("disguise");
             helper.assertTrue(!ability.cl_runsWithStandRecalled(user), "With no disguise the slot must not say so");
             disguise(helper, stand, user);
+            helper.assertTrue(!ability.cl_runsWithStandRecalled(user),
+                    "A disguise ends with the recall: its slot must not say it goes on");
             power.getPowerType().forceUnsummon(user, power);
-            helper.assertTrue(power.getSummonedStandEntity() == null && WhitesnakeDisguiseState.of(user).isDisguised(),
-                    "Fixture: the disguise did not go on with the recall");
-            helper.assertTrue(ability.cl_runsWithStandRecalled(user),
-                    "The disguise goes on with the Stand recalled: its slot must say so");
-            helper.assertTrue(WhitesnakeAddon.WHITESNAKE.get().summon(user, power), "Fixture: the next summon failed");
-            perform(ability, (WhitesnakeEntity) power.getSummonedStandEntity(), user);
-            helper.assertTrue(!WhitesnakeDisguiseState.of(user).isDisguised() && !ability.cl_runsWithStandRecalled(user),
-                    "An ended disguise must not light its slot");
+            helper.assertTrue(power.getSummonedStandEntity() == null && !WhitesnakeDisguiseState.of(user).isDisguised(),
+                    "Fixture: the disguise did not end with the recall");
+            helper.assertTrue(!ability.cl_runsWithStandRecalled(user), "An ended disguise must not light its slot");
             helper.succeed();
         }
         finally {
             disconnect(user);
         }
     }
-
     /*
      * R772.1 OQ-C04: Melt Your Heart's drops and its melt on the ground go on with the Stand recalled. A drop's shooter is
      * the Stand, so the user's id has to reach the client: copies fed only by the entity-data packet, the chunk's update
@@ -405,10 +423,17 @@ public final class WhitesnakeStaminaGameTests {
         }
     }
 
+    private static final TicketType<ChunkPos> NEXT_CHUNK_TICKS = TicketType.create("rotp_whitesnake_test_next_chunk",
+            Comparator.comparingLong(ChunkPos::toLong));
+
     /*
      * R772.1: since a Stand is put beside its user before it joins the world, a user at a chunk border has it added in
      * the next chunk. The recording user must track it there, or every count of the Stand's packets reads 0 (the disc
      * tests' "played 0 times").
+     *
+     * R773: the core keeps a following Stand on its user while its place is in a chunk that does not tick entities
+     * (StandEntity.keepInTickingChunk), and this add-on's run ticks only the test cell's chunk. The scene holds the next
+     * chunk at the entity-ticking level with a ticket of its own, so the Stand is still added there and tracked there.
      */
     @GameTest(template = "empty", templateNamespace = "rotp_ws_memory", batch = "ws_far_aUserAtAChunkBorderTracksTheStandAddedInTheNextChunk", timeoutTicks = 100)
     public static void aUserAtAChunkBorderTracksTheStandAddedInTheNextChunk(GameTestHelper helper) {
@@ -423,6 +448,7 @@ public final class WhitesnakeStaminaGameTests {
             throw failure;
         }
         ServerLevel level = helper.getLevel();
+        level.getChunkSource().addRegionTicket(NEXT_CHUNK_TICKS, next, 2, next);
         boolean[] closed = {false};
         int[] waited = {0};
         helper.onEachTick(() -> {
@@ -430,21 +456,26 @@ public final class WhitesnakeStaminaGameTests {
                 return;
             }
             try {
-                if (level.getChunkSource().getChunkNow(next.x, next.z) == null || !level.areEntitiesLoaded(next.toLong())) {
-                    helper.assertTrue(++waited[0] < 80, "Fixture: the next chunk " + next + " did not load");
+                if (level.getChunkSource().getChunkNow(next.x, next.z) == null || !level.areEntitiesLoaded(next.toLong())
+                        || !level.isPositionEntityTicking(next.getWorldPosition())) {
+                    helper.assertTrue(++waited[0] < 80, "Fixture: the next chunk " + next + " did not load and tick entities");
                     return;
                 }
                 closed[0] = true;
+                helper.assertTrue(level.isPositionEntityTicking(caster.blockPosition()),
+                        "Fixture: the user's own chunk does not tick entities");
                 helper.assertTrue(WhitesnakeAddon.WHITESNAKE.get().summon(caster, power), "Fixture: the summon failed");
                 StandEntity stand = power.getSummonedStandEntity();
                 helper.assertTrue(stand != null && stand.chunkPosition().equals(next),
                         "Fixture: the Stand was added at " + (stand != null ? stand.position() : null) + ", not in " + next);
                 caster.assertTracks(stand);
+                level.getChunkSource().removeRegionTicket(NEXT_CHUNK_TICKS, next, 2, next);
                 disconnect(caster);
                 helper.succeed();
             }
             catch (RuntimeException | Error failure) {
                 closed[0] = true;
+                level.getChunkSource().removeRegionTicket(NEXT_CHUNK_TICKS, next, 2, next);
                 disconnect(caster);
                 throw failure;
             }
@@ -453,13 +484,17 @@ public final class WhitesnakeStaminaGameTests {
 
     // puts the user in his chunk half the Stand's offset from its border, so that his next summon lands across it
     private static ChunkPos toAChunkBorder(GameTestHelper helper, Recorder caster, StandPower power) {
+        // The offset is measured from the middle of his chunk: from a cell at its edge the place beside him lies in the
+        // next chunk, which does not tick entities, and the core keeps the Stand on him (where the batches put the cell
+        // is no fixed place).
+        ChunkPos home = caster.chunkPosition();
+        caster.setPos(home.getMiddleBlockX() + 0.5D, caster.getY(), home.getMiddleBlockZ() + 0.5D);
         power.setStand(WhitesnakeAddon.WHITESNAKE.get());
         power.skipProgression();
         helper.assertTrue(WhitesnakeAddon.WHITESNAKE.get().summon(caster, power), "Fixture: the first summon failed");
         Vec3 beside = power.getSummonedStandEntity().position().subtract(caster.position());
         power.getPowerType().forceUnsummon(caster, power);
         helper.assertTrue(power.getSummonedStandEntity() == null, "Fixture: the Stand was not recalled");
-        ChunkPos home = caster.chunkPosition();
         boolean alongX = Math.abs(beside.x) >= Math.abs(beside.z);
         double offset = alongX ? beside.x : beside.z;
         helper.assertTrue(Math.abs(offset) > 0.05D, "Fixture: the Stand is put on its user, " + beside);
@@ -473,7 +508,7 @@ public final class WhitesnakeStaminaGameTests {
         return next;
     }
 
-    // The ends of what goes on: death, logout, a change of level, the loss of the Stand. Nothing saves it.
+    // The ends of a disguise besides the recall: death, logout, a change of level, the loss of the Stand. Nothing saves it.
     @GameTest(template = "empty", templateNamespace = "rotp_ws_memory", timeoutTicks = 60)
     public static void theDisguiseEndsWithItsUserAndALossOfTheStand(GameTestHelper helper) {
         Recorder user = player(helper, "ws-dis-ends");
@@ -482,7 +517,6 @@ public final class WhitesnakeStaminaGameTests {
             StandPower power = StandPower.get(user);
             WhitesnakeEntity stand = (WhitesnakeEntity) summon(helper, user);
             disguise(helper, stand, user);
-            power.getPowerType().forceUnsummon(user, power);
 
             CompoundTag saved = user.serializeAttachments(user.registryAccess());
             helper.assertTrue(saved == null || !saved.contains("rotp_whitesnake:disguise_state"),
@@ -498,18 +532,18 @@ public final class WhitesnakeStaminaGameTests {
                     user, user.damageSources().magic()));
             helper.assertTrue(!WhitesnakeDisguiseState.of(user).isDisguised(), "Death must end the disguise");
 
-            againRecalled(helper, user, power);
+            disguisedAgain(helper, user, power);
             WhitesnakeDisguiseEvents.onPlayerLoggedOut(new net.neoforged.neoforge.event.entity.player.PlayerEvent
                     .PlayerLoggedOutEvent(user));
             helper.assertTrue(!WhitesnakeDisguiseState.of(user).isDisguised(), "A logout must end the disguise");
 
-            againRecalled(helper, user, power);
+            disguisedAgain(helper, user, power);
             WhitesnakeDisguiseEvents.onPlayerChangedDimension(new net.neoforged.neoforge.event.entity.player.PlayerEvent
                     .PlayerChangedDimensionEvent(user, net.minecraft.world.level.Level.OVERWORLD,
                             net.minecraft.world.level.Level.NETHER));
             helper.assertTrue(!WhitesnakeDisguiseState.of(user).isDisguised(), "A change of level must end the disguise");
 
-            againRecalled(helper, user, power);
+            disguisedAgain(helper, user, power);
             power.setStand(null);
             handedOver[0] = true;
             helper.runAfterDelay(2, () -> {
@@ -540,10 +574,15 @@ public final class WhitesnakeStaminaGameTests {
                 "Fixture: the disguise did not go on");
     }
 
-    private static void againRecalled(GameTestHelper helper, Recorder user, StandPower power) {
-        helper.assertTrue(WhitesnakeAddon.WHITESNAKE.get().summon(user, power), "Fixture: the summon failed");
-        disguise(helper, (WhitesnakeEntity) power.getSummonedStandEntity(), user);
-        power.getPowerType().forceUnsummon(user, power);
+    private static void disguisedAgain(GameTestHelper helper, Recorder user, StandPower power) {
+        if (power.getSummonedStandEntity() == null) {
+            helper.assertTrue(WhitesnakeAddon.WHITESNAKE.get().summon(user, power), "Fixture: the summon failed");
+        }
+        WhitesnakeEntity stand = (WhitesnakeEntity) power.getSummonedStandEntity();
+        if (stand.isDisguised()) {
+            stand.clearDisguiseState();
+        }
+        disguise(helper, stand, user);
         helper.assertTrue(WhitesnakeDisguiseState.of(user).isDisguised(), "Fixture: the disguise did not go on");
     }
 
@@ -1074,14 +1113,21 @@ public final class WhitesnakeStaminaGameTests {
     // before its target on the user's side as the hold started.
     @GameTest(template = "empty", templateNamespace = "rotp_ws_memory", batch = "ws_far_discActionsPutTheStandWhereTheDonorDid", timeoutTicks = 40)
     public static void discActionsPutTheStandWhereTheDonorDid(GameTestHelper helper) {
+        whenEntitiesTick(helper, () -> discActionsPutTheStandWhereTheDonorDidRows(helper));
+    }
+
+    private static void discActionsPutTheStandWhereTheDonorDidRows(GameTestHelper helper) {
         Recorder caster = player(helper, "ws-place");
         Recorder target = player(helper, "ws-place-t");
         try {
+            // Keep both throw offsets and the removal target inside the test's entity-ticking chunk.
+            ChunkPos home = caster.chunkPosition();
+            caster.setPos(home.getMiddleBlockX() + 0.5D, caster.getY(), home.getMiddleBlockZ() + 0.5D);
+            target.setPos(caster.position().add(0.0D, 0.0D, 3.0D));
             StandEntity stand = summon(helper, caster);
             summon(helper, target);
             StandPower power = StandPower.get(caster);
             caster.getData(ModDataAttachmentTypes.PLAYER_BROADCASTED_SETTINGS.get()).standSide = HumanoidArm.RIGHT;
-            target.setPos(caster.position().add(0.0D, 0.0D, 3.0D));
             stand.updatePosition(caster);
             helper.assertTrue(stand.isFollowingUser() && !stand.isArmsOnlyMode(),
                     "Fixture: Whitesnake is not a full Stand following its user");

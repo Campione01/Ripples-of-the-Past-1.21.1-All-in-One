@@ -1,12 +1,10 @@
 package rotp.addons.beachboy.util;
 
-import java.util.HashMap;
-import java.util.Map;
-import java.util.UUID;
-
 import javax.annotation.Nullable;
 
+import rotp.addons.beachboy.BeachBoyAddon;
 import rotp.addons.beachboy.network.BeachBoySwimPosePayload;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Pose;
@@ -18,20 +16,16 @@ import net.neoforged.neoforge.network.PacketDistributor;
  * swimming pose for a while, on every client that sees it.
  */
 public final class BeachBoyPathSwim {
-    private static final Map<UUID, Long> ACTIVE_UNTIL = new HashMap<>();
-    private static final Map<UUID, Integer> LAST_SENT_REMAINING = new HashMap<>();
-
     private BeachBoyPathSwim() {}
 
     public static boolean isActive(@Nullable LivingEntity living) {
-        return living != null && ACTIVE_UNTIL.containsKey(living.getUUID());
+        return living != null && living.hasData(BeachBoyAddon.PATH_SWIM_UNTIL);
     }
 
     public static void set(@Nullable Entity entity, boolean swim) {
-        if (entity instanceof LivingEntity living) {
+        if (entity instanceof LivingEntity living && !living.level().isClientSide()) {
             if (swim) {
-                ACTIVE_UNTIL.put(living.getUUID(), living.level().getGameTime() + 2L);
-                apply(living);
+                start(living, 2);
             }
             else {
                 clear(living);
@@ -40,19 +34,15 @@ public final class BeachBoyPathSwim {
     }
 
     public static void slam(@Nullable LivingEntity living, int ticks) {
-        if (living != null) {
-            ACTIVE_UNTIL.put(living.getUUID(), living.level().getGameTime() + Math.max(2, ticks));
-            apply(living);
+        if (living != null && !living.level().isClientSide()) {
+            start(living, Math.max(2, ticks));
         }
     }
 
-    public static void keep(@Nullable LivingEntity living) {
-        if (living == null) {
-            return;
-        }
-        Long until = ACTIVE_UNTIL.get(living.getUUID());
+    public static void keep(LivingEntity living) {
+        Long until = living.getExistingDataOrNull(BeachBoyAddon.PATH_SWIM_UNTIL);
         if (until != null) {
-            if (living.level().getGameTime() > until) {
+            if (!living.level().isClientSide() && living.level().getGameTime() > until) {
                 clear(living);
             }
             else {
@@ -61,59 +51,56 @@ public final class BeachBoyPathSwim {
         }
     }
 
-    public static void clear(@Nullable LivingEntity living) {
-        if (living == null) {
-            return;
-        }
-        boolean had = ACTIVE_UNTIL.remove(living.getUUID()) != null;
-        LAST_SENT_REMAINING.remove(living.getUUID());
-        if (had || living instanceof Player player && player.getForcedPose() == Pose.SWIMMING) {
-            if (!living.level().isClientSide()) {
-                sync(living, 0);
-            }
-            if (!BeachBoyCollapse.isCollapsed(living)) {
-                clearPoseOnly(living);
-            }
+    public static void clear(LivingEntity living) {
+        if (!living.level().isClientSide() && release(living)) {
+            sync(living, 0);
         }
     }
 
     public static void applyFromPacket(@Nullable Entity entity, int remainingTicks) {
-        if (!(entity instanceof LivingEntity living)) {
+        if (!(entity instanceof LivingEntity living) || !living.level().isClientSide()) {
             return;
         }
         if (remainingTicks <= 0) {
-            ACTIVE_UNTIL.remove(living.getUUID());
-            if (!BeachBoyCollapse.isCollapsed(living)) {
-                clearPoseOnly(living);
-            }
+            release(living);
         }
         else {
-            long until = remainingTicks >= 20 ? living.level().getGameTime() + remainingTicks : Long.MAX_VALUE / 4;
-            ACTIVE_UNTIL.put(living.getUUID(), until);
+            // The client's copy holds the pose until the server sends its end, independent of the server clock.
+            living.setData(BeachBoyAddon.PATH_SWIM_UNTIL, Long.MAX_VALUE);
             applyPoseOnly(living);
         }
     }
 
-    public static void forget(UUID id) {
-        ACTIVE_UNTIL.remove(id);
-        LAST_SENT_REMAINING.remove(id);
+    public static void syncTo(LivingEntity living, ServerPlayer observer) {
+        Long until = living.getExistingDataOrNull(BeachBoyAddon.PATH_SWIM_UNTIL);
+        long now = living.level().getGameTime();
+        if (until != null && until >= now) {
+            PacketDistributor.sendToPlayer(observer,
+                    new BeachBoySwimPosePayload(living.getId(), (int) Math.max(1L, until - now)));
+        }
     }
 
-    private static void apply(LivingEntity living) {
+    private static void start(LivingEntity living, int ticks) {
+        Long previous = living.setData(BeachBoyAddon.PATH_SWIM_UNTIL, living.level().getGameTime() + ticks);
         applyPoseOnly(living);
-        if (!living.level().isClientSide()) {
-            Long until = ACTIVE_UNTIL.get(living.getUUID());
-            sync(living, until == null ? 0 : (int) Math.max(1L, until - living.level().getGameTime()));
+        if (previous == null) {
+            sync(living, ticks);
         }
+    }
+
+    private static boolean release(LivingEntity living) {
+        if (living.removeData(BeachBoyAddon.PATH_SWIM_UNTIL) == null) {
+            return false;
+        }
+        if (!BeachBoyCollapse.isCollapsed(living)) {
+            clearPoseOnly(living);
+        }
+        return true;
     }
 
     private static void sync(LivingEntity living, int remainingTicks) {
-        Integer last = LAST_SENT_REMAINING.get(living.getUUID());
-        if (last == null || remainingTicks <= 0 || last <= 0 || remainingTicks > last) {
-            LAST_SENT_REMAINING.put(living.getUUID(), remainingTicks);
-            PacketDistributor.sendToPlayersTrackingEntityAndSelf(living,
-                    new BeachBoySwimPosePayload(living.getId(), remainingTicks));
-        }
+        PacketDistributor.sendToPlayersTrackingEntityAndSelf(living,
+                new BeachBoySwimPosePayload(living.getId(), remainingTicks));
     }
 
     private static void applyPoseOnly(LivingEntity living) {

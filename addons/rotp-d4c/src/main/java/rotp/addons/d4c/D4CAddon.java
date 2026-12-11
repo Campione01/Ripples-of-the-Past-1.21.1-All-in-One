@@ -5,6 +5,7 @@ import static rotp.core.init.power.ModStands.USE_SPECIAL;
 
 import rotp.core.api.RotpAddonApi;
 import rotp.core.api.stand.StandSkillWalls;
+import rotp.core.api.stand.StandSummonCommandBlockers;
 import rotp.core.config.editor.ConfigChoices;
 import rotp.core.core.JojoRegistries;
 import rotp.core.init.ModItems;
@@ -21,6 +22,7 @@ import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.type.StandType;
 
 import rotp.addons.d4c.ability.D4CBarrageAbility;
+import rotp.addons.d4c.ability.D4CCorpseExtractAbility;
 import rotp.addons.d4c.ability.D4CCorpseFinderAbility;
 import rotp.addons.d4c.ability.D4CDimensionSelectorAbility;
 import rotp.addons.d4c.ability.D4CParallelWorldTravelAbility;
@@ -28,6 +30,7 @@ import rotp.addons.d4c.ability.D4CPhase2BAbility;
 import rotp.addons.d4c.ability.D4CPunchAbility;
 import rotp.addons.d4c.ability.D4CPhase2BAbility.Mode;
 import rotp.addons.d4c.ability.D4CSaintCorpseXrayAbility;
+import rotp.core.api.history.HistoryPreservation;
 import rotp.addons.d4c.ability.D4CSummonKickAbility;
 import rotp.addons.d4c.block.D4CPortalBlock;
 import rotp.addons.d4c.block.D4CPortalBlockEntity;
@@ -36,13 +39,17 @@ import rotp.addons.d4c.travel.D4CParallelLevels;
 import rotp.addons.d4c.world.OriginBiomeView;
 import rotp.addons.d4c.world.OverworldBiomeView;
 import rotp.addons.d4c.effect.D4CMobEffect;
+import rotp.addons.d4c.effect.D4CMummificationEffect;
 import rotp.addons.d4c.entity.D4CAnnihilationCloneEntity;
 import rotp.addons.d4c.entity.D4CColtBulletEntity;
 import rotp.addons.d4c.entity.D4CMarkerEntity;
 import rotp.addons.d4c.entity.D4CMinionEntity;
 import rotp.addons.d4c.entity.D4CSummonKickEntity;
 import rotp.addons.d4c.item.D4CColtItem;
+import rotp.addons.d4c.item.SaintCorpseEyeBundleItem;
+import rotp.addons.d4c.entity.D4CCorpseRemainsEntity;
 import rotp.addons.d4c.item.SaintCorpsePartItem;
+import rotp.addons.d4c.item.SaintCorpseReplicaItem;
 import rotp.addons.d4c.network.D4CPayloads;
 import rotp.addons.d4c.travel.D4CDimensionTargets;
 import net.minecraft.core.registries.Registries;
@@ -56,6 +63,13 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Rarity;
+import net.minecraft.world.level.storage.loot.functions.LootItemFunctionType;
+import net.minecraft.world.level.levelgen.structure.StructureType;
+import net.minecraft.world.level.levelgen.structure.pieces.StructurePieceType;
+import net.minecraft.world.level.levelgen.structure.placement.StructurePlacementType;
+import rotp.addons.d4c.world.DevilPalmPiece;
+import rotp.addons.d4c.world.DevilPalmPlacement;
+import rotp.addons.d4c.world.DevilPalmStructure;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import com.mojang.serialization.MapCodec;
 import net.minecraft.world.level.biome.BiomeSource;
@@ -64,6 +78,7 @@ import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.config.ModConfig;
+import net.neoforged.fml.event.config.ModConfigEvent;
 import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
 import net.neoforged.neoforge.event.BuildCreativeModeTabContentsEvent;
 import net.neoforged.neoforge.registries.DeferredBlock;
@@ -79,6 +94,8 @@ public final class D4CAddon {
             "dimension_selector";
     public static final String SAINT_CORPSE_XRAY_NAME =
             "saint_corpse_xray";
+    public static final String CORPSE_EXTRACT_NAME =
+            "corpse_extract";
     public static final String CORPSE_FINDER_NAME =
             "corpse_finder";
     private static final int REQUIRED_CORE_ABI = 1;
@@ -140,6 +157,13 @@ public final class D4CAddon {
                     CORPSE_FINDER_NAME,
                     key -> new AbilityType<>(
                             key, D4CCorpseFinderAbility::new));
+    // R773: Valentine pulled the corpse parts out of bodies
+    public static final DeferredHolder<
+            AbilityType<?>, AbilityType<D4CCorpseExtractAbility>>
+            CORPSE_EXTRACT = ABILITY_TYPES.register(
+                    CORPSE_EXTRACT_NAME,
+                    key -> new AbilityType<>(
+                            key, D4CCorpseExtractAbility::new));
     // Core barrage plus the 1.16 heavy-attack follow-up.
     public static final DeferredHolder<
             AbilityType<?>, AbilityType<D4CBarrageAbility>>
@@ -279,6 +303,20 @@ public final class D4CAddon {
     public static final DeferredHolder<
             EntityType<?>, EntityType<D4CMarkerEntity>>
             SUMMON_KICK_FLAG = marker("summon_kick_flag", 1.0F, 2.0F);
+    public static final DeferredHolder<
+            EntityType<?>, EntityType<D4CCorpseRemainsEntity>>
+            CORPSE_REMAINS = ENTITY_TYPES.register(
+                    "corpse_remains",
+                    key -> EntityType.Builder
+                            .<D4CCorpseRemainsEntity>of(
+                                    D4CCorpseRemainsEntity::new,
+                                    MobCategory.MISC)
+                            .noSave()
+                            .noSummon()
+                            .sized(0.8F, 0.4F)
+                            .clientTrackingRange(8)
+                            .updateInterval(20)
+                            .build(key.toString()));
 
     public static final DeferredBlock<D4CPortalBlock>
             PARALLEL_WORLD_PORTAL = portal(
@@ -350,8 +388,16 @@ public final class D4CAddon {
                                     .rarity(Rarity.UNCOMMON)));
     public static final DeferredHolder<Item, SaintCorpsePartItem>
             SAINT_CORPSE_EARS = corpsePart("saint_corpse_ears");
+    /** Save compatibility for the old combined item. */
+    public static final DeferredHolder<Item, Item> SAINT_CORPSE_EYES =
+            ITEMS.register("saint_corpse_eyes", () -> new Item(new Item.Properties().stacksTo(1).rarity(Rarity.EPIC)));
     public static final DeferredHolder<Item, SaintCorpsePartItem>
-            SAINT_CORPSE_EYES = corpsePart("saint_corpse_eyes");
+            SAINT_CORPSE_LEFT_EYE = corpsePart("saint_corpse_left_eye");
+    public static final DeferredHolder<Item, SaintCorpsePartItem>
+            SAINT_CORPSE_RIGHT_EYE = corpsePart("saint_corpse_right_eye");
+    public static final DeferredHolder<Item, SaintCorpseEyeBundleItem> SAINT_CORPSE_EYE_BUNDLE =
+            ITEMS.register("saint_corpse_eye_bundle",
+                    () -> new SaintCorpseEyeBundleItem(new Item.Properties().stacksTo(1).rarity(Rarity.EPIC)));
     public static final DeferredHolder<Item, SaintCorpsePartItem>
             SAINT_CORPSE_HEAD = corpsePart("saint_corpse_head");
     public static final DeferredHolder<Item, SaintCorpsePartItem>
@@ -366,6 +412,39 @@ public final class D4CAddon {
             SAINT_CORPSE_SPINE = corpsePart("saint_corpse_spine");
     public static final DeferredHolder<Item, SaintCorpsePartItem>
             COMPLETE_SAINT_CORPSE = corpsePart("complete_saint_corpse");
+    public static final DeferredHolder<Item, SaintCorpseReplicaItem>
+            SAINT_CORPSE_REPLICA = ITEMS.register(
+                    "saint_corpse_replica",
+                    () -> new SaintCorpseReplicaItem(
+                            new Item.Properties().stacksTo(1)));
+
+    public static final DeferredRegister<LootItemFunctionType<?>>
+            LOOT_FUNCTIONS = DeferredRegister.create(
+                    Registries.LOOT_FUNCTION_TYPE, MOD_ID);
+    public static final DeferredHolder<
+            LootItemFunctionType<?>,
+            LootItemFunctionType<D4CIssueCorpsePartFunction>>
+            ISSUE_CORPSE_PART = LOOT_FUNCTIONS.register(
+                    "issue_corpse_part",
+                    () -> new LootItemFunctionType<>(
+                            D4CIssueCorpsePartFunction.CODEC));
+
+    // R773: natural Devil's Palms
+    public static final DeferredRegister<StructureType<?>> STRUCTURE_TYPES =
+            DeferredRegister.create(Registries.STRUCTURE_TYPE, MOD_ID);
+    public static final DeferredHolder<StructureType<?>, StructureType<DevilPalmStructure>>
+            DEVIL_PALM_STRUCTURE = STRUCTURE_TYPES.register(
+                    "devil_palm", () -> () -> DevilPalmStructure.CODEC);
+    public static final DeferredRegister<StructurePlacementType<?>> STRUCTURE_PLACEMENTS =
+            DeferredRegister.create(Registries.STRUCTURE_PLACEMENT, MOD_ID);
+    public static final DeferredHolder<StructurePlacementType<?>, StructurePlacementType<DevilPalmPlacement>>
+            DEVIL_PALM_PLACEMENT = STRUCTURE_PLACEMENTS.register(
+                    "devil_palm", () -> () -> DevilPalmPlacement.CODEC);
+    public static final DeferredRegister<StructurePieceType> STRUCTURE_PIECES =
+            DeferredRegister.create(Registries.STRUCTURE_PIECE, MOD_ID);
+    public static final DeferredHolder<StructurePieceType, StructurePieceType>
+            DEVIL_PALM_PIECE = STRUCTURE_PIECES.register(
+                    "devil_palm", () -> (StructurePieceType) DevilPalmPiece::new);
 
     public static final DeferredHolder<MobEffect, D4CMobEffect> LOVE_TRAIN =
             effect(
@@ -392,6 +471,14 @@ public final class D4CAddon {
                     "bleeding",
                     MobEffectCategory.HARMFUL,
                     0x8A1010);
+    // the one HUD icon of the Saint's Corpse: the parts' own effects carry none (owner's call, 2026-12-03, G6-D10)
+    public static final DeferredHolder<MobEffect, D4CMobEffect> SAINTS_CORPSE =
+            effect(
+                    "saints_corpse",
+                    MobEffectCategory.BENEFICIAL,
+                    0xE8D9A8);
+    public static final DeferredHolder<MobEffect, D4CMummificationEffect> MUMMIFICATION =
+            MOB_EFFECTS.register("mummification", D4CMummificationEffect::new);
 
     public static final DeferredHolder<ParticleType<?>, SimpleParticleType>
             GOLDEN_LIGHT_PILLAR = particle("golden_light_pillar");
@@ -515,6 +602,12 @@ public final class D4CAddon {
             throw new IllegalStateException(
                     "RotP D4C requires the Stand action offset hook.");
         }
+        if (!RotpAddonApi.supportsFeature(
+                RotpAddonApi.FEATURE_STAND_NULLIFICATION_V1)) {
+            throw new IllegalStateException(
+                    "RotP D4C requires the core's Stand nullification "
+                            + "event (stand_nullification_v1).");
+        }
 
         ABILITY_TYPES.register(modEventBus);
         ENTITY_TYPES.register(modEventBus);
@@ -526,8 +619,18 @@ public final class D4CAddon {
         ITEMS.register(modEventBus);
         BLOCK_ENTITY_TYPES.register(modEventBus);
         BIOME_SOURCES.register(modEventBus);
+        LOOT_FUNCTIONS.register(modEventBus);
+        STRUCTURE_TYPES.register(modEventBus);
+        STRUCTURE_PLACEMENTS.register(modEventBus);
+        STRUCTURE_PIECES.register(modEventBus);
+        HistoryPreservation.keepWorldData("rotp_d4c_saint_corpse");
+        HistoryPreservation.keepPlayerAttachments("rotp_d4c:absorbed_saint_corpse");
+        D4CSaintCorpse.ATTACHMENT_TYPES.register(modEventBus);
+        D4CSaintCorpse.COMPONENTS.register(modEventBus);
         D4CDimensionUnlocks.ATTACHMENT_TYPES.register(modEventBus);
         modContainer.registerConfig(ModConfig.Type.COMMON, D4CConfig.SPEC);
+        modEventBus.addListener(ModConfigEvent.Loading.class, D4CConfig::validateRecoveryConfig);
+        modEventBus.addListener(ModConfigEvent.Reloading.class, D4CConfig::validateRecoveryConfig);
         // one tick box per dimension of the running world on the Stands page
         ConfigChoices.register(
                 D4CConfig.PARALLEL_DIMENSIONS, D4CParallelLevels::choices);
@@ -663,11 +766,13 @@ public final class D4CAddon {
 
     private void commonSetup(FMLCommonSetupEvent event) {
         event.enqueueWork(() -> {
+            D4CWorldEffects.register();
             D4CStandTransitionVetoes.register();
             D4CCorpseService.registerStaminaModifiers();
             D4CCuriosAdapter.registerSaintCorpseItems(
                     SAINT_CORPSE_EARS.get(),
-                    SAINT_CORPSE_EYES.get(),
+                    SAINT_CORPSE_LEFT_EYE.get(),
+                    SAINT_CORPSE_RIGHT_EYE.get(),
                     SAINT_CORPSE_HEAD.get(),
                     SAINT_CORPSE_HEART.get(),
                     SAINT_CORPSE_LEFT_ARM.get(),
@@ -675,10 +780,14 @@ public final class D4CAddon {
                     SAINT_CORPSE_LEGS.get(),
                     SAINT_CORPSE_THORAX.get(),
                     SAINT_CORPSE_SPINE.get(),
+                    SAINT_CORPSE_EYE_BUNDLE.get(),
                     COMPLETE_SAINT_CORPSE.get());
         });
         // The Annihilation mark is laid on its target, behind walls too.
         StandSkillWalls.markThroughWalls(D4C.getId(), ANNIHILATION_MARK_NAME);
+        // Stage IV mummification is unconsciousness; the core's stun does not cover the Stand key.
+        StandSummonCommandBlockers.register(id("unconscious_vessel"),
+                (user, power, summoning) -> D4CLoveTrainManga.mummificationStage(user) >= 4);
     }
 
     private void addCreativeTabContents(
@@ -687,7 +796,8 @@ public final class D4CAddon {
             event.accept(SAINT_CORPSE_HEART.get());
             event.accept(COLT_CUSTOM.get());
             event.accept(SAINT_CORPSE_EARS.get());
-            event.accept(SAINT_CORPSE_EYES.get());
+            event.accept(SAINT_CORPSE_LEFT_EYE.get());
+            event.accept(SAINT_CORPSE_RIGHT_EYE.get());
             event.accept(SAINT_CORPSE_HEAD.get());
             event.accept(SAINT_CORPSE_LEFT_ARM.get());
             event.accept(SAINT_CORPSE_RIGHT_ARM.get());
@@ -788,6 +898,7 @@ public final class D4CAddon {
                 .addAbility("d4c_item_throw", D4C_ITEM_THROW)
                 .addAbility(SAINT_CORPSE_XRAY_NAME, SAINT_CORPSE_XRAY)
                 .addAbility(CORPSE_FINDER_NAME, CORPSE_FINDER)
+                .addAbility(CORPSE_EXTRACT_NAME, CORPSE_EXTRACT)
                 .makeControlScheme("hotbar")
                     .bind("d4c_punch", InputMethod.CLICK, InputKey.LMB)
                     .bind("d4c_barrage", InputMethod.HOLD, InputKey.LMB)
@@ -879,6 +990,10 @@ public final class D4CAddon {
                             CORPSE_FINDER_NAME,
                             0,
                             InputMethod.CLICK)
+                    .addToHotbar(
+                            CORPSE_EXTRACT_NAME,
+                            0,
+                            InputMethod.HOLD)
                 .finalizeControlScheme()
                 .makeControlScheme("keybinds")
                     .bind("d4c_punch", InputMethod.CLICK, InputKey.LMB)
@@ -948,7 +1063,8 @@ public final class D4CAddon {
                 "summon_kick",
                 "d4c_item_throw",
                 SAINT_CORPSE_XRAY_NAME,
-                CORPSE_FINDER_NAME}) {
+                CORPSE_FINDER_NAME,
+                CORPSE_EXTRACT_NAME}) {
             moveset.addSkill(
                     StandUnlockableSkill.startingAbility(ability));
         }

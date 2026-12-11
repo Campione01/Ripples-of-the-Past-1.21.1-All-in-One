@@ -1,0 +1,17 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "rotp.addons.twoh.overwrite.conversion.species.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "MorphLivingMixin",
+    "MorphBlockMovementMixin",
+    "MorphPowderSnowMixin",
+    "MorphCoreWeaknessMixin",
+    "MorphSunWeaknessMixin",
+    "MorphIronGolemWeaknessMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

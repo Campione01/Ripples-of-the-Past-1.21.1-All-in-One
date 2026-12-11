@@ -66,14 +66,14 @@ public final class BeachBoySoundSenseThreadGameTests {
         Hearer beyond = new Hearer(helper, "bb-sense-beyond", at.add(200.0D, 0.0D, 0.0D));
         var event = new PlayLevelSoundEvent.AtPosition(level, at, SOUND, SoundSource.BLOCKS, 1.0F, 1.0F);
         runOffTheServerThread(helper, level, event, BeachBoyEvents::onSoundAtPosition);
-        helper.assertTrue(inRange.positionSounds() == 0,
+        helper.assertTrue(inRange.positionSoundsAt(at) == 0,
                 "the sound was sent from the thread that played it, not from the server thread");
         helper.startSequence()
-                .thenWaitUntil(() -> helper.assertTrue(inRange.positionSounds() == 1,
+                .thenWaitUntil(() -> helper.assertTrue(inRange.positionSoundsAt(at) == 1,
                         "sound sense did not hear a sound played off the server thread: "
-                                + inRange.positionSounds()))
+                                + inRange.positionSoundsAt(at)))
                 .thenExecute(() -> {
-                    helper.assertTrue(beyond.positionSounds() == 0,
+                    helper.assertTrue(beyond.positionSoundsAt(at) == 0,
                             "sound sense heard past its 128 blocks");
                     inRange.close();
                     beyond.close();

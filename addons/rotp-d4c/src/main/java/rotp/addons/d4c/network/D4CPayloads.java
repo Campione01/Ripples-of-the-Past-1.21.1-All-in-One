@@ -5,9 +5,12 @@ import java.util.function.Consumer;
 
 import rotp.addons.d4c.D4CAddon;
 import rotp.addons.d4c.D4CPhase2BService;
+import rotp.addons.d4c.client.D4CCorpsePartsClient;
+import rotp.addons.d4c.client.D4CMummificationClient;
 import rotp.addons.d4c.travel.D4CDimensionTravelService;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.LivingEntity;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 import net.neoforged.neoforge.network.registration.PayloadRegistrar;
@@ -15,6 +18,7 @@ import net.neoforged.neoforge.network.registration.PayloadRegistrar;
 public final class D4CPayloads {
     private static Consumer<OpenDimensionSelectorPayload> clientOpenHandler =
             payload -> {};
+    private static Consumer<LoveTrainChargeSnapshotPayload> clientChargeSnapshotHandler = payload -> {};
     private static Consumer<LoveTrainPresentationPayload>
             clientLoveTrainHandler = payload -> {};
     private static Consumer<SaintCorpseXrayGlowPayload>
@@ -71,6 +75,24 @@ public final class D4CPayloads {
                 SelectMinionAiModePayload.TYPE,
                 SelectMinionAiModePayload.STREAM_CODEC,
                 D4CPayloads::handleMinionAiSelection);
+        registrar.playToClient(
+                MummificationStagePayload.TYPE,
+                MummificationStagePayload.STREAM_CODEC,
+                D4CPayloads::handleMummificationStage);
+        registrar.playToClient(
+                LoveTrainChargeSnapshotPayload.TYPE,
+                LoveTrainChargeSnapshotPayload.STREAM_CODEC,
+                (payload, context) -> clientChargeSnapshotHandler.accept(payload));
+        registrar.playToClient(
+                AbsorbedCorpsePartsPayload.TYPE,
+                AbsorbedCorpsePartsPayload.STREAM_CODEC,
+                D4CPayloads::handleAbsorbedCorpseParts);
+    }
+
+    private static void handleAbsorbedCorpseParts(AbsorbedCorpsePartsPayload payload, IPayloadContext context) {
+        if (context.player().level().isClientSide()) {
+            D4CCorpsePartsClient.apply(context.player(), payload.mask());
+        }
     }
 
     public static void installClientMinionAiSelectorHandler(
@@ -101,6 +123,10 @@ public final class D4CPayloads {
         clientOpenHandler = Objects.requireNonNull(handler);
     }
 
+    public static void installClientChargeSnapshotHandler(Consumer<LoveTrainChargeSnapshotPayload> handler) {
+        clientChargeSnapshotHandler = Objects.requireNonNull(handler);
+    }
+
     public static void installClientLoveTrainHandler(
             Consumer<LoveTrainPresentationPayload> handler) {
         clientLoveTrainHandler = Objects.requireNonNull(handler);
@@ -116,6 +142,13 @@ public final class D4CPayloads {
             LoveTrainPresentationPayload payload,
             IPayloadContext context) {
         clientLoveTrainHandler.accept(payload);
+    }
+
+    private static void handleMummificationStage(MummificationStagePayload payload, IPayloadContext context) {
+        var level = context.player().level();
+        if (level.isClientSide() && level.getEntity(payload.entityId()) instanceof LivingEntity entity) {
+            D4CMummificationClient.apply(entity, payload.stage());
+        }
     }
 
     private static void handleSelection(

@@ -1,0 +1,38 @@
+{
+  "list": "object",
+  "body": "ground",
+  "sizes": [
+    "small",
+    "medium"
+  ],
+  "model": "scary_monsters:dinosaur_blast_raptor",
+  "health": 0.7,
+  "attack": 0.5,
+  "speed": 1.4,
+  "armor": 0.0,
+  "rarity": "uncommon",
+  "habitat": "land",
+  "family": "biped_small",
+  "rideable": false,
+  "instinct": {
+    "hunts": [],
+    "targets": [],
+    "pack": false
+  },
+  "backpack": {
+    "small": 0,
+    "medium": 0
+  },
+  "classes": [
+    "explosive"
+  ],
+  "orders": [
+    "self_destruct",
+    "pose_as_source"
+  ],
+  "infection": 0.0,
+  "dimensions": [
+    0.9375,
+    2.2994
+  ]
+}

@@ -1,7 +1,7 @@
 {
   "entity.rotp_ab.achtung_baby": "隐形婴儿",
   "entity.rotp_ab.invisibility_rune": "隐形符文",
-  "stand.rotp_ab.achtung_baby": "隐形婴儿",
+  "stand.rotp_ab.achtung_baby": "『隐形婴儿』",
   "ability.rotp_ab.item_invisibility": "物品隐身",
   "ability.rotp_ab.item_invisibility.desc": "切换手持物品的可见状态。",
   "ability.rotp_ab.blood_splash": "血液挥洒",

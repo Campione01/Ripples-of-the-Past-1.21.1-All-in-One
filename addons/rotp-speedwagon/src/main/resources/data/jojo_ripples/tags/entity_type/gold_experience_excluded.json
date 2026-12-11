@@ -1,0 +1,8 @@
+{
+  "replace": false,
+  "values": [
+    {"id": "rotp_sp:henchman", "required": false},
+    {"id": "rotp_sp:henchman2", "required": false},
+    {"id": "rotp_sp:instructor", "required": false}
+  ]
+}

@@ -25,6 +25,7 @@ import rotp.addons.kingcrimson.shatter.KingCrimsonShatterPackRoute;
 import rotp.addons.kingcrimson.shatter.KingCrimsonShatterPlan;
 import rotp.addons.kingcrimson.shatter.KingCrimsonShatterPlateLight;
 import rotp.addons.kingcrimson.shatter.KingCrimsonTerrainOutlineField;
+import rotp.addons.kingcrimson.shatter.KingCrimsonTerrainOutlineScan;
 
 /** The look of the erase that can be told without a client (lane KCVIS, R772.1): laws, codes and the outline's floors. */
 @GameTestHolder(KingCrimsonAddon.MOD_ID)
@@ -32,6 +33,7 @@ import rotp.addons.kingcrimson.shatter.KingCrimsonTerrainOutlineField;
 public final class KingCrimsonLookGameTests {
     private static final BlockPos FEET = new BlockPos(100, 64, 100);
     private static final String OUTLINE_PROGRAM = "/assets/rotp_kingcrimson/shaders/core/time_erase_outline.fsh";
+    private static final String OUTLINE_VERTEX = "/assets/rotp_kingcrimson/shaders/core/time_erase_outline.vsh";
 
     private KingCrimsonLookGameTests() {}
 
@@ -70,10 +72,11 @@ public final class KingCrimsonLookGameTests {
         helper.assertTrue(KingCrimsonTerrainOutlineField.floorLineLevel(KingCrimsonTerrainOutlineField.FLOOR_LINE_LOWEST + 1, 0.0F) == 0.0F
                         && KingCrimsonTerrainOutlineField.floorLineLevel(0, 0.0F) == 0.0F,
                 "no lines under the reach or above the feet");
-        helper.assertTrue(KingCrimsonTerrainOutlineField.floorLineLevel(1, 6.0F) == 1.0F
-                        && KingCrimsonTerrainOutlineField.floorLineLevel(1, 24.0F) == 0.0F
-                        && KingCrimsonTerrainOutlineField.floorLineLevel(1, 15.0F) > 0.2F,
-                "across, full to 6 blocks and gone by 24");
+        // PF6 (2026-11-20): the grid is the road under the feet, full to 8 blocks and gone by 12.
+        helper.assertTrue(KingCrimsonTerrainOutlineField.floorLineLevel(1, 8.0F) == 1.0F
+                        && KingCrimsonTerrainOutlineField.floorLineLevel(1, 12.0F) == 0.0F
+                        && KingCrimsonTerrainOutlineField.floorLineLevel(1, 10.0F) > 0.2F,
+                "across, full to 8 blocks and gone by 12");
         helper.assertTrue(KingCrimsonTerrainOutlineField.FLOOR_LINE_GONE_ACROSS < KingCrimsonTerrainOutlineField.RADIUS
                         && KingCrimsonTerrainOutlineField.FLOOR_LINE_UNDER_EDGE < 1.0F,
                 "the lines stay inside the reach and under the edges");
@@ -91,6 +94,28 @@ public final class KingCrimsonLookGameTests {
             if (!program.contains(line)) missing.add(line);
         }
         helper.assertTrue(missing.isEmpty(), "time_erase_outline.fsh does not carry the floor lines' numbers: " + missing);
+        // PF6 (2026-11-20): over the cosmos's dark red cloud the lines are light and at least two pixels wide, walls at 85% near the
+        // feet and 0.85 x 0.6 = 51% at 22 blocks, and the road under the feet has a faint surface.
+        String vertex = text(OUTLINE_VERTEX);
+        List<String> look = new ArrayList<>();
+        for (String line : new String[] {
+            "const vec3 UPPER_RGB = vec3(255.0 / 255.0, 90.0 / 255.0, 90.0 / 255.0);",
+            "const float UPPER_ALPHA = 0.85;",
+            "const float MID_LEVEL = 0.6;",
+            "const vec3 UNDER_RGB = vec3(255.0 / 255.0, 175.0 / 255.0, 175.0 / 255.0);",
+            "const float UNDER_ALPHA = 0.55;",
+            "const float ROAD_GONE_ACROSS = 10.0;",
+            "if (FeetLevel - world.y > ROAD_DEPTH || road <= 0.003) discard;",
+            "fragColor = vec4(UNDER_RGB, road);",
+        }) {
+            if (!program.contains(line)) look.add(line);
+        }
+        for (String line : new String[] {"const float THINNEST = 2.0;", "max(UPPER_WIDTH * ViewScale, THINNEST) + EDGE_ROOM"}) {
+            if (!vertex.contains(line)) look.add(line);
+        }
+        helper.assertTrue(look.isEmpty(), "the outlines lost their light colours, their two pixels or the road: " + look);
+        helper.assertTrue(KingCrimsonTerrainOutlineScan.FLOOR_LINE_EVERY == 2,
+                "the floor grid runs every 2 blocks, was " + KingCrimsonTerrainOutlineScan.FLOOR_LINE_EVERY);
         helper.succeed();
     }
 

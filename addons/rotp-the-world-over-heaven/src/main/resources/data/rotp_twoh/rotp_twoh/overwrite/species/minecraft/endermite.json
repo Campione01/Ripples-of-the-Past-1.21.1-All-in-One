@@ -1,0 +1,36 @@
+{
+    "entities":  [
+                     "minecraft:endermite"
+                 ],
+    "traits":  [
+                   {
+                       "type":  "powder_snow_walk"
+                   },
+                   {
+                       "type":  "arthropod"
+                   }
+               ],
+    "weaknesses":  [
+
+                   ],
+    "relations":  {
+                      "allies":  [
+
+                                 ],
+                      "hostile_to_him":  [
+                                             "minecraft:enderman"
+                                         ],
+                      "flee_from_him":  [
+
+                                        ]
+                  },
+    "abilities":  [
+                      {
+                          "slot":  "primary",
+                          "type":  "teleport",
+                          "cooldown":  100,
+                          "distance":  8,
+                          "mode":  "random"
+                      }
+                  ]
+}

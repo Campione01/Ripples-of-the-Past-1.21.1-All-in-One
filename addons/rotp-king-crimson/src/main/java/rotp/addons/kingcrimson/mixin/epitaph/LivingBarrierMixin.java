@@ -78,7 +78,11 @@ public abstract class LivingBarrierMixin {
             return;
         }
         if (EpitaphSandbox.sealed() && cir.getReturnValue() && EpitaphSandbox.room().owns((Entity) (Object) this)) {
-            EpitaphSandbox.record(new RecordedOp.Effect(EpitaphSandbox.actorKey(), ActorKey.of((Entity) (Object) this),
+            // In a room of the manga form, its giver as the effect names it (a witch, a cloud, a shot), when it is of the
+            // room: whose attack it was is read from it, not from whose tick it was (EP3-09). The full form keeps the actor.
+            ActorKey giver = EpitaphSandbox.room().clipForm() && source != null && EpitaphSandbox.room().owns(source)
+                    ? ActorKey.of(source) : EpitaphSandbox.actorKey();
+            EpitaphSandbox.record(new RecordedOp.Effect(giver, ActorKey.of((Entity) (Object) this),
                     new MobEffectInstance(effect)));
         }
     }

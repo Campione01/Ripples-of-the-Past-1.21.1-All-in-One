@@ -9,10 +9,12 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.damagesource.DamageType;
 import net.minecraft.world.damagesource.DamageTypes;
 import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.projectile.Projectile;
 import net.neoforged.fml.ModList;
@@ -20,6 +22,7 @@ import rotp.addons.spin.SpinAddon;
 import rotp.addons.spin.breaker.BallBreakerAddon;
 import rotp.addons.spin.breaker.BallBreakerEntity;
 import rotp.addons.spin.breaker.BallBreakerSenescence;
+import rotp.addons.spin.compat.tusk.SpinTuskCompat;
 import rotp.addons.spin.config.SpinConfig;
 import rotp.addons.spin.entity.SteelBallEntity;
 
@@ -28,7 +31,10 @@ public final class SpinLoveTrain {
     private static final boolean D4C_LOADED = ModList.get().isLoaded(D4C_ID);
     private static final ResourceKey<MobEffect> LOVE_TRAIN =
             ResourceKey.create(Registries.MOB_EFFECT, ResourceLocation.fromNamespaceAndPath(D4C_ID, "love_train"));
+    private static final ResourceKey<DamageType> INFINITE_SPIN_DAMAGE =
+            ResourceKey.create(Registries.DAMAGE_TYPE, ResourceLocation.fromNamespaceAndPath("rotp_t", "infinite_spin"));
     private static final ThreadLocal<DamagePermit> DAMAGE_PERMIT = new ThreadLocal<>();
+    private static final ThreadLocal<InfiniteSpinPermit> INFINITE_SPIN_PERMIT = new ThreadLocal<>();
 
     private SpinLoveTrain() {}
 
@@ -68,6 +74,14 @@ public final class SpinLoveTrain {
         }
     }
 
+    /** Admits scoped damage and Tusk ACT4 strikes or Infinite Spin pulses backed by the perfect Golden Spin. */
+    public static boolean admitsDamage(LivingEntity target, DamageSource source) {
+        return consumeDamagePermit(target, source)
+                || supported() && (SpinTuskCompat.act4StrikeCarriesPerfectGoldenSpin(source)
+                        || source.is(INFINITE_SPIN_DAMAGE)
+                                && SpinTuskCompat.infiniteSpinAppliedWithPerfectGoldenSpin(target));
+    }
+
     public static boolean consumeDamagePermit(LivingEntity target, DamageSource source) {
         DamagePermit permit = DAMAGE_PERMIT.get();
         if (permit == null) {
@@ -100,7 +114,69 @@ public final class SpinLoveTrain {
         }
     }
 
+    /** Applies a fresh Tusk Infinite Spin instance and retains successful golden applications across Love Train. */
+    public static boolean applyInfiniteSpinEffect(LivingEntity target, MobEffectInstance effect, boolean golden) {
+        if (!SpinTuskCompat.isInfiniteRotation(effect) || target.getEffect(effect.getEffect()) == effect) {
+            return false;
+        }
+        EffectProvenance provenance = provenance(effect);
+        boolean permitted = golden && provenance != null && supported() && SpinConfig.COMPAT_TUSK_ENABLED.get();
+        BooleanSupplier application = () -> {
+            target.forceAddEffect(effect, null);
+            return target.getEffect(effect.getEffect()) == effect;
+        };
+        boolean applied = permitted ? withInfiniteSpinPermit(target, effect, application) : application.getAsBoolean();
+        if (!applied) {
+            return false;
+        }
+        if (provenance != null) {
+            provenance.rotp_spin$setRetained(permitted);
+        }
+        return true;
+    }
+
+    /** Applies the Slowness refreshed by a golden Infinite Spin. */
+    public static boolean applyInfiniteSpinSecondaryEffect(LivingEntity target, MobEffectInstance effect) {
+        if (!effect.is(MobEffects.MOVEMENT_SLOWDOWN) || target.getEffect(effect.getEffect()) == effect) {
+            return false;
+        }
+        EffectProvenance provenance = provenance(effect);
+        if (!supported() || provenance == null
+                || !SpinTuskCompat.infiniteSpinAppliedWithPerfectGoldenSpin(target)) {
+            return target.addEffect(effect);
+        }
+        provenance.rotp_spin$setRetained(true);
+        return withInfiniteSpinPermit(target, effect, () -> target.addEffect(effect));
+    }
+
+    private static boolean withInfiniteSpinPermit(LivingEntity target, MobEffectInstance effect,
+            BooleanSupplier application) {
+        InfiniteSpinPermit previous = INFINITE_SPIN_PERMIT.get();
+        INFINITE_SPIN_PERMIT.set(new InfiniteSpinPermit(target, effect));
+        try {
+            return application.getAsBoolean();
+        } finally {
+            if (previous == null) {
+                INFINITE_SPIN_PERMIT.remove();
+            } else {
+                INFINITE_SPIN_PERMIT.set(previous);
+            }
+        }
+    }
+
+    public static boolean allowEffectApplication(LivingEntity target, MobEffectInstance effect, @Nullable Entity source) {
+        return allowEffectApplication(target, effect);
+    }
+
     public static boolean allowEffectApplication(LivingEntity target, MobEffectInstance effect) {
+        InfiniteSpinPermit permit = INFINITE_SPIN_PERMIT.get();
+        if (permit != null && permit.target() == target && permit.effect() == effect) {
+            INFINITE_SPIN_PERMIT.remove();
+            return true;
+        }
+        if (SpinTuskCompat.isInfiniteRotation(effect)) {
+            return false;
+        }
         EffectProvenance provenance = provenance(effect);
         if (provenance == null || provenance.rotp_spin$applicationTarget() != target || !isBallBreakerEffect(effect)) {
             return false;
@@ -111,7 +187,7 @@ public final class SpinLoveTrain {
     }
 
     public static boolean retainDuringPurge(LivingEntity target, @Nullable MobEffectInstance effect) {
-        return effect != null && isBallBreakerEffect(effect) && retained(effect)
+        return effect != null && (isBallBreakerEffect(effect) || SpinTuskCompat.isInfiniteRotation(effect)) && retained(effect)
                 && supported() && BuiltInRegistries.MOB_EFFECT.getHolder(LOVE_TRAIN).map(target::hasEffect).orElse(false);
     }
 
@@ -145,6 +221,8 @@ public final class SpinLoveTrain {
         @Nullable LivingEntity rotp_spin$applicationTarget();
         void rotp_spin$setApplicationTarget(@Nullable LivingEntity target);
     }
+
+    private record InfiniteSpinPermit(LivingEntity target, MobEffectInstance effect) {}
 
     private static final class DamagePermit {
         private final LivingEntity target;

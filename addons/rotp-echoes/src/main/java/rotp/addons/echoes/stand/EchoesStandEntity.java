@@ -2,6 +2,7 @@ package rotp.addons.echoes.stand;
 
 import java.util.Locale;
 
+import rotp.core.api.simulation.EntitySimulations;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
 import rotp.addons.echoes.RotpEchoes;
@@ -74,12 +75,14 @@ public final class EchoesStandEntity extends StandEntity {
         }
     }
 
-    // R772 F11, master EchoesEntity.playEasterEggSound: the author's greeting for a user named after him near the origin
+    // R772 F11, master EchoesEntity.playEasterEggSound: the author's greeting for a user named after him near the origin. A
+    // copy King Crimson's Epitaph makes of a Stand (EntitySimulations) would sound in the real level.
     @Override
     public void onAddedToLevel() {
         super.onAddedToLevel();
         LivingEntity user = getUser();
-        if (!level().isClientSide() && user != null && user.position().length() <= EASTER_EGG_ORIGIN_RADIUS) {
+        if (!level().isClientSide() && user != null && !EntitySimulations.isSimulated(this)
+                && user.position().length() <= EASTER_EGG_ORIGIN_RADIUS) {
             String name = user.getName().getString();
             if (name.contains("康神") || name.toLowerCase(Locale.ROOT).contains("kangshen")) {
                 level().playSound(null, user.getX(), user.getY(), user.getZ(),

@@ -1,0 +1,40 @@
+{
+  "list": "living",
+  "body": "ground",
+  "sizes": [
+    "medium",
+    "large"
+  ],
+  "model": "scary_monsters:dinosaur_triceratops",
+  "health": 1.4,
+  "attack": 1.1,
+  "speed": 0.8,
+  "armor": 4.0,
+  "rarity": "common",
+  "habitat": "land",
+  "family": "quadruped_armored",
+  "rideable": false,
+  "instinct": {
+    "hunts": [],
+    "targets": [],
+    "pack": true
+  },
+  "backpack": {
+    "medium": 9,
+    "large": 9
+  },
+  "orders": [
+    "charge"
+  ],
+  "morphs": [
+    "styraco"
+  ],
+  "melee": {
+    "bite": 1,
+    "attack": 2
+  },
+  "dimensions": [
+    1.8568,
+    2.7359
+  ]
+}

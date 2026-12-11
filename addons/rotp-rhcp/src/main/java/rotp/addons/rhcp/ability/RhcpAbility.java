@@ -97,10 +97,22 @@ public final class RhcpAbility extends StandEntityAbility
     }
 
     // The follow-ups (chase after the combo, electrocute after the heavy)
-    // come from RhcpHeavyAbility.replaceWithSubAbility.
+    // come from RhcpHeavyAbility.replaceWithSubAbility. Beta1
+    // RHCPGettingIntoTheMechanism.replaceAction :120-123: inside a conductor
+    // the slot is rhcp_exit, which has no slot of its own (the owner chose
+    // the Beta1 layout; no Beta2 source exists to compare).
     @Override
     public Ability replaceWithSubAbility(
             Power<?> context, AvailableAbilities abilities) {
+        if (mode == Mode.ENTER_CONDUCTOR && abilities != null
+                && context != null
+                && context.getUser() instanceof LivingEntity user
+                && RhcpAddon.state(user).inConductor()) {
+            Ability exit = abilities.getContextVariation("rhcp_exit");
+            if (exit != null) {
+                return exit;
+            }
+        }
         return this;
     }
 

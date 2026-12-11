@@ -1,0 +1,46 @@
+{
+    "entities":  [
+                     "minecraft:phantom"
+                 ],
+    "traits":  [
+                   {
+                       "type":  "flight",
+                       "mode":  "glide_flap"
+                   },
+                   {
+                       "type":  "water_breathing"
+                   },
+                   {
+                       "type":  "fall_immunity"
+                   },
+                   {
+                       "type":  "undead"
+                   }
+               ],
+    "weaknesses":  [
+                       {
+                           "type":  "sun_burn"
+                       },
+                       {
+                           "type":  "hamon"
+                       },
+                       {
+                           "type":  "fears_cats"
+                       }
+                   ],
+    "relations":  {
+                      "allies":  [
+
+                                 ],
+                      "hostile_to_him":  [
+                                             "minecraft:iron_golem",
+                                             "minecraft:snow_golem"
+                                         ],
+                      "flee_from_him":  [
+
+                                        ]
+                  },
+    "abilities":  [
+
+                  ]
+}

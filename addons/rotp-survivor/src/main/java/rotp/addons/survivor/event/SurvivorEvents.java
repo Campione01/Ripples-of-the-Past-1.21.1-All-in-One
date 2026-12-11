@@ -31,8 +31,8 @@ public final class SurvivorEvents {
 
     @SubscribeEvent
     public static void onEntityLeaveLevel(EntityLeaveLevelEvent event) {
-        if (!event.getLevel().isClientSide() && event.getEntity() instanceof LivingEntity) {
-            MobAggroHandler.forget(event.getEntity().getUUID());
+        if (!event.getLevel().isClientSide() && event.getEntity() instanceof LivingEntity entity) {
+            MobAggroHandler.forget(entity);
         }
     }
 

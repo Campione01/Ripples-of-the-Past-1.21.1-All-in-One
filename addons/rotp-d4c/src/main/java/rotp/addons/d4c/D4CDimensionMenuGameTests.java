@@ -6,9 +6,12 @@ import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 import com.google.gson.JsonArray;
 import com.mojang.authlib.GameProfile;
@@ -33,7 +36,11 @@ import net.minecraft.advancements.AdvancementHolder;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestAssertException;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.gametest.framework.GameTestInfo;
+import net.minecraft.gametest.framework.GameTestListener;
+import net.minecraft.gametest.framework.GameTestRunner;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.Connection;
 import net.minecraft.network.PacketSendListener;
@@ -45,8 +52,10 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ClientInformation;
+import net.minecraft.server.level.DistanceManager;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.level.Ticket;
 import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.server.players.ServerOpListEntry;
@@ -54,6 +63,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
@@ -87,6 +97,8 @@ public final class D4CDimensionMenuGameTests {
     private static final String SELECTED =
             "rotp_d4c.phase2a.selected_dimension";
     private static final String PORTAL_COOLDOWN = "rotp_d4c.portal_cooldown";
+    private static final long COLD_TICK_MIN_MILLIS = 20L;
+    private static final long COLD_TICK_MAX_MILLIS = 1_000L;
     private static final ResourceLocation OVERWORLD =
             D4CDimensionTargets.OVERWORLD;
     private static final ResourceLocation NETHER = D4CDimensionTargets.NETHER;
@@ -471,60 +483,187 @@ public final class D4CDimensionMenuGameTests {
     }
 
     @GameTest(template = "empty", batch = "d4cDimCross", timeoutTicks = 300)
-    public static void crossingToAMadeParallelCopiesAndComesBack(
-            GameTestHelper helper) {
+    public static void crossingToAMadeParallelCopiesAndComesBack(GameTestHelper helper) {
         ServerPlayer player = player(helper, "d4c-dim-cross");
+        helper.testInfo.addListener(new ColdPortalTraveler(player));
         ServerLevel end = level(helper, END);
-        ResourceLocation copyId = D4CParallelLevels.parallelIdOf(END);
-        ServerLevel copy = level(helper, copyId);
+        ServerLevel copy = level(helper, D4CParallelLevels.parallelIdOf(END));
         BlockPos feet = new BlockPos(2300, 70, 2300);
         BlockPos marker = feet.offset(2, 0, 0);
-        try {
-            for (int dx = -2; dx <= 2; dx++) {
-                for (int dz = -2; dz <= 2; dz++) {
-                    end.setBlockAndUpdate(
-                            feet.offset(dx, -1, dz),
-                            Blocks.STONE.defaultBlockState());
-                    for (int dy = 0; dy <= 2; dy++) {
-                        end.setBlockAndUpdate(
-                                feet.offset(dx, dy, dz),
-                                Blocks.AIR.defaultBlockState());
-                    }
+        for (int dx = -2; dx <= 2; dx++) {
+            for (int dz = -2; dz <= 2; dz++) {
+                end.setBlockAndUpdate(feet.offset(dx, -1, dz), Blocks.STONE.defaultBlockState());
+                for (int dy = 0; dy <= 2; dy++) {
+                    end.setBlockAndUpdate(feet.offset(dx, dy, dz), Blocks.AIR.defaultBlockState());
                 }
             }
-            end.setBlockAndUpdate(marker, Blocks.GOLD_BLOCK.defaultBlockState());
-            copy.setBlockAndUpdate(marker, Blocks.AIR.defaultBlockState());
-            player.teleportTo(
-                    end, feet.getX() + 0.5D, feet.getY(),
-                    feet.getZ() + 0.5D, Set.of(), 0.0F, 0.0F);
-            helper.assertTrue(
-                    player.level() == end,
-                    "fixture: the player is not in the End.");
-
-            // the End's own portal inside the End leads to its parallel
-            boolean crossed = D4CDimensionTravelService.teleportThroughPortal(
-                    end, feet, player, END);
-            helper.assertTrue(
-                    crossed && player.level() == copy,
-                    "The crossing into the End's parallel failed: "
-                            + crossed + ", in " + player.level().dimension());
-            helper.assertTrue(
-                    copy.getBlockState(marker).is(Blocks.GOLD_BLOCK),
-                    "The crossing did not copy the departure area: "
-                            + copy.getBlockState(marker));
-
+        }
+        end.setBlockAndUpdate(marker, Blocks.GOLD_BLOCK.defaultBlockState());
+        copy.setBlockAndUpdate(marker, Blocks.AIR.defaultBlockState());
+        player.teleportTo(end, feet.getX() + 0.5D, feet.getY(), feet.getZ() + 0.5D, Set.of(), 0.0F, 0.0F);
+        helper.assertTrue(player.level() == end, "fixture: the player is not in the End.");
+        helper.assertTrue(D4CDimensionTravelService.placePortal(end, player, END), "The End portal was not placed.");
+        end.getBlockState(feet).entityInside(end, feet, player);
+        long[] contact = {System.nanoTime()};
+        helper.startSequence().thenWaitUntil(() -> {
+            if (player.level() == end) {
+                waitOutColdTick(helper, contact[0], end.getBlockState(feet).isAir(),
+                        () -> "The crossing into the End's parallel failed");
+            }
+            helper.assertTrue(player.level() == copy, "The crossing into the End's parallel failed.");
+        }).thenExecute(() -> {
+            helper.assertTrue(copy.getBlockState(marker).is(Blocks.GOLD_BLOCK),
+                    "The crossing did not copy the departure area.");
             player.getPersistentData().remove(PORTAL_COOLDOWN);
-            boolean back = D4CDimensionTravelService.teleportThroughPortal(
-                    copy, player.blockPosition(), player, END);
-            helper.assertTrue(
-                    back && player.level() == end,
-                    "The way back to the End failed: " + back + ", in "
-                            + player.level().dimension());
+            BlockPos arrival = player.blockPosition();
+            helper.assertTrue(D4CDimensionTravelService.placePortal(copy, player, END),
+                    "The return portal was not placed.");
+            copy.getBlockState(arrival).entityInside(copy, arrival, player);
+            contact[0] = System.nanoTime();
+        }).thenWaitUntil(() -> {
+            if (player.level() == copy) {
+                waitOutColdTick(helper, contact[0], false, () -> "The way back to the End failed");
+            }
+            helper.assertTrue(player.level() == end, "The way back to the End failed.");
+        }).thenSucceed();
+    }
+
+    @GameTest(template = "empty", batch = "d4cColdPortal",
+            timeoutTicks = 220 + GameTestChunkTickets.WAIT_TICKS)
+    public static void coldPortalContactWaitsForMirrorChunks(GameTestHelper helper) {
+        ServerLevel end = level(helper, END);
+        ServerLevel copy = level(helper, D4CParallelLevels.parallelIdOf(END));
+        BlockPos feet = new BlockPos(4104, 72, 4104);
+        BlockPos marker = feet.offset(12, 0, 0);
+        new GameTestChunkTickets(helper, end).coverAround(feet, 17).whenTicking(() -> {}, h -> {
+            ServerPlayer traveler = player(h, "d4c-cold-portal");
+            h.testInfo.addListener(new ColdPortalTraveler(traveler));
+            end.setBlockAndUpdate(feet.below(), Blocks.STONE.defaultBlockState());
+            end.setBlockAndUpdate(feet, Blocks.AIR.defaultBlockState());
+            end.setBlockAndUpdate(feet.above(), Blocks.AIR.defaultBlockState());
+            end.setBlockAndUpdate(marker, Blocks.GOLD_BLOCK.defaultBlockState());
+            traveler.teleportTo(end, feet.getX() + 0.5D, feet.getY(), feet.getZ() + 0.5D,
+                    Set.of(), 0.0F, 0.0F);
+            ChunkPos center = new ChunkPos(feet);
+            h.assertTrue(nearMirrorIsCold(copy, center), "The cold portal fixture already has FULL mirror chunks.");
+            h.assertTrue(D4CDimensionTravelService.placePortal(end, traveler, END),
+                    "The cold portal fixture could not place the End portal.");
+
+            end.getBlockState(feet).entityInside(end, feet, traveler);
+            h.assertTrue(traveler.level() == end && nearMirrorIsCold(copy, center),
+                    "V-02: portal contact synchronously loaded or crossed the cold mirror.");
+
+            long contact = System.nanoTime();
+            h.succeedWhen(() -> {
+                if (traveler.level() == end) {
+                    waitOutColdTick(h, contact, end.getBlockState(feet).isAir(),
+                            () -> "The ticketed cold portal never crossed: " + nearMirrorLoaded(copy, center)
+                                    + " of 9 near mirror chunks FULL, portal "
+                                    + (end.getBlockState(feet).isAir() ? "gone" : "still open"));
+                }
+                h.assertTrue(traveler.level() == copy, "The ticketed cold portal never crossed.");
+                h.assertTrue(traveler.blockPosition().equals(feet) && copy.getBlockState(marker).is(Blocks.GOLD_BLOCK),
+                        "The cold portal crossed before copying its near terrain.");
+                h.assertTrue(end.getBlockState(feet).isAir(), "The crossed portal was not consumed.");
+            });
+        });
+    }
+
+    @GameTest(template = "empty", batch = "d4cPortalExpiry",
+            timeoutTicks = 60 + GameTestChunkTickets.WAIT_TICKS)
+    public static void expiringColdPortalReleasesItsTicket(GameTestHelper helper) {
+        ServerLevel end = level(helper, END);
+        ServerLevel copy = level(helper, D4CParallelLevels.parallelIdOf(END));
+        BlockPos feet = new BlockPos(5128, 72, 5128);
+        ChunkPos center = new ChunkPos(feet);
+        new GameTestChunkTickets(helper, end).cover(feet).whenTicking(() -> {}, h -> {
+            ServerPlayer traveler = player(h, "d4c-portal-expiry");
+            h.testInfo.addListener(new ColdPortalTraveler(traveler));
+            end.setBlockAndUpdate(feet.below(), Blocks.STONE.defaultBlockState());
+            var portal = D4CAddon.portalBlockFor(END);
+            end.setBlockAndUpdate(feet, portal.defaultBlockState());
+            end.setBlockAndUpdate(feet.above(), Blocks.AIR.defaultBlockState());
+            traveler.teleportTo(end, feet.getX() + 0.5D, feet.getY(), feet.getZ() + 0.5D, Set.of(), 0.0F, 0.0F);
+            h.assertTrue(nearMirrorIsCold(copy, center), "The expiring portal fixture already has FULL mirror chunks.");
+            end.getBlockState(feet).entityInside(end, feet, traveler);
+            h.assertTrue(hasTravelTicket(copy, center), "The cold expiring portal installed no destination travel ticket.");
+            end.getBlockState(feet).tick(end, feet, end.getRandom());
+            h.succeedWhen(() -> {
+                h.assertTrue(end.getBlockState(feet).isAir(), "The source portal has not expired.");
+                h.assertTrue(traveler.level() == end, "The traveler crossed after the portal expired.");
+                h.assertTrue(!hasTravelTicket(copy, center), "Portal expiry leaked a destination travel ticket.");
+            });
+        });
+    }
+
+    static boolean hasTravelTicket(ServerLevel level, ChunkPos center) {
+        try {
+            var field = DistanceManager.class.getDeclaredField("tickets");
+            field.setAccessible(true);
+            var tickets = (Map<?, ?>) field.get(level.getChunkSource().chunkMap.getDistanceManager());
+            return tickets.get(center.toLong()) instanceof Collection<?> atCenter
+                    && atCenter.stream().anyMatch(ticket -> ticket instanceof Ticket<?> region
+                            && region.getType().toString().equals("rotp_d4c_travel"));
+        } catch (ReflectiveOperationException failure) {
+            throw new IllegalStateException("Could not read the native chunk tickets.", failure);
         }
-        finally {
-            remove(player);
+    }
+
+    private static boolean nearMirrorIsCold(ServerLevel level, ChunkPos center) {
+        return nearMirrorLoaded(level, center) == 0;
+    }
+
+    private static int nearMirrorLoaded(ServerLevel level, ChunkPos center) {
+        int loaded = 0;
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                if (level.getChunkSource().getChunkNow(center.x + dx, center.z + dz) != null) {
+                    loaded++;
+                }
+            }
         }
-        helper.succeed();
+        return loaded;
+    }
+
+    // A portal and its travel preparation last PORTAL_LIFESPAN_TICKS game ticks, but the test server runs a tick as fast as
+    // it can and the chunk workers of a cold destination need real time. LockSupport.parkNanos is no pause here: every task
+    // a worker posts to the server thread unparks it. So a tick that waits sleeps for a third of the time waited so far,
+    // which stretches those ticks along with the wait, and the wait is budgeted in real time, as the fixture's own chunk
+    // wait is.
+    static void waitOutColdTick(GameTestHelper helper, long contactNanos, boolean portalGone,
+            Supplier<String> failure) {
+        long waited = (System.nanoTime() - contactNanos) / 1_000_000L;
+        if (portalGone || waited > GameTestChunkTickets.WAIT_BUDGET_MILLIS) {
+            GameTestAssertException exception = new GameTestAssertException(failure.get() + " (waited " + waited + " ms).");
+            helper.testInfo.fail(exception);
+            throw exception;
+        }
+        try {
+            Thread.sleep(Math.min(COLD_TICK_MAX_MILLIS, Math.max(COLD_TICK_MIN_MILLIS, waited / 3L)));
+        }
+        catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    private record ColdPortalTraveler(ServerPlayer traveler) implements GameTestListener {
+        @Override
+        public void testStructureLoaded(GameTestInfo test) {}
+
+        @Override
+        public void testPassed(GameTestInfo test, GameTestRunner runner) {
+            remove(traveler);
+        }
+
+        @Override
+        public void testFailed(GameTestInfo test, GameTestRunner runner) {
+            remove(traveler);
+        }
+
+        @Override
+        public void testAddedForRerun(GameTestInfo oldTest, GameTestInfo newTest, GameTestRunner runner) {
+            remove(traveler);
+        }
     }
 
     @GameTest(template = "empty", batch = "d4cDimOverworldPair")

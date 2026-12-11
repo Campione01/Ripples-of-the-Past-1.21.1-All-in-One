@@ -29,6 +29,7 @@ import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
 import rotp.core.subsystems.timestop.TimeStopCooldowns;
 import rotp.core.subsystems.timestop.TimeStopLearning;
 import rotp.core.subsystems.timestop.TimeStopState;
@@ -459,8 +460,11 @@ public final class ReworkedGameEvents {
             return;
         }
         StandPower power = StandPower.get(user);
+        // Every Stand's stop comes here; Power.getAbility would warn about
+        // one whose stop has another name (Shadow The World's).
         if (power == null
-                || !(power.getAbility(TimeStopLearning.TIME_STOP)
+                || !power.hasPower()
+                || !(power.getMoveset().getAbility(TimeStopLearning.TIME_STOP)
                         instanceof ReworkedStandAbilities
                                 .ReworkedTimeStopAbility)) {
             return;
@@ -483,9 +487,14 @@ public final class ReworkedGameEvents {
         boolean automatic = AUTOMATIC_TIME_STOP_STARTS.contains(
                 key(event.getLevel(), instance));
         // Reworked's projectile stops run on the Stand's time_stop (1.16
-        // GameplayEventHandler); a manual one is still that action's.
-        if (automatic || rawUser instanceof LivingEntity starter
-                && isStartedByTimeStop(starter)) {
+        // GameplayEventHandler). Core-managed sessions settle their own cooldown.
+        boolean managed = rawUser instanceof LivingEntity owner
+                && event.getLevel().getData(ModDataAttachmentTypes.TIME_STOP.get())
+                        .hasSuspensionSession(owner);
+        if (!event.isSwiftReentry()
+                && !managed
+                && (automatic || rawUser instanceof LivingEntity starter
+                        && isStartedByTimeStop(starter))) {
             TIME_STOP_STARTS.add(startKey);
         }
         else {
@@ -523,9 +532,11 @@ public final class ReworkedGameEvents {
         boolean startedByTimeStop = TIME_STOP_STARTS.remove(
                 key(event.getLevel(), instance));
         if (startedByTimeStop
+                && event.getReason()
+                        != TimeStopLifecycleEvent.RemovalReason.SUSPENDED
                 && rawUser instanceof LivingEntity user) {
             restoreLegacyTimeStopCooldown(
-                    instance, user, StandPower.get(user));
+                    instance, StandPower.get(user));
         }
         CastSnapshot snapshot = THE_WORLD_CASTS.remove(
                 key(event.getLevel(), instance));
@@ -604,7 +615,7 @@ public final class ReworkedGameEvents {
                                 .getStandType())) {
             return;
         }
-        int knivesThrown = player.isShiftKeyDown()
+        int knivesThrown = StandManualInput.isShiftHeld(player)
                 ? 1
                 : Math.min(
                         stack.getCount(),
@@ -702,55 +713,30 @@ public final class ReworkedGameEvents {
     // (the core's own end does the same).
     private static void restoreLegacyTimeStopCooldown(
             TimeStopState.Instance instance,
-            LivingEntity user,
             StandPower power) {
         StandAbilityFatigue.withoutFatigue(
-                () -> setLegacyTimeStopCooldown(instance, user, power));
+                () -> setLegacyTimeStopCooldown(instance, power));
     }
 
     private static void setLegacyTimeStopCooldown(
             TimeStopState.Instance instance,
-            LivingEntity user,
             StandPower power) {
         if (power == null || !power.hasPower()) {
             return;
         }
-        float cooldown = power.isUserCreative()
-                ? 0.0F
-                : TimeStopCooldowns.TIME_STOP_COOLDOWN_PER_TICK
-                        * Math.max(instance.ticksPassed(), 0);
         boolean theWorld = isTheWorldInstance(instance, power);
-        if (!theWorld
-                && user.hasEffect(ModStatusEffects.RESOLVE)) {
-            cooldown /= 3.0F;
-        }
-
-        float multiplier = 1.0F;
-        if (theWorld) {
-            float resolveRatio = power.getResolveCounter()
-                    .getResolveRatio(power);
-            multiplier =
-                    (resolveRatio * resolveRatio
-                            * -90.0F
-                            + 105.0F)
-                            / 22.5F;
-        }
-        else if (power.getPowerType()
-                == ModStands.STAR_PLATINUM.get()) {
-            multiplier = 3.0F;
-        }
-
+        int usedTicks = instance.ticksPassed();
         power.setAbilityCooldown(
                 TimeStopCooldowns.TIME_STOP,
-                (int) (cooldown * multiplier));
+                (int) ReworkedStandAbilities.legacyTimeStopCooldown(
+                        power, usedTicks, theWorld, 1.0F));
         if (power.getMoveset().getAbility(
                 TimeStopCooldowns.TIME_STOP_BLINK) != null) {
             power.setAbilityCooldown(
                     TimeStopCooldowns.TIME_STOP_BLINK,
-                    (int) (cooldown
-                            * TimeStopCooldowns
-                                    .TIME_STOP_BLINK_COOLDOWN_RATIO
-                            * multiplier));
+                    (int) ReworkedStandAbilities.legacyTimeStopCooldown(
+                            power, usedTicks, theWorld,
+                            TimeStopCooldowns.TIME_STOP_BLINK_COOLDOWN_RATIO));
         }
     }
 

@@ -1,8 +1,12 @@
 package rotp.addons.purplehaze.effect;
 
 import java.util.Set;
+import java.util.UUID;
+
+import javax.annotation.Nullable;
 
 import rotp.addons.purplehaze.PurpleHazeAddon;
+import rotp.core.subsystems.nullification.StandStatusOrigins;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectCategory;
@@ -46,6 +50,15 @@ public final class PurpleHazeVirusEffect extends MobEffect {
             LivingEntity target,
             int amplifier,
             int duration) {
+        return applyVirus(target, amplifier, duration, null, null);
+    }
+
+    public static boolean applyVirus(
+            LivingEntity target,
+            int amplifier,
+            int duration,
+            @Nullable UUID owner,
+            @Nullable UUID field) {
         if (target.level().isClientSide()
                 || !target.isAlive()
                 || duration <= 0) {
@@ -62,27 +75,45 @@ public final class PurpleHazeVirusEffect extends MobEffect {
                     Math.round(effectiveAmplifier / 2.0F);
         }
 
-        return target.addEffect(new MobEffectInstance(
-                PurpleHazeAddon.PH_VIRUS,
-                effectiveDuration,
-                effectiveAmplifier,
-                false,
-                false,
-                true));
+        return apply(target, effectiveAmplifier, effectiveDuration, owner, field);
     }
 
     public static boolean applyVirusUnattenuated(
             LivingEntity target,
             int amplifier,
             int duration) {
+        return applyVirusUnattenuated(target, amplifier, duration, null, null);
+    }
+
+    public static boolean applyVirusUnattenuated(
+            LivingEntity target,
+            int amplifier,
+            int duration,
+            @Nullable UUID owner,
+            @Nullable UUID field) {
         return !target.level().isClientSide()
                 && target.isAlive()
-                && target.addEffect(new MobEffectInstance(
+                && apply(target, Math.max(0, amplifier), Math.max(1, duration), owner, field);
+    }
+
+    private static boolean apply(
+            LivingEntity target, int amplifier, int duration, @Nullable UUID owner, @Nullable UUID field) {
+        return StandStatusOrigins.applyFromOwner(target, new MobEffectInstance(
                         PurpleHazeAddon.PH_VIRUS,
-                        Math.max(1, duration),
-                        Math.max(0, amplifier),
+                        duration,
+                        amplifier,
                         false,
                         false,
-                        true));
+                        true), owner, owner != null ? field : null);
+    }
+
+    static boolean releaseFieldInfection(LivingEntity target, UUID field) {
+        MobEffectInstance infection = target.getEffect(PurpleHazeAddon.PH_VIRUS);
+        if (infection == null) {
+            return false;
+        }
+        // Removing a live grant removes the active instance or replaces it with the surviving layers.
+        StandStatusOrigins.clearGrant(target, field);
+        return target.getEffect(PurpleHazeAddon.PH_VIRUS) != infection;
     }
 }

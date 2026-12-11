@@ -269,7 +269,7 @@ public final class MobDisassembleAbility extends StandEntityHeavyPunchAbility {
             var params = builder.create(LootContextParamSets.ENTITY);
             for (int roll = 0; roll < BONUS_LOOT_ROLLS; roll++) {
                 for (ItemStack stack : table.getRandomItems(params)) {
-                    if (!stack.is(Items.SADDLE)) {
+                    if (!stack.is(Items.SADDLE) && !stack.is(DiverDownItemTags.STAND_PROOF)) {
                         target.spawnAtLocation(stack);
                     }
                 }

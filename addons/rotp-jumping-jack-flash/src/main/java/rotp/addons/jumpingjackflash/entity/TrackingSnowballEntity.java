@@ -5,6 +5,7 @@ import java.util.UUID;
 
 import rotp.addons.jumpingjackflash.JumpingJackFlashAddon;
 import rotp.addons.jumpingjackflash.state.GravityLeaseService;
+import rotp.core.api.simulation.EntitySimulations;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.syncher.EntityDataAccessor;
@@ -57,7 +58,11 @@ public final class TrackingSnowballEntity
                     || !owner.isAlive()
                     || owner.level() != level()
                     || !JumpingJackFlashAddon.isUser(owner)) {
-                discard();
+                // A copy King Crimson's Epitaph room ticks (EntitySimulations) whose owner is not in the room stays: its
+                // removal would be replayed on the real snowball.
+                if (getOwner() != null || !EntitySimulations.isSimulated(this)) {
+                    discard();
+                }
                 return;
             }
             LivingEntity target = target();
@@ -127,6 +132,10 @@ public final class TrackingSnowballEntity
         if (!level().isClientSide()) {
             discard();
         }
+    }
+
+    public boolean tracks(UUID target) {
+        return entityData.get(TARGET_UUID).filter(target::equals).isPresent();
     }
 
     private LivingEntity target() {

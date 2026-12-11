@@ -26,6 +26,7 @@ import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -33,8 +34,12 @@ import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.entity.animal.Rabbit;
 import net.minecraft.world.entity.animal.Wolf;
 import net.minecraft.world.entity.monster.Phantom;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.scores.PlayerTeam;
 import net.minecraft.world.scores.Scoreboard;
@@ -52,6 +57,7 @@ import rotp.addons.ultimate_lifeform.entity.UltimatePhantomEntity;
 import rotp.addons.ultimate_lifeform.entity.UltimateRabbitEntity;
 import rotp.addons.ultimate_lifeform.power.UltimateLifeformData;
 import rotp.addons.ultimate_lifeform.power.UltimateLifeformSpec;
+import rotp.core.api.entity.EntityWeaknesses;
 import rotp.core.impl.powers.pillarman.PillarmanData;
 import rotp.core.impl.powers.pillarman.PillarmanMode;
 import rotp.core.init.ModSoundEvents;
@@ -393,6 +399,173 @@ public final class UltimatePillarRulesGameTests {
                 "1.16 froze the user (Freeze IV)");
         holder.close();
         helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 20)
+    public static void highAltitudeSuppressionPreventsFreezeAndDamage(GameTestHelper helper) {
+        Holder holder = holder(helper, "UltimateCold",
+                "e92e6852-61f4-4972-8314-627b7cf44a01", GameType.SURVIVAL, true);
+        ServerPlayer player = holder.player;
+        Vec3 start = player.position();
+        try {
+            player.getAttribute(Attributes.MAX_HEALTH).setBaseValue(100.0D);
+            player.setHealth(100.0F);
+            player.setPos(start.x, 256.0D, start.z);
+            UltimateLifeformGameEvents.applyHeightLimit(player);
+            helper.assertTrue(player.getHealth() == 100.0F && !player.hasEffect(ModStatusEffects.FREEZE),
+                    "The original altitude limit must start strictly above Y 256");
+
+            player.setPos(start.x, 257.0D, start.z);
+            UltimateLifeformGameEvents.applyHeightLimit(player);
+            var altitudeFreeze = player.getEffect(ModStatusEffects.FREEZE);
+            DamageSource source = player.getLastDamageSource();
+            helper.assertTrue(player.getHealth() == 75.0F && altitudeFreeze != null
+                            && altitudeFreeze.getAmplifier() == 3 && altitudeFreeze.getDuration() == 100
+                            && source != null && source.is(UltimateLifeformGameEvents.ULF_FLY_TOO_HIGH),
+                    "Unmodified high altitude must deal 25 damage and apply Freeze IV for 100 ticks");
+
+            player.removeEffect(ModStatusEffects.FREEZE);
+            player.invulnerableTime = 0;
+            suppress(helper, player, UltimateLifeformWeaknesses.HIGH_ALTITUDE_FREEZE);
+            UltimateLifeformGameEvents.applyHeightLimit(player);
+            helper.assertTrue(player.getHealth() == 75.0F && !player.hasEffect(ModStatusEffects.FREEZE),
+                    "Altitude suppression allowed new Freeze or altitude damage");
+            player.addEffect(new MobEffectInstance(ModStatusEffects.FREEZE, 60, 0));
+            UltimateLifeformGameEvents.applyHeightLimit(player);
+            var otherFreeze = player.getEffect(ModStatusEffects.FREEZE);
+            helper.assertTrue(otherFreeze != null && otherFreeze.getAmplifier() == 0
+                            && otherFreeze.getDuration() == 60 && player.getHealth() == 75.0F,
+                    "Altitude suppression changed an independently applied Freeze");
+            helper.assertFalse(UltimateLifeformAddon.ULTIMATE_LIFEFORM.get().keepOnDeath(holder.power),
+                    "Suppressing altitude Freeze also prevented the separate altitude death weakness");
+        }
+        finally {
+            player.setPos(start);
+            holder.close();
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 20)
+    public static void environmentalDeathSuppressionPreservesUltimateLifeform(GameTestHelper helper) {
+        Holder holder = holder(helper, "UltimateLoss",
+                "e92e6852-61f4-4972-8314-627b7cf44a02", GameType.SURVIVAL, true);
+        ServerPlayer player = holder.player;
+        ServerLevel level = helper.getLevel();
+        Vec3 start = player.position();
+        BlockPos lava = player.blockPosition();
+        var previousBlock = level.getBlockState(lava);
+        try {
+            helper.assertTrue(start.y <= 256.0D && !player.isInLava(),
+                    "Ordinary death fixture must begin below the altitude limit and dry");
+            assertPowerAfterDeath(helper, holder.power, true, "Ordinary death");
+
+            player.setPos(start.x, 257.0D, start.z);
+            assertPowerAfterDeath(helper, holder.power, false, "High-altitude death");
+            suppress(helper, player, UltimateLifeformWeaknesses.ENVIRONMENTAL_POWER_LOSS);
+            assertPowerAfterDeath(helper, holder.power, true, "Suppressed high-altitude death");
+            helper.assertFalse(UltimateLifeformWeaknesses.isSuppressed(player,
+                            UltimateLifeformWeaknesses.HIGH_ALTITUDE_FREEZE),
+                    "Retaining the power after death also suppressed altitude Freeze");
+            helper.assertTrue(EntityWeaknesses.clearSuppression(player, UltimateLifeformWeaknesses.ENVIRONMENTAL_POWER_LOSS),
+                    "Could not clear the environmental death suppression");
+
+            player.setPos(start);
+            player.baseTick(); // Vanilla isInLava ignores contact before the first base tick.
+            helper.assertTrue(level.setBlock(lava, Blocks.LAVA.defaultBlockState(), Block.UPDATE_CLIENTS),
+                    "Could not place lava in the test fixture");
+            player.updateFluidHeightAndDoFluidPushing();
+            helper.assertTrue(player.isInLava(), "Vanilla fluid contact did not detect the fixture lava");
+            assertPowerAfterDeath(helper, holder.power, false, "Lava death");
+            suppress(helper, player, UltimateLifeformWeaknesses.ENVIRONMENTAL_POWER_LOSS);
+            assertPowerAfterDeath(helper, holder.power, true, "Suppressed lava death");
+
+            level.setBlock(lava, previousBlock, Block.UPDATE_CLIENTS);
+            player.baseTick(); // The base tick clears the last fluid heights before sampling the dry block.
+            helper.assertFalse(player.isInLava(), "The ordinary death control still had lava contact");
+            assertPowerAfterDeath(helper, holder.power, true, "Ordinary death with the environmental override");
+        }
+        finally {
+            level.setBlock(lava, previousBlock, Block.UPDATE_CLIENTS);
+            player.setPos(start);
+            holder.close();
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 20)
+    public static void stoneFormPickaxeSuppressionProtectsBothRaces(GameTestHelper helper) {
+        Holder holder = holder(helper, "UltimateStone",
+                "e92e6852-61f4-4972-8314-627b7cf44a03", GameType.SURVIVAL, true);
+        ServerPlayer pillarMan = player(helper, "PillarStone",
+                "e92e6852-61f4-4972-8314-627b7cf44a04", GameType.SURVIVAL, true);
+        PlayerPower pillarPower = PowerClass.PLAYER_POWER.attachGet(pillarMan);
+        var attacker = helper.spawnWithNoFreeWill(EntityType.HUSK, 1, 2, 1);
+        try {
+            helper.assertTrue(pillarPower.trySetPowerType(ModPlayerPowers.PILLAR_MAN.get()),
+                    "Could not grant the core Pillar Man test power");
+            var pillarData = PlayerPower.getPowerData(pillarMan, ModPlayerPowers.PILLAR_MAN).orElseThrow();
+            holder.data.toggleStoneForm(holder.player);
+            pillarData.setStoneFormEnabled(true);
+
+            attacker.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.IRON_PICKAXE));
+            helper.assertTrue(attacker.getMainHandItem().is(Items.IRON_PICKAXE),
+                    "The direct attacker lacks its pickaxe");
+            for (ServerPlayer target : List.of(holder.player, pillarMan)) {
+                target.getAttribute(Attributes.MAX_HEALTH).setBaseValue(100.0D);
+                float nativeDamage = strikeWithResistance(helper, attacker, target);
+                helper.assertFalse(target.hasEffect(MobEffects.DAMAGE_RESISTANCE),
+                        "The unsuppressed stone-form pickaxe hit must remove Resistance");
+
+                suppress(helper, target, UltimateLifeformWeaknesses.STONE_FORM_PICKAXE);
+                float suppressedDamage = strikeWithResistance(helper, attacker, target);
+                helper.assertTrue(target.hasEffect(MobEffects.DAMAGE_RESISTANCE)
+                                && Math.abs(suppressedDamage - 8.0F) < 1.0E-3F
+                                && Math.abs(nativeDamage - 5.0F * suppressedDamage) < 1.0E-3F,
+                        "Pickaxe suppression failed to preserve Resistance and normal damage for "
+                                + target.getName().getString() + ": " + nativeDamage + " -> " + suppressedDamage);
+            }
+            helper.assertTrue(holder.data.isStoneForm() && pillarData.isStoneFormEnabled(),
+                    "Removing the pickaxe weakness changed a stone form");
+        }
+        finally {
+            attacker.discard();
+            pillarPower.setPowerType(null);
+            pillarMan.discard();
+            holder.close();
+        }
+        helper.succeed();
+    }
+
+    private static void suppress(GameTestHelper helper, LivingEntity target, ResourceLocation weakness) {
+        var grade = UltimateLifeformWeaknesses.FULL;
+        helper.assertTrue(EntityWeaknesses.setSuppression(target, weakness, grade)
+                        && grade.equals(EntityWeaknesses.activeGrade(target, weakness)),
+                "Could not activate the full grade of " + weakness);
+    }
+
+    private static void assertPowerAfterDeath(GameTestHelper helper, PlayerPower original, boolean shouldKeep, String label) {
+        FakePlayer clone = new FakePlayer(helper.getLevel(), new GameProfile(UUID.randomUUID(), "UltimateClone"));
+        try {
+            PlayerPower clonePower = PowerClass.PLAYER_POWER.attachGet(clone);
+            original.onPlayerCloneData(clonePower, true);
+            helper.assertTrue(shouldKeep
+                            ? clonePower.getPowerType() == UltimateLifeformAddon.ULTIMATE_LIFEFORM.get()
+                            : clonePower.getPowerType() == null,
+                    label + " gave the respawned mock player the wrong power: " + clonePower.getPowerType());
+        }
+        finally {
+            clone.discard();
+        }
+    }
+
+    private static float strikeWithResistance(GameTestHelper helper, LivingEntity attacker, ServerPlayer target) {
+        target.setHealth(100.0F);
+        target.invulnerableTime = 0;
+        target.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE, 200));
+        helper.assertTrue(target.hurt(target.damageSources().mobAttack(attacker), 10.0F),
+                "The mock pickaxe hit did not land");
+        return 100.0F - target.getHealth();
     }
 
     // 1.16 UltimateLifeformData.writeNBT kept no healthDebuff: after a relog

@@ -1,0 +1,69 @@
+{
+  "item_repair": {
+    "base": {}
+  },
+  "item_uncurse": {
+    "base": {}
+  },
+  "item_aura": {
+    "base": {
+      "max_effects": 1,
+      "max_level": 1
+    },
+    "parts": {
+      "left_arm": {
+        "max_effects": 3,
+        "max_level": 3
+      }
+    }
+  },
+  "item_durability": {
+    "base": {
+      "max_bonus_percent": 100,
+      "infinite": 0
+    },
+    "parts": {
+      "left_arm": {
+        "max_bonus_percent": 1000,
+        "infinite": 1
+      }
+    }
+  },
+  "item_unbreakable": {
+    "base": {
+      "max_durability": 250
+    },
+    "parts": {
+      "left_arm": {
+        "max_durability": 2147483647
+      }
+    }
+  },
+  "item_never_consumed": {
+    "base": {
+      "preserve_chance": 0.5
+    },
+    "parts": {
+      "left_arm": {
+        "preserve_chance": 1
+      }
+    }
+  },
+  "item_enchant": {
+    "base": {
+      "max_level": 0,
+      "compatible_only": 1,
+      "vanilla_max_only": 1
+    },
+    "parts": {
+      "left_arm": {
+        "max_level": 10,
+        "compatible_only": 0,
+        "vanilla_max_only": 0
+      }
+    },
+    "peak": {
+      "server_max": 1
+    }
+  }
+}

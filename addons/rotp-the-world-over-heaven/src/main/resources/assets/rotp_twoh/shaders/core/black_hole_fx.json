@@ -1,0 +1,26 @@
+{
+  "vertex": "rotp_twoh:black_hole",
+  "fragment": "rotp_twoh:black_hole_fx",
+  "attributes": ["Position"],
+  "samplers": [
+    {"name": "Sampler0"},
+    {"name": "Sampler1"},
+    {"name": "Sampler2"},
+    {"name": "Sampler3"},
+    {"name": "Sampler4"},
+    {"name": "Sampler5"},
+    {"name": "Sampler6"}
+  ],
+  "uniforms": [
+    {"name": "InvViewProj", "type": "matrix4x4", "count": 16, "values": [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]},
+    {"name": "ViewProj", "type": "matrix4x4", "count": 16, "values": [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]},
+    {"name": "InvProj", "type": "matrix4x4", "count": 16, "values": [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]},
+    {"name": "Fwd", "type": "float", "count": 3, "values": [0.0, 0.0, 1.0]},
+    {"name": "OutSize", "type": "float", "count": 2, "values": [1.0, 1.0]},
+    {"name": "DepthScale", "type": "float", "count": 2, "values": [1.0, 1.0]},
+    {"name": "PixelAngle", "type": "float", "count": 1, "values": [0.001]},
+    {"name": "Slots", "type": "int", "count": 1, "values": [0]},
+    {"name": "Aim", "type": "float", "count": 4, "values": [0.0, 0.0, 0.0, 0.0]},
+    {"name": "AimState", "type": "float", "count": 4, "values": [0.0, 0.0, 0.0, 0.0]}
+  ]
+}

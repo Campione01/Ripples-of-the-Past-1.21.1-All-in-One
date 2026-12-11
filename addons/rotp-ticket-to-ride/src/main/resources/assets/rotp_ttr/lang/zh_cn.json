@@ -1,7 +1,7 @@
 {
   "entity.rotp_ttr.ticket_to_ride": "圣人",
   "entity.rotp_ttr.dpm": "死者留影",
-  "stand.rotp_ttr.ticket_to_ride": "泪之乘车券",
+  "stand.rotp_ttr.ticket_to_ride": "『泪之乘车券』",
   "item.rotp_ttr.tearsblade": "泪刃",
   "effect.rotp_ttr.tears": "泪之诅咒",
   "effect.rotp_ttr.love_train": "爱之列车",
@@ -46,5 +46,9 @@
   "death.attack.love_train_reflect.player": "%1$s§6被未知的攻击杀死了，攻击者是§k爱之列车",
   "message.trace_on.none": "§c此物不可附魔",
   "message.trace_on.success": "",
-  "message.tears_blade.refilled": ""
+  "message.tears_blade.refilled": "",
+  "rotp_ttr.configuration.loveTrain": "爱之列车",
+  "rotp_ttr.configuration.mangaMode": "原作模式（爱之列车）",
+  "rotp_ttr.configuration.mangaMode.tooltip": "D4C 开启原作模式时，爱之列车归 D4C 所有。",
+  "rotp_ttr.configuration.mangaMode.hover": "按《飙马野郎》：由圣人遗体在失去意识的使用者体内制造。\n「乘车票」的爱之列车隐藏，容器无法离开。\n关闭或没有 D4C：「乘车票」保留自己的。"
 }

@@ -9,6 +9,7 @@ import com.mojang.serialization.codecs.RecordCodecBuilder;
 import rotp.addons.whitesnake.WhitesnakeAddon;
 import net.minecraft.core.UUIDUtil;
 import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.chat.Component;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
@@ -17,9 +18,7 @@ public record StandDiscAuthorityData(
         UUID ownerId,
         UUID extractionId,
         ResourceLocation standId,
-        String ownerName) {
-    private static final int MAX_NAME_LENGTH = 64;
-
+        Component ownerName) {
     public static final Codec<StandDiscAuthorityData> CODEC =
             RecordCodecBuilder.create(instance -> instance.group(
                     UUIDUtil.CODEC.fieldOf("owner")
@@ -31,7 +30,7 @@ public record StandDiscAuthorityData(
                     ResourceLocation.CODEC.fieldOf("stand")
                             .forGetter(
                                     StandDiscAuthorityData::standId),
-                    Codec.string(0, MAX_NAME_LENGTH)
+                    DiscDisplayName.CODEC
                             .fieldOf("owner_name")
                             .forGetter(
                                     StandDiscAuthorityData::ownerName))
@@ -47,7 +46,7 @@ public record StandDiscAuthorityData(
                             buffer.readUUID(),
                             buffer.readUUID(),
                             buffer.readResourceLocation(),
-                            buffer.readUtf(MAX_NAME_LENGTH));
+                            DiscDisplayName.STREAM_CODEC.decode(buffer));
                 }
 
                 @Override
@@ -57,8 +56,7 @@ public record StandDiscAuthorityData(
                     buffer.writeUUID(data.ownerId());
                     buffer.writeUUID(data.extractionId());
                     buffer.writeResourceLocation(data.standId());
-                    buffer.writeUtf(
-                            data.ownerName(), MAX_NAME_LENGTH);
+                    DiscDisplayName.STREAM_CODEC.encode(buffer, data.ownerName());
                 }
             };
 
@@ -69,10 +67,12 @@ public record StandDiscAuthorityData(
             throw new IllegalArgumentException(
                     "Stand-disc authority fields must not be null");
         }
-        ownerName = ownerName != null ? ownerName : "";
-        if (ownerName.length() > MAX_NAME_LENGTH) {
-            ownerName = ownerName.substring(0, MAX_NAME_LENGTH);
-        }
+        ownerName = DiscDisplayName.snapshot(ownerName);
+    }
+
+    public StandDiscAuthorityData(
+            UUID ownerId, UUID extractionId, ResourceLocation standId, String ownerName) {
+        this(ownerId, extractionId, standId, ownerName == null ? Component.empty() : Component.literal(ownerName));
     }
 
     public static Optional<StandDiscAuthorityData> get(

@@ -6,7 +6,3 @@ plugins {
 }
 
 apply from: rootProject.file('gradle/addon-module.gradle')
-
-dependencies {
-    compileOnly project(':rotp-c-moon')
-}

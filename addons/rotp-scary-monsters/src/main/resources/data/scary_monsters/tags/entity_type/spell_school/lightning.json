@@ -1,0 +1,25 @@
+{
+  "replace": false,
+  "values": [
+    {
+      "id": "irons_spellbooks:thunderstep_orb",
+      "required": false
+    },
+    {
+      "id": "irons_spellbooks:ball_lightning",
+      "required": false
+    },
+    {
+      "id": "irons_spellbooks:lightning_strike",
+      "required": false
+    },
+    {
+      "id": "irons_spellbooks:chain_lightning",
+      "required": false
+    },
+    {
+      "id": "irons_spellbooks:lightning_lance",
+      "required": false
+    }
+  ]
+}

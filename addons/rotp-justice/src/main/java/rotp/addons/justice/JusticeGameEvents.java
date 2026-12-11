@@ -2,6 +2,7 @@ package rotp.addons.justice;
 
 import java.util.IdentityHashMap;
 import java.util.Map;
+import java.util.UUID;
 
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -56,6 +57,37 @@ public final class JusticeGameEvents {
     static boolean hasFog(ServerPlayer player) {
         var fog = FOG_BY_SERVER.get(player.serverLevel().getServer());
         return fog != null && fog.isEnabled(player.getUUID());
+    }
+
+    static JusticeFogPuppet fogOf(MinecraftServer server) {
+        return FOG_BY_SERVER.get(server);
+    }
+
+    // R773 JU1: another Stand's Disabler ends this caster's fog; the puppets are let go alive, the rest of Fog-off follows.
+    static void releaseFog(MinecraftServer server, UUID casterId) {
+        var fog = FOG_BY_SERVER.get(server);
+        if (fog == null || !fog.release(casterId)) {
+            return;
+        }
+        ServerPlayer caster = null;
+        for (ServerLevel level : server.getAllLevels()) {
+            if (level.getPlayerByUUID(casterId) instanceof ServerPlayer found) {
+                caster = found;
+                break;
+            }
+        }
+        if (caster == null) {
+            JusticeIllusion.dismiss(server, casterId);
+            return;
+        }
+        clearSubactions(caster);
+        publish(caster);
+    }
+
+    // R773 JU3
+    static void endDisguise(ServerPlayer player) {
+        JusticeDisguise.clear(player);
+        publish(player);
     }
 
     private static void clearSubactions(ServerPlayer player) {

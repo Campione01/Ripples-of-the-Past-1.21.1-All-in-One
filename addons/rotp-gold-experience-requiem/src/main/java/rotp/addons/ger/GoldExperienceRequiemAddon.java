@@ -18,6 +18,7 @@ import rotp.core.core.JojoRegistries;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.init.power.ModStandAbilities;
 import rotp.core.powersystem.MovesetBuilder;
+import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.ability.AbilityType;
 import rotp.core.powersystem.ability.controls.InputKey;
 import rotp.core.powersystem.ability.controls.InputMethod;
@@ -41,11 +42,13 @@ import rotp.addons.ger.ability.GerStandBarrageAbility;
 import rotp.addons.ger.ability.GerStandHeavyPunchAbility;
 import rotp.addons.ger.ability.GerStandPunchAbility;
 import rotp.addons.ger.ability.GerUndiePunchAbility;
+import rotp.addons.ger.creature.GerCreatures;
 import rotp.addons.ger.entity.GerBeamEntity;
 import rotp.addons.ger.entity.GerFieldEntity;
 import rotp.addons.ger.entity.GerStandEntity;
 import rotp.addons.ger.network.GerAnswerPayloads;
 import rotp.addons.ger.network.GerDisablerPayloads;
+import rotp.addons.ger.network.GerInvasionPayloads;
 import rotp.addons.ger.network.GerRtzPayloads;
 import rotp.addons.ger.network.GerUndiePayloads;
 import rotp.addons.ger.state.GerLivingState;
@@ -69,12 +72,12 @@ public final class GoldExperienceRequiemAddon {
     public static final String MOD_ID = "geraddon";
     private static final int REQUIRED_CORE_ABI = 1;
 
-    public static final double POWER = 20.0D;
-    public static final double SPEED = 17.5D;
+    public static final double POWER = 23.0D;
+    public static final double SPEED = 20.0D;
     public static final double EFFECTIVE_RANGE = 7.0D;
     public static final double MAX_RANGE = 10.5D;
-    public static final double DURABILITY = 20.0D;
-    public static final double PRECISION = 20.0D;
+    public static final double DURABILITY = 30.0D;
+    public static final double PRECISION = 25.0D;
     public static final float STAND_WIDTH = 0.35F;
     public static final float STAND_HEIGHT = 1.05F;
 
@@ -312,7 +315,9 @@ public final class GoldExperienceRequiemAddon {
                 // canFireReleasedHold (R146 core held-action rechecks)
                 || !RotpAddonApi.supportsFeature(
                         RotpAddonApi
-                                .FEATURE_ENTITY_ACTION_HOOKS_V1)) {
+                                .FEATURE_ENTITY_ACTION_HOOKS_V1)
+                || !RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_STAND_HELD_ITEM_LOCKS_V1)
+                || !RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_STAND_SUMMON_COMMAND_BLOCKERS_V1)) {
             throw new IllegalStateException(
                     "Gold Experience Requiem requires RotP addon "
                             + "ABI 1 with namespaced abilities, Stand "
@@ -320,7 +325,24 @@ public final class GoldExperienceRequiemAddon {
                             + "transitions plus soul Resolve "
                             + "eligibility providers, the Stand-power "
                             + "action slot, ability condition refusals "
-                            + "and entity action hooks.");
+                            + "and entity action hooks, Stand held item locks "
+                            + "and Stand summon command blockers.");
+        }
+        // Its lifeforms on the core's creature layer: orders, panel, tier, reflection (GerCreatures).
+        if (!RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_CREATURE_ORDERS_V1)
+                || !RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_CREATURE_BONDS_V1)
+                || !RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_CREATURE_PANELS_V1)
+                || !RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_LIFEFORM_TIERS_V1)
+                || !RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_STAND_SPECIALS_ADDON_V1)) {
+            throw new IllegalStateException(
+                    "Gold Experience Requiem requires the core's creature orders, bonds, panels, lifeform tiers and "
+                            + "add-on Stand specials.");
+        }
+        // The Disabler posts the core's Stand nullification and answers it (GerNullification).
+        if (!RotpAddonApi.supportsFeature(
+                RotpAddonApi.FEATURE_STAND_NULLIFICATION_V1)) {
+            throw new IllegalStateException(
+                    "Gold Experience Requiem requires the core's Stand nullification event (stand_nullification_v1).");
         }
 
         SoulResolveEligibilityProviders.register(
@@ -346,11 +368,13 @@ public final class GoldExperienceRequiemAddon {
         ENTITY_TYPES.register(modEventBus);
         SOUND_EVENTS.register(modEventBus);
         STAND_TYPES.register(modEventBus);
+        GerCreatures.register(modEventBus);
         modEventBus.addListener(
                 GoldExperienceRequiemModEvents::registerAttributes);
         modEventBus.addListener(
                 GoldExperienceRequiemModEvents::commonSetup);
         modEventBus.addListener(GerRtzPayloads::register);
+        modEventBus.addListener(GerInvasionPayloads::register);
         modEventBus.addListener(GerUndiePayloads::register);
         modEventBus.addListener(GerDisablerPayloads::register);
         modEventBus.addListener(GerAnswerPayloads::register);
@@ -518,6 +542,10 @@ public final class GoldExperienceRequiemAddon {
                         "create_lifeform",
                         ModStandAbilities.GE_CREATE_LIFEFORM)
                 .addAbility(
+                        "gene_extract",
+                        ModStandAbilities.GE_EXTRACT_GENE,
+                        Ability::useAbilityTypeResourceNamespace)
+                .addAbility(
                         "mark_item",
                         ModStandAbilities.GE_MARK_ITEM)
                 .addAbility(
@@ -556,6 +584,9 @@ public final class GoldExperienceRequiemAddon {
                 .addAbility(
                         "revert_lifeform",
                         ModStandAbilities.GE_REVERT_LIFEFORM)
+                .addAbility(
+                        "command_lifeform",
+                        ModStandAbilities.GE_COMMAND_LIFEFORM)
                 .addAbility(
                         GER_LIFE_SHOT_NAME, GER_LIFE_SHOT)
                 .addAbility(
@@ -606,6 +637,11 @@ public final class GoldExperienceRequiemAddon {
                             "choose_lifeform",
                             0,
                             InputMethod.CLICK)
+                    .addHotbarSlotVariation(
+                            "command_lifeform",
+                            "choose_lifeform",
+                            InputKey.Modifier.SHIFT,
+                            InputMethod.CLICK)
                     .addToHotbar(
                             "create_lifeform",
                             0,
@@ -616,11 +652,11 @@ public final class GoldExperienceRequiemAddon {
                             InputKey.Modifier.SHIFT,
                             InputMethod.CLICK)
                     .addToHotbar(
-                            "mark_item",
+                            "gene_extract",
                             0,
                             InputMethod.CLICK)
                     .addToHotbar(
-                            "bone_meal",
+                            "mark_item",
                             0,
                             InputMethod.CLICK)
                     .addToHotbar(
@@ -635,10 +671,6 @@ public final class GoldExperienceRequiemAddon {
                             "heal_other",
                             "heal",
                             InputKey.Modifier.SHIFT,
-                            InputMethod.CLICK)
-                    .addToHotbar(
-                            "healing_item",
-                            0,
                             InputMethod.CLICK)
                     .addToHotbar(
                             GER_UNDIE_PUNCH_NAME,
@@ -664,6 +696,11 @@ public final class GoldExperienceRequiemAddon {
                             InputMethod.CLICK)
                     .addToHotbar(
                             GER_DISABLER_NAME,
+                            0,
+                            InputMethod.CLICK)
+                    // the eleventh slot, which only the selection wheel reaches: the least used (G2-D1)
+                    .addToHotbar(
+                            "bone_meal",
                             0,
                             InputMethod.CLICK)
                 .finalizeControlScheme()
@@ -726,7 +763,9 @@ public final class GoldExperienceRequiemAddon {
                         "choose_lifeform"))
                 .addSkill(StandUnlockableSkill.startingAbility(
                                 "create_lifeform")
-                        .withAbility("revert_lifeform"))
+                        .withAbility("revert_lifeform", "command_lifeform"))
+                .addSkill(StandUnlockableSkill.startingAbility(
+                        "gene_extract"))
                 .addSkill(StandUnlockableSkill.startingAbility(
                         "mark_item"))
                 .addSkill(StandUnlockableSkill.startingAbility(

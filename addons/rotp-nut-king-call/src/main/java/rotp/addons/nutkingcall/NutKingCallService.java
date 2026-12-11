@@ -15,12 +15,16 @@ import rotp.addons.nutkingcall.block.NutKingCallNailBlock;
 import rotp.addons.nutkingcall.entity.NutKingCallAttachedNailEntity;
 import rotp.addons.nutkingcall.state.NailState;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.tags.TagKey;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.CraftingRecipe;
 import net.minecraft.world.item.crafting.Ingredient;
@@ -39,7 +43,14 @@ public final class NutKingCallService {
     public static final double UNPIN_SEARCH_RANGE = 32.0D;
     private static final String QUICK_ASSEMBLY_KEY = "action.nutkingcall.nut_king_call_quick_assembly.";
 
+    private static final TagKey<Item> STAND_PROOF = TagKey.create(Registries.ITEM,
+            ResourceLocation.fromNamespaceAndPath("jojo_ripples", "stand_proof"));
+
     private NutKingCallService() {}
+
+    public static boolean isStandProof(ItemStack stack) {
+        return stack.is(STAND_PROOF);
+    }
 
     /**
      * The crafting recipes in id order. 1.16 walked its hash-ordered recipe map and 1.21's manager has another order;
@@ -85,8 +96,12 @@ public final class NutKingCallService {
             notifyPlayer(player, "assemble_fail");
             return;
         }
-        consumeIngredients(player, chosen);
         ItemStack result = chosen.getResultItem(level.registryAccess());
+        if (isStandProof(result)) {
+            notifyPlayer(player, "no_material");
+            return;
+        }
+        consumeIngredients(player, chosen);
         if (!result.isEmpty()) {
             ItemStack give = result.copy();
             if (give.isDamageableItem()) {
@@ -150,7 +165,7 @@ public final class NutKingCallService {
                     continue;
                 }
                 float lostChance = DISASSEMBLE_LOST_CHANCE + (1.0F - durabilityFactor) * 0.5F;
-                if (RANDOM.nextFloat() < lostChance) {
+                if (RANDOM.nextFloat() < lostChance || isStandProof(matching[0])) {
                     lost++;
                 }
                 else {
@@ -171,7 +186,7 @@ public final class NutKingCallService {
     }
 
     private static boolean canDisassemble(ItemStack stack, Level level) {
-        if (stack.isEmpty() || stack.getCount() > 1) {
+        if (stack.isEmpty() || stack.getCount() > 1 || isStandProof(stack)) {
             return false;
         }
         for (RecipeHolder<?> holder : level.getRecipeManager().getRecipes()) {
@@ -198,7 +213,7 @@ public final class NutKingCallService {
     // 1.16: every ingredient finds a stack with a unit left, and the recipe never makes more than it takes
     private static boolean canCraft(Player player, CraftingRecipe recipe, Level level) {
         ItemStack result = recipe.getResultItem(level.registryAccess());
-        if (result.isEmpty()) {
+        if (result.isEmpty() || isStandProof(result)) {
             return false;
         }
         List<Ingredient> ingredients = recipe.getIngredients();
@@ -227,7 +242,7 @@ public final class NutKingCallService {
             for (Map.Entry<Integer, Integer> entry : available.entrySet()) {
                 if (entry.getValue() > 0) {
                     ItemStack stack = inventory.getItem(entry.getKey());
-                    if (!stack.isEmpty() && ingredient.test(stack)) {
+                    if (matchesAssemblyIngredient(stack, ingredient)) {
                         entry.setValue(entry.getValue() - 1);
                         found = true;
                         break;
@@ -241,6 +256,10 @@ public final class NutKingCallService {
         return true;
     }
 
+    private static boolean matchesAssemblyIngredient(ItemStack stack, Ingredient ingredient) {
+        return !stack.isEmpty() && !isStandProof(stack) && ingredient.test(stack);
+    }
+
     private static void consumeIngredients(Player player, CraftingRecipe recipe) {
         Inventory inventory = player.getInventory();
         for (Ingredient ingredient : recipe.getIngredients()) {
@@ -249,7 +268,7 @@ public final class NutKingCallService {
             }
             for (int i = 0; i < inventory.getContainerSize(); i++) {
                 ItemStack stack = inventory.getItem(i);
-                if (!stack.isEmpty() && ingredient.test(stack)) {
+                if (matchesAssemblyIngredient(stack, ingredient)) {
                     stack.shrink(1);
                     if (stack.isEmpty()) {
                         inventory.setItem(i, ItemStack.EMPTY);

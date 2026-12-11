@@ -1,0 +1,354 @@
+{
+  "attr/armor": {
+    "base": {
+      "min": -50,
+      "max": 50
+    },
+    "parts": {
+      "thorax": {
+        "min": -100,
+        "max": 100
+      }
+    }
+  },
+  "attr/attack_damage": {
+    "base": {
+      "min": -25,
+      "max": 50
+    },
+    "parts": {
+      "right_arm": {
+        "min": -50,
+        "max": 100
+      }
+    }
+  },
+  "attr/attack_knockback": {
+    "base": {
+      "min": 0,
+      "max": 1
+    },
+    "parts": {
+      "right_arm": {
+        "min": 0,
+        "max": 3
+      }
+    }
+  },
+  "attr/attack_speed": {
+    "base": {
+      "min": -25,
+      "max": 25
+    },
+    "parts": {
+      "right_arm": {
+        "min": -50,
+        "max": 50
+      }
+    }
+  },
+  "attr/block_break_speed": {
+    "base": {
+      "min": 0,
+      "max": 50
+    },
+    "parts": {
+      "left_arm": {
+        "min": 0,
+        "max": 200
+      }
+    }
+  },
+  "attr/burning_time": {
+    "base": {
+      "min": -50,
+      "max": 50
+    },
+    "parts": {
+      "heart": {
+        "min": -100,
+        "max": 100
+      }
+    }
+  },
+  "attr/explosion_knockback_resistance": {
+    "base": {
+      "min": 0,
+      "max": 50
+    },
+    "parts": {
+      "thorax": {
+        "min": 0,
+        "max": 100
+      }
+    }
+  },
+  "attr/fall_damage_multiplier": {
+    "base": {
+      "min": -50,
+      "max": 50
+    },
+    "parts": {
+      "legs": {
+        "min": -100,
+        "max": 100
+      }
+    }
+  },
+  "attr/flying_speed": {
+    "base": {
+      "min": 0,
+      "max": 50
+    },
+    "parts": {
+      "legs": {
+        "min": 0,
+        "max": 100
+      }
+    }
+  },
+  "attr/follow_range": {
+    "base": {
+      "min": -50,
+      "max": 50
+    },
+    "parts": {
+      "left_eye": {
+        "min": -100,
+        "max": 100
+      }
+    }
+  },
+  "attr/gravity": {
+    "base": {
+      "min": -50,
+      "max": 50
+    },
+    "parts": {
+      "spine": {
+        "min": -75,
+        "max": 100
+      }
+    }
+  },
+  "attr/interaction_range": {
+    "base": {
+      "min": 0,
+      "max": 50
+    },
+    "parts": {
+      "left_eye": {
+        "min": 0,
+        "max": 100
+      }
+    }
+  },
+  "attr/jump_strength": {
+    "base": {
+      "min": -50,
+      "max": 100
+    },
+    "parts": {
+      "legs": {
+        "min": -100,
+        "max": 200
+      }
+    }
+  },
+  "attr/knockback_resistance": {
+    "base": {
+      "min": 0,
+      "max": 50
+    },
+    "parts": {
+      "thorax": {
+        "min": 0,
+        "max": 100
+      }
+    }
+  },
+  "attr/luck": {
+    "base": {
+      "min": -2,
+      "max": 2
+    },
+    "parts": {
+      "head": {
+        "min": -5,
+        "max": 5
+      }
+    }
+  },
+  "attr/max_absorption": {
+    "base": {
+      "min": 0,
+      "max": 4
+    },
+    "parts": {
+      "heart": {
+        "min": 0,
+        "max": 20
+      }
+    }
+  },
+  "attr/max_health": {
+    "base": {
+      "min": -25,
+      "max": 50
+    },
+    "parts": {
+      "heart": {
+        "min": -50,
+        "max": 100
+      }
+    }
+  },
+  "attr/mining_efficiency": {
+    "base": {
+      "min": 0,
+      "max": 50
+    },
+    "parts": {
+      "left_arm": {
+        "min": 0,
+        "max": 200
+      }
+    }
+  },
+  "attr/movement_efficiency": {
+    "base": {
+      "min": 0,
+      "max": 50
+    },
+    "parts": {
+      "legs": {
+        "min": 0,
+        "max": 100
+      }
+    }
+  },
+  "attr/movement_speed": {
+    "base": {
+      "min": -30,
+      "max": 30
+    },
+    "parts": {
+      "legs": {
+        "min": -60,
+        "max": 60
+      }
+    }
+  },
+  "attr/oxygen_bonus": {
+    "base": {
+      "min": 0,
+      "max": 1
+    },
+    "parts": {
+      "heart": {
+        "min": 0,
+        "max": 3
+      }
+    }
+  },
+  "attr/safe_fall_distance": {
+    "base": {
+      "min": -50,
+      "max": 100
+    },
+    "parts": {
+      "legs": {
+        "min": -100,
+        "max": 200
+      }
+    }
+  },
+  "attr/scale": {
+    "base": {
+      "min": -50,
+      "max": 100
+    },
+    "parts": {
+      "left_eye": {
+        "min": -75,
+        "max": 300
+      }
+    },
+    "peak": {
+      "min": -93.75,
+      "max": 1500
+    }
+  },
+  "attr/sneaking_speed": {
+    "base": {
+      "min": 0,
+      "max": 50
+    },
+    "parts": {
+      "legs": {
+        "min": 0,
+        "max": 100
+      }
+    }
+  },
+  "attr/spawn_reinforcements": {
+    "base": {
+      "min": 0,
+      "max": 0.25
+    },
+    "parts": {
+      "head": {
+        "min": 0,
+        "max": 1
+      }
+    }
+  },
+  "attr/step_height": {
+    "base": {
+      "min": -50,
+      "max": 100
+    },
+    "parts": {
+      "legs": {
+        "min": -100,
+        "max": 200
+      }
+    }
+  },
+  "attr/submerged_mining_speed": {
+    "base": {
+      "min": 0,
+      "max": 50
+    },
+    "parts": {
+      "left_arm": {
+        "min": 0,
+        "max": 200
+      }
+    }
+  },
+  "attr/sweeping_damage_ratio": {
+    "base": {
+      "min": 0,
+      "max": 0.5
+    },
+    "parts": {
+      "right_arm": {
+        "min": 0,
+        "max": 1
+      }
+    }
+  },
+  "attr/water_movement_efficiency": {
+    "base": {
+      "min": 0,
+      "max": 50
+    },
+    "parts": {
+      "legs": {
+        "min": 0,
+        "max": 100
+      }
+    }
+  }
+}

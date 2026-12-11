@@ -1,0 +1,46 @@
+{
+    "entities":  [
+                     "minecraft:glow_squid"
+                 ],
+    "traits":  [
+                   {
+                       "type":  "water_breathing"
+                   },
+                   {
+                       "type":  "aquatic",
+                       "swim":  2
+                   },
+                   {
+                       "type":  "effect",
+                       "effect":  "minecraft:night_vision"
+                   }
+               ],
+    "weaknesses":  [
+                       {
+                           "type":  "dries_out",
+                           "ticks":  300
+                       }
+                   ],
+    "relations":  {
+                      "allies":  [
+
+                                 ],
+                      "hostile_to_him":  [
+                                             "minecraft:axolotl",
+                                             "minecraft:guardian"
+                                         ],
+                      "flee_from_him":  [
+
+                                        ]
+                  },
+    "abilities":  [
+                      {
+                          "slot":  "primary",
+                          "type":  "ink",
+                          "cooldown":  200,
+                          "radius":  3,
+                          "blindness":  60,
+                          "self_speed":  40
+                      }
+                  ]
+}

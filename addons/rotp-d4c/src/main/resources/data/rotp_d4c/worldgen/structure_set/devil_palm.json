@@ -1,0 +1,12 @@
+{
+  "structures": [
+    {
+      "structure": "rotp_d4c:devil_palm",
+      "weight": 1
+    }
+  ],
+  "placement": {
+    "type": "rotp_d4c:devil_palm",
+    "salt": 773017331
+  }
+}

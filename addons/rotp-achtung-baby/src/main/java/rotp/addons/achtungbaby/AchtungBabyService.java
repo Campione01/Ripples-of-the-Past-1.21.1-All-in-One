@@ -66,6 +66,11 @@ public final class AchtungBabyService {
         return level.getData(AchtungBabyAddon.INVISIBLE_BLOCKS).remove(pos);
     }
 
+    /** The counterpart of {@link #markBlockInvisible}: the position is no longer remembered as an invisible block. */
+    public static boolean unmarkBlockInvisible(ServerLevel level, BlockPos pos) {
+        return level.hasData(AchtungBabyAddon.INVISIBLE_BLOCKS) && takeBlockInvisible(level, pos);
+    }
+
     /** Marks a stack invisible without toggling, for handing the tag back to a broken block's drops. */
     public static void setInvisible(ItemStack stack) {
         if (!stack.isEmpty() && !isInvisible(stack)) {

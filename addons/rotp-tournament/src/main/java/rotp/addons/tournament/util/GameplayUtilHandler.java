@@ -8,12 +8,15 @@ import rotp.addons.tournament.AddonMain;
 import rotp.addons.tournament.TournamentConfig;
 import rotp.addons.tournament.init.AddonBlocks;
 import rotp.addons.tournament.item.AddonItems;
+import rotp.core.api.entity.EntityWeaknesses;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.mechanics.BleedingEffect;
 import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.powersystem.playerpower.PlayerPowerType;
 
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
@@ -35,7 +38,23 @@ public final class GameplayUtilHandler {
     public static final Set<String> CORRECTED_PRIVATE_RECORD_PLAYERS =
             Set.of("August_dr", "Pr1tcha", "iIIiBlackiIIi");
 
+    static final ResourceLocation SPIKE_UNDEAD_DRAIN =
+            AddonMain.id("spike_undead_drain");
+    static final ResourceLocation FULL = AddonMain.id("full");
+
     private GameplayUtilHandler() {}
+
+    public static void registerWeaknesses() {
+        EntityWeaknesses.register(new EntityWeaknesses.Definition(
+                SPIKE_UNDEAD_DRAIN,
+                Component.translatable("weakness.tournament.spike_undead_drain"),
+                living -> {
+                    PlayerPower power = PlayerPower.get(living);
+                    return power != null && isVampirismOrZombie(power);
+                },
+                List.of(new EntityWeaknesses.Grade(FULL,
+                        Component.translatable("weakness.tournament.grade.full")))));
+    }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onLivingEntitySpikesFall(
@@ -62,7 +81,8 @@ public final class GameplayUtilHandler {
                                 event.getDistance(),
                                 0.0F,
                                 15.0F);
-                if (distance > 3.0F) {
+                if (distance > 3.0F && !FULL.equals(
+                        EntityWeaknesses.activeGrade(living, SPIKE_UNDEAD_DRAIN))) {
                     consumeUndeadEnergy(
                             power,
                             living,

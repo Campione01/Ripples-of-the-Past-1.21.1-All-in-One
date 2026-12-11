@@ -1,0 +1,41 @@
+{
+  "list": "object",
+  "body": "ground",
+  "sizes": [
+    "medium",
+    "large"
+  ],
+  "model": "scary_monsters:dinosaur_maiasaura",
+  "health": 1.2,
+  "attack": 1.0,
+  "speed": 0.8,
+  "armor": 1.0,
+  "rarity": "uncommon",
+  "habitat": "land",
+  "family": "ornithopod",
+  "rideable": false,
+  "instinct": {
+    "hunts": [],
+    "targets": [],
+    "pack": false
+  },
+  "backpack": {
+    "medium": 9,
+    "large": 9
+  },
+  "classes": [
+    "sleepable"
+  ],
+  "orders": [
+    "pose_as_source"
+  ],
+  "tint": {
+    "床墊": "source",
+    "枕": "none",
+    "*": "wood"
+  },
+  "dimensions": [
+    1.0,
+    2.2594
+  ]
+}

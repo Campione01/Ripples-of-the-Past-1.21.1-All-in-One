@@ -54,13 +54,7 @@ public final class D4CPortalBlock extends Block implements EntityBlock {
                 || entity.isVehicle()) {
             return;
         }
-        if (D4CDimensionTravelService.teleportThroughPortal(
-                serverLevel,
-                position,
-                entity,
-                targetDimension(level, position))) {
-            serverLevel.removeBlock(position, false);
-        }
+        D4CDimensionTravelService.teleportThroughPortal(serverLevel, position, entity, targetDimension);
     }
 
     @Override

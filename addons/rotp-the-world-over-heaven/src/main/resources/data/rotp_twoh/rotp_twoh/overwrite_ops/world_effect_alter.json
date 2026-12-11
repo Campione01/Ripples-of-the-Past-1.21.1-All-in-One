@@ -1,0 +1,15 @@
+{
+  "enabled": true,
+  "group": "negation",
+  "handler": "world_effect_alter",
+  "kind": "event",
+  "wave": 4,
+  "targets": [
+    "world_effect"
+  ],
+  "beneficial": false,
+  "base_cost": 300,
+  "voice": "negate",
+  "category": "world",
+  "realm_price": "none"
+}

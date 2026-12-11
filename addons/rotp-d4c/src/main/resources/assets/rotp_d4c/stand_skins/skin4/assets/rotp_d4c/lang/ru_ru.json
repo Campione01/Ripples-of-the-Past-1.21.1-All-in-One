@@ -23,5 +23,6 @@
   "rotp_d4c.ability.saint_corpse_xray": "Переключение рентгена",
   "rotp_d4c.ability.corpse_finder": "Поиск останков",
   "jojo_ripples.skill.saint_corpse_xray": "Переключение рентгена",
-  "jojo_ripples.skill.corpse_finder": "Поиск останков"
+  "jojo_ripples.skill.corpse_finder": "Поиск останков",
+  "rotp_d4c.ability.corpse_extract": "Извлечение останков"
 }

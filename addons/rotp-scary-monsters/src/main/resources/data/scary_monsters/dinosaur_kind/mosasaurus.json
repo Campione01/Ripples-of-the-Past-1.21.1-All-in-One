@@ -1,0 +1,41 @@
+{
+  "list": "living",
+  "body": "aquatic",
+  "sizes": [
+    "large"
+  ],
+  "model": "scary_monsters:dinosaur_mosasaurus",
+  "health": 1.4,
+  "attack": 1.3,
+  "speed": 1.1,
+  "armor": 2.0,
+  "rarity": "rare",
+  "habitat": "water",
+  "family": "swimmer_long",
+  "rideable": true,
+  "instinct": {
+    "hunts": [
+      "small",
+      "medium"
+    ],
+    "targets": [
+      "aquatic"
+    ],
+    "pack": false
+  },
+  "backpack": {
+    "large": 9
+  },
+  "orders": [
+    "ride"
+  ],
+  "seat": [
+    0.0,
+    1.0625,
+    0.125
+  ],
+  "dimensions": [
+    2.5,
+    1.2263
+  ]
+}

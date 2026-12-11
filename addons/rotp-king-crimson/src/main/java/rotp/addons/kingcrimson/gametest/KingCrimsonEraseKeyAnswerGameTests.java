@@ -15,6 +15,7 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.kingcrimson.KingCrimsonAddon;
+import rotp.core.gametest.NoGameTestChunkMargin;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
@@ -23,8 +24,7 @@ import rotp.core.powersystem.standpower.entity.StandEntity;
  * right after an erase; one more teleport or a short wait cleared it"). After a long teleport the summoned Stand is
  * left where its user was, in a chunk that stops ticking and is unloaded a little later; until then the press gave
  * the erase to a Stand that never acts. Once the chunk is unloaded the core lets the Stand go within a tick and the
- * key summons it anew. After an erase the key is on its cooldown, which the core refuses without a word, as 1.16
- * did. The first is put right here; the others are how it is meant to be.
+ * key summons it anew. A retry during the cooldown sends a Time Erase notice.
  */
 @GameTestHolder(KingCrimsonAddon.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -33,8 +33,9 @@ public final class KingCrimsonEraseKeyAnswerGameTests {
 
     private KingCrimsonEraseKeyAnswerGameTests() {}
 
+    @NoGameTestChunkMargin
     @GameTest(template = "empty", timeoutTicks = 120, batch = "kc_erase_key_answer")
-    public static void theEraseKeyAnswersWhenItsStandWasLeftBehindAndIsSilentOnlyForItsCooldown(GameTestHelper helper) {
+    public static void theEraseKeyAnswersWhenItsStandWasLeftBehindAndExplainsItsCooldown(GameTestHelper helper) {
         KingCrimsonEraseFixture fixture = new KingCrimsonEraseFixture(helper);
         fixture.floor(12, 6);
         ServerLevel level = helper.getLevel();
@@ -54,7 +55,7 @@ public final class KingCrimsonEraseKeyAnswerGameTests {
             stand.setPos(behind);
             helper.assertTrue(!level.isPositionEntityTicking(BlockPos.containing(behind)),
                     "Setup: the chunk the Stand was left in ticks its entities");
-            fixture.holdErase(eraser);
+            fixture.startFullErase(eraser);
         }));
         helper.runAfterDelay(8, () -> fixture.guarded(() -> {
             StandEntity stand = power.getSummonedStandEntity();
@@ -62,7 +63,7 @@ public final class KingCrimsonEraseKeyAnswerGameTests {
                     + "no longer ticks, the erase key did nothing for six ticks");
             rule(broken, stand != null && !stand.isRemoved() && stand.distanceTo(eraser) < 8.0F, "the Stand left behind "
                     + "is " + (stand == null ? "gone" : stand.distanceTo(eraser) + " blocks from its user"));
-            fixture.release(eraser, KingCrimsonEraseFixture.ERASE_KEY);
+            fixture.endErase(eraser);
         }));
         helper.runAfterDelay(14, () -> fixture.guarded(() -> {
             helper.assertTrue(KingCrimsonEraseFixture.state(eraser).isIdle(), "Setup: the first erase goes on");
@@ -73,7 +74,7 @@ public final class KingCrimsonEraseKeyAnswerGameTests {
                 stand.remove(Entity.RemovalReason.UNLOADED_TO_CHUNK);
             }
         }));
-        helper.runAfterDelay(17, () -> fixture.guarded(() -> fixture.holdErase(eraser)));
+        helper.runAfterDelay(17, () -> fixture.guarded(() -> fixture.startFullErase(eraser)));
         helper.runAfterDelay(23, () -> fixture.guarded(() -> {
             StandEntity stand = power.getSummonedStandEntity();
             if (stand != null) {
@@ -81,25 +82,25 @@ public final class KingCrimsonEraseKeyAnswerGameTests {
             }
             rule(broken, KingCrimsonEraseFixture.erasing(eraser), "three ticks after his Stand was unloaded with the "
                     + "chunk it was left in, the erase key did nothing");
-            fixture.release(eraser, KingCrimsonEraseFixture.ERASE_KEY);
+            fixture.endErase(eraser);
         }));
         helper.runAfterDelay(29, () -> fixture.guarded(() -> {
             helper.assertTrue(KingCrimsonEraseFixture.state(eraser).isIdle(), "Setup: the second erase goes on");
-            // Right after an erase the key is on its cooldown: refused, and without a message.
+            // Right after an erase the key is on its cooldown.
             int sent = KingCrimsonEraseFixture.listener(eraser).sentCount();
-            boolean taken = fixture.holdErase(eraser).isActionSuccess;
+            boolean taken = fixture.startFullErase(eraser).isActionSuccess;
             fixture.release(eraser, KingCrimsonEraseFixture.ERASE_KEY);
-            rule(broken, !taken && power.getAbilityCooldown(ERASE) > 0 && messages(eraser, sent) == 0
+            rule(broken, !taken && power.getAbilityCooldown(ERASE) > 0 && messages(eraser, sent) == 1
                             && KingCrimsonEraseFixture.state(eraser).isIdle(),
                     "six ticks after an erase its key: taken " + taken + ", cooldown " + power.getAbilityCooldown(ERASE)
                             + " ticks, " + messages(eraser, sent) + " messages to its user");
             // And once the cooldown is over it answers (the press may wait a few ticks for its Stand).
             power.setAbilityCooldown(ERASE, 0, 0);
-            fixture.holdErase(eraser);
+            fixture.startFullErase(eraser);
         }));
         helper.runAfterDelay(35, () -> fixture.guarded(() -> {
             rule(broken, KingCrimsonEraseFixture.erasing(eraser), "with its cooldown over the erase key did nothing");
-            fixture.release(eraser, KingCrimsonEraseFixture.ERASE_KEY);
+            fixture.endErase(eraser);
             StandEntity stand = power.getSummonedStandEntity();
             if (stand != null) {
                 fixture.track(stand);

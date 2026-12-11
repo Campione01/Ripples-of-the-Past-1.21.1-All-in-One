@@ -2,6 +2,7 @@ package rotp.addons.catchtherainbow.effect;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.simulation.EntitySimulations;
 import rotp.core.customobjects.StatusEffectApplicable;
 import rotp.core.customobjects.StatusEffectModified;
 import rotp.core.init.ModStatusEffects;
@@ -31,6 +32,8 @@ public final class RainRedemptionEffect
             CatchTheRainbowAddon.id("rain_redemption_absorption");
     private static final String ABSORPTION_TAG =
             "rotp_ctr:redemption_absorption";
+    private static final String ENDS_WITHOUT_KILL_TAG =
+            "rotp_ctr:redemption_ends_without_kill";
 
     public RainRedemptionEffect() {
         super(MobEffectCategory.BENEFICIAL, COLOR);
@@ -94,11 +97,7 @@ public final class RainRedemptionEffect
                 false,
                 false,
                 false));
-        level.setWeatherParameters(
-                0,
-                RainRedemptionAbility.DURATION_TICKS,
-                true,
-                false);
+        RainRedemptionWeather.start(level, entity, instance);
     }
 
     @Override
@@ -127,21 +126,43 @@ public final class RainRedemptionEffect
                 0.0F,
                 entity.getAbsorptionAmount()
                         - ownedAbsorption));
+        if (data.getBoolean(ENDS_WITHOUT_KILL_TAG)) {
+            return;
+        }
         // 1.16 RainRedemption.removeAttributeModifiers killed the user
         // right here. 1.21 removeAllEffects (/effect clear) calls this
         // before it takes the effect out of the map it is iterating, and
         // the death cleanup removes this effect from that map, so the
-        // kill waits for the next server task there.
+        // kill waits for the next server task there. A copy in King
+        // Crimson's Epitaph room (EntitySimulations) has no next task: a
+        // kill queued for it would land outside the room, so none is.
         if (entity.getActiveEffectsMap().get(instance.getEffect())
                         == instance
                 && entity.level() instanceof ServerLevel level) {
-            MinecraftServer server = level.getServer();
-            server.tell(new TickTask(
-                    server.getTickCount(),
-                    () -> killUser(entity)));
+            if (!EntitySimulations.isSimulated(entity)) {
+                MinecraftServer server = level.getServer();
+                server.tell(new TickTask(
+                        server.getTickCount(),
+                        () -> killUser(entity)));
+            }
         }
         else {
             killUser(entity);
+        }
+    }
+
+    /**
+     * Ends Rain Redemption the way its end does, but leaves the user alive: the Stand nullification of another user
+     * returns it to zero without the death 1.16's removal gave. The mark lasts for the removal only.
+     */
+    public static void endWithoutKill(LivingEntity entity) {
+        CompoundTag data = entity.getPersistentData();
+        data.putBoolean(ENDS_WITHOUT_KILL_TAG, true);
+        try {
+            entity.removeEffect(CatchTheRainbowAddon.RAIN_REDEMPTION_EFFECT);
+        }
+        finally {
+            data.remove(ENDS_WITHOUT_KILL_TAG);
         }
     }
 

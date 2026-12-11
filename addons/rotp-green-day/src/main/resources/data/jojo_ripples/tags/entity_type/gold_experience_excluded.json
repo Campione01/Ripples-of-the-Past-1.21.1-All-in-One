@@ -1,0 +1,6 @@
+{
+  "replace": false,
+  "values": [
+    {"id": "rotp_zgd:shooting_arm", "required": false}
+  ]
+}

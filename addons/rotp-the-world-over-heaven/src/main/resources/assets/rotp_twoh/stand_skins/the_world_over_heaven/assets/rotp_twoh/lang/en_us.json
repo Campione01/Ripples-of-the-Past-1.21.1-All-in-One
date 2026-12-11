@@ -1,0 +1,7 @@
+{
+  "jojo_ripples.ability.time_resume": "Resume time",
+  "jojo_ripples.ability.time_stop": "\"Time, Stop!\" (%ss)",
+  "jojo_ripples.ability.time_stop_blink": "Quick move",
+  "jojo_ripples.skill.time_stop": "\"Time, Stop!\"",
+  "jojo_ripples.skill.time_stop.desc": "The World Over Heaven stops the flow of time, and only you can act while it is frozen. It holds longer than The World: 10 seconds, 18 for enhanced races, and it trains faster.\nHold to charge: let go before half the charge and nothing happens. In an emergency, press twice quickly to stop time at once, for only a moment."
+}

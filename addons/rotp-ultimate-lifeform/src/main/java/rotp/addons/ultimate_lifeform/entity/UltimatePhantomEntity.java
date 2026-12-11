@@ -6,6 +6,7 @@ import java.util.UUID;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.simulation.EntitySimulations;
 import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.addons.ultimate_lifeform.UltimateLifeformAddon;
 import rotp.addons.ultimate_lifeform.power.UltimateLifeformData;
@@ -104,8 +105,16 @@ public final class UltimatePhantomEntity extends Phantom {
         LivingEntity owner = getOwner();
         if (!level().isClientSide()
                 && (restoredFromDisk || owner == null)) {
-            discard();
-            return;
+            // A copy King Crimson's Epitaph room ticks (EntitySimulations) is loaded from the summon's saved data but is
+            // no snapshot from disk, and its removal would be replayed on the real summon: it stays, and does nothing
+            // while its owner is not in the room.
+            boolean copy = EntitySimulations.isSimulated(this);
+            if (!copy) {
+                discard();
+            }
+            if (!copy || owner == null) {
+                return;
+            }
         }
         super.tick();
         if (level().isClientSide() || owner == null) {

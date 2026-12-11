@@ -24,6 +24,31 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 public final class ZombieEnergyCloneGameTests {
     private ZombieEnergyCloneGameTests() {}
 
+    @GameTest(template = "empty", templateNamespace = "jojo_ripples", timeoutTicks = 20)
+    public static void emptyOriginConversionBlocksRaceExchange(GameTestHelper helper) {
+        Cow target = helper.spawnWithNoFreeWill(EntityType.COW, 2, 2, 2);
+        PlayerPower power = PowerClass.PLAYER_POWER.attachGet(target);
+        var zombie = ModPlayerPowers.ZOMBIE.get();
+        var hamon = ModPlayerPowers.HAMON.get();
+        power.setPowerType(zombie);
+        helper.assertTrue(PlayerPowerTransitions.snapshotCurrent(power).isPresent(),
+                "An ordinary Zombie slot should allow a snapshot before conversion ownership");
+
+        var conversion = ZombieOrdersAddon.conversion(target);
+        conversion.markConvertedFromNoPower(UUID.randomUUID());
+        helper.assertTrue(power.getRetainedTemporaryType() == null
+                && PlayerPowerTransitions.snapshotCurrent(power).isEmpty()
+                && PlayerPowerTransitions.exchangeFresh(power, zombie.getId(), hamon).isEmpty()
+                && power.getPowerType() == zombie,
+                "This add-on's empty-origin temporary conversion must block reversible exchanges");
+
+        conversion.clear();
+        helper.assertTrue(PlayerPowerTransitions.exchangeFresh(power, zombie.getId(), hamon).isPresent()
+                && power.getPowerType() == hamon, "The slot must unlock when the add-on ends its conversion");
+        target.discard();
+        helper.succeed();
+    }
+
     @GameTest(template = "empty", templateNamespace = "rotp_addon_api_smoke", timeoutTicks = 20)
     public static void restoredAddonEnergyComesFromZombieDeath(GameTestHelper helper) {
         var level = helper.getLevel();

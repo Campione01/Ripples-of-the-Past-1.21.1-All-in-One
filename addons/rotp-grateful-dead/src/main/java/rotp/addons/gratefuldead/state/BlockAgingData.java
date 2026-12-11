@@ -1,10 +1,12 @@
 package rotp.addons.gratefuldead.state;
 
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -17,6 +19,7 @@ import rotp.core.util.functions.JojoModUtil;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
+import net.minecraft.core.SectionPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
@@ -195,6 +198,30 @@ public final class BlockAgingData extends SavedData {
 
     public Entry entry(BlockPos position) {
         return entries.get(position.asLong());
+    }
+
+    /** The records of every chunk the box touches, a superset of those inside it. */
+    public List<Entry> entriesInChunksOf(AABB box) {
+        List<Entry> found = new ArrayList<>();
+        int minChunkX = SectionPos.blockToSectionCoord(Mth.floor(box.minX));
+        int maxChunkX = SectionPos.blockToSectionCoord(Mth.floor(box.maxX));
+        int minChunkZ = SectionPos.blockToSectionCoord(Mth.floor(box.minZ));
+        int maxChunkZ = SectionPos.blockToSectionCoord(Mth.floor(box.maxZ));
+        for (int chunkX = minChunkX; chunkX <= maxChunkX; chunkX++) {
+            for (int chunkZ = minChunkZ; chunkZ <= maxChunkZ; chunkZ++) {
+                Set<Long> keys = byChunk.get(ChunkPos.asLong(chunkX, chunkZ));
+                if (keys == null) {
+                    continue;
+                }
+                for (long key : keys) {
+                    Entry entry = entries.get(key);
+                    if (entry != null) {
+                        found.add(entry);
+                    }
+                }
+            }
+        }
+        return found;
     }
 
     public int recordCount() {

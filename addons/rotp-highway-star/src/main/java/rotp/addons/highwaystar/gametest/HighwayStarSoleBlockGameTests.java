@@ -1,8 +1,12 @@
 package rotp.addons.highwaystar.gametest;
 
+import java.util.UUID;
+
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.EntityType;
@@ -13,6 +17,7 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.highwaystar.HighwayStarAddon;
 import rotp.addons.highwaystar.entity.HighwayStarSoleEntity;
+import rotp.core.api.simulation.EntitySimulations;
 import rotp.core.config.client.PlayerClientBroadcastedSettings;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.ModGamerules;
@@ -89,6 +94,48 @@ public final class HighwayStarSoleBlockGameTests {
                 });
             });
         });
+    }
+
+    /**
+     * King Crimson's Epitaph room ticks copies (EntitySimulations), loaded from their entity's saved data under a UUID of
+     * their own and never in the level, and replays their removal on the real entity. A sole's copy knows its owner, when
+     * he is in the room, under his copy's UUID, which is no player of the level: it waits. A sole that is no copy and finds
+     * no owner still goes.
+     */
+    @GameTest(template = "empty", templateNamespace = NAMESPACE, timeoutTicks = 20)
+    public static void soleSimulatedCopyWithoutAPlayerOwnerStays(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        HighwayStarSoleEntity sole = HighwayStarAddon.SOLE_ENTITY.get().create(level);
+        helper.assertTrue(sole != null, "Fixture: no sole");
+        sole.setPos(helper.absoluteVec(new Vec3(1.5D, 30.0D, 1.5D)));
+        // the UUID of an owner's copy: no player of the level has it
+        sole.setOwnerUUID(UUID.randomUUID());
+        CompoundTag saved = sole.saveWithoutId(new CompoundTag());
+        HighwayStarSoleEntity copy = loadedSole(level, saved);
+        HighwayStarSoleEntity plain = loadedSole(level, saved);
+        ResourceLocation rule = HighwayStarAddon.id("gametest_simulated_sole");
+        EntitySimulations.register(rule, entity -> entity == copy);
+        try {
+            copy.tick();
+        }
+        finally {
+            EntitySimulations.unregister(rule);
+        }
+        plain.tick();
+        helper.assertTrue(!copy.isRemoved(),
+                "HS_SOLE_COPY: a copy whose owner is no player of the level went: its removal is replayed on the real sole");
+        helper.assertTrue(plain.isRemoved(), "HS_SOLE_COPY: control: a sole that is no copy stayed without its owner");
+        helper.succeed();
+    }
+
+    // As King Crimson's room makes a copy: the saved data under another UUID, past its first second.
+    private static HighwayStarSoleEntity loadedSole(ServerLevel level, CompoundTag saved) {
+        CompoundTag data = saved.copy();
+        data.putUUID("UUID", UUID.randomUUID());
+        HighwayStarSoleEntity loaded = HighwayStarAddon.SOLE_ENTITY.get().create(level);
+        loaded.load(data);
+        loaded.tickCount = 40;
+        return loaded;
     }
 
     // the phases before the last one need the sole still on the prey's trail behind the wall

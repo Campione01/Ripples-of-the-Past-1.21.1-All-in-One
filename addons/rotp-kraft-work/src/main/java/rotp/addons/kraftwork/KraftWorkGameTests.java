@@ -9,6 +9,7 @@ import java.util.function.Consumer;
 
 import rotp.core.api.client.render.AbilitySelectionSurface;
 import rotp.core.api.client.render.AbilitySelectionVisualQuery;
+import rotp.core.api.stand.StandNullificationEvent;
 import rotp.core.customobjects.RoadRollerEntity;
 import rotp.core.customobjects.entity_projectile.BladeHatEntity;
 import rotp.core.customobjects.entity_projectile.KnifeEntity;
@@ -63,6 +64,7 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.network.Connection;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
@@ -89,6 +91,7 @@ import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.AreaEffectCloud;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.LivingEntity;
@@ -117,8 +120,11 @@ import net.minecraft.world.item.alchemy.Potions;
 import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.neoforge.attachment.AttachmentSync;
@@ -141,6 +147,8 @@ public final class KraftWorkGameTests {
     private static final short RELEASE_KEY = 76;
     private static final short PUNCH_KEY = 77;
     private static final short BEAT_KEY = 78;
+    private static final ResourceLocation DISABLER =
+            ResourceLocation.fromNamespaceAndPath("geraddon", "disabler");
     private static final String CONDITION_MESSAGE =
             "jojo.message.action_condition.";
     private static final String STUN_MESSAGE = CONDITION_MESSAGE + "stun";
@@ -6891,6 +6899,126 @@ public final class KraftWorkGameTests {
         });
     }
 
+    // R773 KW1: another user's holds in range end by the module's release (a held projectile is released, not
+    // discarded); a hold out of range and the caster's own stay
+    @GameTest(template = "empty", batch = "kraftWorkNullificationHolds", timeoutTicks = 40)
+    public static void anotherUsersHoldsEndWhenAKraftWorkUserIsNullified(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        ServerPlayer other = prepareUnsummonedKraftWork(helper, "kw-nullify-other").owner();
+        ServerPlayer caster = prepareUnsummonedKraftWork(helper, "kw-nullify-caster").owner();
+        Mob near = swordZombieAt(helper, new BlockPos(2, 2, 2));
+        Mob away = swordZombieAt(helper, new BlockPos(6, 2, 1));
+        Mob casters = swordZombieAt(helper, new BlockPos(2, 2, 0));
+        Vec3 centre = helper.absoluteVec(new Vec3(1.5D, 2.0D, 1.5D));
+        List<Entity> made = new ArrayList<>(List.of(near, away, casters));
+        try {
+            helper.assertTrue(KraftWorkLockService.lockEquipment(other, near) > 0
+                            && KraftWorkLockService.lockEquipment(other, away) > 0
+                            && KraftWorkLockService.lockEquipment(caster, casters) > 0,
+                    "Fixture: the three mobs were not locked.");
+            near.setNoAi(true);
+            helper.assertTrue(KraftWorkProjectileFactory.place(level, other, null, new ItemStack(Items.ARROW)),
+                    "Fixture: the arrow was not placed.");
+            List<Arrow> arrows = level.getEntitiesOfClass(Arrow.class, new AABB(centre, centre).inflate(2.0D),
+                    arrow -> arrow.getOwner() == other);
+            made.addAll(arrows);
+            helper.assertTrue(arrows.size() == 1 && isLockedEntity(arrows.getFirst()) && isLockedEntity(near)
+                            && near.isNoGravity(),
+                    "Fixture: the arrow and the near mob are not held: " + arrows);
+            StandNullificationEvent.post(caster, centre, 2.0D, DISABLER);
+            helper.assertTrue(!isLockedEntity(near) && !KraftWorkLockService.hasAnyLockEffect(near)
+                            && !near.isNoAi() && !near.isNoGravity(),
+                    "Another user's held mob in range is released by Kraft Work's release: its lock effects off, "
+                            + "its own AI and gravity back");
+            helper.assertTrue(!isLockedEntity(arrows.getFirst()) && !arrows.getFirst().isRemoved(),
+                    "Another user's held arrow in range is released, not discarded");
+            helper.assertTrue(isLockedEntity(away) && KraftWorkLockService.hasAnyLockEffect(away),
+                    "A hold out of range stays");
+            helper.assertTrue(isLockedEntity(casters) && KraftWorkLockService.hasAnyLockEffect(casters),
+                    "The caster's own hold stays");
+        }
+        finally {
+            KraftWorkLockService.releaseOwned(level, other.getUUID());
+            KraftWorkLockService.releaseOwned(level, caster.getUUID());
+            made.forEach(Entity::discard);
+            other.connection.disconnect(Component.literal("Kraft Work nullification GameTest complete"));
+            caster.connection.disconnect(Component.literal("Kraft Work nullification GameTest complete"));
+        }
+        helper.succeed();
+    }
+
+    // R773 KW2: another user's block marker in range is discarded and its placed item goes back as an item on the
+    // ground; a marker and an item out of range and the caster's own stay
+    @GameTest(template = "empty", batch = "kraftWorkNullificationItems", timeoutTicks = 40)
+    public static void anotherUsersMarkersAndPlacedItemsEndWhenAKraftWorkUserIsNullified(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        ServerPlayer other = prepareUnsummonedKraftWork(helper, "kw-nullify-items-other").owner();
+        ServerPlayer caster = prepareUnsummonedKraftWork(helper, "kw-nullify-items-caster").owner();
+        other.setGameMode(GameType.SURVIVAL);
+        caster.setGameMode(GameType.SURVIVAL);
+        Vec3 centre = helper.absoluteVec(new Vec3(1.5D, 2.0D, 1.5D));
+        List<Entity> made = new ArrayList<>();
+        try {
+            KraftWorkBlockMarkerEntity near = marker(level, other, helper.absolutePos(new BlockPos(2, 2, 2)));
+            KraftWorkBlockMarkerEntity away = marker(level, other, helper.absolutePos(new BlockPos(7, 2, 2)));
+            KraftWorkBlockMarkerEntity casters = marker(level, caster, helper.absolutePos(new BlockPos(0, 2, 2)));
+            made.addAll(List.of(near, away, casters));
+            helper.assertTrue(KraftWorkProjectileFactory.place(level, other, null, new ItemStack(Items.COBBLESTONE)),
+                    "Fixture: the near item was not placed.");
+            List<KraftWorkItemProjectile> inRange = level.getEntitiesOfClass(KraftWorkItemProjectile.class,
+                    new AABB(centre, centre).inflate(2.0D), projectile -> projectile.getOwner() == other);
+            helper.assertTrue(inRange.size() == 1 && isLockedEntity(inRange.getFirst()),
+                    "Fixture: the near item is not held: " + inRange);
+            KraftWorkItemProjectile nearItem = inRange.getFirst();
+            helper.assertTrue(KraftWorkProjectileFactory.place(level, caster, null, new ItemStack(Items.COBBLESTONE)),
+                    "Fixture: the caster's item was not placed.");
+            KraftWorkItemProjectile castersItem = level.getEntitiesOfClass(KraftWorkItemProjectile.class,
+                    new AABB(centre, centre).inflate(2.0D), projectile -> projectile.getOwner() == caster)
+                    .getFirst();
+            Vec3 outside = helper.absoluteVec(new Vec3(8.5D, 2.0D, 1.5D));
+            other.setPos(outside.x, outside.y, outside.z);
+            helper.assertTrue(KraftWorkProjectileFactory.place(level, other, null, new ItemStack(Items.COBBLESTONE)),
+                    "Fixture: the far item was not placed.");
+            KraftWorkItemProjectile awayItem = level.getEntitiesOfClass(KraftWorkItemProjectile.class,
+                    new AABB(outside, outside).inflate(3.0D), projectile -> projectile.getOwner() == other)
+                    .getFirst();
+            made.addAll(List.of(nearItem, castersItem, awayItem));
+            StandNullificationEvent.post(caster, centre, 2.0D, DISABLER);
+            helper.assertTrue(near.isRemoved() && !away.isRemoved() && !casters.isRemoved(),
+                    "Another user's block marker in range is discarded; one out of range and the caster's stay");
+            helper.assertTrue(nearItem.isRemoved() && !awayItem.isRemoved() && !castersItem.isRemoved()
+                            && isLockedEntity(awayItem) && isLockedEntity(castersItem),
+                    "Another user's placed item in range ends; one out of range and the caster's stay held");
+            List<ItemEntity> dropped = level.getEntitiesOfClass(ItemEntity.class,
+                    new AABB(centre, centre).inflate(10.0D), drop -> drop.getItem().is(Items.COBBLESTONE));
+            made.addAll(dropped);
+            helper.assertTrue(dropped.size() == 1 && dropped.getFirst().getItem().getCount() == 1,
+                    "The ended item is dropped once as a real item, nothing for the one out of range: " + dropped);
+        }
+        finally {
+            KraftWorkLockService.releaseOwned(level, other.getUUID());
+            KraftWorkLockService.releaseOwned(level, caster.getUUID());
+            made.forEach(Entity::discard);
+            other.connection.disconnect(Component.literal("Kraft Work nullification GameTest complete"));
+            caster.connection.disconnect(Component.literal("Kraft Work nullification GameTest complete"));
+        }
+        helper.succeed();
+    }
+
+    private static KraftWorkBlockMarkerEntity marker(ServerLevel level, LivingEntity owner, BlockPos block) {
+        KraftWorkBlockMarkerEntity marker = new KraftWorkBlockMarkerEntity(KraftWorkAddon.KW_BLOCK.get(), level);
+        marker.initialize(owner, block);
+        level.addFreshEntity(marker);
+        return marker;
+    }
+
+    // a mob with a sword in hand has something for the lock service to hold, and keeps its own AI and gravity
+    private static Mob swordZombieAt(GameTestHelper helper, BlockPos pos) {
+        Mob zombie = helper.spawn(EntityType.ZOMBIE, pos);
+        zombie.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.IRON_SWORD));
+        return zombie;
+    }
+
     // 1.16 kraft_work_energy_accumulation standOffsetFront() and
     // KraftWorkComboPunch.getOffsetFromUser noYOffset(0, 0.5) in either mode,
     // (left, up, forward) from the user's feet at the mode's default y,
@@ -6899,11 +7027,34 @@ public final class KraftWorkGameTests {
     @GameTest(template = "empty", timeoutTicks = 20)
     public static void energyAndComboPunchPutTheStandWhereTheDonorDid(
             GameTestHelper helper) {
-        TestContext context =
-                prepareKraftWork(helper, "kw-action-offsets");
-        ServerPlayer owner = context.owner();
-        StandEntity stand = context.stand();
+        TestContext unsummoned = prepareUnsummonedKraftWork(helper, "kw-action-offsets");
+        BlockPos cell = helper.absolutePos(BlockPos.ZERO);
+        ChunkPos chunk = new ChunkPos(cell);
+        ServerPlayer owner = unsummoned.owner();
+        ServerLevel level = helper.getLevel();
+        // Keep the chunk-center placement above the GameTest barrier shell.
+        BlockPos pad = new BlockPos(chunk.getMiddleBlockX(), cell.getY() + 12, chunk.getMiddleBlockZ());
+        Vec3 feet = Vec3.atBottomCenterOf(pad.above());
+        BlockState previousPad = level.getBlockState(pad);
+        AABB sweepRoom = new AABB(feet.x - 1.5, feet.y, feet.z - 1.5,
+                feet.x + 1.5, feet.y + 3, feet.z + 1.5);
+        int blockFlags = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE;
+        boolean padPlaced = false;
+        StandEntity stand = null;
         try {
+            helper.assertTrue(level.isPositionEntityTicking(pad)
+                            && previousPad.isAir()
+                            && level.noBlockCollision(owner, sweepRoom),
+                    "Fixture: Kraft Work needs a clear placement pad in a ticking chunk.");
+            padPlaced = level.setBlock(pad, Blocks.STONE.defaultBlockState(), blockFlags);
+            helper.assertTrue(padPlaced, "Fixture: could not place the Kraft Work floor.");
+            owner.setPos(feet.add(0, 0.25, 0));
+            owner.setDeltaMovement(Vec3.ZERO);
+            owner.move(MoverType.SELF, new Vec3(0, -0.5, 0));
+            helper.assertTrue(owner.onGround() && owner.position().equals(feet),
+                    "Fixture: Kraft Work's user did not land on the placement pad.");
+            TestContext context = summonKraftWork(helper, unsummoned);
+            stand = context.stand();
             owner.getData(ModDataAttachmentTypes.PLAYER_BROADCASTED_SETTINGS
                             .get())
                     .standSide = HumanoidArm.RIGHT;
@@ -6948,7 +7099,12 @@ public final class KraftWorkGameTests {
                     "the arms-only combo punch windup");
         }
         finally {
-            stand.discard();
+            if (stand != null) {
+                stand.discard();
+            }
+            if (padPlaced) {
+                level.setBlock(pad, previousPad, blockFlags);
+            }
             owner.connection.disconnect(Component.literal(
                     "Kraft Work action offset GameTest complete"));
         }
@@ -7048,8 +7204,10 @@ public final class KraftWorkGameTests {
 
     private static TestContext prepareKraftWork(
             GameTestHelper helper, String playerName) {
-        TestContext unsummoned =
-                prepareUnsummonedKraftWork(helper, playerName);
+        return summonKraftWork(helper, prepareUnsummonedKraftWork(helper, playerName));
+    }
+
+    private static TestContext summonKraftWork(GameTestHelper helper, TestContext unsummoned) {
         ServerPlayer owner = unsummoned.owner();
         StandPower power = unsummoned.power();
         helper.assertTrue(
@@ -7133,7 +7291,7 @@ public final class KraftWorkGameTests {
         return projectile;
     }
 
-    private static ServerPlayer makeCompatibleMockPlayer(
+    static ServerPlayer makeCompatibleMockPlayer(
             GameTestHelper helper, String playerName) {
         GameProfile profile = new GameProfile(
                 UUID.randomUUID(), playerName);

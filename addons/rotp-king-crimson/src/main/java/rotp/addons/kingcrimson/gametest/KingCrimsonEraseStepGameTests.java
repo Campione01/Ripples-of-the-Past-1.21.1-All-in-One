@@ -166,7 +166,7 @@ public final class KingCrimsonEraseStepGameTests {
                     + " times that there is no room to land");
             // Not inside an erase.
             scene.again(4);
-            helper.assertTrue(scene.fixture.holdErase(user).isActionSuccess, "Setup: the held Time Erase did not start");
+            helper.assertTrue(scene.fixture.startFullErase(user).isActionSuccess, "Setup: Time Erase did not start");
         }));
         helper.runAfterDelay(12, () -> scene.fixture.guarded(() -> {
             scene.premise(KingCrimsonEraseFixture.erasing(user), "no erase is running", title);
@@ -174,7 +174,7 @@ public final class KingCrimsonEraseStepGameTests {
             Vec3 moved = scene.step();
             scene.rule(moved == null && KingCrimsonEraseFixture.erasing(user), "inside his own erase a step moved him "
                     + moved + " and left the erase running: " + KingCrimsonEraseFixture.erasing(user));
-            scene.fixture.release(user, KingCrimsonEraseFixture.ERASE_KEY);
+            scene.fixture.endErase(user);
             scene.finish(title);
         }));
     }

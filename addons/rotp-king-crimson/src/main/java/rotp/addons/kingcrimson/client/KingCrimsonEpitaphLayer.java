@@ -17,8 +17,11 @@ import rotp.addons.kingcrimson.client.epitaph.EpitaphClientSession;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.client.model.PlayerModel;
+import net.minecraft.client.model.geom.ModelPart;
+import net.minecraft.client.model.geom.PartPose;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.entity.LivingEntityRenderer;
 import net.minecraft.client.renderer.entity.RenderLayerParent;
 import net.minecraft.client.renderer.entity.layers.RenderLayer;
@@ -33,6 +36,8 @@ public final class KingCrimsonEpitaphLayer extends RenderLayer<
         implements FirstPersonModelLayer {
     private static final ResourceLocation TEXTURE =
             KingCrimsonAddon.id("textures/entity/epitaph.png");
+    // The hat layer is the head grown by 0.5 px on every side (HumanoidModel: extend(0.5F)); the face lies 0.25 px past it.
+    static final float FACE_LIFT = 0.75F / 16.0F;
 
     public KingCrimsonEpitaphLayer(
             RenderLayerParent<
@@ -61,16 +66,43 @@ public final class KingCrimsonEpitaphLayer extends RenderLayer<
         MultiBufferSource alphaBuffer =
                 AlphaMultiBufferSource.wrap(
                         buffer, context.effectiveAlpha());
-        VertexConsumer vertices = alphaBuffer.getBuffer(
-                ModRenderTypes.standTranslucent(
-                        TEXTURE, context.classicOutline()));
-        getParentModel().renderToBuffer(
-                poseStack,
-                vertices,
-                packedLight,
-                LivingEntityRenderer.getOverlayCoords(
-                        player, 0.0F),
-                0xFFFFFFFF);
+        VertexConsumer vertices = alphaBuffer.getBuffer(faceRenderType());
+        // The face is on the head's front alone (textures/entity/epitaph.png), drawn in the head's own frame a little in
+        // front of the hat layer, so that hair a skin puts there over the forehead does not cover it.
+        ModelPart head = getParentModel().head;
+        PartPose pose = head.storePose();
+        float xScale = head.xScale;
+        float yScale = head.yScale;
+        float zScale = head.zScale;
+        poseStack.pushPose();
+        try {
+            head.translateAndRotate(poseStack);
+            poseStack.translate(0.0F, 0.0F, -FACE_LIFT);
+            head.loadPose(PartPose.ZERO);
+            head.render(
+                    poseStack,
+                    vertices,
+                    packedLight,
+                    LivingEntityRenderer.getOverlayCoords(
+                            player, 0.0F),
+                    0xFFFFFFFF);
+        }
+        finally {
+            head.loadPose(pose);
+            head.xScale = xScale;
+            head.yScale = yScale;
+            head.zScale = zScale;
+            poseStack.popPose();
+        }
+    }
+
+    /**
+     * Back faces culled, so the face is seen on the front of the forehead and never through the head from behind; queued
+     * with the Stands, so it is drawn after the body. Accelerated Rendering draws the body at the end of the entities, and
+     * a face drawn at once (a direct type through AlphaMultiBufferSource) lay under the head it shares a plane with.
+     */
+    static RenderType faceRenderType() {
+        return ModRenderTypes.standTranslucentCull(TEXTURE);
     }
 
     @Override
@@ -114,8 +146,9 @@ public final class KingCrimsonEpitaphLayer extends RenderLayer<
                 || player.isSpectator()
                 || minecraft.level == null
                 // Epitaph shows on the one who foresees: on his own screen while his prediction runs, on the screens
-                // of the others while he is marked (a player his prediction is aimed at is never told of the mark).
-                || !(player == minecraft.player ? EpitaphClientSession.current() != null
+                // of the others while he is marked (a player his prediction is aimed at is never told of the mark). A
+                // vision of fate is no prediction of his.
+                || !(player == minecraft.player ? EpitaphClientSession.runsEpitaph()
                         : player.hasData(KingCrimsonAddon.EPITAPH_FORESEEING))) {
             return null;
         }

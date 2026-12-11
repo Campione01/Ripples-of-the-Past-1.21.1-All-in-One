@@ -36,6 +36,9 @@
   "effect.rotp_d4c.love_train": "§6Love Train",
   "effect.rotp_d4c.love_train_light_wall": "§6Стена света Love Train",
   "effect.rotp_d4c.lucky_goddess": "§eБлагосклонность Богини Удачи",
+  "effect.rotp_d4c.saints_corpse": "Останки Святого",
+  "effect.rotp_d4c.saints_corpse.description": "Каждая часть Останков Святого при вас даёт свои эффекты. Наведите курсор на этот эффект в инвентаре, чтобы увидеть их.",
+  "effect.rotp_d4c.saints_corpse.parts": "От частей при вас:",
   "rotp_d4c.subtitle.d4c_name": "Dirty Deeds Done Dirt Cheap",
   "rotp_d4c.stand_skins.skinA": "Тест1",
   "rotp_d4c.stand_skins.skinB": "Тест2",
@@ -57,7 +60,7 @@
   "message.rotp_d4c.annihilation_mark_removed": "Метка аннигиляции удалена",
   "entity.rotp_d4c.colt_bullet": "Пуля кольта",
   "item.rotp_d4c.colt_custom": "Револьвер Валентайна",
-  "item.rotp_d4c.colt_custom.tooltip": "§6Перезарядка — Shift+ПКМ, потребляет железные самородки. Фирменный револьвер Валентайна, говорят, очень ценный.\n§8Модель пожертвована XCXHarry, анимация и код by ланг-ланг",
+  "item.rotp_d4c.colt_custom.tooltip": "§6Перезарядка — %1$s + %2$s, потребляет железные самородки. Фирменный револьвер Валентайна, говорят, очень ценный.\n§8Модель пожертвована XCXHarry, анимация и код by ланг-ланг",
   "item.rotp_d4c.saint_corpse_ears": "Останки Святого ( Уши )",
   "item.rotp_d4c.saint_corpse_eyes": "Останки Святого ( Глаза )",
   "item.rotp_d4c.saint_corpse_eyes.tooltip2": "Рентген переключается способностью D4C «Переключение рентгена»",
@@ -222,5 +225,7 @@
   "rotp_d4c.message.parallel_closed": "Параллельный мир измерения %s отключён в настройках.",
   "rotp_d4c.configuration.parallelDimensions": "Параллельные миры",
   "rotp_d4c.configuration.parallelDimensions.tooltip": "Измерения, у которых есть параллельный мир для D4C. Вступает в силу при следующем запуске мира. Каждое отмеченное измерение, кроме Верхнего мира, добавляет ещё один мир, который сервер обрабатывает и сохраняет. Снятие отметки никогда не удаляет сохранённое. Моды, действующие на измерение по его id, могут вести себя в его параллельном мире иначе.",
-  "rotp_d4c.message.minion_ai_mode": "Режим ИИ клона: %s"
+  "rotp_d4c.configuration.parallelDimensions.hover": "",
+  "rotp_d4c.message.minion_ai_mode": "Режим ИИ клона: %s",
+  "rotp_d4c.ability.corpse_extract": "Извлечение останков"
 }

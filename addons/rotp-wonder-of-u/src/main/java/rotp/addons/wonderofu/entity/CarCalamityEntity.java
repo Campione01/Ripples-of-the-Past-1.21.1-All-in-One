@@ -396,7 +396,8 @@ public final class CarCalamityEntity extends Mob {
         OWNER_LOGOUT(11),
         OWNER_DEATH(12),
         DIMENSION_CHANGE(13),
-        POWER_CHANGED(14);
+        POWER_CHANGED(14),
+        NULLIFIED(15);
 
         private final int id;
 

@@ -1,0 +1,10 @@
+{
+  "enabled": true,
+  "group": "sky",
+  "handler": "weather_hold",
+  "params": {},
+  "base_cost": 8,
+  "scopes": ["dimension"],
+  "forms": ["inscribed", "held"],
+  "wave": 3
+}

@@ -1,0 +1,49 @@
+{
+    "entities":  [
+                     "minecraft:guardian"
+                 ],
+    "traits":  [
+                   {
+                       "type":  "water_breathing"
+                   },
+                   {
+                       "type":  "aquatic",
+                       "swim":  3
+                   },
+                   {
+                       "type":  "thorns",
+                       "amount":  2
+                   }
+               ],
+    "weaknesses":  [
+                       {
+                           "type":  "land_slow"
+                       },
+                       {
+                           "ticks":  300,
+                           "type":  "dries_out"
+                       }
+                   ],
+    "relations":  {
+                      "allies":  [
+                                     "minecraft:guardian",
+                                     "minecraft:elder_guardian"
+                                 ],
+                      "hostile_to_him":  [
+                                             "minecraft:axolotl"
+                                         ],
+                      "flee_from_him":  [
+
+                                        ]
+                  },
+    "abilities":  [
+                      {
+                          "slot":  "primary",
+                          "type":  "beam",
+                          "cooldown":  100,
+                          "damage":  6,
+                          "range":  15,
+                          "lock_ticks":  80
+                      }
+                  ]
+}

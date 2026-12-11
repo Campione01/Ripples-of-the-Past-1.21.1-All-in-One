@@ -152,6 +152,12 @@ public final class GerLivingState
         }
     }
 
+    /** The block ends at once, as its last tick ends it; the holder's client is told on his next tick. */
+    public void clearDisabler() {
+        disablerCaster = null;
+        disablerTicks = 0;
+    }
+
     /**
      * Starts the loop for the victim of a killing Finisher Punch. 1.16
      * UndiePunch only rewrote the caster and the tag: a strike on a victim
@@ -323,6 +329,11 @@ public final class GerLivingState
 
     public void clearReturnToZeroDisable(UUID owner) {
         returnToZeroDisables.remove(owner);
+    }
+
+    /** Every lockdown but the kept owner's ends. */
+    public void clearReturnToZeroDisablesExcept(@Nullable UUID kept) {
+        returnToZeroDisables.keySet().removeIf(owner -> !owner.equals(kept));
     }
 
     public void copyFrom(GerLivingState other) {

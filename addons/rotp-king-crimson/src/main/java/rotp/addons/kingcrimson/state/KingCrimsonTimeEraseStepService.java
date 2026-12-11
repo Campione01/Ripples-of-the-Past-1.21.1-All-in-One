@@ -1,5 +1,9 @@
 package rotp.addons.kingcrimson.state;
 
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+
 import javax.annotation.Nullable;
 
 import rotp.core.api.stand.BlinkLanding;
@@ -14,16 +18,22 @@ import rotp.core.powersystem.ability.condition.ConditionCheck;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.subsystems.target.ActionTarget;
 import rotp.core.subsystems.timestop.TimeStopState;
+import rotp.core.util.functions.MathUtil;
 
 import rotp.addons.kingcrimson.KingCrimsonConfig;
 import rotp.addons.kingcrimson.KingCrimsonPhase5Spec;
 import rotp.addons.kingcrimson.epitaph.api.EpitaphPredictions;
+import rotp.addons.kingcrimson.network.TimeEraseTransitionPayload;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.entity.EntityTeleportEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 /**
@@ -37,6 +47,8 @@ import net.neoforged.neoforge.network.PacketDistributor;
 public final class KingCrimsonTimeEraseStepService {
     public static final String ABILITY = "kingcrimson_timeerase_step";
     private static final String ERASE = "kingcrimson_timeerase";
+    private static final double BLOOD_STEP_SEARCH_SPACING = 0.5D;
+    private static final int BLOOD_STEP_SEARCH_RADIUS = 4;
 
     private KingCrimsonTimeEraseStepService() {}
 
@@ -118,10 +130,17 @@ public final class KingCrimsonTimeEraseStepService {
 
     // The step, and Time Erase unless it already waits, as the blink does to its time stop.
     private static void startCooldown(StandPower power, Ability step, int impliedTicks) {
+        startCooldown(power, step, impliedTicks, true);
+    }
+
+    /** A variation can run while the base Step already has a cooldown or while an erase reservation is held. */
+    static void startCooldown(StandPower power, @Nullable Ability step, int impliedTicks, boolean linkErase) {
         int cooldown = cooldownTicks(power, impliedTicks);
         if (cooldown > 0) {
-            power.setAbilityCooldown(ABILITY, cooldown);
-            if (!power.isAbilityOnCooldown(ERASE)) {
+            if (power.getAbilityCooldown(ABILITY) < power.getAbilityCooldownShare(cooldown)) {
+                power.setAbilityCooldown(ABILITY, cooldown);
+            }
+            if (linkErase && !power.isAbilityOnCooldown(ERASE)) {
                 power.setAbilityCooldown(ERASE, cooldown);
             }
         } else {
@@ -133,12 +152,70 @@ public final class KingCrimsonTimeEraseStepService {
         }
     }
 
+    @Nullable
+    static Vec3 bloodThrowLanding(ServerPlayer player, LivingEntity target) {
+        Vec3 back = Vec3.directionFromRotation(0, target.yBodyRot).scale(-1.0D);
+        double toBackFace = target.getBbWidth() * 0.5D / Math.max(Math.abs(back.x), Math.abs(back.z));
+        Vec3 behind = target.position().add(back.scale(toBackFace + KingCrimsonConfig.bloodThrowOutsideEraseBehindDistance()));
+        for (int rear = 0; rear <= BLOOD_STEP_SEARCH_RADIUS; rear++) {
+            Vec3 at = behind.add(back.scale(rear * BLOOD_STEP_SEARCH_SPACING));
+            if (canLandBehind(player, target, at)) {
+                return at;
+            }
+        }
+
+        Vec3 side = new Vec3(-back.z, 0.0D, back.x);
+        List<Vec3> candidates = new ArrayList<>();
+        int radiusSquared = BLOOD_STEP_SEARCH_RADIUS * BLOOD_STEP_SEARCH_RADIUS;
+        for (int rear = 0; rear <= BLOOD_STEP_SEARCH_RADIUS; rear++) {
+            for (int lateral = 1; lateral * lateral + rear * rear <= radiusSquared; lateral++) {
+                Vec3 rearPosition = behind.add(back.scale(rear * BLOOD_STEP_SEARCH_SPACING));
+                Vec3 offset = side.scale(lateral * BLOOD_STEP_SEARCH_SPACING);
+                candidates.add(rearPosition.add(offset));
+                candidates.add(rearPosition.subtract(offset));
+            }
+        }
+        candidates.sort(Comparator.comparingDouble(behind::distanceToSqr));
+        return candidates.stream().filter(at -> canLandBehind(player, target, at)).findFirst().orElse(null);
+    }
+
+    private static boolean canLandBehind(ServerPlayer player, LivingEntity target, Vec3 at) {
+        ServerLevel level = player.serverLevel();
+        if (!level.mayInteract(player, BlockPos.containing(at))
+                || !level.getWorldBorder().isWithinBounds(player.getDimensions(player.getPose()).makeBoundingBox(at))
+                || !isSafe(level, player, at)) {
+            return false;
+        }
+        Vec3 eye = at.add(0.0D, player.getEyeHeight(), 0.0D);
+        if (level.clip(new ClipContext(eye, target.getBoundingBox().getCenter(), ClipContext.Block.COLLIDER,
+                ClipContext.Fluid.NONE, player)).getType() != HitResult.Type.MISS) {
+            return false;
+        }
+        EntityTeleportEvent permission = NeoForge.EVENT_BUS.post(new EntityTeleportEvent(player, at.x, at.y, at.z));
+        return !permission.isCanceled() && permission.getTarget().equals(at);
+    }
+
+    static void moveForBloodThrow(ServerPlayer player, LivingEntity target, Vec3 landing) {
+        Vec3 look = target.getBoundingBox().getCenter().subtract(landing.add(0.0D, player.getEyeHeight(), 0.0D));
+        float yaw = MathUtil.yRotDegFromVec(look);
+        float pitch = MathUtil.xRotDegFromVec(look);
+        PacketDistributor.sendToPlayer(player, TimeEraseTransitionPayload.BLOOD_STEP);
+        EpitaphPredictions.onUserStepped(player);
+        player.teleportTo(player.serverLevel(), landing.x, landing.y, landing.z, yaw, pitch);
+        player.setYHeadRot(yaw);
+        player.setYBodyRot(yaw);
+        player.resetFallDistance();
+        TimeStopState.repinOrReleaseOnServer(player);
+        PacketDistributor.sendToPlayersTrackingEntity(player, new TrDirectEntityPosPacket(player.getId(), landing));
+    }
+
     /** An erase ended and took its cooldown: the step takes its share of it, as a time stop's end gives its blink. */
-    static void onEraseCooldown(StandPower power) {
-        int cooldown = Math.round(power.getAbilityCooldown(ERASE) * KingCrimsonPhase5Spec.TIME_ERASE_STEP_COOLDOWN_SHARE);
+    static void onEraseCooldown(StandPower power, int eraseBaseTicks) {
+        float share = KingCrimsonPhase5Spec.TIME_ERASE_STEP_COOLDOWN_SHARE;
+        int cooldown = Math.round(power.getAbilityCooldown(ERASE) * share);
         if (cooldown > power.getAbilityCooldown(ABILITY) && power.getAbility(ABILITY) != null) {
-            // A share of a cooldown read back: in the Stand's cooldown share already.
-            power.restoreAbilityCooldown(ABILITY, cooldown);
+            int base = Math.round(eraseBaseTicks * share);
+            power.restoreAbilityCooldownWithServerTail(ABILITY, base, cooldown - base);
         }
     }
 

@@ -1,6 +1,6 @@
 {
   "entity.survivor.survivor": "生存者",
-  "stand.survivor.survivor": "生存者",
+  "stand.survivor.survivor": "『生存者』",
 
   "survivor.configuration.survivor.survivorRange": "生存者使用者影响范围（方块）",
   "survivor.configuration.survivor.targetRange": "生物搜索目标范围（方块）",

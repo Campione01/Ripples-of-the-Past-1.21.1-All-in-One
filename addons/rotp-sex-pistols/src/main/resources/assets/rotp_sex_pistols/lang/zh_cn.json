@@ -68,7 +68,7 @@
   "rotp_sex_pistols.config.sexPistolsHungerMinTicks.tooltip":  "性感手枪进入饥饿状态前的最短时间。20 刻等于 1 秒。默认 6000 刻（5 分钟）。",
   "rotp_sex_pistols.config.sexPistolsHungerExtraTicks":  "随机饥饿附加时间",
   "rotp_sex_pistols.config.sexPistolsHungerExtraTicks.tooltip":  "饥饿计时器额外增加的最大随机时间。总时间为最短间隔加上 0 到此值之间的随机刻数。默认 6000 刻。",
-  "stand.rotp_sex_pistols.sex_pistols":  "性感手枪",
+  "stand.rotp_sex_pistols.sex_pistols":  "『性感手枪』",
   "entity.rotp_sex_pistols.sex_pistols_1":  "性感手枪 No. 1",
   "entity.rotp_sex_pistols.sex_pistols_2":  "性感手枪 No. 2",
   "entity.rotp_sex_pistols.sex_pistols_3":  "性感手枪 No. 3",

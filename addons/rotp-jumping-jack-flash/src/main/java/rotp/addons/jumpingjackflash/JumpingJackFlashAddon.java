@@ -4,6 +4,7 @@ import static rotp.core.init.power.ModStands.SWITCH_SPECIAL;
 import static rotp.core.init.power.ModStands.USE_SPECIAL;
 
 import rotp.core.api.RotpAddonApi;
+import rotp.core.api.timestop.TimeStopViewProviders;
 import rotp.core.core.JojoRegistries;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.init.power.ModStandAbilities;
@@ -158,10 +159,15 @@ public final class JumpingJackFlashAddon {
 
     public JumpingJackFlashAddon(IEventBus modEventBus) {
         requireCoreApi();
+        if (!RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_STAND_NULLIFICATION_V1)) {
+            throw new IllegalStateException(
+                    "Jumpin' Jack Flash requires the core's Stand nullification event (stand_nullification_v1).");
+        }
         ABILITY_TYPES.register(modEventBus);
         ENTITY_TYPES.register(modEventBus);
         SOUND_EVENTS.register(modEventBus);
         STAND_TYPES.register(modEventBus);
+        TimeStopViewProviders.register(JUMPING_JACK_FLASH.getId(), player -> true);
         modEventBus.addListener(
                 JumpingJackFlashEvents::registerAttributes);
     }

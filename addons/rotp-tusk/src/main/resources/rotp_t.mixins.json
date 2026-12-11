@@ -1,0 +1,24 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "rotp.addons.tusk.mixin",
+  "plugin": "rotp.addons.tusk.compat.TuskMixinPlugin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": ["TuskResolveEntryMixin"],
+  "client": [
+    "client.HoleCameraGuiMixin",
+    "client.HolePlayerPhysicsMixin",
+    "client.HoleRecallColorMixin",
+    "client.HoleSelectionMixin",
+    "client.CavalryParticlesMixin",
+    "client.SlowBarrageSwingsMixin",
+    "client.IrisTuskHandsMixin",
+    "client.ExactExecutionSkinMixin",
+    "client.ExactExecutionArmorMixin",
+    "client.ExactExecutionBendsMixin",
+    "client.ExactExecutionBodyMixin",
+    "client.ExactExecutionHandMixin",
+    "client.ExecutionCameraMixin"
+  ],
+  "injectors": {"defaultRequire": 1}
+}

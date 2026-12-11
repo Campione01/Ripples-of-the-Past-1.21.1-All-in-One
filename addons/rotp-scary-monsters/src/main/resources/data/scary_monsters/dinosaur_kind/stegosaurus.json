@@ -1,0 +1,30 @@
+{
+  "list": "living",
+  "body": "ground",
+  "sizes": [
+    "medium",
+    "large"
+  ],
+  "model": "scary_monsters:dinosaur_stegosaurus",
+  "health": 1.3,
+  "attack": 1.0,
+  "speed": 0.8,
+  "armor": 4.0,
+  "rarity": "uncommon",
+  "habitat": "land",
+  "family": "quadruped_armored",
+  "rideable": false,
+  "instinct": {
+    "hunts": [],
+    "targets": [],
+    "pack": true
+  },
+  "backpack": {
+    "medium": 9,
+    "large": 18
+  },
+  "dimensions": [
+    1.75,
+    2.9465
+  ]
+}

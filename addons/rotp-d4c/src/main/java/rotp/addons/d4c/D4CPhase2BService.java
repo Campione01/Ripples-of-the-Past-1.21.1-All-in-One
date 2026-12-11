@@ -33,6 +33,7 @@ import rotp.addons.d4c.entity.D4CSummonKickEntity;
 import rotp.addons.d4c.network.AnnihilationMarkPayload;
 import rotp.addons.d4c.network.D4CLoveTrainSync;
 import rotp.addons.d4c.network.OpenMinionAiSelectorPayload;
+import rotp.addons.d4c.travel.D4CPullTravel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
@@ -58,6 +59,9 @@ public final class D4CPhase2BService {
             "rotp_d4c.phase2b.annihilation_target";
     private static final String LOVE_TRAIN_CORPSE =
             "rotp_d4c.phase2b.love_train_corpse";
+    // Love Train took the nine absorbed parts, not a complete stack
+    private static final String LOVE_TRAIN_ABSORBED_FORM =
+            "rotp_d4c.phase2b.love_train_absorbed_form";
     // 1.16 feedback keys
     public static final String MSG_LOVE_TRAIN_REQUIRES_CORPSE =
             "message.rotp_d4c.love_train_requires_corpse";
@@ -100,6 +104,10 @@ public final class D4CPhase2BService {
     public static String refusalKey(Mode mode, LivingEntity user) {
         if (!(user instanceof net.minecraft.world.entity.player.Player)) {
             return null;
+        }
+        if (mode == Mode.LOVE_TRAIN && D4CLoveTrainManga.active()
+                && !user.hasEffect(D4CAddon.LOVE_TRAIN)) {
+            return D4CLoveTrainManga.MSG_NEEDS_VESSEL;
         }
         boolean server = user instanceof ServerPlayer;
         return switch (mode) {
@@ -159,11 +167,13 @@ public final class D4CPhase2BService {
                 case MINION_AI_CONTROL -> !ownedMinions(
                         clientPlayer, D4CPhase2BSpec.MINION_AI_CONTROL_RANGE)
                         .isEmpty();
+                // manga mode: the vessel and its corpse are the server's to see
                 case LOVE_TRAIN ->
                         !user.hasEffect(D4CAddon.LOVE_TRAIN)
-                                && hasCorpseItem(
-                                        user,
-                                        D4CAddon.COMPLETE_SAINT_CORPSE.get());
+                                && (D4CLoveTrainManga.active()
+                                        || hasCorpseItem(
+                                                user,
+                                                D4CAddon.COMPLETE_SAINT_CORPSE.get()));
                 case LOVE_TRAIN_DEACTIVATE ->
                         user.hasEffect(D4CAddon.LOVE_TRAIN);
                 case LIGHT_WALL ->
@@ -191,9 +201,11 @@ public final class D4CPhase2BService {
             case PULL_IN_TRAVEL -> findPullInTarget(player) != null;
             case LOVE_TRAIN ->
                     !player.hasEffect(D4CAddon.LOVE_TRAIN)
-                            && hasCorpseItem(
-                                    player,
-                                    D4CAddon.COMPLETE_SAINT_CORPSE.get());
+                            && (D4CLoveTrainManga.active()
+                                    ? D4CLoveTrainManga.findVessel(player) != null
+                                    : hasCorpseItem(
+                                            player,
+                                            D4CAddon.COMPLETE_SAINT_CORPSE.get()));
             case LOVE_TRAIN_DEACTIVATE ->
                     player.hasEffect(D4CAddon.LOVE_TRAIN);
             case LIGHT_WALL ->
@@ -569,8 +581,8 @@ public final class D4CPhase2BService {
     private static boolean spawnPullMarker(
             ServerLevel level, ServerPlayer owner) {
         LivingEntity target = findPullInTarget(owner);
-        if (target == null || !spawnTravelMarker(
-                level, owner, target, D4CMarkerEntity.Mode.PULL)) {
+        if (target == null || !D4CPullTravel.allowsDrag(target, owner)
+                || !spawnTravelMarker(level, owner, target, D4CMarkerEntity.Mode.PULL)) {
             return false;
         }
         D4CParallelItemService.markPulledByD4C(target);
@@ -587,7 +599,9 @@ public final class D4CPhase2BService {
             return false;
         }
         marker.initialize(owner, target, mode);
-        level.addFreshEntity(marker);
+        if (!level.addFreshEntity(marker)) {
+            return false;
+        }
         level.playSound(
                 null,
                 owner.blockPosition(),
@@ -780,7 +794,17 @@ public final class D4CPhase2BService {
     }
 
     private static boolean activateLoveTrain(ServerPlayer player) {
-        if (!consumeCorpseItem(
+        // manga mode: the nearest Ticket to Ride user becomes the vessel and
+        // the corpse, the user's or the vessel's, goes into it (SBR 78)
+        LivingEntity vessel = null;
+        if (D4CLoveTrainManga.active()) {
+            vessel = D4CLoveTrainManga.findVessel(player);
+            if (vessel == null
+                    || !D4CLoveTrainManga.takeCorpse(player, vessel)) {
+                return false;
+            }
+        }
+        else if (!consumeCorpseItem(
                 player, D4CAddon.COMPLETE_SAINT_CORPSE.get())) {
             return false;
         }
@@ -825,12 +849,15 @@ public final class D4CPhase2BService {
                 SoundSource.VOICE,
                 1.0F,
                 1.0F);
+        if (vessel != null) {
+            D4CLoveTrainManga.bind(player, vessel);
+        }
         D4CLoveTrainSync.commit(player);
         notify(player, MSG_LOVE_TRAIN_CONSUME_CORPSE);
         return true;
     }
 
-    private static boolean deactivateLoveTrain(ServerPlayer player) {
+    static boolean deactivateLoveTrain(ServerPlayer player) {
         if (!player.hasEffect(D4CAddon.LOVE_TRAIN)) {
             return false;
         }
@@ -891,14 +918,52 @@ public final class D4CPhase2BService {
         return true;
     }
 
+    // Manga mode: Love Train ended some other way than the user's exit (its
+    // vessel lost, out of range, the user logging out); clears what the
+    // manual exit clears and gives the corpse back where it came from
+    static void endMangaLoveTrain(ServerPlayer player, @Nullable String key) {
+        player.removeEffect(D4CAddon.LOVE_TRAIN);
+        endExpiredLoveTrain(player);
+        returnLoveTrainCorpse(player);
+        if (key != null) {
+            notify(player, key);
+        }
+    }
+
     public static void returnLoveTrainCorpse(ServerPlayer player) {
+        D4CLoveTrainManga.unbind(player);
         CompoundTag data = player.getPersistentData();
         if (!data.getBoolean(LOVE_TRAIN_CORPSE)) {
             return;
         }
         data.remove(LOVE_TRAIN_CORPSE);
+        boolean absorbedForm = data.getBoolean(LOVE_TRAIN_ABSORBED_FORM);
+        data.remove(LOVE_TRAIN_ABSORBED_FORM);
+        if (!D4CLoveTrainManga.returnToVessel(player, absorbedForm)) {
+            giveBack(player, absorbedForm);
+        }
+    }
+
+    /** The corpse Love Train took goes back into this player: the nine parts into his body, or a complete stack. */
+    static void giveBack(ServerPlayer player, boolean absorbedForm) {
+        giveBack(player, absorbedForm, player.getUUID());
+    }
+
+    static void giveBack(ServerPlayer player, boolean absorbedForm, UUID previousHolder) {
+        boolean enforced = D4CCorpseRegistry.enforced(player.server);
+        var registry = D4CCorpseRegistry.get(player.server);
+        if (absorbedForm) {
+            if (enforced && !registry.loveTrainReturned(player, previousHolder, true, ItemStack.EMPTY)) return;
+            // the nine parts go back into the body they came from
+            java.util.Set<net.minecraft.resources.ResourceLocation> parts =
+                    new java.util.LinkedHashSet<>(D4CSaintCorpse.absorbed(player));
+            D4CSaintCorpse.parts().forEach(part -> parts.add(D4CSaintCorpse.id(part)));
+            D4CSaintCorpse.setAbsorbed(player, parts);
+            return;
+        }
         ItemStack corpse =
                 new ItemStack(D4CAddon.COMPLETE_SAINT_CORPSE.get());
+        if (enforced && !registry.loveTrainReturned(player, previousHolder, false, corpse)) return;
         if (!player.getInventory().add(corpse)) {
             player.drop(corpse, false);
         }
@@ -908,38 +973,75 @@ public final class D4CPhase2BService {
         return player.getPersistentData().getBoolean(LOVE_TRAIN_CORPSE);
     }
 
-    public static boolean hasCorpseItem(
-            LivingEntity entity, net.minecraft.world.item.Item item) {
+    public static boolean hasCorpseItem(LivingEntity entity, net.minecraft.world.item.Item item) {
         if (entity instanceof net.minecraft.world.entity.player.Player player
-                && player.getInventory().contains(stack -> stack.is(item))) {
+                && player.getInventory().contains(stack -> stack.is(item) && countsAsRealCorpse(entity, stack))) {
             return true;
         }
         return CuriosApi.getCuriosInventory(entity)
-                .flatMap(handler -> handler.findFirstCurio(item))
-                .isPresent();
+                .flatMap(handler -> handler.findFirstCurio(stack -> stack.is(item) && countsAsRealCorpse(entity, stack)))
+                .isPresent()
+                || D4CSaintCorpse.hasAbsorbed(entity, item);
     }
 
-    private static boolean consumeCorpseItem(
-            ServerPlayer player, net.minecraft.world.item.Item item) {
-        for (int slot = 0;
-                slot < player.getInventory().getContainerSize();
-                slot++) {
+    static boolean countsAsRealCorpse(LivingEntity entity, ItemStack stack) {
+        if (!(entity.level() instanceof net.minecraft.server.level.ServerLevel level)
+                || !D4CCorpseRegistry.enforced(level.getServer())) return true;
+        var registry = D4CCorpseRegistry.get(level.getServer());
+        if (entity instanceof ServerPlayer player) {
+            return registry.mayUseStack(player, stack);
+        }
+        return registry.activeStack(stack);
+    }
+
+    private static boolean consumeCorpseItem(ServerPlayer player, net.minecraft.world.item.Item item) {
+        boolean enforced = D4CCorpseRegistry.enforced(player.server);
+        var registry = D4CCorpseRegistry.get(player.server);
+        for (int slot = 0; slot < player.getInventory().getContainerSize(); slot++) {
             ItemStack stack = player.getInventory().getItem(slot);
-            if (stack.is(item)) {
+            if (stack.is(item) && (!enforced || registry.mayUseStack(player, stack)
+                    && registry.loveTrainConsumed(player, stack))) {
                 stack.shrink(1);
                 return true;
             }
         }
-        return CuriosApi.getCuriosInventory(player)
-                .flatMap(handler -> handler.findFirstCurio(item)
-                        .map(result -> {
-                            handler.setEquippedCurio(
-                                    result.slotContext().identifier(),
-                                    result.slotContext().index(),
-                                    ItemStack.EMPTY);
-                            return true;
-                        }))
-                .orElse(false);
+        boolean worn = CuriosApi.getCuriosInventory(player).flatMap(handler -> handler
+                .findFirstCurio(stack -> stack.is(item) && (!enforced || registry.mayUseStack(player, stack)))
+                .map(result -> {
+                    if (enforced && !registry.loveTrainConsumed(player, result.stack())) return false;
+                    handler.setEquippedCurio(result.slotContext().identifier(), result.slotContext().index(), ItemStack.EMPTY);
+                    return true;
+                })).orElse(false);
+        if (worn) return true;
+        if (!D4CSaintCorpse.isComplete(item) || !D4CSaintCorpse.absorbedAll(player)
+                || enforced && !registry.loveTrainConsumedBody(player)) return false;
+        java.util.Set<net.minecraft.resources.ResourceLocation> left =
+                new java.util.LinkedHashSet<>(D4CSaintCorpse.absorbed(player));
+        D4CSaintCorpse.parts().forEach(part -> left.remove(D4CSaintCorpse.id(part)));
+        D4CSaintCorpse.setAbsorbed(player, left);
+        player.getPersistentData().putBoolean(LOVE_TRAIN_ABSORBED_FORM, true);
+        return true;
+    }
+
+    /**
+     * Manga mode: Love Train takes the complete corpse from this player, the
+     * D4C user himself or his vessel; how it was held is kept on the user.
+     */
+    static boolean takeCorpseFrom(ServerPlayer holder, ServerPlayer user) {
+        if (!consumeCorpseItem(
+                holder, D4CAddon.COMPLETE_SAINT_CORPSE.get())) {
+            return false;
+        }
+        if (holder != user) {
+            boolean absorbedForm = holder.getPersistentData()
+                    .getBoolean(LOVE_TRAIN_ABSORBED_FORM);
+            holder.getPersistentData().remove(LOVE_TRAIN_ABSORBED_FORM);
+            if (absorbedForm) {
+                user.getPersistentData().putBoolean(
+                        LOVE_TRAIN_ABSORBED_FORM, true);
+            }
+        }
+        return true;
     }
 
     private static List<D4CMinionEntity> ownedMinions(
@@ -1128,6 +1230,28 @@ public final class D4CPhase2BService {
     public static void forgetMark(
             net.minecraft.world.entity.player.Player owner) {
         owner.getPersistentData().remove(ANNIHILATION_TARGET);
+    }
+
+    // The Disabler lifts a mark whose marked creature it reaches, as a second
+    // press on it would, and tells the user's client at once
+    static boolean liftMarkOnTargetIn(
+            ServerPlayer owner, java.util.function.Predicate<LivingEntity> reached) {
+        LivingEntity marked = markedTarget(owner);
+        if (marked == null || !reached.test(marked)) {
+            return false;
+        }
+        owner.getPersistentData().remove(ANNIHILATION_TARGET);
+        syncMarkToClient(owner);
+        return true;
+    }
+
+    // The Disabler ends Love Train by the manual exit, which gives the Saint
+    // Corpse back; the light wall goes with it, or alone on a creature that
+    // has no Love Train left
+    static boolean endLoveTrainByNullification(LivingEntity user) {
+        boolean ended = user instanceof ServerPlayer player
+                && deactivateLoveTrain(player);
+        return deactivateLightWall(user) || ended;
     }
 
     // The mark as the user's own client knows it: the entity the server last

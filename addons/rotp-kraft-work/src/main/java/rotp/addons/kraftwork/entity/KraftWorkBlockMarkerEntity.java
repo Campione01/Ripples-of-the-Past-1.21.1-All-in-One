@@ -41,6 +41,11 @@ public final class KraftWorkBlockMarkerEntity extends Entity {
                 blockPos.getZ() + 0.5D);
     }
 
+    @Nullable
+    public UUID ownerUuid() {
+        return ownerUuid;
+    }
+
     @Override
     public void tick() {
         super.tick();

@@ -27,6 +27,7 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.tags.TagKey;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.damagesource.DamageType;
@@ -43,10 +44,13 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.item.PrimedTnt;
 import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.projectile.AbstractArrow;
 import net.minecraft.world.entity.projectile.EyeOfEnder;
+import net.minecraft.world.entity.projectile.ItemSupplier;
 import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.entity.vehicle.AbstractMinecart;
 import net.minecraft.world.entity.vehicle.Boat;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
@@ -71,6 +75,9 @@ public final class TheHandCombat {
     private static final ResourceLocation SPACE_RIPPER_STINGY_EYES =
             ResourceLocation.fromNamespaceAndPath(
                     "jojo_ripples", "space_ripper_stingy_eyes");
+    private static final TagKey<Item> STAND_PROOF = TagKey.create(
+            Registries.ITEM, ResourceLocation.fromNamespaceAndPath(
+                    "jojo_ripples", "stand_proof"));
 
     private TheHandCombat() {}
 
@@ -179,6 +186,9 @@ public final class TheHandCombat {
                         barrageHits > 0)) {
                     erased++;
                 }
+                continue;
+            }
+            if (carriesStandProofItem(target)) {
                 continue;
             }
             Vec3 direction = stand.getLookAngle();
@@ -314,6 +324,26 @@ public final class TheHandCombat {
                 && !target.isPickable();
     }
 
+    static boolean isStandProof(ItemStack stack) {
+        return stack != null && stack.is(STAND_PROOF);
+    }
+
+    private static boolean carriesStandProofItem(Entity target) {
+        if (target instanceof ItemFrame frame) {
+            return isStandProof(frame.getItem());
+        }
+        if (target instanceof ArmorStand stand) {
+            for (ItemStack equipment : stand.getAllSlots()) {
+                if (isStandProof(equipment)) {
+                    return true;
+                }
+            }
+        }
+        return (target instanceof ItemSupplier holder && isStandProof(holder.getItem()))
+                || (target instanceof AbstractArrow arrow
+                        && (isStandProof(arrow.getPickupItem()) || isStandProof(arrow.getWeaponItem())));
+    }
+
     private static void erodeArmor(
             LivingEntity target, float preparation, boolean barrage,
             float reach) {
@@ -340,7 +370,7 @@ public final class TheHandCombat {
             EquipmentSlot slot,
             float fraction) {
         ItemStack armor = target.getItemBySlot(slot);
-        if (armor.isEmpty()) {
+        if (armor.isEmpty() || isStandProof(armor)) {
             return;
         }
         if (!armor.isDamageableItem()) {

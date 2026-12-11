@@ -1,7 +1,7 @@
 {
   "rotp_harvest.ability.carry_up": "举起",
-  "entity.rotp_harvest.harvest_stand": "『收成者』",
-  "entity.rotp_harvest.harvest": "『收成者』",
+  "entity.rotp_harvest.harvest_stand": "收成者",
+  "entity.rotp_harvest.harvest": "收成者",
   "stand.rotp_harvest.harvest_stand": "『收成者』",
   "rotp_harvest.ability.set_target": "设置目标",
   "rotp_harvest.ability.set_target.additional": "设置目标: %s",
@@ -15,7 +15,7 @@
   "rotp_harvest.ability.give_a_potion": "给予药水",
   "rotp_harvest.ability.remove_a_potion": "移除药水",
   "rotp_harvest.ability.control_harvest": "它们看到了什么？",
-  "message.rotp_harvest.harvesting": "按住 SHIFT 键退出",
+  "message.rotp_harvest.harvesting": "按 %s 键退出",
   "skin.rotp_harvest.harvest_stand.default": "默认",
   "skin.rotp_harvest.harvest_stand.harvest_bucciarati": "布加拉提",
   "skin.rotp_harvest.harvest_stand.harvest_giorno": "乔鲁诺",

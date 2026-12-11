@@ -1,0 +1,18 @@
+{
+  "batch": false,
+  "enabled": true,
+  "group": "negation",
+  "handler": "seal_ability",
+  "kind": "state",
+  "wave": 2,
+  "targets": [
+    "stand_user"
+  ],
+  "beneficial": false,
+  "base_cost": 100,
+  "options": [],
+  "shapes": [],
+  "params": {},
+  "voice": "negate",
+  "category": "living"
+}

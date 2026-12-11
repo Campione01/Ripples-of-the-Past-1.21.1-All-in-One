@@ -11,7 +11,12 @@
         },
         {
           "type": "minecraft:item",
-          "name": "rotp_d4c:saint_corpse_eyes",
+          "name": "rotp_d4c:saint_corpse_left_eye",
+          "weight": 1
+        },
+        {
+          "type": "minecraft:item",
+          "name": "rotp_d4c:saint_corpse_right_eye",
           "weight": 1
         },
         {
@@ -48,10 +53,12 @@
           "type": "minecraft:item",
           "name": "rotp_d4c:saint_corpse_spine",
           "weight": 1
-        },
+        }
+      ],
+      "functions": [
         {
-          "type": "minecraft:empty",
-          "weight": 91
+          "function": "rotp_d4c:issue_corpse_part",
+          "base_chance": 0.09
         }
       ]
     }

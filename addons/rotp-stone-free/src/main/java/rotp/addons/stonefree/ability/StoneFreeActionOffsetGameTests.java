@@ -47,8 +47,14 @@ public final class StoneFreeActionOffsetGameTests {
      * the Stand moving by itself from the end of its windup. All are (left,
      * up, forward) from the user's feet, turned by the view yaw.
      */
-    @GameTest(template = "empty", templateNamespace = "rotp_sf_barrier_review", timeoutTicks = 100)
+    @GameTest(template = "empty", templateNamespace = "rotp_sf_barrier_review",
+            timeoutTicks = 100 + GameTestChunkTickets.WAIT_TICKS)
     public static void stoneFreeActionsPutTheStandWhereTheDonorDid(GameTestHelper helper) {
+        GameTestChunkTickets.aroundOrigin(helper)
+                .whenTicking(() -> {}, StoneFreeActionOffsetGameTests::assertStoneFreeActionPlacements);
+    }
+
+    private static void assertStoneFreeActionPlacements(GameTestHelper helper) {
         Player user = new Player(helper.getLevel(), BlockPos.ZERO, 0.0F,
                 new GameProfile(UUID.randomUUID(), "sf-action-offsets")) {
             @Override

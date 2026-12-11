@@ -3,6 +3,7 @@ package rotp.addons.spin.breaker;
 import static rotp.core.init.power.ModStands.SWITCH_SPECIAL;
 import static rotp.core.init.power.ModStands.USE_SPECIAL;
 
+import java.util.Optional;
 import java.util.function.BooleanSupplier;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
@@ -10,6 +11,7 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.EntityType;
@@ -27,6 +29,7 @@ import rotp.addons.spin.config.SpinConfig;
 import rotp.addons.spin.entity.SteelBallEntity;
 import rotp.addons.spin.item.SteelBallItem;
 import rotp.addons.spin.power.SpinData;
+import rotp.core.api.stand.StandUniquenessApi;
 import rotp.core.core.JojoRegistries;
 import rotp.core.init.power.ModStandAbilities;
 import rotp.core.powersystem.MovesetBuilder;
@@ -157,9 +160,17 @@ public final class BallBreakerAddon {
         return ball.hasBreakerPayload() || canPierceOnHit(owner);
     }
 
+    /**
+     * The perfect Golden Spin is the horseback full-gallop Super Spin or a perfect steel ball, either alone (owner,
+     * 2026-11-19: 「或關係不是且關係」, after Gyro's last steel ball and Tusk ACT4).
+     */
     static boolean canManifest(boolean enabled, int lesson, int minLesson, boolean gallopSuperSpin,
             boolean perfectBall, boolean hasStand) {
-        return enabled && lesson >= minLesson && gallopSuperSpin && perfectBall && !hasStand;
+        return enabled && lesson >= minLesson && isPerfectGoldenSpin(gallopSuperSpin, perfectBall) && !hasStand;
+    }
+
+    public static boolean isPerfectGoldenSpin(boolean gallopSuperSpin, boolean perfectBall) {
+        return gallopSuperSpin || perfectBall;
     }
 
     private static boolean tryManifest(Player user, ItemStack ball) {
@@ -175,6 +186,14 @@ public final class BallBreakerAddon {
         }
 
         EntityStandType breaker = STAND.get();
+        // the core's uniqueness rule: another player holds Ball Breaker
+        Optional<Component> held = user instanceof ServerPlayer player
+                ? StandUniquenessApi.refusal(player, breaker.getId())
+                : Optional.empty();
+        if (held.isPresent()) {
+            user.displayClientMessage(held.get(), true);
+            return false;
+        }
         power.setStand(breaker);
         if (SpinConfig.BALL_BREAKER_MANIFEST_SUMMON.get()) {
             breaker.summon(user, power);

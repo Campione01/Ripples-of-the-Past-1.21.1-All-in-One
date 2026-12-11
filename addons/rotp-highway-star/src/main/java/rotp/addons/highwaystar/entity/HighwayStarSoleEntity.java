@@ -6,6 +6,7 @@ import java.util.UUID;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.simulation.EntitySimulations;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.util.functions.DamageUtil;
@@ -224,7 +225,9 @@ public class HighwayStarSoleEntity extends TamableAnimal {
 
         LivingEntity owner = getOwner();
         if (owner == null) {
-            if (tickCount > 20) {
+            // A copy King Crimson's Epitaph room ticks (EntitySimulations) knows its owner, when he is in the room, under
+            // his copy's UUID, which is no player of the level: it waits, as its removal would be replayed on the real sole.
+            if (tickCount > 20 && !EntitySimulations.isSimulated(this)) {
                 discard();
             }
             return;

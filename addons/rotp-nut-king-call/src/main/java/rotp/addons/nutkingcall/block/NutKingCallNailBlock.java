@@ -151,7 +151,7 @@ public final class NutKingCallNailBlock extends Block implements EntityBlock {
 
     /**
      * Takes the block the nail is in apart, dropping part of what crafts it, with an explosion's sound and puff; a
-     * block the breaker may not destroy by the core's rule stays as it is.
+     * Stand-proof support block or a block the breaker may not destroy by the core's rule stays as it is.
      */
     public static void dismantleNail(Level level, BlockPos nailPos, LivingEntity breaker) {
         BlockState nailState = level.getBlockState(nailPos);
@@ -165,10 +165,12 @@ public final class NutKingCallNailBlock extends Block implements EntityBlock {
             level.removeBlock(nailPos, false);
             return;
         }
-        if (!NutKingCallService.canBreakBlock(level, supportPos, breaker)) {
+        ItemStack blockItem = new ItemStack(supportState.getBlock().asItem());
+        if (NutKingCallService.isStandProof(blockItem)
+                || !NutKingCallService.canBreakBlock(level, supportPos, breaker)) {
             return;
         }
-        dropMaterials(level, supportState, supportPos);
+        dropMaterials(level, blockItem, supportPos);
         double x = supportPos.getX() + 0.5D;
         double y = supportPos.getY() + 0.5D;
         double z = supportPos.getZ() + 0.5D;
@@ -182,8 +184,7 @@ public final class NutKingCallNailBlock extends Block implements EntityBlock {
 
     // 1.16: the first crafting recipe (here in id order) that makes the block's item drops each ingredient at a half
     // chance, else the item
-    private static void dropMaterials(Level level, BlockState supportState, BlockPos supportPos) {
-        ItemStack blockItem = new ItemStack(supportState.getBlock().asItem());
+    private static void dropMaterials(Level level, ItemStack blockItem, BlockPos supportPos) {
         if (blockItem.isEmpty()) {
             return;
         }
@@ -201,9 +202,11 @@ public final class NutKingCallNailBlock extends Block implements EntityBlock {
                         }
                         ItemStack[] matching = ingredient.getItems();
                         if (matching.length != 0 && !(random.nextFloat() < 0.5F)) {
-                            ItemStack give = matching[random.nextInt(matching.length)].copy();
-                            give.setCount(1);
-                            level.addFreshEntity(new ItemEntity(level, x, y, z, give));
+                            ItemStack ingredientStack = matching[random.nextInt(matching.length)];
+                            if (!NutKingCallService.isStandProof(ingredientStack)) {
+                                ItemStack give = ingredientStack.copyWithCount(1);
+                                level.addFreshEntity(new ItemEntity(level, x, y, z, give));
+                            }
                         }
                     }
                     return;

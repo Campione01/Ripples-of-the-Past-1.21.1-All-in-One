@@ -10,6 +10,9 @@ authors="Makuta Zeml, StandoByte"
 credits="Legacy model by Lanostry; legacy Stand skins by MlgMC'Funkadelic'Player; bounded 1.21.1 port against the public Ripples of the Past addon contract"
 description='''${mod_description}'''
 
+[[mixins]]
+config="rotp_zkq.mixins.json"
+
 [[dependencies.${mod_id}]]
 modId="neoforge"
 type="required"

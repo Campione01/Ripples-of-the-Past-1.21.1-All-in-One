@@ -1,0 +1,13 @@
+{
+  "enabled": true,
+  "group": "combat",
+  "handler": "deny",
+  "params": {
+    "what": "damage_type",
+    "damage_tag": "rotp_twoh:world_rule_drowning"
+  },
+  "base_cost": 200,
+  "scopes": ["area", "realm", "dimension"],
+  "forms": ["inscribed", "held"],
+  "wave": 3
+}

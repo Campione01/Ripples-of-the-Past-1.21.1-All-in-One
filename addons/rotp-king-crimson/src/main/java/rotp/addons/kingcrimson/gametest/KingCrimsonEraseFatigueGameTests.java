@@ -1,5 +1,7 @@
 package rotp.addons.kingcrimson.gametest;
 
+import rotp.core.subsystems.timestop.TimeStopLearning;
+import rotp.addons.kingcrimson.ability.KingCrimsonTimeEraseAbility;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -12,7 +14,6 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.kingcrimson.KingCrimsonAddon;
 import rotp.addons.kingcrimson.KingCrimsonConfig;
 import rotp.addons.kingcrimson.KingCrimsonPhase5Spec;
-import rotp.addons.kingcrimson.state.KingCrimsonEraseStamina;
 import rotp.addons.kingcrimson.state.KingCrimsonReflexErase;
 import rotp.addons.kingcrimson.state.KingCrimsonTemporalState;
 import rotp.addons.kingcrimson.state.KingCrimsonTemporalState.EraseKind;
@@ -37,6 +38,9 @@ import rotp.core.powersystem.standpower.StandPower;
 @GameTestHolder(KingCrimsonAddon.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class KingCrimsonEraseFatigueGameTests {
+    // the shortest erase's share of a 100-tick erase: its start is never given back
+    private static final float SHORTEST_SHARE =
+            TimeStopLearning.getReleasedTimeStopTicks(100, 1, KingCrimsonTimeEraseAbility.CHARGE_TICKS) / 100.0F;
     private static final String ERASE = "kingcrimson_timeerase";
     private static final String STEP = KingCrimsonTimeEraseStepService.ABILITY;
     private static final String REFLEX = KingCrimsonReflexErase.REFLEX;
@@ -61,7 +65,7 @@ public final class KingCrimsonEraseFatigueGameTests {
         float start = power.getStaminaCostShare(
                 StandAbilityStamina.effectiveCost(power, KingCrimsonPhase5Spec.TIME_ERASE_ACTIVATION_STAMINA));
         helper.runAfterDelay(5, () -> scene.fixture.guarded(() -> {
-            helper.assertTrue(scene.fixture.holdErase(tired).isActionSuccess, "Setup: the first erase did not start");
+            helper.assertTrue(scene.fixture.startFullErase(tired).isActionSuccess, "Setup: the first erase did not start");
             // The step works out its own wait: with cooldowns it is stored, in the mode with none the core is told.
             StandPower stepped = StandPower.get(stepper);
             StandPower waited = StandPower.get(waiter);
@@ -80,7 +84,7 @@ public final class KingCrimsonEraseFatigueGameTests {
         helper.runAfterDelay(30, () -> scene.fixture.guarded(() -> {
             helper.assertTrue(KingCrimsonEraseFixture.erasing(tired), "Setup: the first erase is over before its key was let go");
             int elapsed = KingCrimsonEraseFixture.state(tired).elapsedWorldTicks(helper.getLevel().getGameTime());
-            scene.fixture.release(tired, KingCrimsonEraseFixture.ERASE_KEY);
+            scene.fixture.endErase(tired);
             int normal = key.getNormalCooldown(power, elapsed);
             skipped[0] = power.getAbilityCooldownShare(normal);
             float fatigue = StandAbilityFatigue.getFatigueTicks(power, ERASE);
@@ -100,7 +104,7 @@ public final class KingCrimsonEraseFatigueGameTests {
             bar[0] = power.getStamina();
             bar[1] = freshPower.getStamina();
             fatigueAtPress[0] = StandAbilityFatigue.getFatigueTicks(power, ERASE);
-            helper.assertTrue(scene.fixture.holdErase(tired).isActionSuccess && scene.fixture.holdErase(fresh).isActionSuccess,
+            helper.assertTrue(scene.fixture.startFullErase(tired).isActionSuccess && scene.fixture.startFullErase(fresh).isActionSuccess,
                     "Setup: the second erase, or the first of another player, did not start");
         }));
         helper.runAfterDelay(42, () -> scene.fixture.guarded(() -> {
@@ -127,9 +131,9 @@ public final class KingCrimsonEraseFatigueGameTests {
             int elapsed = KingCrimsonEraseFixture.state(tired).elapsedWorldTicks(helper.getLevel().getGameTime());
             float left = StandAbilityFatigue.getFatigueTicks(power, ERASE);
             float before = power.getStamina();
-            scene.fixture.release(tired, KingCrimsonEraseFixture.ERASE_KEY);
+            scene.fixture.endErase(tired);
             float back = power.getStamina() - before;
-            float due = KingCrimsonEraseStamina.unusedStart(start, 100, elapsed);
+            float due = start * (1.0F - SHORTEST_SHARE) * (100 - elapsed) / 100.0F;
             float stacked = StandAbilityFatigue.stackedFatigue(left,
                     power.getAbilityCooldownShare(key.getNormalCooldown(power, elapsed)));
             // The repeat was paid as the erase began: its end pays nothing, and adds its own cooldown once.
@@ -139,7 +143,7 @@ public final class KingCrimsonEraseFatigueGameTests {
             scene.rule(left > 20.0F && Math.abs(StandAbilityFatigue.getFatigueTicks(power, ERASE) - stacked) < 0.01F,
                     "with " + left + " ticks of fatigue left, the end of the second erase left "
                             + StandAbilityFatigue.getFatigueTicks(power, ERASE) + ": not " + stacked + ", its own cooldown added once");
-            scene.fixture.release(fresh, KingCrimsonEraseFixture.ERASE_KEY);
+            scene.fixture.endErase(fresh);
             scene.finish("The erase and the core's fatigue");
         }));
     }
@@ -251,6 +255,8 @@ public final class KingCrimsonEraseFatigueGameTests {
                     "the last-chance erase is a small practical skill for the core's fatigue: it keeps its wait in the mode"
                             + " with no cooldowns, so it has no repeat to price");
             scene.restore(player);
+            // Short of the reflex's price: a killing hit takes the reflex first while it can be paid.
+            power.setStamina(100.0F);
             float bar = power.getStamina();
             boolean landed = scene.hit(player, 1000.0F);
             KingCrimsonTemporalState state = KingCrimsonEraseFixture.state(player);

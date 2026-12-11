@@ -1,0 +1,6 @@
+{
+  "parent": "minecraft:item/generated",
+  "textures": {
+    "layer0": "rotp_d4c:item/saint_corpse_right_eye"
+  }
+}

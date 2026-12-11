@@ -1,5 +1,6 @@
 package rotp.addons.stand_bearing_creatures.mechanics.virus;
 
+import rotp.core.api.stand.StandUniquenessApi.MobStandSource;
 import rotp.core.api.stand.StandVirusMobGiver;
 import rotp.core.api.stand.StandVirusMobGiverContext;
 
@@ -37,7 +38,8 @@ public final class GenericMobStandGiver
             return false;
         }
         MobPowerUtil.attachPowers(mob);
-        if (MobPowerUtil.hasStand(mob)) {
+        if (MobPowerUtil.hasStand(mob)
+                || MobPowerUtil.keptFromBoyIIMan(mob)) {
             return false;
         }
         if (MobPowerUtil.convertBabyVillager(mob) != null) {
@@ -45,7 +47,7 @@ public final class GenericMobStandGiver
         }
         return MobPowerUtil.grantStand(
                 mob,
-                MobPowerUtil.randomStand(mob),
+                MobPowerUtil.randomStand(mob, MobStandSource.ARROW),
                 false);
     }
 

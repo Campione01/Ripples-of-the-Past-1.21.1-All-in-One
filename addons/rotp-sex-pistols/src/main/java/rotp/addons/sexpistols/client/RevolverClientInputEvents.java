@@ -3,6 +3,7 @@ package rotp.addons.sexpistols.client;
 import com.mojang.blaze3d.platform.InputConstants;
 
 import rotp.core.client.ClientGlobals;
+import rotp.core.client.input.InputHandler;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.subsystems.timestop.TimeStopState;
 
@@ -131,7 +132,7 @@ public final class RevolverClientInputEvents {
         if (RevolverItem.state(player.getMainHandItem()).reloadMode()) {
             return;
         }
-        send(player.isShiftKeyDown()
+        send(InputHandler.getInstance().isVariationKeyHeld()
                 ? RevolverChamberControlPayload.MELEE
                 : RevolverChamberControlPayload.FIRE);
     }

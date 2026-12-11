@@ -1,14 +1,8 @@
 package rotp.addons.waytoheaven;
 
-import rotp.core.powersystem.standpower.entity.StandEntity;
-
 import rotp.addons.waytoheaven.evolution.HeavenEvolutionService;
-import rotp.addons.waytoheaven.item.SinnerBoneItem;
-import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.damagesource.DamageTypes;
-import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.entity.projectile.Projectile;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -45,19 +39,10 @@ public final class WayToHeavenGameEvents {
         if (event.getEntity().level().isClientSide()) {
             return;
         }
+        // Sinner kills are credited by the core's vessel dispatcher; the bone is registered there.
         if (event.getEntity() instanceof Player player) {
             HeavenEvolutionService
                     .clearFallImmunity(player);
-        }
-        if (!event.getEntity().getType().is(
-                WayToHeavenAddon.CRIMINALS)) {
-            return;
-        }
-
-        Player killer =
-                resolvePlayer(event.getSource());
-        if (killer != null) {
-            SinnerBoneItem.incrementFirst(killer);
         }
     }
 
@@ -105,28 +90,5 @@ public final class WayToHeavenGameEvents {
             RegisterCommandsEvent event) {
         WayToHeavenCommands.register(
                 event.getDispatcher());
-    }
-
-    private static Player resolvePlayer(
-            DamageSource source) {
-        Player player = asPlayer(source.getEntity());
-        return player != null
-                ? player
-                : asPlayer(source.getDirectEntity());
-    }
-
-    private static Player asPlayer(Entity entity) {
-        if (entity instanceof Player player) {
-            return player;
-        }
-        if (entity instanceof StandEntity stand
-                && stand.getUser() instanceof Player player) {
-            return player;
-        }
-        if (entity instanceof Projectile projectile
-                && projectile.getOwner() != entity) {
-            return asPlayer(projectile.getOwner());
-        }
-        return null;
     }
 }

@@ -184,6 +184,32 @@ public final class RequiemSoulService {
         }
     }
 
+    /**
+     * The end of one creature's state when a Stand nullification reaches it (R773 SC1). The exchange of a pair moved
+     * their places and their health, so a pair that is still exchanged swaps them back, as the exchange swapped them,
+     * before both states are cleared by the same path the soul link's own end takes. The creature that nullifies is not
+     * moved.
+     */
+    public static void clearByNullification(
+            LivingEntity target,
+            LivingEntity nullifier,
+            ServerLevel level) {
+        RequiemSoulState state =
+                SilverChariotRequiemAddon.soulState(target);
+        if (state.isExchanged()
+                && target != nullifier
+                && hasValidPartner(target, state)
+                && level.getEntity(state.partnerId())
+                        instanceof LivingEntity partner
+                && partner != nullifier) {
+            BodySnapshot targetBody = BodySnapshot.capture(target);
+            BodySnapshot partnerBody = BodySnapshot.capture(partner);
+            partnerBody.applyTo(target);
+            targetBody.applyTo(partner);
+        }
+        clearStateAndPartner(target, state, level);
+    }
+
     private static boolean canEnterField(
             SilverChariotRequiemEntity stand,
             LivingEntity owner,

@@ -111,15 +111,18 @@ public final class ForcedWalkClient {
         release(false);
     }
 
-    private static void release(boolean tellKeys) {
+    static void release(boolean tellKeys) {
         boolean was = ForcedWalk.localPlayerWalked;
         ForcedWalk.localPlayerWalked = false;
         target = null;
         steps = 0;
+        if (!was || !tellKeys) {
+            return;
+        }
         Minecraft minecraft = Minecraft.getInstance();
         LocalPlayer player = minecraft.player;
         ClientPacketListener connection = minecraft.getConnection();
-        if (was && tellKeys && player != null && connection != null) {
+        if (player != null && connection != null) {
             connection.send(new ServerboundPlayerCommandPacket(player, player.isShiftKeyDown()
                     ? ServerboundPlayerCommandPacket.Action.PRESS_SHIFT_KEY : ServerboundPlayerCommandPacket.Action.RELEASE_SHIFT_KEY));
             connection.send(new ServerboundPlayerCommandPacket(player, player.isSprinting()

@@ -312,7 +312,9 @@ public final class UltimateLifeformGameEvents {
                 && event.getSource().getDirectEntity()
                         instanceof LivingEntity attacker
                 && attacker.getMainHandItem().getItem()
-                        instanceof PickaxeItem) {
+                        instanceof PickaxeItem
+                && !UltimateLifeformWeaknesses.isSuppressed(
+                        target, UltimateLifeformWeaknesses.STONE_FORM_PICKAXE)) {
             // 1.16 removed Resistance on every matching hit, even a fully absorbed one.
             target.removeEffect(MobEffects.DAMAGE_RESISTANCE);
             // Legacy LivingDamage ran after absorption; NeoForge Pre runs before it.
@@ -360,7 +362,9 @@ public final class UltimateLifeformGameEvents {
      * bypassMagic, no source entity), with its own death message.
      */
     public static void applyHeightLimit(Player player) {
-        if (data(player) != null && player.getY() > 256.0D) {
+        if (data(player) != null && player.getY() > UltimateLifeformPowerType.HIGH_ALTITUDE_LIMIT
+                && !UltimateLifeformWeaknesses.isSuppressed(
+                        player, UltimateLifeformWeaknesses.HIGH_ALTITUDE_FREEZE)) {
             player.addEffect(new MobEffectInstance(
                     ModStatusEffects.FREEZE,
                     100,

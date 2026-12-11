@@ -1,0 +1,29 @@
+{
+  "list": "attack",
+  "body": "ground",
+  "sizes": [
+    "small"
+  ],
+  "model": "scary_monsters:dinosaur_slug_compy",
+  "health": 0.25,
+  "attack": 1.0,
+  "speed": 2.0,
+  "armor": 0.0,
+  "rarity": "common",
+  "habitat": "land",
+  "family": "biped_small",
+  "rideable": false,
+  "instinct": {
+    "hunts": [],
+    "targets": [],
+    "pack": false
+  },
+  "backpack": {
+    "small": 0
+  },
+  "crumbleBlock": "minecraft:copper_block",
+  "dimensions": [
+    0.5625,
+    1.6418
+  ]
+}

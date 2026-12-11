@@ -1,0 +1,15 @@
+{
+  "vertex": "rotp_twoh:black_hole",
+  "fragment": "rotp_twoh:black_hole_bloom",
+  "attributes": ["Position"],
+  "samplers": [
+    {"name": "Sampler0"}
+  ],
+  "uniforms": [
+    {"name": "Mode", "type": "int", "count": 1, "values": [0]},
+    {"name": "Factor", "type": "float", "count": 1, "values": [4.0]},
+    {"name": "SrcTexel", "type": "float", "count": 2, "values": [1.0, 1.0]},
+    {"name": "Direction", "type": "float", "count": 2, "values": [1.0, 0.0]},
+    {"name": "Sigma", "type": "float", "count": 1, "values": [1.0]}
+  ]
+}

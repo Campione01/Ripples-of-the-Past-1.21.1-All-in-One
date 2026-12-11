@@ -1,8 +1,12 @@
 package rotp.addons.d4c.travel;
 
+import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 
 import javax.annotation.Nullable;
 
@@ -24,9 +28,11 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.level.TicketType;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.FluidTags;
@@ -40,6 +46,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.border.WorldBorder;
 import net.minecraft.world.level.dimension.DimensionType;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 public final class D4CDimensionTravelService {
@@ -182,6 +189,9 @@ public final class D4CDimensionTravelService {
     public static boolean isCaughtBetween(
             Level level, LivingEntity entity) {
         BlockPos feet = entity.blockPosition();
+        if (level instanceof ServerLevel serverLevel && !readyAround(serverLevel, feet, 1)) {
+            return false;
+        }
         BlockPos head = feet.above();
         boolean east = constrained(level, feet, head, 1, 0);
         boolean west = constrained(level, feet, head, -1, 0);
@@ -252,6 +262,35 @@ public final class D4CDimensionTravelService {
                 || state.getBlock() instanceof TallGrassBlock;
     }
 
+    public static void prepareTravel(ServerPlayer player, Consumer<TravelPlanResult> completed) {
+        Component failure = validateSelectedTarget(player);
+        if (failure != null) {
+            completed.accept(TravelPlanResult.failure(failure));
+            return;
+        }
+        ServerLevel source = player.serverLevel();
+        ResourceLocation targetId = selectedDestinationId(player);
+        ServerLevel target = player.getServer().getLevel(D4CDimensionTargets.levelKey(targetId));
+        BlockPos feet = player.blockPosition();
+        D4CTravelPreparation.submit(player, source,
+                () -> {
+                    Set<D4CTravelChunks.Position> needed = arrivalChunks(target, player, scaledPosition(target, player));
+                    D4CTravelChunks.addBox(needed, source, feet, 2);
+                    return needed;
+                },
+                () -> player.isAlive() && player.level() == source && player.blockPosition().equals(feet)
+                        && targetId.equals(selectedDestinationId(player)) && D4CTravelChunks.available(target),
+                () -> {
+                    completed.accept(planTravel(player));
+                    return true;
+                },
+                () -> completed.accept(TravelPlanResult.failure(noSafeDestination(targetId))), true);
+    }
+
+    private static Component noSafeDestination(ResourceLocation target) {
+        return Component.translatable("rotp_d4c.message.no_safe_destination", D4CDimensionTargets.label(target));
+    }
+
     public static TravelPlanResult planTravel(ServerPlayer player) {
         Component failure = validateSelectedTarget(player);
         if (failure != null) {
@@ -278,9 +317,7 @@ public final class D4CDimensionTravelService {
 
         BlockPos destination = findSafeDestination(target, player);
         if (destination == null) {
-            return TravelPlanResult.failure(Component.translatable(
-                    "rotp_d4c.message.no_safe_destination",
-                    D4CDimensionTargets.label(actual)));
+            return TravelPlanResult.failure(noSafeDestination(actual));
         }
         return TravelPlanResult.success(new TravelPlan(
                 player.level().dimension(),
@@ -337,7 +374,12 @@ public final class D4CDimensionTravelService {
         if (destination == null) {
             return false;
         }
-        boolean teleported = targetEntity.teleportTo(
+        D4CPullTravel.Trip trip = D4CPullTravel.capture(
+                owner.serverLevel(), targetLevel, owner.getUUID(), targetEntity);
+        if (trip != null && !D4CPullTravel.allowsDrag(targetEntity, owner)) {
+            return false;
+        }
+        BooleanSupplier teleport = () -> targetEntity.teleportTo(
                 targetLevel,
                 destination.getX() + 0.5D,
                 destination.getY(),
@@ -345,7 +387,9 @@ public final class D4CDimensionTravelService {
                 Set.of(),
                 targetEntity.getYRot(),
                 targetEntity.getXRot());
+        boolean teleported = D4CPullTravel.crossWithTrip(targetEntity, trip, teleport);
         if (teleported) {
+            D4CPullTravel.arrived(targetLevel, targetEntity.getUUID(), trip);
             targetLevel.sendParticles(
                     net.minecraft.core.particles.ParticleTypes.PORTAL,
                     destination.getX() + 0.5D,
@@ -374,10 +418,13 @@ public final class D4CDimensionTravelService {
     public static boolean placePulledPortal(
             ServerPlayer owner,
             Entity targetEntity) {
+        if (!targetEntity.isAlive() || targetEntity.level() != owner.serverLevel()
+                || !D4CPullTravel.allowsDrag(targetEntity, owner)) {
+            return false;
+        }
         ResourceLocation targetId = resolvePulledDestination(
                 owner, owner.serverLevel());
-        return targetId != null && placePortal(
-                owner.serverLevel(), targetEntity, targetId, true);
+        return placePulledPortal(owner.serverLevel(), targetEntity.blockPosition(), targetId, owner.getUUID());
     }
 
     @Nullable
@@ -420,9 +467,9 @@ public final class D4CDimensionTravelService {
 
     public static boolean placePulledPortal(
             ServerLevel sourceLevel, BlockPos position,
-            ResourceLocation destination) {
+            ResourceLocation destination, @Nullable UUID owner) {
         return destination != null
-                && placePortal(sourceLevel, position, destination, true);
+                && placePortal(sourceLevel, position, destination, true, owner);
     }
 
     // 1.16 ab/af.java:140-152, ab/ae.java:137-149, ab/ac.java:139-149: a
@@ -477,15 +524,18 @@ public final class D4CDimensionTravelService {
         if (!targetEntity.isAlive() || targetEntity.level() != level) {
             return false;
         }
-        return placePortal(level, targetEntity.blockPosition(), targetId, overwrite);
+        return placePortal(level, targetEntity.blockPosition(), targetId, overwrite, null);
     }
 
     private static boolean placePortal(
             ServerLevel level, BlockPos position,
-            ResourceLocation targetId, boolean overwrite) {
+            ResourceLocation targetId, boolean overwrite, @Nullable UUID pullOwner) {
         if (level.getServer().getLevel(
                 D4CDimensionTargets.levelKey(targetId)) == null
                 || closedParallel(level.getServer(), targetId) != null) {
+            return false;
+        }
+        if (!readyAround(level, position, 2)) {
             return false;
         }
         BlockState previous = level.getBlockState(position);
@@ -501,10 +551,9 @@ public final class D4CDimensionTravelService {
             return false;
         }
         // a dimension without a portal block of its own rides on one
-        if (!portal.targetDimension().equals(targetId)
-                && level.getBlockEntity(position)
-                        instanceof D4CPortalBlockEntity entity) {
-            entity.setTarget(targetId);
+        if (level.getBlockEntity(position) instanceof D4CPortalBlockEntity entity) {
+            entity.setTarget(portal.targetDimension().equals(targetId) ? null : targetId);
+            entity.setPullOwner(pullOwner);
         }
         level.scheduleTick(
                 position,
@@ -524,29 +573,20 @@ public final class D4CDimensionTravelService {
     }
 
     public static boolean teleportThroughPortal(
-            ServerLevel sourceLevel,
-            BlockPos portalPosition,
-            Entity entity,
-            ResourceLocation portalTargetId) {
-        long gameTime = sourceLevel.getGameTime();
-        if (entity.getPersistentData().getLong(PORTAL_COOLDOWN)
-                > gameTime) {
+            ServerLevel sourceLevel, BlockPos portalPosition, Entity entity, ResourceLocation portalTargetId) {
+        if (!canUsePortal(sourceLevel, entity)) {
             return false;
         }
-        // R772 T3-09: stopped time holds a frozen entity in its own world
-        if (TimeStopState.shouldFreezeOnServer(entity)) {
+        D4CPortalBlockEntity portal = portalAt(sourceLevel, portalPosition);
+        if (portal == null) {
             return false;
         }
-        ResourceLocation targetId = portalDestination(
-                sourceLevel.dimension().location(),
-                portalTargetId,
-                entity);
-        // the Overworld pair's row for every ticked pair
-        if (targetId == null
-                && entity instanceof LivingEntity
-                && sourceLevel.dimension().location().equals(portalTargetId)) {
-            targetId = D4CParallelLevels.pairedParallel(
-                    sourceLevel.getServer(), portalTargetId);
+        ResourceLocation override = portal.target();
+        ResourceLocation portalTarget = override != null ? override : portalTargetId;
+        ResourceLocation targetId = portalDestination(sourceLevel.dimension().location(), portalTarget, entity);
+        if (targetId == null && entity instanceof LivingEntity
+                && sourceLevel.dimension().location().equals(portalTarget)) {
+            targetId = D4CParallelLevels.pairedParallel(sourceLevel.getServer(), portalTarget);
         }
         if (targetId == null) {
             return false;
@@ -558,34 +598,117 @@ public final class D4CDimensionTravelService {
             }
             return false;
         }
-        ServerLevel targetLevel = sourceLevel.getServer().getLevel(
-                D4CDimensionTargets.levelKey(targetId));
-        if (targetLevel == null) {
+        ServerLevel target = sourceLevel.getServer().getLevel(D4CDimensionTargets.levelKey(targetId));
+        if (target == null) {
             return false;
         }
-        // R772 F25: the parallel copy exists before the destination is
-        // chosen, so the arrival stands where the player left
-        D4CParallelTerrainMirror.prepareCrossing(
-                entity, sourceLevel, targetLevel);
+        UUID pullOwner = portal.pullOwner();
+        if (!allowsPortalDrag(sourceLevel, target, entity, pullOwner)) {
+            sourceLevel.removeBlock(portalPosition, false);
+            return false;
+        }
+        BlockPos position = portalPosition.immutable();
+        return D4CTravelPreparation.submit(portal, sourceLevel,
+                () -> {
+                    Set<D4CTravelChunks.Position> needed = arrivalChunks(target, entity, scaledPosition(target, entity));
+                    D4CTravelChunks.addBox(needed, sourceLevel, position, 2);
+                    if (D4CParallelTerrainMirror.shouldPrepare(entity, sourceLevel, target)) {
+                        D4CParallelTerrainMirror.addNearChunks(needed, sourceLevel, target, entity.blockPosition());
+                    }
+                    return needed;
+                },
+                () -> canUsePortal(sourceLevel, entity) && entity.level() == sourceLevel
+                        && entity.getBoundingBox().deflate(1.0E-7).intersects(new AABB(position))
+                        && portalAt(sourceLevel, position) == portal && Objects.equals(pullOwner, portal.pullOwner())
+                        && Objects.equals(override, portal.target()) && D4CTravelChunks.available(target)
+                        && closedParallel(sourceLevel.getServer(), target.dimension().location()) == null,
+                () -> crossPendingPortal(sourceLevel, position, entity, target, pullOwner, portal), () -> {}, false);
+    }
+
+    private static boolean canUsePortal(ServerLevel source, Entity entity) {
+        return entity.isAlive() && !entity.isPassenger() && !entity.isVehicle()
+                && entity.getPersistentData().getLong(PORTAL_COOLDOWN) <= source.getGameTime()
+                && !TimeStopState.shouldFreezeOnServer(entity);
+    }
+
+    @Nullable
+    private static D4CPortalBlockEntity portalAt(ServerLevel level, BlockPos pos) {
+        var chunk = D4CTravelChunks.loaded(level, pos.getX() >> 4, pos.getZ() >> 4);
+        return chunk != null && chunk.getBlockEntity(pos) instanceof D4CPortalBlockEntity portal ? portal : null;
+    }
+
+    private static boolean allowsPortalDrag(ServerLevel source, ServerLevel target, Entity entity, @Nullable UUID owner) {
+        return owner == null || source == target || !(entity instanceof LivingEntity) || owner.equals(entity.getUUID())
+                || D4CPullTravel.allowsDrag(entity, D4CPullTravel.owner(source, owner));
+    }
+
+    private static boolean crossPendingPortal(ServerLevel sourceLevel, BlockPos portalPosition, Entity entity,
+            ServerLevel targetLevel, @Nullable UUID pullOwner, D4CPortalBlockEntity portal) {
+        if (!allowsPortalDrag(sourceLevel, targetLevel, entity, pullOwner)) {
+            sourceLevel.removeBlock(portalPosition, false);
+            return false;
+        }
+        D4CPullTravel.Trip trip = D4CPullTravel.capture(sourceLevel, targetLevel, pullOwner, entity);
+        D4CParallelTerrainMirror.prepareCrossing(entity, sourceLevel, targetLevel);
         try {
-            return crossPortal(
-                    sourceLevel, portalPosition, entity, targetLevel);
+            BlockPos destination = findSafeDestination(targetLevel, entity);
+            if (destination == null || !D4CPullTravel.crossWithTrip(entity, trip,
+                    () -> crossPortal(sourceLevel, portalPosition, entity, targetLevel, destination,
+                            entity.getYRot(), entity.getXRot()))) {
+                return false;
+            }
+            D4CPullTravel.arrived(targetLevel, entity.getUUID(), trip);
+            if (portalAt(sourceLevel, portalPosition) == portal) {
+                sourceLevel.removeBlock(portalPosition, false);
+            }
+            return true;
         } finally {
             D4CParallelTerrainMirror.finishCrossing(entity);
         }
     }
 
-    private static boolean crossPortal(
-            ServerLevel sourceLevel,
-            BlockPos portalPosition,
-            Entity entity,
-            ServerLevel targetLevel) {
-        BlockPos destination =
-                findSafeDestination(targetLevel, entity);
-        if (destination == null) {
-            return false;
-        }
+    static boolean returnFromPull(LivingEntity victim, LivingEntity canceler, ServerLevel origin, D4CPullTravel.Trip trip) {
+        ServerLevel from = (ServerLevel) victim.level();
+        Vec3 departure = trip.departure();
+        BlockPos originalFeet = BlockPos.containing(departure);
+        return D4CTravelPreparation.submit(victim, from,
+                () -> {
+                    Set<D4CTravelChunks.Position> exact = new HashSet<>();
+                    addDestinationChunks(exact, origin, victim, originalFeet, 0);
+                    addNativeSpawnChunk(exact, origin, victim);
+                    if (D4CTravelChunks.ready(exact)
+                            && isSafeDestinationLoaded(origin, victim, originalFeet, origin.getMaxBuildHeight() - 2)) {
+                        return exact;
+                    }
+                    exact.addAll(arrivalChunks(origin, victim, departure));
+                    return exact;
+                },
+                () -> victim.isAlive() && victim.level() == from && D4CTravelChunks.available(origin)
+                        && D4CPullTravel.canReturn(victim, canceler, origin, trip),
+                () -> {
+                    BlockPos destination = isSafeDestinationLoaded(origin, victim, originalFeet, origin.getMaxBuildHeight() - 2)
+                            ? originalFeet : findSafeDestination(origin, victim, departure);
+                    if (destination == null || !D4CPullTravel.afterPass(victim,
+                            () -> crossPortal(from, victim.blockPosition(), victim, origin, destination,
+                                    trip.yaw(), trip.pitch()))) {
+                        return false;
+                    }
+                    D4CPullTravel.returned(victim, origin);
+                    return true;
+                }, () -> {}, true);
+    }
 
+    public static void tick() {
+        D4CTravelPreparation.tick();
+    }
+
+    public static void clear() {
+        D4CTravelPreparation.clear();
+    }
+
+    private static boolean crossPortal(
+            ServerLevel sourceLevel, BlockPos portalPosition, Entity entity, ServerLevel targetLevel,
+            BlockPos destination, float yaw, float pitch) {
         sourceLevel.playSound(
                 null,
                 portalPosition,
@@ -610,24 +733,40 @@ public final class D4CDimensionTravelService {
             }
         }
 
-        boolean teleported = entity.teleportTo(
-                targetLevel,
-                destination.getX() + 0.5D,
-                destination.getY(),
-                destination.getZ() + 0.5D,
-                Set.of(),
-                entity.getYRot(),
-                entity.getXRot());
-        if (!teleported) {
-            return false;
+        CompoundTag data = entity.getPersistentData();
+        var previousCooldown = data.get(PORTAL_COOLDOWN);
+        data.putLong(PORTAL_COOLDOWN, targetLevel.getGameTime() + 60L);
+        boolean teleported = false;
+        try {
+            teleported = entity.teleportTo(targetLevel, destination.getX() + 0.5D, destination.getY(),
+                    destination.getZ() + 0.5D, Set.of(), yaw, pitch)
+                    && (!(entity instanceof ServerPlayer player) || player.level() == targetLevel);
+            if (!teleported) {
+                return false;
+            }
+        } finally {
+            if (!teleported) {
+                if (previousCooldown == null) {
+                    data.remove(PORTAL_COOLDOWN);
+                } else {
+                    data.put(PORTAL_COOLDOWN, previousCooldown);
+                }
+            }
         }
-        entity.getPersistentData().putLong(
-                PORTAL_COOLDOWN, targetLevel.getGameTime() + 60L);
+        Entity arrived = targetLevel.getEntity(entity.getUUID());
+        if (arrived == null) {
+            return true;
+        }
+        if (!(arrived instanceof ServerPlayer) && sourceLevel != targetLevel) {
+            // Entity.teleportTo has no native arrival ticket of its own.
+            targetLevel.getChunkSource().addRegionTicket(TicketType.POST_TELEPORT, arrived.chunkPosition(), 0,
+                    arrived.getId());
+        }
         targetLevel.sendParticles(
                 net.minecraft.core.particles.ParticleTypes.PORTAL,
-                entity.getX(),
-                entity.getY(0.5D),
-                entity.getZ(),
+                arrived.getX(),
+                arrived.getY(0.5D),
+                arrived.getZ(),
                 48,
                 0.45D,
                 0.8D,
@@ -635,7 +774,7 @@ public final class D4CDimensionTravelService {
                 0.15D);
         targetLevel.playSound(
                 null,
-                entity.blockPosition(),
+                arrived.blockPosition(),
                 D4CAddon.D4C_TRAVERSE_ON.get(),
                 entity.getSoundSource(),
                 1.0F,
@@ -776,28 +915,62 @@ public final class D4CDimensionTravelService {
         data.remove(SESSION_DIMENSION);
     }
 
-    @Nullable
-    private static BlockPos findSafeDestination(
-            ServerLevel target,
-            Entity entity) {
-        // the arrival column is the departure's scaled as vanilla portals
-        // scale it (1 between the Overworld and its parallel)
-        double scale = DimensionType.getTeleportationScale(
-                entity.level().dimensionType(), target.dimensionType());
+    private static Vec3 scaledPosition(ServerLevel target, Entity entity) {
+        double scale = DimensionType.getTeleportationScale(entity.level().dimensionType(), target.dimensionType());
+        return new Vec3(entity.getX() * scale, entity.getY(), entity.getZ() * scale);
+    }
+
+    private static BlockPos searchCenter(ServerLevel target, Vec3 near) {
         WorldBorder border = target.getWorldBorder();
-        double x = Mth.clamp(
-                entity.getX() * scale,
-                border.getMinX() + 1.0D,
-                border.getMaxX() - 1.0D);
-        double z = Mth.clamp(
-                entity.getZ() * scale,
-                border.getMinZ() + 1.0D,
-                border.getMaxZ() - 1.0D);
+        return BlockPos.containing(
+                Mth.clamp(near.x, border.getMinX() + 1.0D, border.getMaxX() - 1.0D),
+                Mth.clamp(Mth.floor(near.y), target.getMinBuildHeight() + 1, topFeetY(target)),
+                Mth.clamp(near.z, border.getMinZ() + 1.0D, border.getMaxZ() - 1.0D));
+    }
+
+    private static Set<D4CTravelChunks.Position> arrivalChunks(ServerLevel target, Entity entity, Vec3 near) {
+        Set<D4CTravelChunks.Position> positions = new HashSet<>();
+        addDestinationChunks(positions, target, entity, searchCenter(target, near), SAFE_SEARCH_RADIUS);
+        addNativeSpawnChunk(positions, target, entity);
+        return positions;
+    }
+
+    private static void addDestinationChunks(Set<D4CTravelChunks.Position> positions,
+            ServerLevel target, Entity entity, BlockPos feet, int searchRadius) {
+        // Block collision reads extend beyond the translated entity box.
+        AABB box = entity.getBoundingBox();
+        double reach = Math.max(Math.max(entity.getX() - box.minX, box.maxX - entity.getX()),
+                Math.max(entity.getZ() - box.minZ, box.maxZ - entity.getZ()));
+        D4CTravelChunks.addBox(positions, target, feet, searchRadius + Mth.ceil(reach + 2.0D),
+                !(entity instanceof ServerPlayer) && entity.level() != target);
+    }
+
+    private static void addNativeSpawnChunk(Set<D4CTravelChunks.Position> positions, ServerLevel target, Entity entity) {
+        // The player level-info packet resolves spawn through the border-center heightmap when spawn is outside.
+        WorldBorder border = target.getWorldBorder();
+        if (entity instanceof ServerPlayer && entity.level() != target
+                && !border.isWithinBounds(target.getLevelData().getSpawnPos())) {
+            BlockPos center = BlockPos.containing(border.getCenterX(), 0.0D, border.getCenterZ());
+            positions.add(new D4CTravelChunks.Position(target, new ChunkPos(center)));
+        }
+    }
+
+    @Nullable
+    private static BlockPos findSafeDestination(ServerLevel target, Entity entity) {
+        return findSafeDestination(target, entity, scaledPosition(target, entity));
+    }
+
+    @Nullable
+    private static BlockPos findSafeDestination(ServerLevel target, Entity entity, Vec3 near) {
+        if (!D4CTravelChunks.ready(arrivalChunks(target, entity, near))) {
+            return null;
+        }
+        BlockPos center = searchCenter(target, near);
         int minY = target.getMinBuildHeight() + 1;
         int maxY = topFeetY(target);
-        int originY = Mth.clamp(Mth.floor(entity.getY()), minY, maxY);
-        int xBlock = Mth.floor(x);
-        int zBlock = Mth.floor(z);
+        int originY = center.getY();
+        int xBlock = center.getX();
+        int zBlock = center.getZ();
 
         // that column first, then rings around it out to the search radius
         for (int ring = 0; ring <= SAFE_SEARCH_RADIUS; ring++) {
@@ -840,14 +1013,14 @@ public final class D4CDimensionTravelService {
             int above = originY + offset;
             if (above <= maxY) {
                 BlockPos candidate = new BlockPos(x, above, z);
-                if (isSafeDestination(target, entity, candidate)) {
+                if (isSafeDestinationLoaded(target, entity, candidate, maxY)) {
                     return candidate;
                 }
             }
             int below = originY - offset;
             if (offset > 0 && below >= minY) {
                 BlockPos candidate = new BlockPos(x, below, z);
-                if (isSafeDestination(target, entity, candidate)) {
+                if (isSafeDestinationLoaded(target, entity, candidate, maxY)) {
                     return candidate;
                 }
             }
@@ -865,10 +1038,24 @@ public final class D4CDimensionTravelService {
             ServerLevel target,
             Entity entity,
             BlockPos feetPos) {
+        Set<D4CTravelChunks.Position> positions = new HashSet<>();
+        addDestinationChunks(positions, target, entity, feetPos, 0);
+        addNativeSpawnChunk(positions, target, entity);
+        return D4CTravelChunks.ready(positions)
+                && isSafeDestinationLoaded(target, entity, feetPos, topFeetY(target));
+    }
+
+    private static boolean readyAround(ServerLevel level, BlockPos center, int margin) {
+        Set<D4CTravelChunks.Position> positions = new HashSet<>();
+        D4CTravelChunks.addBox(positions, level, center, margin);
+        return D4CTravelChunks.ready(positions);
+    }
+
+    private static boolean isSafeDestinationLoaded(ServerLevel target, Entity entity, BlockPos feetPos, int maxFeetY) {
         int entityBlocks = Math.max(
                 1, Mth.ceil(entity.getBbHeight()));
         if (feetPos.getY() <= target.getMinBuildHeight()
-                || feetPos.getY() > topFeetY(target)
+                || feetPos.getY() > maxFeetY
                 || !target.getWorldBorder().isWithinBounds(feetPos)) {
             return false;
         }

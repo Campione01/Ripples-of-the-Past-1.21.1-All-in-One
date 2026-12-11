@@ -1,0 +1,24 @@
+{
+  "enabled": true,
+  "group": "vital",
+  "handler": "set_saturation",
+  "kind": "event",
+  "wave": 1,
+  "targets": [
+    "self",
+    "player"
+  ],
+  "beneficial": "by_sign",
+  "base_cost": 1,
+  "magnitude": {
+    "min": 0,
+    "max": 20,
+    "step": 0.5,
+    "default": 5,
+    "reference": 1,
+    "exponent": 1,
+    "unit": "saturation"
+  },
+  "voice": "release",
+  "category": "living"
+}

@@ -1,0 +1,36 @@
+{
+    "entities":  [
+                     "minecraft:zombified_piglin"
+                 ],
+    "traits":  [
+                   {
+                       "type":  "water_breathing"
+                   },
+                   {
+                       "type":  "fire_immunity"
+                   },
+                   {
+                       "type":  "undead"
+                   }
+               ],
+    "weaknesses":  [
+                       {
+                           "type":  "hamon"
+                       }
+                   ],
+    "relations":  {
+                      "allies":  [
+                                     "minecraft:zombified_piglin"
+                                 ],
+                      "hostile_to_him":  [
+
+                                         ],
+                      "flee_from_him":  [
+                                            "minecraft:piglin",
+                                            "minecraft:piglin_brute"
+                                        ]
+                  },
+    "abilities":  [
+
+                  ]
+}

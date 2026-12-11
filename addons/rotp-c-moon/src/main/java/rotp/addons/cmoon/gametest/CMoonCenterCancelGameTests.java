@@ -10,6 +10,7 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestInfo;
 import net.minecraft.gametest.framework.GameTestListener;
 import net.minecraft.gametest.framework.GameTestRunner;
+import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.network.protocol.game.ClientboundLevelParticlesPacket;
 import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
 import net.minecraft.server.level.ChunkMap;
@@ -25,6 +26,7 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.cmoon.CMoonAddon;
 import rotp.addons.cmoon.ability.CenterOfGravityAbility;
+import rotp.core.api.stand.WorldEffects;
 import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.ability.controls.InputMethod;
 import rotp.core.powersystem.ability.input.AbilityInput;
@@ -53,6 +55,56 @@ public final class CMoonCenterCancelGameTests {
         helper.onEachTick(scene::tick);
     }
 
+    @GameTest(template = "empty", batch = "cmCenterWorldEffect", timeoutTicks = 100)
+    public static void worldEffectAltersLiftAndInterruptsTheFiredCenter(GameTestHelper helper) {
+        Scene scene = new Scene(helper);
+        helper.startSequence()
+                .thenExecuteAfter(3, () -> {
+                    scene.pressCenter();
+                    helper.assertTrue(scene.worldEffects().isEmpty(), "C8 must not list Center during its charge");
+                })
+                .thenWaitUntil(() -> helper.assertTrue(scene.lastFieldLift == 0.03D,
+                        "Premise: the native performing Center must apply its lift"))
+                .thenExecute(() -> {
+                    List<WorldEffects.Entry> effects = scene.worldEffects();
+                    helper.assertTrue(effects.size() == 1, "C8 must list exactly the performing Center");
+                    WorldEffects.Entry effect = effects.getFirst();
+                    helper.assertTrue(effect.type() == WorldEffects.Type.GRAVITY
+                                    && effect.name().getContents() instanceof TranslatableContents label
+                                    && label.getKey().equals("rotp_cm.ability.center_of_gravity")
+                                    && effect.magnitude().equals(new WorldEffects.Magnitude(1.0D, "multiplier"))
+                                    && effect.bounds().equals(new WorldEffects.Bounds(0.0D, 1.0D))
+                                    && effect.canAlter() && effect.canCancel(),
+                            "C8 must expose Center's native label with its lift multiplier and operations");
+                    helper.assertTrue(!effect.alter(scene.watcher.player, 1.01D)
+                                    && effect.alter(scene.watcher.player, 0.25D)
+                                    && WorldEffects.find(scene.actor.level, effect.key()).orElseThrow()
+                                            .magnitude().value() == 0.25D,
+                            "C8 must enforce Center's strength bounds and keep the same occurrence");
+                    helper.runAfterDelay(3, () -> {
+                        helper.assertTrue(scene.lastFieldLift == 0.0075D
+                                        && scene.target.hasEffect(MobEffects.MOVEMENT_SLOWDOWN),
+                                "C8 must reduce the applied lift while the native rooting continues");
+                        int cooldown = scene.actor.power.getAbilityCooldown(CMoonAddon.CENTER_OF_GRAVITY);
+                        float stamina = scene.actor.power.getStamina();
+                        helper.assertTrue(effect.cancel(scene.watcher.player) && scene.center.isOver()
+                                        && ((CenterOfGravityAbility.CenterAction) scene.center).isPerformSoundOver()
+                                        && WorldEffects.find(scene.actor.level, effect.key()).isEmpty()
+                                        && !effect.cancel(scene.watcher.player),
+                                "C8 cancellation must interrupt the current Center, stop its sound and remove its ID");
+                        helper.assertTrue(cooldown > 0
+                                        && scene.actor.power.getAbilityCooldown(CMoonAddon.CENTER_OF_GRAVITY) == cooldown
+                                        && scene.actor.power.getStamina() == stamina,
+                                "C8 interruption must preserve Center's paid stamina and fired cooldown");
+                        scene.cancelled = true;
+                        helper.runAfterDelay(5, () -> {
+                            helper.assertTrue(scene.fieldsAfterCancel == 0, "C8 interruption must stop future field ticks");
+                            scene.finish();
+                        });
+                    });
+                });
+    }
+
     @AfterBatch(batch = "cmCenterCancel")
     public static void release(ServerLevel level) {
         if (active != null) active.close();
@@ -66,6 +118,7 @@ public final class CMoonCenterCancelGameTests {
         final List<String> failures = new ArrayList<>();
         final Consumer<MobEffectEvent.Added> fieldListener = this::field;
         EntityActionInstance center;
+        double lastFieldLift = Double.NaN;
         int ticks, performTicks, fieldsAfterCancel, cancelTick = -1;
         boolean cancelled, closed;
 
@@ -186,6 +239,7 @@ public final class CMoonCenterCancelGameTests {
                             + " (success=" + buffering.isActionSuccess + " current=" + now + ")");
             check(center.isOver() && ((CenterOfGravityAbility.CenterAction) center).isPerformSoundOver(),
                     "the cut-short Center action is still running, so its sound would not stop");
+            check(worldEffects().isEmpty(), "replacing Center left a world effect");
             check(cooldown > 0 && actor.power.getAbilityCooldown(centerName) == cooldown,
                     "1.16 keeps the cooldown set when the field fired: " + cooldown + " -> "
                             + actor.power.getAbilityCooldown(centerName));
@@ -194,10 +248,18 @@ public final class CMoonCenterCancelGameTests {
         }
 
         void field(MobEffectEvent.Added event) {
-            if (cancelled && !closed && event.getEntity() == target
-                    && event.getEffectInstance().is(MobEffects.MOVEMENT_SLOWDOWN)) {
-                fieldsAfterCancel++;
+            if (!closed && event.getEntity() == target && event.getEffectInstance().is(MobEffects.MOVEMENT_SLOWDOWN)) {
+                lastFieldLift = target.getDeltaMovement().y;
+                if (cancelled) {
+                    fieldsAfterCancel++;
+                }
             }
+        }
+
+        List<WorldEffects.Entry> worldEffects() {
+            return WorldEffects.list(actor.level).stream()
+                    .filter(entry -> entry.key().modId().equals(CMoonAddon.MOD_ID) && entry.owner() == actor.user)
+                    .toList();
         }
 
         void check(boolean passed, String message) {

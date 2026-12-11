@@ -1,0 +1,7 @@
+{
+  "replace": false,
+  "values": [
+    {"id": "rotp_zkq:sheer_heart", "required": false},
+    {"id": "rotp_zkq:killer_queen_guard", "required": false}
+  ]
+}

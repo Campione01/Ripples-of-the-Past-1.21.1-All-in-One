@@ -1,6 +1,7 @@
 package rotp.addons.thehand.ability;
 
 import rotp.core.api.stand.StandSkillWalls;
+import rotp.core.client.input.controlscheme.VariationKeyName;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
@@ -27,6 +28,7 @@ import rotp.addons.thehand.TheHandAddon;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.Level;
@@ -184,20 +186,33 @@ public final class TheHandEraseAbility extends StandEntityAbility {
         return super.getEntityAnim(action);
     }
 
+    // The pull runs while the variation key is held; the name says which key
+    // that is, as it is bound now.
+    @Override
+    public Component getName(Power<?> context) {
+        if (context instanceof StandPower standPower
+                && showsPull(standPower)) {
+            return abilityName(context, ".pull", VariationKeyName.get());
+        }
+        return super.getName(context);
+    }
+
+    private static boolean showsPull(StandPower standPower) {
+        StandEntity stand = standPower.getSummonedStandEntity();
+        if (stand != null
+                && stand.getCurStandAction()
+                        instanceof EraseAction action
+                && action.isAttracting()) {
+            return true;
+        }
+        return StandManualInput.isShiftHeld(standPower.getUser());
+    }
+
     @Override
     public String getSpriteName(Power<?> context) {
-        if (context instanceof StandPower standPower) {
-            StandEntity stand = standPower.getSummonedStandEntity();
-            if (stand != null
-                    && stand.getCurStandAction()
-                            instanceof EraseAction action
-                    && action.isAttracting()) {
-                return super.getSpriteName(context) + "_alt";
-            }
-            LivingEntity user = standPower.getUser();
-            if (StandManualInput.isShiftHeld(user)) {
-                return super.getSpriteName(context) + "_alt";
-            }
+        if (context instanceof StandPower standPower
+                && showsPull(standPower)) {
+            return super.getSpriteName(context) + "_alt";
         }
         return super.getSpriteName(context);
     }

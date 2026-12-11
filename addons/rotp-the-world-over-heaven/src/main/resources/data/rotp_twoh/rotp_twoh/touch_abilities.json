@@ -1,0 +1,22 @@
+{
+  "jojo_ripples:hamon": [
+    "hamon_beat",
+    "hamon_overdrive",
+    "metal_silver_overdrive",
+    "overdrive_barrage",
+    "sunlight_yellow_overdrive",
+    "sunlight_yellow_overdrive_barrage",
+    "scarlet_overdrive",
+    "rebuff_overdrive",
+    "zoom_punch"
+  ],
+  "jojo_ripples:vampirism": [
+    "vampirism_claw_lacerate",
+    "vampirism_blood_drain",
+    "vampirism_freeze"
+  ],
+  "jojo_ripples:pillarman": [
+    "pillarman_heavy_punch",
+    "pillarman_absorption"
+  ]
+}

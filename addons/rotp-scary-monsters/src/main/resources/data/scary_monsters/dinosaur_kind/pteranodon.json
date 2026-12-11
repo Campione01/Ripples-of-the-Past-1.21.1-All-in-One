@@ -1,0 +1,48 @@
+{
+  "list": "living",
+  "body": "flying",
+  "sizes": [
+    "small",
+    "medium",
+    "large"
+  ],
+  "model": "scary_monsters:dinosaur_pteranodon",
+  "health": 0.7,
+  "attack": 0.8,
+  "speed": 0.9,
+  "armor": 0.0,
+  "rarity": "common",
+  "habitat": "air",
+  "family": "pterosaur",
+  "rideable": true,
+  "instinct": {
+    "hunts": [
+      "small"
+    ],
+    "targets": [
+      "animals"
+    ],
+    "pack": false
+  },
+  "backpack": {
+    "small": 0,
+    "medium": 3,
+    "large": 9
+  },
+  "orders": [
+    "ride"
+  ],
+  "morphs": [
+    "storm"
+  ],
+  "manga": "SBR ch. 42: the pterosaurs that carry In a Silent Way's sounds",
+  "seat": [
+    0.0,
+    1.375,
+    0.125
+  ],
+  "dimensions": [
+    1.5614,
+    2.442
+  ]
+}

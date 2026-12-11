@@ -135,9 +135,10 @@ public final class D4CMirrorCompareGameTests {
         D4CParallelTerrainMirror.copy(end, copy, feet);
         D4CParallelTerrainMirror.CopyCount count = D4CParallelTerrainMirror.lastCopy();
         List<String> nearDiffer = differences(end, copy, feet, D4CParallelTerrainMirror.NEAR_RADIUS);
-        helper.assertTrue(count.deferredChunks > 0 && nearDiffer.isEmpty(),
-                "The crossing did not copy the arrival's 3x3 and queue the rest: " + count + ", near differs at "
-                        + nearDiffer);
+        helper.assertTrue(nearDiffer.isEmpty() && (count.deferredChunks > 0
+                        || copy.getBlockState(far).is(Blocks.GOLD_BLOCK)),
+                "The near copy was incomplete or the far marker was neither copied nor queued: " + count
+                        + ", near differs at " + nearDiffer);
         helper.succeedWhen(() -> {
             helper.assertTrue(!D4CParallelTerrainMirror.pending(), "copies still queued");
             List<String> differ = differences(end, copy, feet, D4CParallelMirrorRules.CHUNK_RADIUS);

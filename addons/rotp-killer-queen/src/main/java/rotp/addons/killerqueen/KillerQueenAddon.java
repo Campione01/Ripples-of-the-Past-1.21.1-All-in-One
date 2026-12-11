@@ -23,7 +23,6 @@ import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.type.StandType;
 
 import rotp.addons.killerqueen.ability.PrimaryBombAbility;
-import rotp.addons.killerqueen.ability.BiteTheDustInsertAbility;
 import rotp.addons.killerqueen.ability.BitesTheDustAbility;
 import rotp.addons.killerqueen.ability.BitesTheDustAbility.Operation;
 import rotp.addons.killerqueen.ability.BitesTheDustKitLock;
@@ -39,24 +38,39 @@ import rotp.addons.killerqueen.ability.PrimaryBombClearAbility;
 import rotp.addons.killerqueen.ability.PrimaryBombDetonateAbility;
 import rotp.addons.killerqueen.ability.SheerHeartAttackAbility;
 import rotp.addons.killerqueen.ability.SheerHeartRecallAbility;
-import rotp.addons.killerqueen.btd.BiteTheDustManager;
+import rotp.addons.killerqueen.btd.BitesTheDustService;
 import rotp.addons.killerqueen.btd.BitesTheDustUnlockableSkill;
 import rotp.addons.killerqueen.entity.BubbleBombEntity;
 import rotp.addons.killerqueen.entity.PrimaryBombMarkerEntity;
 import rotp.addons.killerqueen.entity.SheerHeartAttackEntity;
 import rotp.addons.killerqueen.entity.SnowBombEntity;
-import rotp.addons.killerqueen.network.BtdSyncPayload;
+import rotp.addons.killerqueen.entity.KillerQueenGuardEntity;
+import rotp.addons.killerqueen.network.BtdBlastPayload;
+import rotp.addons.killerqueen.network.BtdCrackPayload;
+import rotp.addons.killerqueen.network.BtdCrackSnapshotPayload;
+import rotp.addons.killerqueen.network.BtdFlightPayload;
+import rotp.addons.killerqueen.network.BubbleBombPathBreakPayload;
+import rotp.addons.killerqueen.network.BtdHostHudPayload;
+import rotp.addons.killerqueen.network.BtdPressPayload;
+import rotp.addons.killerqueen.network.BtdSequencePayload;
+import rotp.addons.killerqueen.network.BtdTargetCuePayload;
+import rotp.addons.killerqueen.network.BtdTriggerCuePayload;
 import rotp.addons.killerqueen.network.KillerQueenStateSyncPayload;
 import rotp.addons.killerqueen.state.KillerQueenState;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvent;
+import net.minecraft.tags.TagKey;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.Item;
 import net.neoforged.bus.api.IEventBus;
+import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;
+import net.neoforged.fml.config.ModConfig;
+import net.neoforged.fml.loading.FMLEnvironment;
 import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
 import net.neoforged.neoforge.attachment.AttachmentType;
 import net.neoforged.neoforge.network.PacketDistributor;
@@ -68,6 +82,8 @@ import net.neoforged.neoforge.registries.NeoForgeRegistries;
 @Mod(KillerQueenAddon.MOD_ID)
 public final class KillerQueenAddon {
     public static final String MOD_ID = "rotp_zkq";
+    public static final TagKey<Item> STAND_PROOF = TagKey.create(Registries.ITEM,
+            ResourceLocation.fromNamespaceAndPath("jojo_ripples", "stand_proof"));
     public static final String PRIMARY_BOMB_NAME = "kq_entitybomb";
     public static final String PRIMARY_BOMB_DETONATE_NAME =
             "kq_entity_explo";
@@ -94,8 +110,6 @@ public final class KillerQueenAddon {
     public static final String REMOVE_MARK_NAME = "remov_mark";
     public static final String PUT_DUST_NAME = "put_dust";
     public static final String QUIT_DUST_NAME = "quit_dust";
-    // 1.6.10 of 2026-10-20 (the player's pack): Bite the Dust placed in a player
-    public static final String BITE_THE_DUST_NAME = "bite_the_dust";
     // 1.16 heavy finisher variation (KQFinisher)
     public static final String COMBO_PUNCH_NAME = "kq_combo_punch";
 
@@ -293,12 +307,6 @@ public final class KillerQueenAddon {
                             key,
                             (type, id) -> new BitesTheDustAbility(
                                     type, id, Operation.QUIT_DUST)));
-    public static final DeferredHolder<
-            AbilityType<?>, AbilityType<BiteTheDustInsertAbility>>
-            BITE_THE_DUST = ABILITY_TYPES.register(
-                    BITE_THE_DUST_NAME,
-                    key -> new AbilityType<>(
-                            key, BiteTheDustInsertAbility::new));
 
     public static final DeferredHolder<
             EntityType<?>, EntityType<StandEntity>>
@@ -336,6 +344,7 @@ public final class KillerQueenAddon {
                                     BubbleBombEntity::new,
                                     MobCategory.MISC)
                             .noSummon()
+                            .fireImmune()
                             .sized(0.25F, 0.25F)
                             .clientTrackingRange(32)
                             .updateInterval(1)
@@ -365,6 +374,24 @@ public final class KillerQueenAddon {
                             .fireImmune()
                             .sized(0.25F, 0.25F)
                             .clientTrackingRange(64)
+                            .updateInterval(2)
+                            .build(key.toString()));
+    // DESIGN 3.18: Killer Queen guarding a Bites the Dust host, apart from the user's own Stand entity
+    public static final DeferredHolder<
+            EntityType<?>, EntityType<KillerQueenGuardEntity>>
+            GUARD_ENTITY = ENTITY_TYPES.register(
+                    "killer_queen_guard",
+                    key -> EntityType.Builder
+                            .<KillerQueenGuardEntity>of(
+                                    KillerQueenGuardEntity::new,
+                                    MobCategory.MISC)
+                            .noSave()
+                            .noSummon()
+                            .fireImmune()
+                            .sized(
+                                    KillerQueenPhase1Spec.ENTITY_WIDTH,
+                                    KillerQueenPhase1Spec.ENTITY_HEIGHT)
+                            .clientTrackingRange(32)
                             .updateInterval(2)
                             .build(key.toString()));
 
@@ -409,7 +436,7 @@ public final class KillerQueenAddon {
             KILLER_QUEEN = STAND_TYPES.register(
                     "killer_queen", KillerQueenAddon::createStand);
 
-    public KillerQueenAddon(IEventBus modEventBus) {
+    public KillerQueenAddon(IEventBus modEventBus, ModContainer modContainer) {
         if (!RotpAddonApi.supportsAbi(REQUIRED_CORE_ABI)
                 || !RotpAddonApi.supportsFeature(
                         RotpAddonApi.FEATURE_ABILITY_RESOURCE_NAMESPACE_V1)
@@ -439,8 +466,15 @@ public final class KillerQueenAddon {
         SOUND_EVENTS.register(modEventBus);
         STAND_TYPES.register(modEventBus);
         ATTACHMENT_TYPES.register(modEventBus);
+        modContainer.registerConfig(
+                ModConfig.Type.SERVER, KillerQueenConfig.SPEC);
+        if (FMLEnvironment.dist.isClient()) {
+            rotp.addons.killerqueen.client.btd.BtdClientConfig.register(
+                    modContainer);
+        }
         modEventBus.addListener(KillerQueenAddon::registerPayloads);
         modEventBus.addListener(KillerQueenAddon::commonSetup);
+        modEventBus.addListener(rotp.addons.killerqueen.entity.BubbleBombSettings::onConfigReload);
         modEventBus.addListener(
                 KillerQueenEvents::registerAttributes);
     }
@@ -476,28 +510,82 @@ public final class KillerQueenAddon {
 
     private static void registerPayloads(
             RegisterPayloadHandlersEvent event) {
-        event.registrar("4").playToClient(
+        // 6: G7's crack payload
+        event.registrar("6").playToClient(
                 KillerQueenStateSyncPayload.TYPE,
                 KillerQueenStateSyncPayload.STREAM_CODEC,
                 KillerQueenStateSyncPayload::handle)
                 .playToClient(
-                        BtdSyncPayload.TYPE,
-                        BtdSyncPayload.STREAM_CODEC,
-                        BtdSyncPayload::handle);
+                        BtdSequencePayload.TYPE,
+                        BtdSequencePayload.STREAM_CODEC,
+                        BtdSequencePayload::handle)
+                .playToClient(
+                        BtdTriggerCuePayload.TYPE,
+                        BtdTriggerCuePayload.STREAM_CODEC,
+                        BtdTriggerCuePayload::handle)
+                .playToClient(
+                        BtdTargetCuePayload.TYPE,
+                        BtdTargetCuePayload.STREAM_CODEC,
+                        BtdTargetCuePayload::handle)
+                .playToClient(
+                        BtdBlastPayload.TYPE,
+                        BtdBlastPayload.STREAM_CODEC,
+                        BtdBlastPayload::handle)
+                .playToClient(
+                        BtdFlightPayload.TYPE,
+                        BtdFlightPayload.STREAM_CODEC,
+                        BtdFlightPayload::handle)
+                .playToClient(
+                        BtdPressPayload.TYPE,
+                        BtdPressPayload.STREAM_CODEC,
+                        BtdPressPayload::handle)
+                .playToClient(
+                        BtdHostHudPayload.TYPE,
+                        BtdHostHudPayload.STREAM_CODEC,
+                        BtdHostHudPayload::handle)
+                .playToClient(
+                        BtdCrackPayload.TYPE,
+                        BtdCrackPayload.STREAM_CODEC,
+                        BtdCrackPayload::handle)
+                .playToClient(
+                        BubbleBombPathBreakPayload.TYPE,
+                        BubbleBombPathBreakPayload.STREAM_CODEC,
+                        BubbleBombPathBreakPayload::handle)
+                .playToClient(
+                        rotp.addons.killerqueen.network.BubbleSettingsPayload.TYPE,
+                        rotp.addons.killerqueen.network.BubbleSettingsPayload.STREAM_CODEC,
+                        rotp.addons.killerqueen.network.BubbleSettingsPayload::handle)
+                .playToClient(
+                        BtdCrackSnapshotPayload.TYPE,
+                        BtdCrackSnapshotPayload.STREAM_CODEC,
+                        BtdCrackSnapshotPayload::handle);
     }
 
-    // 1.6.10 of 2026-10-20: every Killer Queen action's checkConditions refused 'btd_stand_locked' while its Bite
-    // the Dust is inside a carrier
+    // DESIGN 3.11: while Killer Queen is lodged in a host every Killer Queen ability is refused but the recall
+    // and the mark's removal
     private static void commonSetup(FMLCommonSetupEvent event) {
         AbilityRefusals.register(
-                id("bite_the_dust_stand_locked"),
+                id("bites_the_dust_lodged"),
                 (ability, context, user) ->
                         context instanceof StandPower power
                                 && power.getPowerType() == KILLER_QUEEN.get()
-                                && BiteTheDustManager.isStandLocked(user)
+                                && !QUIT_DUST_NAME.equals(ability.name())
+                                && !REMOVE_MARK_NAME.equals(ability.name())
+                                && BitesTheDustService.isLodged(user)
                                 ? ConditionCheck.createNegative(
                                         "btd_stand_locked")
                                 : null);
+        // DESIGN 3.12 T9: a Bites the Dust hold and the second after its landing take no input, of any power
+        AbilityRefusals.register(
+                id("bites_the_dust_hold"),
+                (ability, context, user) ->
+                        user instanceof net.minecraft.server.level.ServerPlayer player
+                                && BitesTheDustService.isHeldStill(player.getServer())
+                                ? ConditionCheck.NEGATIVE
+                                : null);
+        event.enqueueWork(BitesTheDustService::registerHistoryParticipant);
+        event.enqueueWork(BitesTheDustService::registerFate);
+        event.enqueueWork(BitesTheDustService::registerWorldEffects);
     }
 
     private static DeferredHolder<SoundEvent, SoundEvent> sound(
@@ -613,7 +701,6 @@ public final class KillerQueenAddon {
                 .addAbility(REMOVE_MARK_NAME, REMOVE_MARK)
                 .addAbility(PUT_DUST_NAME, PUT_DUST)
                 .addAbility(QUIT_DUST_NAME, QUIT_DUST)
-                .addAbility(BITE_THE_DUST_NAME, BITE_THE_DUST)
                 .makeControlScheme("hotbar")
                     .bind("punch", InputMethod.CLICK, InputKey.LMB)
                     .bind("barrage", InputMethod.HOLD, InputKey.LMB)
@@ -678,11 +765,6 @@ public final class KillerQueenAddon {
                             SHEER_HEART_NAME,
                             InputKey.Modifier.SHIFT,
                             InputMethod.HOLD)
-                    // 1.6.10 of 2026-10-20 lists it after sheer_heart
-                    .addToHotbar(
-                            BITE_THE_DUST_NAME,
-                            0,
-                            InputMethod.CLICK)
                     .addToHotbar(
                             SNOW_BOMB_NAME,
                             0,
@@ -768,10 +850,6 @@ public final class KillerQueenAddon {
                         .prerequisiteSkill(
                                 PRIMARY_BOMB_NAME))
                 .addSkill(new BitesTheDustUnlockableSkill())
-                .addSkill(StandUnlockableSkill.unlockableAbility(
-                                BITE_THE_DUST_NAME, 250)
-                        .prerequisiteSkill(
-                                PRIMARY_BOMB_NAME))
                 .addSkill(StandUnlockableSkill.startingAbility(
                         "manual_control"));
 

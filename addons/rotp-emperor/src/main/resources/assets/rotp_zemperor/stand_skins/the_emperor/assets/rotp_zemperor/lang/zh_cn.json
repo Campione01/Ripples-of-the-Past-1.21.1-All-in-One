@@ -1,6 +1,6 @@
 {
   "entity.rotp_zemperor.the_emperor": "皇帝",
-  "stand.rotp_zemperor.the_emperor": "皇帝",
+  "stand.rotp_zemperor.the_emperor": "『皇帝』",
   "item.rotp_zemperor.emperor": "皇帝",
   "rotp_zemperor.ability.target.none": "目标：无",
   "rotp_zemperor.ability.target.hostile": "目标：敌对生物",

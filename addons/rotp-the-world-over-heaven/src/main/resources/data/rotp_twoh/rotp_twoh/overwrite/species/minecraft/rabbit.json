@@ -1,0 +1,38 @@
+{
+    "entities":  [
+                     "minecraft:rabbit"
+                 ],
+    "traits":  [
+                   {
+                       "type":  "powder_snow_walk"
+                   },
+                   {
+                       "type":  "jump_boost",
+                       "amplifier":  1
+                   }
+               ],
+    "weaknesses":  [
+
+                   ],
+    "relations":  {
+                      "allies":  [
+
+                                 ],
+                      "hostile_to_him":  [
+                                             "minecraft:wolf",
+                                             "minecraft:fox",
+                                             "minecraft:cat"
+                                         ],
+                      "flee_from_him":  [
+
+                                        ]
+                  },
+    "abilities":  [
+                      {
+                          "slot":  "primary",
+                          "type":  "leap",
+                          "cooldown":  40,
+                          "up":  1
+                      }
+                  ]
+}

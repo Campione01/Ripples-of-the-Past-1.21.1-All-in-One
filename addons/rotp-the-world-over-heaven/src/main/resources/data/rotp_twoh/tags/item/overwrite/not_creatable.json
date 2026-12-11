@@ -1,0 +1,125 @@
+{
+    "replace":  false,
+    "values":  [
+                   {
+                       "id":  "jojo_ripples:stand_disc",
+                       "required":  false
+                   },
+                   {
+                       "id":  "jojo_ripples:stand_arrow",
+                       "required":  false
+                   },
+                   {
+                       "id":  "jojo_ripples:stand_arrow_beetle",
+                       "required":  false
+                   },
+                   {
+                       "id":  "jojo_ripples:stand_arrow_meteorite",
+                       "required":  false
+                   },
+                   {
+                       "id":  "jojo_ripples:stand_arrow_shard",
+                       "required":  false
+                   },
+                   {
+                       "id":  "jojo_ripples:stone_mask",
+                       "required":  false
+                   },
+                   {
+                       "id":  "jojo_ripples:aja_stone_mask",
+                       "required":  false
+                   },
+                   {
+                       "id":  "jojo_ripples:super_aja_stone",
+                       "required":  false
+                   },
+                   {
+                       "id":  "jojo_ripples:mr_president_key",
+                       "required":  false
+                   },
+                   {
+                       "id":  "jojo_ripples:mr_president_master_key",
+                       "required":  false
+                   },
+                   {
+                       "id":  "jojo_ripples:ge_body_tissue",
+                       "required":  false
+                   },
+                   {
+                       "id":  "jojo_ripples:stand_remover",
+                       "required":  false
+                   },
+                   {
+                       "id":  "jojo_ripples:stand_remover_one_time",
+                       "required":  false
+                   },
+                   {
+                       "id":  "#c:spawn_eggs",
+                       "required":  false
+                   },
+                   {
+                       "id":  "rotp_twoh:dio_diary",
+                       "required":  false
+                   },
+                   {
+                       "id":  "rotp_twoh:diary_page",
+                       "required":  false
+                   },
+                   {
+                       "id":  "rotp_shadowtheworld:dio_note_page",
+                       "required":  false
+                   },
+                   {
+                       "id":  "rotp_waytoheaven:bone",
+                       "required":  false
+                   },
+                   {
+                       "id":  "#rotp_d4c:saint_corpse_parts",
+                       "required":  false
+                   },
+                   {
+                       "id":  "rotp_d4c:saint_corpse_replica",
+                       "required":  false
+                   },
+                   {
+                       "id":  "rotp_whitesnake:memory_disc_item",
+                       "required":  false
+                   },
+                   {
+                       "id":  "rotp_whitesnake:disc",
+                       "required":  false
+                   },
+                   {
+                       "id":  "rotp_mds:memory_disc",
+                       "required":  false
+                   },
+                   {
+                       "id":  "rotp_mds:memory_remover",
+                       "required":  false
+                   },
+                   {
+                       "id":  "rotp_mds:memory_remover_one_time",
+                       "required":  false
+                   },
+                   {
+                       "id":  "rotp_mds:memory_eject",
+                       "required":  false
+                   },
+                   {
+                       "id":  "rotp_mds:memory_eject_one_time",
+                       "required":  false
+                   },
+                   {
+                       "id":  "minecraft:music_disc_stal",
+                       "required":  false
+                   },
+                   {
+                       "id":  "minecraft:music_disc_strad",
+                       "required":  false
+                   },
+                   {
+                       "id":  "minecraft:enchanted_book",
+                       "required":  false
+                   }
+               ]
+}

@@ -1,0 +1,796 @@
+{
+ "ankylosaurus": {
+  "walk": {
+   "length": 1.0,
+   "design_speed": 11.0,
+   "stride": 11.0,
+   "max_rate": 1.5
+  },
+  "run": {
+   "length": 0.7,
+   "design_speed": 17.143,
+   "stride": 12.0,
+   "max_rate": 1.6
+  }
+ },
+ "anurognathus": {
+  "walk": {
+   "length": 0.566,
+   "design_speed": 7.067,
+   "stride": 4.0,
+   "max_rate": 1.5
+  },
+  "fly": {
+   "length": 0.566,
+   "design_speed": 40.0,
+   "stride": 22.64,
+   "max_rate": 1.5
+  },
+  "glide": {
+   "length": 1.414,
+   "design_speed": 50.0,
+   "stride": 70.7,
+   "max_rate": 1.5
+  }
+ },
+ "anvil_titan": {
+  "walk": {
+   "length": 1.226,
+   "design_speed": 6.55,
+   "stride": 8.03,
+   "max_rate": 1.5
+  }
+ },
+ "archelon": {
+  "walk": {
+   "length": 1.6,
+   "design_speed": 7.92,
+   "stride": 12.672,
+   "max_rate": 1.5
+  },
+  "swim": {
+   "length": 1.2,
+   "design_speed": 25.343,
+   "stride": 30.412,
+   "max_rate": 1.5
+  }
+ },
+ "baryonyx": {
+  "walk": {
+   "length": 0.971,
+   "design_speed": 32.239,
+   "stride": 31.304,
+   "max_rate": 1.5
+  },
+  "run": {
+   "length": 0.708,
+   "design_speed": 62.638,
+   "stride": 44.348,
+   "max_rate": 1.6
+  }
+ },
+ "blast_raptor": {
+  "walk": {
+   "length": 0.746,
+   "design_speed": 27.975,
+   "stride": 20.869,
+   "max_rate": 1.5
+  },
+  "run": {
+   "length": 0.466,
+   "design_speed": 78.373,
+   "stride": 36.522,
+   "max_rate": 1.6
+  }
+ },
+ "boat_plesio": {
+  "walk": {
+   "length": 1.6,
+   "design_speed": 12.757,
+   "stride": 20.411,
+   "max_rate": 1.5
+  },
+  "swim": {
+   "length": 1.2,
+   "design_speed": 40.822,
+   "stride": 48.986,
+   "max_rate": 1.5
+  }
+ },
+ "brachiosaurus": {
+  "walk": {
+   "length": 1.347,
+   "design_speed": 5.939,
+   "stride": 8.0,
+   "max_rate": 1.5
+  }
+ },
+ "carnotaurus": {
+  "walk": {
+   "length": 0.995,
+   "design_speed": 33.035,
+   "stride": 32.87,
+   "max_rate": 1.5
+  },
+  "run": {
+   "length": 0.726,
+   "design_speed": 64.139,
+   "stride": 46.565,
+   "max_rate": 1.6
+  }
+ },
+ "cart_cera": {
+  "walk": {
+   "length": 1.0,
+   "design_speed": 11.0,
+   "stride": 11.0,
+   "max_rate": 1.5
+  },
+  "run": {
+   "length": 0.7,
+   "design_speed": 17.143,
+   "stride": 12.0,
+   "max_rate": 1.6
+  }
+ },
+ "chest_proto": {
+  "walk": {
+   "length": 0.827,
+   "design_speed": 9.1,
+   "stride": 7.526,
+   "max_rate": 1.5
+  },
+  "run": {
+   "length": 0.579,
+   "design_speed": 9.926,
+   "stride": 5.747,
+   "max_rate": 1.6
+  }
+ },
+ "circuit_raptor": {
+  "walk": {
+   "length": 0.764,
+   "design_speed": 28.682,
+   "stride": 21.913,
+   "max_rate": 1.5
+  },
+  "run": {
+   "length": 0.478,
+   "design_speed": 80.226,
+   "stride": 38.348,
+   "max_rate": 1.6
+  }
+ },
+ "dart_raptor": {
+  "walk": {
+   "length": 0.624,
+   "design_speed": 23.411,
+   "stride": 14.608,
+   "max_rate": 1.5
+  },
+  "run": {
+   "length": 0.39,
+   "design_speed": 65.552,
+   "stride": 25.565,
+   "max_rate": 1.6
+  }
+ },
+ "deinonychus": {
+  "walk": {
+   "length": 0.826,
+   "design_speed": 30.951,
+   "stride": 25.566,
+   "max_rate": 1.5
+  },
+  "run": {
+   "length": 0.516,
+   "design_speed": 86.704,
+   "stride": 44.739,
+   "max_rate": 1.6
+  }
+ },
+ "dilophosaurus": {
+  "walk": {
+   "length": 0.867,
+   "design_speed": 32.496,
+   "stride": 28.174,
+   "max_rate": 1.5
+  },
+  "run": {
+   "length": 0.542,
+   "design_speed": 90.967,
+   "stride": 49.304,
+   "max_rate": 1.6
+  }
+ },
+ "ember_raptor": {
+  "walk": {
+   "length": 0.624,
+   "design_speed": 23.411,
+   "stride": 14.608,
+   "max_rate": 1.5
+  },
+  "run": {
+   "length": 0.39,
+   "design_speed": 65.552,
+   "stride": 25.565,
+   "max_rate": 1.6
+  }
+ },
+ "forge_spino": {
+  "walk": {
+   "length": 0.793,
+   "design_speed": 26.317,
+   "stride": 20.869,
+   "max_rate": 1.5
+  },
+  "run": {
+   "length": 0.578,
+   "design_speed": 51.151,
+   "stride": 29.565,
+   "max_rate": 1.6
+  }
+ },
+ "frame_ptero": {
+  "walk": {
+   "length": 0.763,
+   "design_speed": 9.532,
+   "stride": 7.273,
+   "max_rate": 1.5
+  },
+  "fly": {
+   "length": 0.763,
+   "design_speed": 40.0,
+   "stride": 30.52,
+   "max_rate": 1.5
+  },
+  "glide": {
+   "length": 1.907,
+   "design_speed": 50.0,
+   "stride": 95.35,
+   "max_rate": 1.5
+  }
+ },
+ "funnel_hadro": {
+  "walk": {
+   "length": 0.686,
+   "design_speed": 20.915,
+   "stride": 14.348,
+   "max_rate": 1.5
+  },
+  "run": {
+   "length": 0.42,
+   "design_speed": 55.901,
+   "stride": 23.478,
+   "max_rate": 1.6
+  }
+ },
+ "gust_ptero": {
+  "walk": {
+   "length": 0.638,
+   "design_speed": 7.979,
+   "stride": 5.091,
+   "max_rate": 1.5
+  },
+  "fly": {
+   "length": 0.638,
+   "design_speed": 40.0,
+   "stride": 25.52,
+   "max_rate": 1.5
+  },
+  "glide": {
+   "length": 1.595,
+   "design_speed": 50.0,
+   "stride": 79.75,
+   "max_rate": 1.5
+  }
+ },
+ "hinge_raptor": {
+  "walk": {
+   "length": 0.842,
+   "design_speed": 31.602,
+   "stride": 26.609,
+   "max_rate": 1.5
+  },
+  "run": {
+   "length": 0.526,
+   "design_speed": 88.527,
+   "stride": 46.565,
+   "max_rate": 1.6
+  }
+ },
+ "homing_ptero": {
+  "walk": {
+   "length": 0.638,
+   "design_speed": 7.979,
+   "stride": 5.091,
+   "max_rate": 1.5
+  },
+  "fly": {
+   "length": 0.638,
+   "design_speed": 40.0,
+   "stride": 25.52,
+   "max_rate": 1.5
+  },
+  "glide": {
+   "length": 1.595,
+   "design_speed": 50.0,
+   "stride": 79.75,
+   "max_rate": 1.5
+  }
+ },
+ "horn_lambeo": {
+  "walk": {
+   "length": 0.868,
+   "design_speed": 26.448,
+   "stride": 22.957,
+   "max_rate": 1.5
+  },
+  "run": {
+   "length": 0.531,
+   "design_speed": 70.744,
+   "stride": 37.565,
+   "max_rate": 1.6
+  }
+ },
+ "ichthyosaurus": {
+  "walk": {
+   "length": 1.6,
+   "design_speed": 12.143,
+   "stride": 19.429,
+   "max_rate": 1.5
+  },
+  "swim": {
+   "length": 1.0,
+   "design_speed": 54.402,
+   "stride": 54.402,
+   "max_rate": 1.5
+  }
+ },
+ "lamp_saur": {
+  "walk": {
+   "length": 0.752,
+   "design_speed": 22.895,
+   "stride": 17.217,
+   "max_rate": 1.5
+  },
+  "run": {
+   "length": 0.46,
+   "design_speed": 61.248,
+   "stride": 28.174,
+   "max_rate": 1.6
+  }
+ },
+ "lunge_ichthyo": {
+  "walk": {
+   "length": 1.6,
+   "design_speed": 9.55,
+   "stride": 15.28,
+   "max_rate": 1.5
+  },
+  "swim": {
+   "length": 1.0,
+   "design_speed": 42.786,
+   "stride": 42.786,
+   "max_rate": 1.5
+  }
+ },
+ "maiasaura": {
+  "walk": {
+   "length": 0.663,
+   "design_speed": 20.198,
+   "stride": 13.391,
+   "max_rate": 1.5
+  },
+  "run": {
+   "length": 0.548,
+   "design_speed": 31.989,
+   "stride": 17.53,
+   "max_rate": 1.6
+  }
+ },
+ "microraptor": {
+  "walk": {
+   "length": 0.667,
+   "design_speed": 25.031,
+   "stride": 16.696,
+   "max_rate": 1.5
+  },
+  "run": {
+   "length": 0.417,
+   "design_speed": 70.066,
+   "stride": 29.218,
+   "max_rate": 1.6
+  }
+ },
+ "minmi": {
+  "walk": {
+   "length": 0.795,
+   "design_speed": 8.739,
+   "stride": 6.948,
+   "max_rate": 1.5
+  },
+  "run": {
+   "length": 0.556,
+   "design_speed": 11.586,
+   "stride": 6.442,
+   "max_rate": 1.6
+  }
+ },
+ "mosasaurus": {
+  "walk": {
+   "length": 1.6,
+   "design_speed": 16.042,
+   "stride": 25.667,
+   "max_rate": 1.5
+  },
+  "swim": {
+   "length": 1.0,
+   "design_speed": 71.87,
+   "stride": 71.87,
+   "max_rate": 1.5
+  }
+ },
+ "oviraptor": {
+  "walk": {
+   "length": 0.727,
+   "design_speed": 27.271,
+   "stride": 19.826,
+   "max_rate": 1.5
+  },
+  "run": {
+   "length": 0.454,
+   "design_speed": 76.422,
+   "stride": 34.696,
+   "max_rate": 1.6
+  }
+ },
+ "pachycephalosaurus": {
+  "walk": {
+   "length": 0.812,
+   "design_speed": 24.738,
+   "stride": 20.087,
+   "max_rate": 1.5
+  },
+  "run": {
+   "length": 0.497,
+   "design_speed": 66.136,
+   "stride": 32.87,
+   "max_rate": 1.6
+  }
+ },
+ "parasaurolophus": {
+  "walk": {
+   "length": 0.886,
+   "design_speed": 26.99,
+   "stride": 23.913,
+   "max_rate": 1.5
+  },
+  "run": {
+   "length": 0.542,
+   "design_speed": 72.196,
+   "stride": 39.13,
+   "max_rate": 1.6
+  }
+ },
+ "plesiosaurus": {
+  "walk": {
+   "length": 1.6,
+   "design_speed": 11.973,
+   "stride": 19.157,
+   "max_rate": 1.5
+  },
+  "swim": {
+   "length": 1.2,
+   "design_speed": 38.313,
+   "stride": 45.976,
+   "max_rate": 1.5
+  }
+ },
+ "pteranodon": {
+  "walk": {
+   "length": 0.8,
+   "design_speed": 10.0,
+   "stride": 8.0,
+   "max_rate": 1.5
+  },
+  "fly": {
+   "length": 0.8,
+   "design_speed": 40.0,
+   "stride": 32.0,
+   "max_rate": 1.5
+  },
+  "glide": {
+   "length": 2.0,
+   "design_speed": 50.0,
+   "stride": 100.0,
+   "max_rate": 1.5
+  }
+ },
+ "quetzalcoatlus": {
+  "walk": {
+   "length": 0.95,
+   "design_speed": 11.866,
+   "stride": 11.273,
+   "max_rate": 1.5
+  },
+  "fly": {
+   "length": 0.95,
+   "design_speed": 40.0,
+   "stride": 38.0,
+   "max_rate": 1.5
+  },
+  "glide": {
+   "length": 2.374,
+   "design_speed": 50.0,
+   "stride": 118.7,
+   "max_rate": 1.5
+  }
+ },
+ "raptor_hybrid": {
+  "walk": {
+   "length": 0.688,
+   "design_speed": 25.784,
+   "stride": 17.739,
+   "max_rate": 1.5
+  },
+  "run": {
+   "length": 0.43,
+   "design_speed": 72.194,
+   "stride": 31.043,
+   "max_rate": 1.6
+  }
+ },
+ "raptor_steed": {
+  "walk": {
+   "length": 0.973,
+   "design_speed": 36.463,
+   "stride": 35.478,
+   "max_rate": 1.5
+  },
+  "run": {
+   "length": 0.608,
+   "design_speed": 71.482,
+   "stride": 43.461,
+   "max_rate": 1.6
+  }
+ },
+ "root_raptor": {
+  "walk": {
+   "length": 0.764,
+   "design_speed": 28.682,
+   "stride": 21.913,
+   "max_rate": 1.5
+  },
+  "run": {
+   "length": 0.478,
+   "design_speed": 80.226,
+   "stride": 38.348,
+   "max_rate": 1.6
+  }
+ },
+ "scholar_troodon": {
+  "walk": {
+   "length": 0.727,
+   "design_speed": 27.271,
+   "stride": 19.826,
+   "max_rate": 1.5
+  },
+  "run": {
+   "length": 0.454,
+   "design_speed": 76.422,
+   "stride": 34.696,
+   "max_rate": 1.6
+  }
+ },
+ "skull_raptor": {
+  "walk": {
+   "length": 0.624,
+   "design_speed": 23.411,
+   "stride": 14.608,
+   "max_rate": 1.5
+  },
+  "run": {
+   "length": 0.39,
+   "design_speed": 65.552,
+   "stride": 25.565,
+   "max_rate": 1.6
+  }
+ },
+ "slug_compy": {
+  "walk": {
+   "length": 0.624,
+   "design_speed": 23.411,
+   "stride": 14.608,
+   "max_rate": 1.5
+  },
+  "run": {
+   "length": 0.39,
+   "design_speed": 65.552,
+   "stride": 25.565,
+   "max_rate": 1.6
+  }
+ },
+ "sonic_parasaur": {
+  "walk": {
+   "length": 0.868,
+   "design_speed": 26.448,
+   "stride": 22.957,
+   "max_rate": 1.5
+  },
+  "run": {
+   "length": 0.531,
+   "design_speed": 70.744,
+   "stride": 37.565,
+   "max_rate": 1.6
+  }
+ },
+ "spell_raptor": {
+  "walk": {
+   "length": 0.624,
+   "design_speed": 23.411,
+   "stride": 14.608,
+   "max_rate": 1.5
+  },
+  "run": {
+   "length": 0.39,
+   "design_speed": 65.552,
+   "stride": 25.565,
+   "max_rate": 1.6
+  }
+ },
+ "spinosaurus": {
+  "walk": {
+   "length": 0.938,
+   "design_speed": 31.149,
+   "stride": 29.218,
+   "max_rate": 1.5
+  },
+  "run": {
+   "length": 0.684,
+   "design_speed": 60.514,
+   "stride": 41.392,
+   "max_rate": 1.6
+  }
+ },
+ "spit_dilo": {
+  "walk": {
+   "length": 0.624,
+   "design_speed": 23.411,
+   "stride": 14.608,
+   "max_rate": 1.5
+  },
+  "run": {
+   "length": 0.39,
+   "design_speed": 65.552,
+   "stride": 25.565,
+   "max_rate": 1.6
+  }
+ },
+ "stand_iguana": {
+  "walk": {
+   "length": 0.868,
+   "design_speed": 26.448,
+   "stride": 22.957,
+   "max_rate": 1.5
+  },
+  "run": {
+   "length": 0.531,
+   "design_speed": 70.744,
+   "stride": 37.565,
+   "max_rate": 1.6
+  }
+ },
+ "stegosaurus": {
+  "walk": {
+   "length": 1.192,
+   "design_speed": 11.093,
+   "stride": 13.223,
+   "max_rate": 1.5
+  },
+  "run": {
+   "length": 0.834,
+   "design_speed": 17.873,
+   "stride": 14.906,
+   "max_rate": 1.6
+  }
+ },
+ "stool_dome": {
+  "walk": {
+   "length": 0.793,
+   "design_speed": 24.124,
+   "stride": 19.13,
+   "max_rate": 1.5
+  },
+  "run": {
+   "length": 0.485,
+   "design_speed": 64.545,
+   "stride": 31.304,
+   "max_rate": 1.6
+  }
+ },
+ "table_ankylo": {
+  "walk": {
+   "length": 1.1,
+   "design_speed": 9.307,
+   "stride": 10.238,
+   "max_rate": 1.5
+  },
+  "run": {
+   "length": 0.77,
+   "design_speed": 14.987,
+   "stride": 11.54,
+   "max_rate": 1.6
+  }
+ },
+ "therizinosaurus": {
+  "walk": {
+   "length": 1.018,
+   "design_speed": 33.826,
+   "stride": 34.435,
+   "max_rate": 1.5
+  },
+  "run": {
+   "length": 0.743,
+   "design_speed": 59.09,
+   "stride": 43.904,
+   "max_rate": 1.6
+  }
+ },
+ "triceratops": {
+  "walk": {
+   "length": 1.0,
+   "design_speed": 11.0,
+   "stride": 11.0,
+   "max_rate": 1.5
+  },
+  "run": {
+   "length": 0.7,
+   "design_speed": 17.143,
+   "stride": 12.0,
+   "max_rate": 1.7
+  }
+ },
+ "troodon": {
+  "walk": {
+   "length": 0.727,
+   "design_speed": 27.271,
+   "stride": 19.826,
+   "max_rate": 1.5
+  },
+  "run": {
+   "length": 0.454,
+   "design_speed": 76.422,
+   "stride": 34.696,
+   "max_rate": 1.6
+  }
+ },
+ "velociraptor": {
+  "walk": {
+   "length": 0.8,
+   "design_speed": 30.0,
+   "stride": 24.0,
+   "max_rate": 1.5
+  },
+  "run": {
+   "length": 0.5,
+   "design_speed": 84.0,
+   "stride": 42.0,
+   "max_rate": 1.6
+  }
+ },
+ "volley_dilo": {
+  "walk": {
+   "length": 0.791,
+   "design_speed": 29.682,
+   "stride": 23.478,
+   "max_rate": 1.5
+  },
+  "run": {
+   "length": 0.495,
+   "design_speed": 83.004,
+   "stride": 41.087,
+   "max_rate": 1.6
+  }
+ }
+}

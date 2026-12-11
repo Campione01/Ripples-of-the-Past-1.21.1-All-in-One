@@ -1,0 +1,156 @@
+{
+  "living": {
+    "boss": 8,
+    "stand_user": 6,
+    "player": 4,
+    "humanoid": 2,
+    "monster": 1.5,
+    "other": 1,
+    "beneficial": 1,
+    "mass_reference": 20,
+    "mass_min": 0.5,
+    "mass_max": 2
+  },
+  "block": {
+    "hardness_base": 0.5,
+    "hardness_divisor": 4,
+    "hardness_min": 0.5,
+    "hardness_max": 13,
+    "multi_block_factor": 1.25
+  },
+  "erase": {
+    "living_base": 400,
+    "ordinary_living_base": 40,
+    "health_base": 0.25,
+    "health_scale": 0.75,
+    "block_base": 4,
+    "entity_base": 10,
+    "item_base": 5
+  },
+  "form": {
+    "base": 4,
+    "same_kind": 1,
+    "matter_item": 1.5,
+    "void_other": 2,
+    "object_other": 2,
+    "life_other": 3,
+    "min_result_factor": 1
+  },
+  "item": {
+    "common": 1,
+    "uncommon": 1.5,
+    "rare": 2.5,
+    "epic": 4,
+    "repair_base": 30,
+    "repair_per_durability": 0.05,
+    "unbreakable": 600,
+    "uncurse": 120,
+    "enchant_base": 40,
+    "enchant_remove": 20,
+    "enchant_exponent": 2
+  },
+  "vital": {
+    "restore_full_extra": 30,
+    "revive_base": 300
+  },
+  "restore": {
+    "own_factor": 0.25,
+    "own_minimum": 5
+  },
+  "negation": {
+    "self": 60,
+    "field_base": 300,
+    "field_radius_reference": 8,
+    "field_exponent": 2,
+    "attacks_opening": 30,
+    "attacks_per_second": 3,
+    "attack_base": 10,
+    "attack_per_damage": 2,
+    "stand_attacker_factor": 1.5
+  },
+  "charge": {
+    "base_ticks": 20,
+    "sqrt_factor": 3,
+    "min_ticks": 20,
+    "max_ticks": 160
+  },
+  "world_charge": {
+    "base_ticks": 60,
+    "sqrt_factor": 3,
+    "min_ticks": 60,
+    "max_ticks": 400
+  },
+  "world": {
+    "radius16": 0.25,
+    "radius32": 1,
+    "radius64": 4,
+    "radius128": 16,
+    "dimension": 40,
+    "universe_divisor": 2,
+    "inscribed": 60,
+    "opening": 0.2,
+    "seconds_divisor": 600,
+    "realm_charge_ticks": 60
+  },
+  "scarcity": {
+    "minimum": 1,
+    "maximum": 1000,
+    "ore_constant": 12,
+    "ore_min": 2,
+    "ore_max": 300,
+    "loot_constant": 4,
+    "loot_min": 4,
+    "loot_max": 500,
+    "intrinsic_common": 1,
+    "intrinsic_uncommon": 2,
+    "intrinsic_rare": 4,
+    "intrinsic_epic": 8,
+    "hardness_divisor": 5,
+    "hardness_max": 11,
+    "unbreakable_hardness_factor": 200,
+    "unobtainable_factor": 100,
+    "missing_item_value": 3,
+    "object_value": 5,
+    "entity_health_reference": 20,
+    "non_natural_spawn_factor": 4,
+    "entity_boss_factor": 25,
+    "enchant_weight_reference": 10,
+    "enchant_treasure_factor": 3,
+    "enchant_curse_factor": 0.5,
+    "recipe_passes": 32
+  },
+  "income": {
+    "other_floor": 1,
+    "humanoid_floor": 8,
+    "sinner_floor": 12,
+    "construct_floor": 0,
+    "health_reference": 20,
+    "armor_divisor": 40,
+    "attack_divisor": 40,
+    "stand_power_divisor": 100,
+    "resolve_per_level": 0.25,
+    "overwrite_factor": 1.5,
+    "reduced_factor": 0.25
+  },
+  "revive": {
+    "min_health_fraction": 0.5,
+    "snapshot_max_bytes": 262144,
+    "snapshot_refresh_ticks": 6000
+  },
+  "black_hole": {
+    "pull_base": 0.02,
+    "pull_scale": 0.16,
+    "pull_exponent": 2,
+    "knockback_resistance_scale": 0.5,
+    "boss_pull_factor": 0.25,
+    "max_pull_speed": 1,
+    "swallow_radius": 1,
+    "blocks_per_tick": 2,
+    "block_radius": 6,
+    "max_hardness": 6,
+    "burst_radius": 5,
+    "burst_damage": 30,
+    "burst_speed": 1.2
+  },
+  "over_heaven_charge_ticks": 60
+}

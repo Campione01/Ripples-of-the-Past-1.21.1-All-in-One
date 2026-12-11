@@ -1,0 +1,36 @@
+{
+  "list": "object",
+  "body": "ground",
+  "sizes": [
+    "small",
+    "medium"
+  ],
+  "model": "scary_monsters:dinosaur_stand_iguana",
+  "health": 1.0,
+  "attack": 0.8,
+  "speed": 0.9,
+  "armor": 4.0,
+  "rarity": "common",
+  "habitat": "land",
+  "family": "ornithopod",
+  "rideable": false,
+  "instinct": {
+    "hunts": [],
+    "targets": [],
+    "pack": false
+  },
+  "backpack": {
+    "small": 0,
+    "medium": 0
+  },
+  "classes": [
+    "mannequin"
+  ],
+  "orders": [
+    "pose_as_source"
+  ],
+  "dimensions": [
+    1.0,
+    2.5806
+  ]
+}

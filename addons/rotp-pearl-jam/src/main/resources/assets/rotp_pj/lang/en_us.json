@@ -1,6 +1,7 @@
 {
   "stand.rotp_pj.pearl_jam": "Pearl Jam",
   "entity.rotp_pj.pearl_jam": "Pearl Jam",
+  "rotp_pj.message.mob_served_dish": "%s served you a Pearl Jam dish",
   "rotp_pj.ability.pj_diagnose": "Diagnose",
   "rotp_pj.ability.pj_inject": "Inject Food",
   "rotp_pj.ability.pj_inject.param": "Inject %s",

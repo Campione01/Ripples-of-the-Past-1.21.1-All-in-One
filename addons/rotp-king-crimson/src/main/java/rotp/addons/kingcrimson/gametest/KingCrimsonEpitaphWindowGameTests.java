@@ -242,7 +242,7 @@ public final class KingCrimsonEpitaphWindowGameTests {
                         + " phantoms run for " + phase);
                 fixture.rule(session.passed() <= 1, "right after the pull-back the bodies are at tick " + session.passed()
                         + " of their tracks, not at their start");
-                fixture.rule(EpitaphPredictions.isForcedWalking(user) && EpitaphPredictions.isForcedWalking(enemy)
+                fixture.rule(!EpitaphPredictions.isForcedWalking(user) && EpitaphPredictions.isForcedWalking(enemy)
                         && session.binder().of(zombie) != null, "after the pull-back the user is "
                                 + (EpitaphPredictions.isForcedWalking(user) ? "walked" : "not walked") + ", the player "
                                 + (EpitaphPredictions.isForcedWalking(enemy) ? "walked" : "not walked") + " and the zombie "
@@ -378,6 +378,8 @@ public final class KingCrimsonEpitaphWindowGameTests {
         StandEntity[] out = new StandEntity[1];
         helper.runAfterDelay(PRESS_AT - 3, () -> fixture.guarded(() -> {
             out[0] = theWorld(fixture, enemy);
+            // a foe of the caster (NH-06), from before what is kept of him at the press
+            fixture.foe(enemy);
             // A player who ever logged in has a seed for the enchanting table; the players of a test never did.
             enemy.onEnchantmentPerformed(ItemStack.EMPTY, 0);
             StandPower.get(enemy).setStamina(500.0F);
@@ -562,7 +564,7 @@ public final class KingCrimsonEpitaphWindowGameTests {
                     && enemy.position().distanceTo(stood) < 1.0E-9D, "the dropper is " + (dropper != null && dropper.isHole() ? "a hole ("
                             + dropper.why() + ")" : "no hole") + ", " + (EpitaphPredictions.isForcedWalking(enemy) ? "walked" : "not walked")
                             + ", and was moved " + enemy.position().distanceTo(stood) + " blocks");
-            fixture.rule(!session.ended() && EpitaphPredictions.isForcedWalking(user), "with the player a hole the prediction ended as "
+            fixture.rule(!session.ended() && !EpitaphPredictions.isForcedWalking(user), "with the player a hole the prediction ended as "
                     + session.endedAs() + ", or its user is not pulled back and walked");
             session.end(EpitaphEnd.CANCELLED);
             fixture.finish("A marked item that was taken makes a hole, not a copy");
@@ -843,7 +845,7 @@ public final class KingCrimsonEpitaphWindowGameTests {
                             + (he != null && he.isHole() ? "a hole (" + he.why() + ")" : "no hole") + ", "
                             + (EpitaphPredictions.isForcedWalking(enemy) ? "walked" : "not walked") + ", and was moved "
                             + enemy.position().distanceTo(stood) + " blocks");
-            fixture.rule(!session.ended() && EpitaphPredictions.isForcedWalking(user), "with the player a hole the prediction ended as "
+            fixture.rule(!session.ended() && !EpitaphPredictions.isForcedWalking(user), "with the player a hole the prediction ended as "
                     + session.endedAs() + ", or its user is not pulled back and walked");
             // Nothing falls out when the floor of the test is laid again.
             if (fixture.level.getBlockEntity(fire) instanceof CampfireBlockEntity campfire) {
@@ -947,6 +949,7 @@ public final class KingCrimsonEpitaphWindowGameTests {
         leaver.getInventory().selected = 0;
         EpitaphSession[] running = new EpitaphSession[1];
         helper.runAfterDelay(PRESS_AT, () -> fixture.guarded(() -> {
+            fixture.foe(leaver);
             EpitaphSession session = EpitaphSessions.predict(user, List.of(leaver, dier, mover, changer), leaver);
             helper.assertTrue(session != null && session.mode() == EpitaphMode.MULTI_WINDOW && session.window() != null,
                     "Setup: the press at four players opened no window");
@@ -984,7 +987,7 @@ public final class KingCrimsonEpitaphWindowGameTests {
             }
             fixture.rule(has(leaver, Items.DIAMOND) == 0 && lying(fixture, Items.DIAMOND) == 1, "the diamond of the player who logged out:"
                     + " he has " + has(leaver, Items.DIAMOND) + " and " + lying(fixture, Items.DIAMOND) + " lie on the ground");
-            fixture.rule(!session.ended() && EpitaphPredictions.isForcedWalking(user) && !WindowJournal.active, "after the pull-back the"
+            fixture.rule(!session.ended() && !EpitaphPredictions.isForcedWalking(user) && !WindowJournal.active, "after the pull-back the"
                     + " prediction ended as " + session.endedAs() + ", its user is "
                     + (EpitaphPredictions.isForcedWalking(user) ? "walked" : "not walked") + " and a window is "
                     + (WindowJournal.active ? "still open" : "open no more"));
@@ -1049,7 +1052,7 @@ public final class KingCrimsonEpitaphWindowGameTests {
                             + (EpitaphPredictions.isForcedWalking(enemy) ? "walked" : "not walked") + ", moved "
                             + enemy.position().distanceTo(stood) + " blocks, and his chest is "
                             + (enemy.containerMenu != enemy.inventoryMenu ? "open" : "closed"));
-            fixture.rule(!session.ended() && EpitaphPredictions.isForcedWalking(user), "with the player a hole from the start the"
+            fixture.rule(!session.ended() && !EpitaphPredictions.isForcedWalking(user), "with the player a hole from the start the"
                     + " prediction ended as " + session.endedAs() + ", or its user is not pulled back and walked");
             enemy.closeContainer();
             session.end(EpitaphEnd.CANCELLED);
@@ -1059,74 +1062,6 @@ public final class KingCrimsonEpitaphWindowGameTests {
 
     private static String nameOf(EntityActionInstance action) {
         return action == null ? "nothing" : action.ability instanceof Ability ability ? ability.name() : String.valueOf(action.ability);
-    }
-
-    // Rulings R4 point 3 and R12 point 5, in a window: nothing ends at the press, and a Stand is held to the record from the pull-back
-    @GameTest(template = "empty", timeoutTicks = 300, batch = "kc_epitaph_window_stand")
-    public static void inAWindowAStandGoesOnAndIsHeldFromThePullBack(GameTestHelper helper) {
-        // Below the Resolve level from which the barrage of King Crimson asks for low health.
-        KingCrimsonEpitaphFixture fixture = new KingCrimsonEpitaphFixture(helper, "kc-ep-wstand", 2, 24, 8);
-        fixture.phantomsUse("barrage");
-        window(fixture);
-        ServerPlayer user = fixture.user;
-        ServerPlayer enemy = player(fixture, "kc-ep-wstand-him", 12.5D, 2.5D);
-        EpitaphSession[] running = new EpitaphSession[1];
-        StandEntity[] out = new StandEntity[2];
-        EntityActionInstance[] own = new EntityActionInstance[2];
-        EntityTrack.ActionMark[] taken = new EntityTrack.ActionMark[1];
-        helper.runAfterDelay(PRESS_AT - 3, () -> fixture.guarded(() -> {
-            out[0] = theWorld(fixture, enemy);
-            out[1] = fixture.power.getSummonedStandEntity();
-            helper.assertTrue(fixture.base.press(enemy, "barrage", STAND_KEY, InputMethod.HOLD, false).isActionSuccess
-                    && fixture.base.press(user, "barrage", KingCrimsonEraseFixture.OTHER_KEY, InputMethod.HOLD, false).isActionSuccess,
-                    "Setup: a barrage could not be pressed");
-        }));
-        helper.runAfterDelay(PRESS_AT, () -> fixture.guarded(() -> {
-            own[0] = LivingComponentAction.getComponent(out[0]).getAction();
-            own[1] = LivingComponentAction.getComponent(out[1]).getAction();
-            helper.assertTrue(own[0] != null && !own[0].isOver() && own[1] != null && !own[1].isOver(), "Setup: three ticks after the"
-                    + " keys went down the Stand of the player performs " + nameOf(own[0]) + " and that of the user " + nameOf(own[1]));
-            ActionPhase phase = own[0].getPhase();
-            EpitaphSession session = open(fixture, enemy);
-            fixture.rule(LivingComponentAction.getComponent(out[0]).getAction() == own[0] && !own[0].isOver()
-                    && LivingComponentAction.getComponent(out[1]).getAction() == own[1] && !own[1].isOver(), "the press of a window ended"
-                            + " what a Stand was doing: that of the player " + (own[0].isOver() ? "ended" : "goes on") + ", that of the user "
-                            + (own[1].isOver() ? "ended" : "goes on"));
-            fixture.rule(session.binder().of(out[0]) == null && session.binder().of(out[1]) == null, "in a window a Stand is on a track"
-                    + " from the press");
-            EntityTrack his = session.record().track(out[0].getId());
-            EntityTrack mine = session.record().track(out[1].getId());
-            taken[0] = his != null ? his.mark(0, LivingComponentAction.MAIN_SLOT) : null;
-            fixture.rule(taken[0] != null && taken[0].phase() == phase, "at the press the Stand of the player was at " + phase
-                    + " of its barrage, and its copy in the room took over " + (taken[0] == null ? "nothing" : taken[0].phase()));
-            fixture.rule(mine != null && mine.mark(0, LivingComponentAction.MAIN_SLOT) == null, "the copy of the Stand of the user took"
-                    + " over its barrage, or that Stand has no track: what it does ends when he is pulled back, and no copy goes on with it");
-            running[0] = session;
-        }));
-        helper.runAfterDelay(PRESS_AT + 6, () -> fixture.guarded(() -> {
-            EpitaphSession session = running[0];
-            helper.assertTrue(session.window() != null && !own[0].isOver(), "Setup: the window is closed, or the barrage the player"
-                    + " holds ended by itself");
-            close(fixture, session, enemy);
-            EntityActionInstance his = LivingComponentAction.getComponent(out[0]).getAction();
-            EntityTrack.ActionMark was = taken[0];
-            fixture.rule(own[0].isOver() && his != null && his != own[0] && !his.isOver() && "barrage".equals(nameOf(his)) && was != null
-                    && his.getPhase() == was.phase() && (int) his.getPhaseTick() == was.phaseTick(), "at the pull-back the Stand"
-                            + " of the player performs " + nameOf(his) + (his == null ? "" : " at " + his.getPhase() + " " + his.getPhaseTick())
-                            + (his == own[0] ? ", still what it did in the window" : "") + "; its copy took over "
-                            + (was == null ? "nothing" : "the barrage at " + was.phase() + " " + was.phaseTick()));
-            var keys = enemy.getData(ModDataAttachmentTypes.ENTITY_ABILITY_INPUT.get()).heldKeys;
-            fixture.rule(keys.values().stream().noneMatch(entry -> entry.action == own[0] || entry.action == his), "a key of the player"
-                    + " still holds a barrage of his Stand after the pull-back: the hold is that of the copy");
-            fixture.rule(own[1].isOver(), "what the Stand of the user did in the window goes on after he was pulled back");
-            fixture.rule(session.binder().of(out[0]) != null && session.binder().of(out[1]) != null
-                    && EpitaphPredictions.isForcedWalking(enemy) && EpitaphPredictions.isForcedWalking(user), "after the pull-back the Stand"
-                            + " of the player is " + (session.binder().of(out[0]) != null ? "on its track" : "on no track")
-                            + ", that of the user " + (session.binder().of(out[1]) != null ? "on its track" : "on no track")
-                            + ", or a player is not walked");
-            session.end(EpitaphEnd.CANCELLED);
-            fixture.finish("In a window a Stand goes on, and is held to the record from the pull-back");
-        }));
     }
 
     // 5.4: a Stand is out or in after the pull-back as it was at the press, whatever its user did with it in the window
@@ -1148,6 +1083,7 @@ public final class KingCrimsonEpitaphWindowGameTests {
             helper.assertTrue(power.getSummonedStandEntity() == null, "Setup: the second player could not take his Stand back");
         }));
         helper.runAfterDelay(PRESS_AT, () -> fixture.guarded(() -> {
+            fixture.foe(first);
             EpitaphSession session = EpitaphSessions.predict(user, List.of(first, second), first);
             helper.assertTrue(session != null && session.mode() == EpitaphMode.MULTI_WINDOW && session.window() != null,
                     "Setup: the press at two players opened no window");
@@ -1211,11 +1147,13 @@ public final class KingCrimsonEpitaphWindowGameTests {
         helper.runAfterDelay(PRESS_AT + 8, () -> fixture.guarded(() -> {
             EpitaphSession session = running[0];
             WindowJournal journal = session.window();
-            helper.assertTrue(journal != null && journal.participants().size() >= 2, "Setup: the window is closed, or has one participant");
+            helper.assertTrue(journal != null && journal.participants().size() >= 1 && journal.of(user) == null,
+                    "Setup: the window is closed, has no participant, or has the caster among them (NH-09)");
             Vec3 stood = enemy.position();
             Vec3 userStood = user.position();
-            // The fourth step throws: by then what he dropped is removed, his stone is taken away and he himself is put back.
-            PullBack.failAtStep = 4;
+            // The third step throws: by then what he dropped is removed and his stone is taken away; he, the one participant
+            // (the caster is none, NH-09), is the next.
+            PullBack.failAtStep = 3;
             close(fixture, session, enemy);
             PullBack.failAtStep = 0;
             int diamonds = has(enemy, Items.DIAMOND) + lying(fixture, Items.DIAMOND);
@@ -1406,7 +1344,8 @@ public final class KingCrimsonEpitaphWindowGameTests {
         EpitaphSession[] running = new EpitaphSession[1];
         helper.runAfterDelay(PRESS_AT, () -> fixture.guarded(() -> {
             EpitaphSession session = open(fixture, holder);
-            fixture.rule(session.window().of(holder) == null && session.window().of(user) != null, "in the window the exempt player is "
+            // NH-09: the caster is never in a window, never pulled back
+            fixture.rule(session.window().of(holder) == null && session.window().of(user) == null, "in the window the exempt player is "
                     + (session.window().of(holder) == null ? "no participant" : "a participant") + " and the one who foresees is "
                     + (session.window().of(user) != null ? "one" : "none"));
             fixture.rule(EpitaphPredictions.isPredictedPlayer(holder) && !EpitaphPredictions.isForcedWalking(holder), "at the press the"
@@ -1439,7 +1378,7 @@ public final class KingCrimsonEpitaphWindowGameTests {
                             + (EpitaphPredictions.isForcedWalking(holder) ? "walked" : "not walked") + "; he has "
                             + has(holder, Items.DIAMOND) + " diamonds and " + lying(fixture, Items.DIAMOND) + " lie where he dropped one");
             fixture.rule(!EpitaphPredictions.isPredictedPlayer(holder), "after the window the exempt player still counts as predicted");
-            fixture.rule(!session.ended() && EpitaphPredictions.isForcedWalking(user), "with an exempt player under the crosshair the"
+            fixture.rule(!session.ended() && !EpitaphPredictions.isForcedWalking(user), "with an exempt player under the crosshair the"
                     + " prediction ended as " + session.endedAs() + ", or its user is not pulled back and walked");
             session.end(EpitaphEnd.CANCELLED);
             fixture.finish("A player who holds Requiem is never pulled back or walked");

@@ -55,9 +55,6 @@ public final class BubbleBlockDetonateAbility extends StandEntityAbility {
 
     @Override
     public ConditionCheck checkSpecificConditions(Power<?> context) {
-        if (BitesTheDustLock.applies(context)) {
-            return ConditionCheck.NEGATIVE;
-        }
         ConditionCheck base = super.checkSpecificConditions(context);
         if (!base.isPositive()) {
             return base;

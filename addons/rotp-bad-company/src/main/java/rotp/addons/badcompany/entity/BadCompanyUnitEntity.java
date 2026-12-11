@@ -6,6 +6,7 @@ import java.util.UUID;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.simulation.EntitySimulations;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.util.functions.DamageUtil;
 
@@ -195,6 +196,13 @@ public abstract class BadCompanyUnitEntity
         if (!hasValidClosure(owner, coordinator)) {
             combatTarget = null;
             getNavigation().stop();
+            // A copy King Crimson's Epitaph room ticks (EntitySimulations) never finds its coordinator there, whose copy
+            // gets its UUID after the room's copies are loaded, nor an owner who is not in the room: it waits instead of
+            // counting itself an orphan, whose removal would be replayed on the real unit.
+            if ((owner == null || coordinator == null)
+                    && EntitySimulations.isSimulated(this)) {
+                return;
+            }
             if (++orphanTicks >= ORPHAN_GRACE_TICKS) {
                 discard();
             }

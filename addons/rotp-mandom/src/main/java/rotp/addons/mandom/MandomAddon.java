@@ -20,6 +20,7 @@ import rotp.addons.mandom.entity.MandomStandEntity;
 import rotp.addons.mandom.item.RingoClockItem;
 import rotp.addons.mandom.network.RewindEffectPayload;
 import rotp.addons.mandom.stand.MandomStandType;
+import rotp.addons.mandom.state.MandomRewindService;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundEvent;
@@ -126,6 +127,7 @@ public final class MandomAddon {
         SOUND_EVENTS.register(modEventBus);
         ITEMS.register(modEventBus);
         STAND_TYPES.register(modEventBus);
+        MandomRewindService.registerWorldEffects();
         modEventBus.addListener(MandomEvents::registerAttributes);
         modEventBus.addListener(MandomEvents::buildCreativeTab);
         modEventBus.addListener(RewindEffectPayload::register);

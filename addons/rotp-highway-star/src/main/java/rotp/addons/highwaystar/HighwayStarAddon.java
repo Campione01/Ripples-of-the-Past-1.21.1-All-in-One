@@ -159,6 +159,10 @@ public final class HighwayStarAddon {
             throw new IllegalStateException(
                     "Highway Star requires ROTP addon ABI 1 with namespaced ability resources and Stand visual contexts.");
         }
+        if (!RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_STAND_NULLIFICATION_V1)) {
+            throw new IllegalStateException(
+                    "Highway Star requires the core's Stand nullification event (stand_nullification_v1).");
+        }
         ABILITY_TYPES.register(modEventBus);
         ENTITY_TYPES.register(modEventBus);
         SOUND_EVENTS.register(modEventBus);

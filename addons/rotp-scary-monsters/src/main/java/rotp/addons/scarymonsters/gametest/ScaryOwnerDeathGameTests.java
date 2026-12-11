@@ -14,6 +14,7 @@ import io.netty.channel.embedded.EmbeddedChannel;
 import org.slf4j.Logger;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.HolderLookup;
 import net.minecraft.commands.arguments.EntityAnchorArgument;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestAssertException;
@@ -34,22 +35,25 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
+import net.minecraft.stats.Stats;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.projectile.Arrow;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraft.world.level.storage.DimensionDataStorage;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.bus.api.EventPriority;
 import net.neoforged.neoforge.common.NeoForge;
-import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
+import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.scarymonsters.ScaryMonstersAddon;
@@ -59,6 +63,7 @@ import rotp.addons.scarymonsters.entity.ScaryMonstersStandEntity;
 import rotp.addons.scarymonsters.state.ScaryMonstersOwnedEffects;
 import rotp.addons.scarymonsters.state.ScaryMonstersState;
 import rotp.addons.scarymonsters.state.ScaryPossessionData;
+import rotp.core.api.entity.PlayerVessels;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandInstance;
@@ -68,6 +73,8 @@ import rotp.core.powersystem.standpower.StandPower;
 @PrefixGameTestTemplate(false)
 public final class ScaryOwnerDeathGameTests {
     private static final Logger LOGGER = LogUtils.getLogger();
+    private static final String VESSEL_DATA = "jojo_ripples_player_vessels";
+    private static final String LEGACY_POSSESSION_DATA = "scary_monsters_possessions";
 
     private ScaryOwnerDeathGameTests() {}
 
@@ -175,12 +182,63 @@ public final class ScaryOwnerDeathGameTests {
                             && fixture.target.isDeadOrDying() && fixture.target.getVehicle() == null
                             && !ScaryMonstersAddon.state(fixture.target).ownsFacet("possession")
                             && ScaryMonstersAddon.state(fixture.target).possessedDinosaur() == null
-                            && ScaryPossessionData.get(fixture.level).get(fixture.target.getUUID()) == null,
+                            && PlayerVessels.binding(fixture.level.getServer(), fixture.target.getUUID()).isEmpty(),
                     "Online dinosaur death did not restore mode before the existing linked player death");
             fixture.dinosaur.remove(Entity.RemovalReason.KILLED);
             LOGGER.info("T_A_1_ONLINE_DEATH restoredMode={} existingDeathLink={} recoveryCleared=true",
                     fixture.target.gameMode.getGameModeForPlayer(), fixture.target.isDeadOrDying());
             helper.succeed();
+        }
+    }
+
+    @GameTest(template = "empty", batch = "scary_cs08_death_credit", timeoutTicks = 40 + GameTestChunkTickets.WAIT_TICKS)
+    public static void possessedDinosaurDeathCreditsOriginalAttackerOnce(GameTestHelper helper) {
+        GameTestChunkTickets.aroundOrigin(helper)
+                .whenTicking(() -> {}, h -> possessedDinosaurDeathCreditsOriginalAttackerOnceBody(h));
+    }
+
+    private static void possessedDinosaurDeathCreditsOriginalAttackerOnceBody(GameTestHelper helper) {
+        try (PossessionFixture fixture = new PossessionFixture(helper, "CS08Death", GameType.ADVENTURE)) {
+            OnlinePlayer attacker = onlinePlayer(helper, "CS08Attacker", fixture.frame.at(2, 0, 0), GameType.SURVIVAL);
+            List<DamageSource> captiveDeaths = new ArrayList<>();
+            Consumer<LivingDeathEvent> recordDeath = event -> {
+                if (event.getEntity() == fixture.target) captiveDeaths.add(event.getSource());
+            };
+            NeoForge.EVENT_BUS.addListener(LivingDeathEvent.class, recordDeath);
+            try {
+                Arrow arrow = EntityType.ARROW.create(fixture.level);
+                helper.assertTrue(arrow != null, "Could not create the attacker's arrow");
+                arrow.setOwner(attacker);
+                arrow.moveTo(attacker.position());
+                DamageSource source = fixture.level.damageSources().arrow(arrow, attacker);
+                int attackerKills = attacker.getStats().getValue(Stats.CUSTOM, Stats.PLAYER_KILLS);
+                int targetDeaths = fixture.target.getStats().getValue(Stats.CUSTOM, Stats.DEATHS);
+                fixture.dinosaur.setInvulnerable(true);
+                helper.assertTrue(!fixture.dinosaur.hurt(source, Float.MAX_VALUE) && fixture.dinosaur.isAlive(),
+                        "The protected dinosaur accepted the attack");
+                fixture.assertCaptive("A blocked attack");
+                helper.assertTrue(captiveDeaths.isEmpty(), "A blocked attack triggered the captive's death");
+                fixture.dinosaur.setInvulnerable(false);
+
+                helper.assertTrue(fixture.dinosaur.hurt(source, Float.MAX_VALUE) && fixture.dinosaur.isDeadOrDying(),
+                        "The arrow did not kill the possessed dinosaur");
+                helper.assertTrue(fixture.target.isDeadOrDying()
+                                && fixture.target.gameMode.getGameModeForPlayer() == GameType.ADVENTURE
+                                && fixture.target.getVehicle() == null
+                                && PlayerVessels.binding(fixture.level.getServer(), fixture.target.getUUID()).isEmpty(),
+                        "The captive did not exit possession in its original mode and die");
+                fixture.dinosaur.remove(Entity.RemovalReason.KILLED);
+                helper.assertTrue(captiveDeaths.size() == 1 && captiveDeaths.getFirst() == source,
+                        "CS-08: captive death did not receive the original arrow DamageSource exactly once");
+                helper.assertTrue(attacker.getStats().getValue(Stats.CUSTOM, Stats.PLAYER_KILLS) == attackerKills + 1
+                                && fixture.target.getStats().getValue(Stats.CUSTOM, Stats.DEATHS) == targetDeaths + 1,
+                        "The original attacker and captive did not each receive one native death statistic");
+                helper.succeed();
+            }
+            finally {
+                NeoForge.EVENT_BUS.unregister(recordDeath);
+                attacker.close();
+            }
         }
     }
 
@@ -211,33 +269,63 @@ public final class ScaryOwnerDeathGameTests {
     }
 
     private static void legacyOfflineDinosaurImportsItsSavedModeAndRecoversAfterDeathBody(GameTestHelper helper) {
-        try (PossessionFixture fixture = new PossessionFixture(helper, "TA1Legacy", GameType.ADVENTURE)) {
-            fixture.target.stopRiding();
-            CompoundTag legacy = new CompoundTag();
-            helper.assertTrue(fixture.dinosaur.save(legacy), "Could not serialize the legacy possession fixture");
-            legacy.getCompound("NeoForgeData").remove("PossessionTracked");
-            fixture.dinosaur.remove(Entity.RemovalReason.UNLOADED_TO_CHUNK);
-            ScaryPossessionData.get(fixture.level).remove(fixture.target.getUUID(), fixture.dinosaur.getUUID());
-            ScaryMonstersAddon.state(fixture.target).setPossessedDinosaur(null);
+        try (PossessionFixture fixture = new PossessionFixture(helper, "TA1Legacy", GameType.ADVENTURE, false, false)) {
+            CompoundTag legacy = fixture.legacyDinosaurSnapshot(false);
+            fixture.prepareLegacyCaptive(null);
             fixture.target.close();
-            Entity loaded = EntityType.loadEntityRecursive(legacy, fixture.level, entity -> entity);
-            helper.assertTrue(loaded instanceof ScaryDinosaurEntity && fixture.level.addFreshEntity(loaded),
-                    "The actual old-format dinosaur snapshot did not load");
-            fixture.dinosaur = (ScaryDinosaurEntity) loaded;
-            ScaryPossessionData.Possession imported = ScaryPossessionData.get(fixture.level).get(fixture.target.getUUID());
-            helper.assertTrue(imported != null && imported.legacy() && !imported.terminal()
-                            && imported.originalMode() == GameType.ADVENTURE,
-                    "The legacy dinosaur's original mode was not imported on the production join event");
+            fixture.loadDinosaur(legacy);
+            assertVesselBinding(helper, fixture.target, fixture.dinosaur, GameType.ADVENTURE);
+            CompoundTag migrated = new CompoundTag();
+            helper.assertTrue(fixture.dinosaur.save(migrated), "Could not serialize the imported dinosaur");
             helper.assertTrue(fixture.dinosaur.hurt(fixture.dinosaur.damageSources().genericKill(), Float.MAX_VALUE)
                             && fixture.dinosaur.isDeadOrDying(), "The legacy dinosaur was not really killed");
             fixture.dinosaur.remove(Entity.RemovalReason.KILLED);
             reloadDurableRecovery(helper, fixture, GameType.ADVENTURE);
             fixture.reloginTarget();
             assertReleased(helper, fixture.target, GameType.ADVENTURE, "legacy offline death");
-            helper.assertTrue(ScaryPossessionData.get(fixture.level).get(fixture.target.getUUID()) == null,
-                    "Legacy login left its consumed recovery record");
+            fixture.target.setGameMode(GameType.SURVIVAL);
+            fixture.target.close();
+            fixture.reloginTarget();
+            assertReleased(helper, fixture.target, GameType.SURVIVAL, "second login after legacy recovery");
+            fixture.loadDinosaur(migrated);
+            helper.assertTrue(fixture.dinosaur.getPossessedPlayerUuid() == null,
+                    "A saved, already migrated dinosaur recreated its consumed possession");
+            assertReleased(helper, fixture.target, GameType.SURVIVAL, "reload of the consumed dinosaur");
             LOGGER.info("T_A_1_LEGACY imported=true persisted=true restoredMode={}",
-                    fixture.target.gameMode.getGameModeForPlayer());
+                    GameType.ADVENTURE);
+            helper.succeed();
+        }
+    }
+
+    @GameTest(template = "empty", batch = "scary_ta1_legacy_active", timeoutTicks = 40 + GameTestChunkTickets.WAIT_TICKS)
+    public static void legacyActiveSavedDataMigratesOnLoginAndReleasesOnlyOnce(GameTestHelper helper) {
+        GameTestChunkTickets.aroundOrigin(helper)
+                .whenTicking(() -> {}, h -> legacyActiveSavedDataMigratesOnLoginAndReleasesOnlyOnceBody(h));
+    }
+
+    private static void legacyActiveSavedDataMigratesOnLoginAndReleasesOnlyOnceBody(GameTestHelper helper) {
+        try (PossessionFixture fixture = new PossessionFixture(helper, "TA1LegacyData", GameType.CREATIVE, false, false)) {
+            CompoundTag snapshot = fixture.legacyDinosaurSnapshot(true);
+            UUID dinosaurUuid = snapshot.getUUID("UUID");
+            fixture.prepareLegacyCaptive(dinosaurUuid);
+            fixture.target.close();
+            ScaryPossessionData legacy = fixture.loadLegacyRecovery(dinosaurUuid, GameType.CREATIVE, false, null);
+
+            fixture.reloginTarget();
+            helper.assertTrue(fixture.target.isSpectator() && fixture.level.getEntity(dinosaurUuid) == null
+                            && legacy.get(fixture.target.getUUID()) == null
+                            && PlayerVessels.binding(fixture.level.getServer(), fixture.target.getUUID())
+                                    .filter(binding -> dinosaurUuid.equals(binding.token())).isPresent(),
+                    "Login did not consume the active legacy record while the dinosaur was unloaded");
+            fixture.loadDinosaur(snapshot);
+            assertVesselBinding(helper, fixture.target, fixture.dinosaur, GameType.CREATIVE);
+            fixture.assertCaptive("login with an active legacy record");
+            fixture.releaseNormally();
+            assertReleased(helper, fixture.target, GameType.CREATIVE, "release after active legacy migration");
+            fixture.target.setGameMode(GameType.SURVIVAL);
+            fixture.target.close();
+            fixture.reloginTarget();
+            assertReleased(helper, fixture.target, GameType.SURVIVAL, "second login after active legacy migration");
             helper.succeed();
         }
     }
@@ -271,10 +359,10 @@ public final class ScaryOwnerDeathGameTests {
                     "Native mounted logout did not unload the player's root vehicle");
             fixture.reloginTarget();
             Entity mounted = fixture.level.getEntity(dinosaurUuid);
+            if (mounted instanceof ScaryDinosaurEntity dinosaur) fixture.dinosaur = dinosaur;
             helper.assertTrue(mounted instanceof ScaryDinosaurEntity
                             && fixture.target.isSpectator() && fixture.target.getVehicle() == mounted,
                     "Native mounted login did not retain the living possession and vehicle");
-            fixture.dinosaur = (ScaryDinosaurEntity) mounted;
             fixture.releaseNormally();
             assertReleased(helper, fixture.target, GameType.ADVENTURE, "release after both nonterminal unloads");
             LOGGER.info("T_A_1_UNLOAD chunkUnloadKept=true mountedLogoutKept=true finalMode={}",
@@ -298,7 +386,7 @@ public final class ScaryOwnerDeathGameTests {
             assertReleased(helper, fixture.target, GameType.ADVENTURE, "normal release");
             helper.assertTrue(!ScaryMonstersAddon.state(fixture.target).serializeNBT(fixture.target.registryAccess())
                             .contains("PossessedDinosaur")
-                            && ScaryPossessionData.get(fixture.level).get(fixture.target.getUUID()) == null,
+                            && PlayerVessels.binding(fixture.level.getServer(), fixture.target.getUUID()).isEmpty(),
                     "Normal release kept the player's recovery identity");
             fixture.target.setGameMode(GameType.CREATIVE);
             fixture.teleportTargetBesideOwner();
@@ -307,14 +395,14 @@ public final class ScaryOwnerDeathGameTests {
             helper.assertTrue(stale instanceof ScaryDinosaurEntity && fixture.level.addFreshEntity(stale),
                     "Could not reload the stale first dinosaur for the identity control");
             try {
-                ScaryMonstersService.releasePossessedPlayer(fixture.target, (ScaryDinosaurEntity) stale, false);
+                ScaryMonstersService.releasePossessedPlayer(fixture.target, (ScaryDinosaurEntity) stale);
                 stale.discard();
                 helper.assertTrue(fixture.target.isSpectator() && fixture.target.getVehicle() == fixture.dinosaur,
                         "The stale dinosaur released a different, newer possession");
                 fixture.releaseNormally();
                 assertReleased(helper, fixture.target, GameType.CREATIVE, "new possession release");
                 fixture.target.setGameMode(GameType.SURVIVAL);
-                ScaryMonstersService.releasePossessedPlayer(fixture.target, fixture.dinosaur, false);
+                ScaryMonstersService.releasePossessedPlayer(fixture.target, fixture.dinosaur);
                 fixture.target.close();
                 fixture.reloginTarget();
                 assertReleased(helper, fixture.target, GameType.SURVIVAL, "no duplicate recovery after relog");
@@ -340,7 +428,7 @@ public final class ScaryOwnerDeathGameTests {
             UUID dinosaurUuid = fixture.dinosaur.getUUID();
             ItemEntity stone = fixture.camouflage();
             fixture.assertCaptive("Camouflage");
-            ScaryMonstersService.blocksToDinosaurs(fixture.owner);
+            ScaryMonstersService.revealDinosaurs(fixture.owner);
             Entity reverted = fixture.level.getEntity(dinosaurUuid);
             helper.assertTrue(stone.isRemoved() && reverted instanceof ScaryDinosaurEntity
                             && reverted != fixture.dinosaur && fixture.target.getUUID().equals(
@@ -351,8 +439,6 @@ public final class ScaryOwnerDeathGameTests {
             fixture.assertCaptive("Remove Camouflage");
             fixture.releaseNormally();
             assertReleased(helper, fixture.target, GameType.ADVENTURE, "C8 after Remove Camouflage");
-            helper.assertTrue(ScaryPossessionData.get(fixture.level).get(fixture.target.getUUID()) == null,
-                    "C8 after Remove Camouflage left the recovery record");
             LOGGER.info("P4_M1_SM_1_ONLINE captiveWhileStone=true sameDinosaur=true restoredMode={}",
                     fixture.target.gameMode.getGameModeForPlayer());
             helper.succeed();
@@ -371,7 +457,7 @@ public final class ScaryOwnerDeathGameTests {
             fixture.target.close();
             ItemEntity stone = fixture.camouflage();
             fixture.assertRecordKept("Camouflage while the captive is offline");
-            ScaryMonstersService.blocksToDinosaurs(fixture.owner);
+            ScaryMonstersService.revealDinosaurs(fixture.owner);
             Entity reverted = fixture.level.getEntity(dinosaurUuid);
             helper.assertTrue(stone.isRemoved() && reverted instanceof ScaryDinosaurEntity
                             && fixture.target.getUUID().equals(
@@ -410,13 +496,12 @@ public final class ScaryOwnerDeathGameTests {
                     "Real item damage did not destroy the camouflage stone");
             assertReleased(helper, fixture.target, GameType.ADVENTURE, "the stone burning up");
             helper.assertTrue(Math.abs(fixture.target.getHealth() - health) < 0.000001F
-                            && ScaryPossessionData.get(fixture.level).get(fixture.target.getUUID()) == null
                             && ScaryMonstersAddon.state(fixture.target).possessedDinosaur() == null,
-                    "A destroyed stone hurt its captive or left the recovery identities behind");
+                    "A destroyed stone hurt its captive or left the attached dinosaur identity behind");
             helper.assertTrue(fixture.target.position().distanceToSqr(stonePosition) < 0.000001D,
                     "The released captive was not put at the destroyed stone; actual=" + fixture.target.position()
                             + ", expected=" + stonePosition);
-            ScaryMonstersService.blocksToDinosaurs(fixture.owner);
+            ScaryMonstersService.revealDinosaurs(fixture.owner);
             helper.assertTrue(fixture.level.getEntity(dinosaurUuid) == null,
                     "A destroyed stone still brought its dinosaur back");
 
@@ -451,15 +536,11 @@ public final class ScaryOwnerDeathGameTests {
             fixture.assertRecordKept("Camouflage while the captive is offline");
             Vec3 stonePosition = stone.position();
             stone.kill();
-            ScaryPossessionData.Possession record =
-                    ScaryPossessionData.get(fixture.level).get(fixture.target.getUUID());
-            helper.assertTrue(stone.isRemoved() && record != null && record.terminal()
-                            && record.dinosaur().equals(fixture.dinosaur.getUUID()),
-                    "A killed stone did not leave a terminal record for its offline captive");
+            helper.assertTrue(stone.isRemoved(), "The camouflage stone was not killed");
+            reloadDurableRecovery(helper, fixture, GameType.ADVENTURE);
             fixture.reloginTarget();
             assertReleased(helper, fixture.target, GameType.ADVENTURE, "login after the stone was killed");
-            helper.assertTrue(ScaryPossessionData.get(fixture.level).get(fixture.target.getUUID()) == null
-                            && fixture.target.position().distanceToSqr(stonePosition) < 0.000001D,
+            helper.assertTrue(fixture.target.position().distanceToSqr(stonePosition) < 0.000001D,
                     "Login did not consume the record and put the captive at the killed stone; actual="
                             + fixture.target.position() + ", expected=" + stonePosition);
             LOGGER.info("P4_M1_SM_1_DESTROYED_OFFLINE terminal=true restoredMode={}",
@@ -487,12 +568,11 @@ public final class ScaryOwnerDeathGameTests {
             assertReleased(helper, fixture.target, GameType.ADVENTURE, "owner death while camouflaged");
             helper.assertTrue(Math.abs(fixture.target.getHealth() - health) < 0.000001F
                             && fixture.target.position().distanceToSqr(restoredPosition) < 0.000001D
-                            && stone.isRemoved()
-                            && ScaryPossessionData.get(fixture.level).get(fixture.target.getUUID()) == null,
+                            && stone.isRemoved(),
                     "Owner death did not treat the camouflaged possessed dinosaur like a live one; position="
                             + fixture.target.position() + ", expected=" + restoredPosition
                             + ", stoneRemoved=" + stone.isRemoved());
-            ScaryMonstersService.blocksToDinosaurs(fixture.owner);
+            ScaryMonstersService.revealDinosaurs(fixture.owner);
             helper.assertTrue(fixture.level.getEntity(dinosaurUuid) == null,
                     "The stone of a released captive still brought its dinosaur back");
             LOGGER.info("P4_M1_SM_1_OWNER_DEATH restoredMode={} stoneRemoved={}",
@@ -502,157 +582,54 @@ public final class ScaryOwnerDeathGameTests {
     }
 
     @GameTest(template = "empty", batch = "scary_sm1_owner_death_offline", timeoutTicks = 40 + GameTestChunkTickets.WAIT_TICKS)
-    public static void ownerDeathKeepsTheStoneOfAnOfflineCaptive(GameTestHelper helper) {
+    public static void ownerDeathEndsTheStoneOfAnOfflineCaptive(GameTestHelper helper) {
         GameTestChunkTickets.aroundOrigin(helper)
-                .whenTicking(() -> {}, h -> ownerDeathKeepsTheStoneOfAnOfflineCaptiveBody(h));
+                .whenTicking(() -> {}, h -> ownerDeathEndsTheStoneOfAnOfflineCaptiveBody(h));
     }
 
-    private static void ownerDeathKeepsTheStoneOfAnOfflineCaptiveBody(GameTestHelper helper) {
+    private static void ownerDeathEndsTheStoneOfAnOfflineCaptiveBody(GameTestHelper helper) {
         try (PossessionFixture fixture = new PossessionFixture(helper, "SM1OwnerDeathOff", GameType.ADVENTURE)) {
             fixture.target.close();
             ItemEntity stone = fixture.camouflage();
             helper.assertTrue(fixture.owner.hurt(fixture.owner.damageSources().genericKill(), Float.MAX_VALUE)
                             && fixture.owner.isDeadOrDying(),
                     "The production owner death event was not triggered");
-            helper.assertTrue(!stone.isRemoved() && stones(fixture.level, fixture.dinosaur.getUUID()).size() == 1,
-                    "Owner death discarded the stone of an offline captive");
-            fixture.assertRecordKept("owner death while camouflaged and offline");
+            helper.assertTrue(stone.isRemoved() && stones(fixture.level, fixture.dinosaur.getUUID()).isEmpty(),
+                    "Owner death kept the stone of an offline captive");
             fixture.reloginTarget();
-            fixture.assertCaptive("login after the owner died");
-            LOGGER.info("P4_M1_SM_1_OWNER_DEATH_OFFLINE stoneKept=true recordKept=true");
-            helper.succeed();
-        }
-    }
-
-    @GameTest(template = "empty", batch = "scary_f1_stone_refused", timeoutTicks = 40 + GameTestChunkTickets.WAIT_TICKS)
-    public static void camouflageStoneRefusedByTheLevelReleasesTheOnlineCaptive(GameTestHelper helper) {
-        GameTestChunkTickets.aroundOrigin(helper)
-                .whenTicking(() -> {}, h -> camouflageStoneRefusedByTheLevelReleasesTheOnlineCaptiveBody(h));
-    }
-
-    private static void camouflageStoneRefusedByTheLevelReleasesTheOnlineCaptiveBody(GameTestHelper helper) {
-        try (PossessionFixture fixture = new PossessionFixture(helper, "F1Refused", GameType.ADVENTURE)) {
-            fixture.floor();
-            UUID dinosaurUuid = fixture.dinosaur.getUUID();
-            Vec3 spot = fixture.dinosaur.position();
-            float health = fixture.target.getHealth();
-            int refused = fixture.camouflageWithStoneRefused();
-            helper.assertTrue(refused == 1 && fixture.dinosaur.isRemoved()
-                            && stones(fixture.level, dinosaurUuid).isEmpty(),
-                    "The fixture did not refuse exactly the one camouflage stone; refused=" + refused);
-            assertReleased(helper, fixture.target, GameType.ADVENTURE, "a camouflage stone the level refused");
-            helper.assertTrue(Math.abs(fixture.target.getHealth() - health) < 0.000001F
-                            && ScaryPossessionData.get(fixture.level).get(fixture.target.getUUID()) == null
-                            && ScaryMonstersAddon.state(fixture.target).possessedDinosaur() == null,
-                    "A refused stone hurt its captive or left the recovery identities behind");
-            helper.assertTrue(fixture.target.position().distanceToSqr(spot) < 0.000001D,
-                    "The released captive was not put where the dinosaur was camouflaged; actual="
-                            + fixture.target.position() + ", expected=" + spot);
-            LOGGER.info("F1_STONE_REFUSED online=true restoredMode={} spot={}",
-                    fixture.target.gameMode.getGameModeForPlayer(), fixture.target.position());
-            helper.succeed();
-        }
-    }
-
-    @GameTest(template = "empty", batch = "scary_f1_stone_refused_offline", timeoutTicks = 40 + GameTestChunkTickets.WAIT_TICKS)
-    public static void camouflageStoneRefusedByTheLevelReleasesAnOfflineCaptiveOnLogin(GameTestHelper helper) {
-        GameTestChunkTickets.aroundOrigin(helper)
-                .whenTicking(() -> {}, h -> camouflageStoneRefusedByTheLevelReleasesAnOfflineCaptiveOnLoginBody(h));
-    }
-
-    private static void camouflageStoneRefusedByTheLevelReleasesAnOfflineCaptiveOnLoginBody(GameTestHelper helper) {
-        try (PossessionFixture fixture = new PossessionFixture(helper, "F1RefusedOff", GameType.ADVENTURE)) {
-            fixture.floor();
-            UUID dinosaurUuid = fixture.dinosaur.getUUID();
-            Vec3 spot = fixture.dinosaur.position();
-            fixture.target.close();
-            int refused = fixture.camouflageWithStoneRefused();
-            ScaryPossessionData.Possession record =
-                    ScaryPossessionData.get(fixture.level).get(fixture.target.getUUID());
-            helper.assertTrue(refused == 1 && fixture.dinosaur.isRemoved()
-                            && stones(fixture.level, dinosaurUuid).isEmpty(),
-                    "The fixture did not refuse exactly the one camouflage stone; refused=" + refused);
-            helper.assertTrue(record != null && record.terminal() && record.dinosaur().equals(dinosaurUuid),
-                    "A refused stone did not leave a terminal record for its offline captive; record=" + record);
-            fixture.reloginTarget();
-            assertReleased(helper, fixture.target, GameType.ADVENTURE, "login after the level refused the stone");
-            helper.assertTrue(ScaryPossessionData.get(fixture.level).get(fixture.target.getUUID()) == null
-                            && fixture.target.position().distanceToSqr(spot) < 0.000001D,
-                    "Login did not consume the record and put the captive where the dinosaur was camouflaged;"
-                            + " actual=" + fixture.target.position() + ", expected=" + spot);
-            LOGGER.info("F1_STONE_REFUSED online=false terminal=true restoredMode={}",
-                    fixture.target.gameMode.getGameModeForPlayer());
-            helper.succeed();
-        }
-    }
-
-    @GameTest(template = "empty", batch = "scary_sm1_pickup", timeoutTicks = 40 + GameTestChunkTickets.WAIT_TICKS)
-    public static void camouflageStoneIsNotPickedUpByAPlayerStandingOnIt(GameTestHelper helper) {
-        GameTestChunkTickets.aroundOrigin(helper)
-                .whenTicking(() -> {}, h -> camouflageStoneIsNotPickedUpByAPlayerStandingOnItBody(h));
-    }
-
-    private static void camouflageStoneIsNotPickedUpByAPlayerStandingOnItBody(GameTestHelper helper) {
-        try (PossessionFixture fixture = new PossessionFixture(helper, "SM1Pickup", GameType.ADVENTURE)) {
-            ItemEntity stone = fixture.camouflage();
-            fixture.owner.moveTo(stone.position());
-            stone.playerTouch(fixture.owner);
-            helper.assertTrue(!stone.isRemoved() && stone.getItem().getCount() == 1
-                            && !fixture.owner.getInventory().contains(new ItemStack(Items.STONE)),
-                    "A player standing on the camouflage stone picked it up");
-            CompoundTag saved = new CompoundTag();
-            helper.assertTrue(stone.save(saved), "Could not serialize the camouflage stone");
-            // ItemEntity stores both as shorts; any delay but 32767 counts down again after a reload.
-            helper.assertTrue(saved.getShort("PickupDelay") == 32767 && saved.getShort("Age") == -32768,
-                    "The stone's pickup protection or unlimited lifetime would not survive a reload; delay="
-                            + saved.getShort("PickupDelay") + ", age=" + saved.getShort("Age"));
-            LOGGER.info("P4_M1_SM_1_PICKUP pickedUp=false savedDelay={} savedAge={}",
-                    saved.getShort("PickupDelay"), saved.getShort("Age"));
+            assertReleased(helper, fixture.target, GameType.ADVENTURE, "login after the owner died");
+            LOGGER.info("P4_M1_SM_1_OWNER_DEATH_OFFLINE stoneRemoved=true captiveReleased=true");
             helper.succeed();
         }
     }
 
     @GameTest(template = "empty", batch = "scary_sm2_skip_possessed", timeoutTicks = 40 + GameTestChunkTickets.WAIT_TICKS)
-    public static void dinosaurifySkipsAnAlreadyPossessedPlayerAndTakesTheNextNearestTarget(GameTestHelper helper) {
+    public static void dinosaurifyRefusesAnAlreadyPossessedPlayer(GameTestHelper helper) {
         GameTestChunkTickets.aroundOrigin(helper)
-                .whenTicking(() -> {}, h -> dinosaurifySkipsAnAlreadyPossessedPlayerAndTakesTheNextNearestTargetBody(h));
+                .whenTicking(() -> {}, h -> dinosaurifyRefusesAnAlreadyPossessedPlayerBody(h));
     }
 
-    private static void dinosaurifySkipsAnAlreadyPossessedPlayerAndTakesTheNextNearestTargetBody(GameTestHelper helper) {
+    private static void dinosaurifyRefusesAnAlreadyPossessedPlayerBody(GameTestHelper helper) {
         try (PossessionFixture fixture = new PossessionFixture(helper, "SM2Skip", GameType.ADVENTURE)) {
-            ScaryMonstersStandEntity stand = ScaryMonstersService.activeStand(fixture.owner);
-            helper.assertTrue(stand != null, "The fixture's Stand is not out");
-            fixture.dinosaur.setNoAi(true);
-            fixture.target.stopRiding();
-            fixture.target.teleportTo(stand.getX() + fixture.frame.signX * 0.5D, stand.getY(), stand.getZ());
             Cow cow = EntityType.COW.create(fixture.level);
-            helper.assertTrue(cow != null, "Missing the farther valid target");
-            cow.setNoAi(true);
-            cow.setNoGravity(true);
-            cow.moveTo(stand.position().add(fixture.frame.signX * 3.0D, 0.0D, 0.0D));
-            helper.assertTrue(fixture.level.addFreshEntity(cow), "Could not add the farther valid target");
+            helper.assertTrue(cow != null, "Missing the valid target");
+            cow.moveTo(fixture.frame.at(3.0D, 0.0D, 0.0D));
+            helper.assertTrue(fixture.level.addFreshEntity(cow), "Could not add the valid target");
             try {
-                ChunkPos standChunk = stand.chunkPosition();
-                helper.assertTrue(standChunk.equals(cow.chunkPosition())
-                                && fixture.level.isPositionEntityTicking(cow.blockPosition()),
-                        "the farther target's chunk does not tick entities or is not the Stand's chunk: cow in "
-                                + cow.chunkPosition() + ", Stand in " + standChunk);
-                LOGGER.info("SCARY_SM2_COW standLocalX={} cowLocalX={} mirroredX={}",
-                        stand.blockPosition().getX() & 15, cow.blockPosition().getX() & 15, fixture.frame.signX < 0);
-                helper.assertTrue(fixture.target.isSpectator()
-                                && stand.distanceToSqr(fixture.target) < stand.distanceToSqr(cow),
-                        "The possessed Spectator must be the nearest candidate");
-                ScaryMonstersService.dinosaurifyNearest(fixture.owner);
+                ScaryMonstersService.convert(fixture.owner.getUUID(), fixture.target);
+                helper.assertTrue(ownedDinosaurs(fixture.level, fixture.owner.getUUID()).size() == 1,
+                        "An already possessed player was converted again");
+                ScaryMonstersService.convert(fixture.owner.getUUID(), cow);
                 long converted = ownedDinosaurs(fixture.level, fixture.owner.getUUID()).stream()
                         .filter(dinosaur -> dinosaur.getPossessedPlayerUuid() == null
                                 && dinosaur.getSourceEntityNbt().hasUUID("UUID")
                                 && cow.getUUID().equals(dinosaur.getSourceEntityNbt().getUUID("UUID")))
                         .count();
                 helper.assertTrue(cow.isRemoved() && converted == 1L,
-                        "Dinosaurify stopped at the already possessed player instead of the next nearest target;"
-                                + " cowRemoved=" + cow.isRemoved() + ", converted=" + converted);
+                        "Explicit conversion did not replace the valid cow; removed="
+                                + cow.isRemoved() + ", converted=" + converted);
                 fixture.assertCaptive("a later Dinosaurify");
-                LOGGER.info("P4_M1_SM_2 possessedSkipped=true nextNearestConverted=true");
+                LOGGER.info("P4_M1_SM_2 possessedRefused=true exactTargetConverted=true");
                 helper.succeed();
             }
             finally {
@@ -671,18 +648,24 @@ public final class ScaryOwnerDeathGameTests {
     }
 
     private static void recoveryRecordItsPlayerNoLongerMatchesIsResolvedOnLoginBody(GameTestHelper helper) {
-        try (PossessionFixture fixture = new PossessionFixture(helper, "SM3Diverged", GameType.ADVENTURE)) {
+        try (PossessionFixture fixture = new PossessionFixture(helper, "SM3Diverged", GameType.ADVENTURE, false, false)) {
             fixture.floor();
-            ScaryPossessionData recoveries = ScaryPossessionData.get(fixture.level);
             UUID targetUuid = fixture.target.getUUID();
+            CompoundTag snapshot = fixture.legacyDinosaurSnapshot(true);
+            snapshot.remove("PossessedPlayerUUID");
+            fixture.loadDinosaur(snapshot);
+            fixture.dinosaur.setPossessedPlayerUuid(targetUuid);
+            UUID dinosaurUuid = fixture.dinosaur.getUUID();
 
             // The attachment half is lost (reset player data) and an admin has already given the mode back.
-            fixture.target.stopRiding();
+            fixture.prepareLegacyCaptive(dinosaurUuid);
             forgetPossession(fixture.target);
             fixture.target.setGameMode(GameType.SURVIVAL);
             fixture.target.close();
+            ScaryPossessionData staleLive = fixture.loadLegacyRecovery(dinosaurUuid, GameType.ADVENTURE, false, null);
             fixture.reloginTarget();
-            helper.assertTrue(recoveries.get(targetUuid) == null,
+            helper.assertTrue(staleLive.get(targetUuid) == null
+                            && PlayerVessels.binding(fixture.level.getServer(), targetUuid).isEmpty(),
                     "A live record its free player no longer matches was kept on login, so Dinosaurify would"
                             + " refuse that player for good");
             helper.assertTrue(fixture.target.gameMode.getGameModeForPlayer() == GameType.SURVIVAL
@@ -690,25 +673,28 @@ public final class ScaryOwnerDeathGameTests {
                     "Dropping the stale record changed the free player's mode or left the dinosaur bound");
             fixture.dinosaur.discard();
 
-            // Taken again, the attachment half is lost again, and the dinosaur ends while the player is offline.
-            fixture.target.setGameMode(GameType.ADVENTURE);
-            fixture.teleportTargetBesideOwner();
-            fixture.possess();
-            fixture.target.stopRiding();
+            // A terminal record from an old save can still hold the original mode after the attachment is lost.
+            UUID terminalDinosaur = UUID.randomUUID();
+            fixture.prepareLegacyCaptive(terminalDinosaur);
             forgetPossession(fixture.target);
             fixture.target.close();
-            fixture.dinosaur.discard();
-            ScaryPossessionData.Possession terminal = recoveries.get(targetUuid);
-            helper.assertTrue(terminal != null && terminal.terminal(),
-                    "The offline discard did not leave a terminal record");
+            ScaryPossessionData terminal = fixture.loadLegacyRecovery(
+                    terminalDinosaur, GameType.ADVENTURE, true, fixture.origin);
             fixture.reloginTarget();
-            helper.assertTrue(recoveries.get(targetUuid) == null,
+            helper.assertTrue(terminal.get(targetUuid) == null
+                            && PlayerVessels.binding(fixture.level.getServer(), targetUuid).isEmpty(),
                     "A terminal record its player no longer matches was not consumed on login");
             helper.assertTrue(fixture.target.isAlive()
                             && fixture.target.gameMode.getGameModeForPlayer() == GameType.ADVENTURE
-                            && ScaryMonstersAddon.state(fixture.target).possessedDinosaur() == null,
+                            && ScaryMonstersAddon.state(fixture.target).possessedDinosaur() == null
+                            && fixture.target.position().distanceToSqr(fixture.origin) < 0.000001D,
                     "The saved mode held only by the terminal record was not given back; actual="
                             + fixture.target.gameMode.getGameModeForPlayer());
+            fixture.target.setGameMode(GameType.SURVIVAL);
+            fixture.target.close();
+            fixture.reloginTarget();
+            helper.assertTrue(fixture.target.gameMode.getGameModeForPlayer() == GameType.SURVIVAL,
+                    "The consumed legacy terminal release restored the old mode twice");
 
             fixture.teleportTargetBesideOwner();
             fixture.possess();
@@ -764,6 +750,24 @@ public final class ScaryOwnerDeathGameTests {
         state.setPossessedDinosaur(null);
     }
 
+    /**
+     * A camouflage stone as an older save holds it (1.16's camouflage, and this port's before phase G): the dinosaur's
+     * snapshot on a stone that never despawns and is never picked up, and no dinosaur. The dinosaur leaves the level as
+     * one carried off does, so a possession stays bound to the stone as the old camouflage kept it.
+     */
+    static ItemEntity oldSaveStone(ScaryDinosaurEntity dinosaur) {
+        CompoundTag snapshot = new CompoundTag();
+        if (!dinosaur.saveAsPassenger(snapshot)) throw new IllegalStateException("fixture: could not save " + dinosaur);
+        ItemEntity stone = new ItemEntity(dinosaur.level(), dinosaur.getX(), dinosaur.getY(), dinosaur.getZ(),
+                new ItemStack(Items.STONE));
+        stone.setUnlimitedLifetime();
+        stone.setNeverPickUp();
+        stone.getPersistentData().put(ScaryDinosaurEntity.CAMOUFLAGE_TAG, snapshot);
+        dinosaur.remove(Entity.RemovalReason.CHANGED_DIMENSION);
+        if (!dinosaur.level().addFreshEntity(stone)) throw new IllegalStateException("fixture: the stone was not added");
+        return stone;
+    }
+
     private static List<ItemEntity> stones(ServerLevel level, UUID dinosaur) {
         return snapshotEntities(level).stream()
                 .filter(entity -> entity instanceof ItemEntity && entity.isAlive())
@@ -794,9 +798,6 @@ public final class ScaryOwnerDeathGameTests {
             reloadDurableRecovery(helper, fixture, originalMode);
             fixture.reloginTarget();
             assertReleased(helper, fixture.target, originalMode, "offline " + (killed ? "death" : "discard"));
-            helper.assertTrue(ScaryPossessionData.get(fixture.level).get(fixture.target.getUUID()) == null
-                            && ScaryMonstersAddon.state(fixture.target).possessedDinosaur() == null,
-                    "Native login did not consume both durable recovery identities");
             fixture.target.setGameMode(GameType.SURVIVAL);
             fixture.target.close();
             fixture.reloginTarget();
@@ -809,22 +810,36 @@ public final class ScaryOwnerDeathGameTests {
 
     private static void reloadDurableRecovery(GameTestHelper helper, PossessionFixture fixture, GameType originalMode) {
         DimensionDataStorage storage = fixture.level.getServer().overworld().getDataStorage();
+        UUID player = fixture.target.getUUID();
+        helper.assertTrue(PlayerVessels.binding(fixture.level.getServer(), player).isEmpty(),
+                "An offline terminal release kept its vessel active");
         storage.save();
         net.neoforged.neoforge.common.IOUtilities.waitUntilIOWorkerComplete();
         try {
-            CompoundTag onDisk = storage.readTagFromDisk("scary_monsters_possessions", null, 0).getCompound("data");
-            ScaryPossessionData decoded = ScaryPossessionData.load(onDisk, fixture.level.registryAccess());
-            ScaryPossessionData.Possession entry = decoded.get(fixture.target.getUUID());
-            helper.assertTrue(entry != null && entry.terminal() && entry.originalMode() == originalMode
-                            && entry.dinosaur().equals(fixture.dinosaur.getUUID()),
-                    "Original mode, dinosaur identity and terminal recovery did not survive actual SavedData disk I/O");
-            storage.set("scary_monsters_possessions", decoded);
-            helper.assertTrue(ScaryPossessionData.get(fixture.level) == decoded,
-                    "The next real login would not use the disk-decoded recovery data");
-            LOGGER.info("T_A_1_DURABLE originalMode={} terminal={} dinosaur={} decodedObjectUsed=true",
-                    entry.originalMode(), entry.terminal(), entry.dinosaur());
+            CompoundTag onDisk = storage.readTagFromDisk(VESSEL_DATA, null, 0).getCompound("data");
+            CompoundTag entry = onDisk.getCompound(player.toString());
+            CompoundTag binding = entry.getCompound("binding");
+            UUID token = fixture.dinosaur.getUUID();
+            helper.assertTrue(binding.hasUUID("token") && token.equals(binding.getUUID("token"))
+                            && ScaryMonstersAddon.id("possession").toString().equals(binding.getString("source"))
+                            && originalMode.getName().equals(binding.getString("saved_mode"))
+                            && entry.getCompound("release").getBoolean("safe_place"),
+                    "The vessel did not persist its saved mode, token, and pending safe release");
+
+            // As in the core GameTest, reload the private SavedData type through its own codec.
+            SavedData.Factory<SavedData> cachedOnly = new SavedData.Factory<>(() -> null, (tag, registries) -> null, null);
+            SavedData cached = storage.get(cachedOnly, VESSEL_DATA);
+            helper.assertTrue(cached != null, "The production vessel data was not present in storage");
+            var load = cached.getClass().getDeclaredMethod("load", CompoundTag.class, HolderLookup.Provider.class);
+            load.setAccessible(true);
+            SavedData decoded = (SavedData) load.invoke(null, onDisk, fixture.level.registryAccess());
+            storage.set(VESSEL_DATA, decoded);
+            helper.assertTrue(storage.get(cachedOnly, VESSEL_DATA) == decoded,
+                    "The next native login would not use the disk-decoded vessel data");
+            LOGGER.info("T_A_1_DURABLE originalMode={} terminal=true dinosaur={} decodedObjectUsed=true",
+                    originalMode, token);
         }
-        catch (java.io.IOException exception) {
+        catch (java.io.IOException | ReflectiveOperationException exception) {
             throw new IllegalStateException("Could not reload the production SavedData file", exception);
         }
     }
@@ -857,9 +872,21 @@ public final class ScaryOwnerDeathGameTests {
     private static void assertReleased(GameTestHelper helper, ServerPlayer target, GameType expected, String phase) {
         helper.assertTrue(target.isAlive() && target.gameMode.getGameModeForPlayer() == expected
                         && target.getVehicle() == null && !target.hasEffect(MobEffects.INVISIBILITY)
-                        && !ScaryMonstersAddon.state(target).ownsFacet("possession"),
+                        && !ScaryMonstersAddon.state(target).ownsFacet("possession")
+                        && ScaryMonstersAddon.state(target).possessedDinosaur() == null
+                        && PlayerVessels.binding(target.serverLevel().getServer(), target.getUUID()).isEmpty(),
                 "Possession was not completely released with its original mode on " + phase
                         + "; actual=" + target.gameMode.getGameModeForPlayer() + ", expected=" + expected);
+    }
+
+    static void assertVesselBinding(GameTestHelper helper, ServerPlayer target, ScaryDinosaurEntity dinosaur,
+            GameType originalMode) {
+        PlayerVessels.Binding binding = PlayerVessels.binding(target.serverLevel().getServer(), target.getUUID())
+                .orElse(null);
+        helper.assertTrue(binding != null && binding.token().equals(dinosaur.getUUID())
+                        && binding.source().equals(ScaryMonstersAddon.id("possession"))
+                        && dinosaur.getOwnerUuid().equals(binding.owner()) && binding.savedMode() == originalMode,
+                "The vessel did not retain the dinosaur, owner, and original player mode: " + binding);
     }
 
     @GameTest(template = "empty", batch = "scary_m5_riding", timeoutTicks = 40 + GameTestChunkTickets.WAIT_TICKS)
@@ -883,12 +910,12 @@ public final class ScaryOwnerDeathGameTests {
     }
 
     @GameTest(template = "empty", batch = "scary_r642_offline", timeoutTicks = 40 + GameTestChunkTickets.WAIT_TICKS)
-    public static void ownerDeathKeepsOfflineDismountedTargetRecoverableAfterLogin(GameTestHelper helper) {
+    public static void ownerDeathRestoresOfflineDismountedTargetOnLogin(GameTestHelper helper) {
         GameTestChunkTickets.aroundOrigin(helper)
-                .whenTicking(() -> {}, h -> ownerDeathKeepsOfflineDismountedTargetRecoverableAfterLoginBody(h));
+                .whenTicking(() -> {}, h -> ownerDeathRestoresOfflineDismountedTargetOnLoginBody(h));
     }
 
-    private static void ownerDeathKeepsOfflineDismountedTargetRecoverableAfterLoginBody(GameTestHelper helper) {
+    private static void ownerDeathRestoresOfflineDismountedTargetOnLoginBody(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         OnlinePlayer owner = null;
         OnlinePlayer target = null;
@@ -915,7 +942,7 @@ public final class ScaryOwnerDeathGameTests {
                             == StandPowerTransitions.Status.APPLIED,
                     "Could not grant Scary Monsters to the later recovery user");
 
-            ScaryMonstersService.dinosaurifyNearest(owner);
+            ScaryMonstersService.convert(owner.getUUID(), target);
             UUID targetUuid = target.getUUID();
             List<ScaryDinosaurEntity> possessed = ownedDinosaurs(level, owner.getUUID()).stream()
                     .filter(candidate -> targetUuid.equals(candidate.getPossessedPlayerUuid())).toList();
@@ -923,13 +950,15 @@ public final class ScaryOwnerDeathGameTests {
             dinosaur = possessed.getFirst();
             helper.assertTrue(target.isSpectator() && target.getVehicle() == dinosaur
                             && target.hasEffect(MobEffects.INVISIBILITY)
-                            && ScaryMonstersAddon.state(target).ownsFacet("possession")
-                            && dinosaur.getPersistentData().getInt("PlayerGameMode") == GameType.ADVENTURE.getId(),
+                            && ScaryMonstersAddon.state(target).ownsFacet("possession"),
                     "Offline-target fixture did not establish real possession and saved Adventure mode");
+            assertVesselBinding(helper, target, dinosaur, GameType.ADVENTURE);
             dinosaur.setNoAi(true);
             dinosaur.setNoGravity(true);
             dinosaur.moveTo(frame.at(4.0D, 0.0D, 2.0D));
             Vec3 restoredPosition = dinosaur.position().add(0.0D, 1.0D, 0.0D);
+            level.setBlockAndUpdate(BlockPos.containing(restoredPosition).below(),
+                    net.minecraft.world.level.block.Blocks.STONE.defaultBlockState());
             target.stopRiding();
             Vec3 dismountSpot = frame.at(5.0D, 0.0D, 3.0D);
             target.teleportTo(dismountSpot.x, dismountSpot.y, dismountSpot.z);
@@ -944,43 +973,25 @@ public final class ScaryOwnerDeathGameTests {
             helper.assertTrue(owner.hurt(owner.damageSources().genericKill(), Float.MAX_VALUE)
                             && owner.isDeadOrDying(),
                     "Production owner death event was not triggered for the offline target");
-            LOGGER.info("R642_OFFLINE_OWNER_DEATH targetOnline={} dinosaurRemoved={} savedMode={}",
+            LOGGER.info("R642_OFFLINE_OWNER_DEATH targetOnline={} dinosaurRemoved={}",
                     level.getServer().getPlayerList().getPlayer(targetUuid) != null,
-                    dinosaur.isRemoved(), dinosaur.getPersistentData().getInt("PlayerGameMode"));
-            helper.assertTrue(!dinosaur.isRemoved() && level.getEntity(dinosaur.getUUID()) == dinosaur
-                            && targetUuid.equals(dinosaur.getPossessedPlayerUuid())
-                            && dinosaur.getPersistentData().getInt("PlayerGameMode") == GameType.ADVENTURE.getId(),
-                    "Owner death discarded the offline target's recovery dinosaur or saved game mode");
+                    dinosaur.isRemoved());
+            helper.assertTrue(dinosaur.isRemoved() && level.getEntity(dinosaur.getUUID()) == null
+                            && PlayerVessels.binding(level.getServer(), targetUuid).isEmpty(),
+                    "Owner death left the offline target actively bound");
 
-            recoveryOwner.lookAt(EntityAnchorArgument.Anchor.EYES, dinosaur.position());
-            ScaryMonstersService.revertLookedAtDinosaur(recoveryOwner);
-            LOGGER.info("R642_OFFLINE_C8 targetOnline={} dinosaurRemoved={} savedMode={}",
-                    level.getServer().getPlayerList().getPlayer(targetUuid) != null,
-                    dinosaur.isRemoved(), dinosaur.getPersistentData().getInt("PlayerGameMode"));
-            helper.assertTrue(!dinosaur.isRemoved() && level.getEntity(dinosaur.getUUID()) == dinosaur
-                            && targetUuid.equals(dinosaur.getPossessedPlayerUuid())
-                            && dinosaur.getPersistentData().getInt("PlayerGameMode") == GameType.ADVENTURE.getId(),
-                    "C8 discarded the offline target's recovery dinosaur or saved game mode");
-
-            // Re-enter through PlayerList with the same profile, loading the actual logout save.
             target = new OnlinePlayer(level, targetProfile);
             target.login();
-            helper.assertTrue(level.getServer().getPlayerList().getPlayer(targetUuid) == target
-                            && level.getEntity(targetUuid) == target
-                            && target.isSpectator() && target.getVehicle() == null
-                            && target.hasEffect(MobEffects.INVISIBILITY)
-                            && ScaryMonstersAddon.state(target).ownsFacet("possession"),
-                    "Native relog did not restore the saved, still-recoverable possession");
-            recoveryOwner.lookAt(EntityAnchorArgument.Anchor.EYES, dinosaur.position());
-            ScaryMonstersService.revertLookedAtDinosaur(recoveryOwner);
             helper.assertTrue(target.isAlive() && Math.abs(target.getHealth() - targetHealth) < 0.000001F
                             && target.gameMode.getGameModeForPlayer() == GameType.ADVENTURE
                             && target.getVehicle() == null
                             && target.position().distanceToSqr(restoredPosition) < 0.000001D
                             && !target.hasEffect(MobEffects.INVISIBILITY)
                             && !ScaryMonstersAddon.state(target).ownsFacet("possession")
+                            && PlayerVessels.binding(level.getServer(), targetUuid).isEmpty()
                             && dinosaur.isRemoved() && level.getEntity(dinosaur.getUUID()) == null,
-                    "C8 after relog did not release the target before discarding the retained dinosaur");
+                    "Owner death did not restore the offline player on native login: " + target.position()
+                            + " expected " + restoredPosition + ", mode " + target.gameMode.getGameModeForPlayer());
             LOGGER.info("R642_OFFLINE_RECOVERY originalMode={} restoredMode={} targetAlive={} dinosaurDiscarded={}",
                     GameType.ADVENTURE, target.gameMode.getGameModeForPlayer(), target.isAlive(), dinosaur.isRemoved());
             helper.succeed();
@@ -988,7 +999,7 @@ public final class ScaryOwnerDeathGameTests {
         finally {
             if (dinosaur != null && !dinosaur.isRemoved()) {
                 if (target != null && level.getServer().getPlayerList().getPlayer(target.getUUID()) == target) {
-                    ScaryMonstersService.releasePossessedPlayer(target, dinosaur, false);
+                    ScaryMonstersService.releasePossessedPlayer(target, dinosaur);
                 }
                 dinosaur.discard();
             }
@@ -1035,7 +1046,7 @@ public final class ScaryOwnerDeathGameTests {
             original.moveTo(frame.at(1.0D, 0.0D, 0.0D));
             sourceUuids.add(original.getUUID());
             helper.assertTrue(level.addFreshEntity(original), "Could not add NPC source fixture");
-            ScaryMonstersService.dinosaurifyNearest(owner);
+            ScaryMonstersService.convert(owner.getUUID(), original);
             List<ScaryDinosaurEntity> npcMatches = ownedDinosaurs(level, owner.getUUID()).stream()
                     .filter(dinosaur -> dinosaur.getPossessedPlayerUuid() == null
                             && original.getUUID().equals(dinosaur.getSourceEntityNbt().getUUID("UUID")))
@@ -1060,7 +1071,7 @@ public final class ScaryOwnerDeathGameTests {
                 ScaryMonstersOwnedEffects.ensureIdentities(external);
                 externalBeforeConversion = (CompoundTag) external.save();
             }
-            ScaryMonstersService.dinosaurifyNearest(owner);
+            ScaryMonstersService.convert(owner.getUUID(), target);
             UUID targetUuid = target.getUUID();
             List<ScaryDinosaurEntity> possessed = ownedDinosaurs(level, owner.getUUID()).stream()
                     .filter(dinosaur -> targetUuid.equals(dinosaur.getPossessedPlayerUuid())).toList();
@@ -1070,8 +1081,7 @@ public final class ScaryOwnerDeathGameTests {
                             && target.hasEffect(MobEffects.INVISIBILITY)
                             && ScaryMonstersAddon.state(target).ownsFacet("possession"),
                     "Production conversion did not establish real possession state");
-            helper.assertTrue(dinosaur.getPersistentData().getInt("PlayerGameMode") == originalMode.getId(),
-                    "Possession did not save the original game mode");
+            assertVesselBinding(helper, target, dinosaur, originalMode);
             if (externalBeforeConversion != null) {
                 externalInvisibility = expectedExternalRelease(helper, target, externalBeforeConversion);
             }
@@ -1079,6 +1089,8 @@ public final class ScaryOwnerDeathGameTests {
             dinosaur.setNoGravity(true);
             dinosaur.moveTo(frame.at(4.0D, 0.0D, 2.0D));
             Vec3 restoredPosition = dinosaur.position().add(0.0D, 1.0D, 0.0D);
+            level.setBlockAndUpdate(BlockPos.containing(restoredPosition).below(),
+                    net.minecraft.world.level.block.Blocks.STONE.defaultBlockState());
             if (dismounted) {
                 target.stopRiding();
                 Vec3 dismountSpot = frame.at(5.0D, 0.0D, 3.0D);
@@ -1117,6 +1129,7 @@ public final class ScaryOwnerDeathGameTests {
                             && target.position().distanceToSqr(restoredPosition) < 0.000001D,
                     "Owner death did not restore mode, dismount and teleport the online player");
             helper.assertTrue(!ScaryMonstersAddon.state(target).ownsFacet("possession")
+                            && PlayerVessels.binding(level.getServer(), targetUuid).isEmpty()
                             && dinosaur.isRemoved() && level.getEntity(dinosaur.getUUID()) == null,
                     "Owner death did not release possession before discarding its dinosaur");
             if (externalInvisibility != null) {
@@ -1161,7 +1174,7 @@ public final class ScaryOwnerDeathGameTests {
                     UUID playerUuid = dinosaur.getPossessedPlayerUuid();
                     ServerPlayer player = playerUuid != null
                             ? level.getServer().getPlayerList().getPlayer(playerUuid) : null;
-                    if (player != null) ScaryMonstersService.releasePossessedPlayer(player, dinosaur, false);
+                    if (player != null) ScaryMonstersService.releasePossessedPlayer(player, dinosaur);
                     dinosaur.discard();
                 }
             }
@@ -1372,6 +1385,11 @@ public final class ScaryOwnerDeathGameTests {
         }
 
         private PossessionFixture(GameTestHelper helper, String name, GameType mode, boolean farWindow) {
+            this(helper, name, mode, farWindow, true);
+        }
+
+        private PossessionFixture(GameTestHelper helper, String name, GameType mode, boolean farWindow,
+                boolean convertTarget) {
             this.helper = helper;
             level = helper.getLevel();
             Frame anchor = frame(helper);
@@ -1396,7 +1414,7 @@ public final class ScaryOwnerDeathGameTests {
                         "Could not grant Scary Monsters for the terminal lifecycle fixture");
                 helper.assertTrue(ScaryMonstersAddon.SCARY_MONSTERS.get().summon(owner, power),
                         "Could not summon the production Scary Monsters Stand");
-                possess();
+                if (convertTarget) possess();
             }
             catch (RuntimeException | Error exception) {
                 close();
@@ -1411,22 +1429,79 @@ public final class ScaryOwnerDeathGameTests {
 
         private void possess() {
             GameType original = target.gameMode.getGameModeForPlayer();
-            ScaryMonstersService.dinosaurifyNearest(owner);
+            ScaryMonstersService.convert(owner.getUUID(), target);
             List<ScaryDinosaurEntity> matches = ownedDinosaurs(level, owner.getUUID()).stream()
                     .filter(candidate -> target.getUUID().equals(candidate.getPossessedPlayerUuid())).toList();
             helper.assertTrue(matches.size() == 1, "Production conversion did not create one bound dinosaur");
             dinosaur = matches.getFirst();
             dinosaur.setNoGravity(true);
             helper.assertTrue(target.isSpectator() && target.getVehicle() == dinosaur
-                            && dinosaur.getPersistentData().getInt("PlayerGameMode") == original.getId()
                             && ScaryMonstersAddon.state(target).ownsFacet("possession"),
-                    "Production possession did not preserve the target's mode and effect ownership");
+                    "Production possession did not establish the rider's state and effect ownership");
+            assertVesselBinding(helper, target, dinosaur, original);
         }
 
+        private CompoundTag legacyDinosaurSnapshot(boolean tracked) {
+            ScaryDinosaurEntity unloaded = ScaryMonstersAddon.DINOSAUR.get().create(level);
+            helper.assertTrue(unloaded != null, "Could not create a legacy dinosaur fixture");
+            unloaded.moveTo(target.position());
+            unloaded.setOwnerUuid(owner.getUUID());
+            unloaded.setPossessedPlayerUuid(target.getUUID());
+            unloaded.setNoAi(true);
+            unloaded.setNoGravity(true);
+            unloaded.getPersistentData().putInt("PlayerGameMode", target.gameMode.getGameModeForPlayer().getId());
+            if (tracked) unloaded.getPersistentData().putBoolean("PossessionTracked", true);
+            CompoundTag snapshot = new CompoundTag();
+            helper.assertTrue(unloaded.save(snapshot), "Could not serialize the old-format dinosaur fixture");
+            return snapshot;
+        }
+
+        private void loadDinosaur(CompoundTag snapshot) {
+            Entity loaded = EntityType.loadEntityRecursive(snapshot, level, entity -> entity);
+            helper.assertTrue(loaded instanceof ScaryDinosaurEntity && level.addFreshEntity(loaded),
+                    "The dinosaur snapshot did not load through the production join event");
+            dinosaur = (ScaryDinosaurEntity) loaded;
+        }
+
+        private void prepareLegacyCaptive(@Nullable UUID dinosaurUuid) {
+            ScaryMonstersState state = ScaryMonstersAddon.state(target);
+            state.setPossessedDinosaur(dinosaurUuid);
+            target.setGameMode(GameType.SPECTATOR);
+            state.applyOwnedEffect("possession", target, new MobEffectInstance(MobEffects.INVISIBILITY, 6000));
+        }
+
+        private ScaryPossessionData loadLegacyRecovery(UUID dinosaurUuid, GameType mode, boolean terminal,
+                @Nullable Vec3 releaseSpot) {
+            CompoundTag data = ScaryPossessionData.get(level).save(new CompoundTag(), level.registryAccess());
+            ListTag entries = data.getList("Possessions", Tag.TAG_COMPOUND);
+            CompoundTag entry = new CompoundTag();
+            entry.putUUID("Player", target.getUUID());
+            entry.putUUID("Dinosaur", dinosaurUuid);
+            entry.putUUID("Owner", owner.getUUID());
+            entry.putInt("GameMode", mode.getId());
+            entry.putBoolean("Terminal", terminal);
+            entry.putBoolean("Legacy", false);
+            if (releaseSpot != null) {
+                entry.putString("ReleaseDimension", level.dimension().location().toString());
+                entry.putDouble("ReleaseX", releaseSpot.x);
+                entry.putDouble("ReleaseY", releaseSpot.y);
+                entry.putDouble("ReleaseZ", releaseSpot.z);
+            }
+            entries.add(entry);
+            data.put("Possessions", entries);
+            ScaryPossessionData legacy = ScaryPossessionData.load(data, level.registryAccess());
+            CompoundTag roundTrip = legacy.save(new CompoundTag(), level.registryAccess());
+            helper.assertTrue(roundTrip.getList("Possessions", Tag.TAG_COMPOUND).contains(entry),
+                    "The legacy recovery did not survive the old SavedData codec");
+            level.getServer().overworld().getDataStorage().set(LEGACY_POSSESSION_DATA, legacy);
+            return legacy;
+        }
+
+        // Unowned (a summoned one): since 2026-11-25 an owned dinosaur never despawns, and this control has to, to show
+        // the despawn check really runs while the possessed dinosaur survives it.
         private ScaryDinosaurEntity nonPossessedControl() {
             control = ScaryMonstersAddon.DINOSAUR.get().create(level);
             helper.assertTrue(control != null, "Could not create the ordinary dinosaur control");
-            control.setOwnerUuid(owner.getUUID());
             control.setNoGravity(true);
             control.moveTo(frame.at(3.0D, 0.0D, 0.0D));
             helper.assertTrue(level.addFreshEntity(control), "Could not add the nonpossessed despawn control");
@@ -1528,41 +1603,22 @@ public final class ScaryOwnerDeathGameTests {
             helper.assertTrue(dinosaur.isRemoved(), "Production C8 did not discard the released dinosaur");
         }
 
+        // The dinosaur's camouflage stone as an older save holds it (phase G made the slot the core's Disguise order).
         private ItemEntity camouflage() {
             UUID dinosaurUuid = dinosaur.getUUID();
-            ScaryMonstersService.dinosaursToBlocks(owner);
+            oldSaveStone(dinosaur);
             List<ItemEntity> made = stones(level, dinosaurUuid);
             helper.assertTrue(dinosaur.isRemoved() && level.getEntity(dinosaurUuid) == null && made.size() == 1
                             && made.getFirst().getItem().is(Items.STONE),
-                    "Camouflage did not turn the dinosaur into exactly one stone");
+                    "fixture: the old save's camouflage stone was not made");
             return made.getFirst();
         }
 
-        // Camouflage while another mod's join handler refuses this owner's stones, as item-limiting mods do.
-        private int camouflageWithStoneRefused() {
-            int[] refused = { 0 };
-            Consumer<EntityJoinLevelEvent> veto = event -> {
-                if (event.getLevel().isClientSide() || !(event.getEntity() instanceof ItemEntity item)) return;
-                CompoundTag snapshot = item.getPersistentData().getCompound("DinoSourceNBT");
-                if (snapshot.hasUUID("OwnerUUID") && owner.getUUID().equals(snapshot.getUUID("OwnerUUID"))) {
-                    event.setCanceled(true);
-                    refused[0]++;
-                }
-            };
-            NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, false, EntityJoinLevelEvent.class, veto);
-            try {
-                ScaryMonstersService.dinosaursToBlocks(owner);
-            }
-            finally {
-                NeoForge.EVENT_BUS.unregister(veto);
-            }
-            return refused[0];
-        }
-
         private void assertRecordKept(String phase) {
-            ScaryPossessionData.Possession record = ScaryPossessionData.get(level).get(target.getUUID());
-            helper.assertTrue(record != null && !record.terminal() && record.dinosaur().equals(dinosaur.getUUID()),
-                    phase + " ended the possession record; record=" + record);
+            PlayerVessels.Binding binding = PlayerVessels.binding(level.getServer(), target.getUUID()).orElse(null);
+            helper.assertTrue(binding != null && binding.token().equals(dinosaur.getUUID())
+                            && binding.source().equals(ScaryMonstersAddon.id("possession")),
+                    phase + " ended the possession binding; binding=" + binding);
         }
 
         private void assertCaptive(String phase) {
@@ -1590,7 +1646,7 @@ public final class ScaryOwnerDeathGameTests {
             try {
                 if (dinosaur != null && !dinosaur.isRemoved()) {
                     if (target != null && level.getServer().getPlayerList().getPlayer(target.getUUID()) == target) {
-                        ScaryMonstersService.releasePossessedPlayer(target, dinosaur, false);
+                        ScaryMonstersService.releasePossessedPlayer(target, dinosaur);
                     }
                     dinosaur.discard();
                 }
@@ -1620,12 +1676,13 @@ public final class ScaryOwnerDeathGameTests {
     static final class OnlinePlayer extends ServerPlayer {
         private final Connection network;
         private final EmbeddedChannel channel;
+        @Nullable private Consumer<Packet<?>> packetObserver;
 
         private OnlinePlayer(ServerLevel level, String name) {
             this(level, new GameProfile(UUID.randomUUID(), name));
         }
 
-        private OnlinePlayer(ServerLevel level, GameProfile profile) {
+        OnlinePlayer(ServerLevel level, GameProfile profile) {
             super(level.getServer(), level, profile, ClientInformation.createDefault());
             network = new Connection(PacketFlow.SERVERBOUND) {
                 @Override
@@ -1647,6 +1704,16 @@ public final class ScaryOwnerDeathGameTests {
                     CommonListenerCookie.createInitial(getGameProfile(), false));
         }
 
+        void observePackets(Consumer<Packet<?>> observer) {
+            packetObserver = observer;
+        }
+
+        void eatForTest(net.minecraft.world.item.ItemStack food) {
+            setItemInHand(net.minecraft.world.InteractionHand.OFF_HAND, food);
+            startUsingItem(net.minecraft.world.InteractionHand.OFF_HAND);
+            completeUsingItem();
+        }
+
         void close() {
             stopRiding();
             logoutWithMount();
@@ -1666,6 +1733,10 @@ public final class ScaryOwnerDeathGameTests {
         }
 
         @Override
-        public void send(Packet<?> packet, @Nullable PacketSendListener listener) {}
+        public void send(Packet<?> packet, @Nullable PacketSendListener listener) {
+            if (player instanceof OnlinePlayer fixture && fixture.packetObserver != null) {
+                fixture.packetObserver.accept(packet);
+            }
+        }
     }
 }

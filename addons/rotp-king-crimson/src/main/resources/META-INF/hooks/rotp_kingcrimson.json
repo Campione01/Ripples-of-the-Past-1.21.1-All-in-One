@@ -1,0 +1,594 @@
+{
+  "schema": 1,
+  "addon": "rotp_kingcrimson",
+  "addonVersion": "1.0.3-port.33",
+  "hosts": [
+    {
+      "modId": "iris",
+      "verified": [
+        {
+          "version": "1.8.13-snapshot+mc1.21.1-local",
+          "jar": "iris-neoforge-1.8.13-snapshot+mc1.21.1-local.jar",
+          "sha256": "f7282fb0d1cb140cf055a71a0d9a9370c765429c110795ee996ba38f05b5e458",
+          "date": "2026-12-03"
+        }
+      ],
+      "hooks": [
+        {
+          "branch": "iris-void-depth",
+          "kind": "mixin",
+          "class": "net/irisshaders/iris/pipeline/IrisRenderingPipeline",
+          "method": "finalizeLevelRendering",
+          "desc": "()V",
+          "anchors": [
+            {
+              "type": "INVOKE",
+              "owner": "net/irisshaders/iris/pipeline/CompositeRenderer",
+              "name": "renderAll",
+              "desc": "()V"
+            }
+          ],
+          "members": [
+            {
+              "kind": "method",
+              "owner": "net/irisshaders/iris/pipeline/IrisRenderingPipeline",
+              "name": "finalizeLevelRendering",
+              "desc": "()V",
+              "access": [
+                "public",
+                "!static"
+              ]
+            }
+          ]
+        },
+        {
+          "branch": "far-terrain",
+          "kind": "mixin",
+          "class": "net/irisshaders/iris/uniforms/CapturedRenderingState",
+          "method": "setCurrentEntity",
+          "desc": "(I)V",
+          "anchors": [
+            {
+              "type": "FIELD",
+              "owner": "net/irisshaders/iris/uniforms/CapturedRenderingState",
+              "name": "currentRenderedEntity",
+              "desc": "I"
+            }
+          ],
+          "members": [
+            {
+              "kind": "method",
+              "owner": "net/irisshaders/iris/uniforms/CapturedRenderingState",
+              "name": "setCurrentEntity",
+              "desc": "(I)V",
+              "access": [
+                "public",
+                "!static"
+              ]
+            }
+          ]
+        },
+        {
+          "branch": "far-terrain",
+          "kind": "api",
+          "class": "net/irisshaders/iris/shaderpack/materialmap/WorldRenderingSettings",
+          "method": "getEntityIds",
+          "desc": "()Lit/unimi/dsi/fastutil/objects/Object2IntFunction;",
+          "members": [
+            {
+              "kind": "method",
+              "owner": "net/irisshaders/iris/shaderpack/materialmap/WorldRenderingSettings",
+              "name": "getEntityIds",
+              "desc": "()Lit/unimi/dsi/fastutil/objects/Object2IntFunction;",
+              "access": [
+                "public",
+                "!static"
+              ]
+            },
+            {
+              "kind": "field",
+              "owner": "net/irisshaders/iris/shaderpack/materialmap/WorldRenderingSettings",
+              "name": "INSTANCE",
+              "desc": "Lnet/irisshaders/iris/shaderpack/materialmap/WorldRenderingSettings;",
+              "access": [
+                "public",
+                "static"
+              ]
+            }
+          ]
+        },
+        {
+          "branch": "far-terrain",
+          "kind": "api",
+          "class": "net/irisshaders/iris/shaderpack/materialmap/NamespacedId",
+          "method": "<init>",
+          "desc": "(Ljava/lang/String;Ljava/lang/String;)V",
+          "members": [
+            {
+              "kind": "method",
+              "owner": "net/irisshaders/iris/shaderpack/materialmap/NamespacedId",
+              "name": "<init>",
+              "desc": "(Ljava/lang/String;Ljava/lang/String;)V",
+              "access": [
+                "public",
+                "!static"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "modId": "acceleratedrendering",
+      "verified": [
+        {
+          "version": "1.0.17-1.21.1-alpha",
+          "jar": "[加速渲染] acceleratedrendering-1.0.17-1.21.1-alpha.jar",
+          "sha256": "37af73b3cd3c55198a7c98d7df45df599c1fa186b8ca996eab12a2c5ca163d7d",
+          "date": "2026-12-03"
+        }
+      ],
+      "hooks": [
+        {
+          "branch": "accelerated-rendering-diagnostics",
+          "kind": "api",
+          "class": "com/github/argon4w/acceleratedrendering/features/entities/AcceleratedEntityRenderingFeature",
+          "method": "shouldUseAcceleratedPipeline",
+          "desc": "()Z",
+          "members": [
+            {
+              "kind": "method",
+              "owner": "com/github/argon4w/acceleratedrendering/features/entities/AcceleratedEntityRenderingFeature",
+              "name": "shouldUseAcceleratedPipeline",
+              "desc": "()Z",
+              "access": [
+                "static"
+              ]
+            },
+            {
+              "kind": "field",
+              "owner": "com/github/argon4w/acceleratedrendering/features/entities/AcceleratedEntityRenderingFeature",
+              "name": "PIPELINE_CONTROLLER_STACK",
+              "desc": "Ljava/util/Deque;",
+              "access": [
+                "static"
+              ]
+            }
+          ]
+        },
+        {
+          "branch": "accelerated-rendering-diagnostics",
+          "kind": "api",
+          "class": "com/github/argon4w/acceleratedrendering/features/items/AcceleratedItemRenderingFeature",
+          "members": [
+            {
+              "kind": "field",
+              "owner": "com/github/argon4w/acceleratedrendering/features/items/AcceleratedItemRenderingFeature",
+              "name": "PIPELINE_CONTROLLER_STACK",
+              "desc": "Ljava/util/Deque;",
+              "access": [
+                "static"
+              ]
+            }
+          ]
+        },
+        {
+          "branch": "accelerated-rendering-diagnostics",
+          "kind": "api",
+          "class": "com/github/argon4w/acceleratedrendering/features/text/AcceleratedTextRenderingFeature",
+          "members": [
+            {
+              "kind": "field",
+              "owner": "com/github/argon4w/acceleratedrendering/features/text/AcceleratedTextRenderingFeature",
+              "name": "PIPELINE_CONTROLLER_STACK",
+              "desc": "Ljava/util/Deque;",
+              "access": [
+                "static"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "modId": "voxy",
+      "verified": [
+        {
+          "version": "0.4.14",
+          "jar": "voxy超远视野-0.4.14-1.21.1-neoforge-alpha.jar",
+          "sha256": "ea118067cfebd9b479ca267abb5dcd9f67baad1ae1389ff678bc264589a0baa5",
+          "date": "2026-12-03"
+        }
+      ],
+      "hooks": [
+        {
+          "branch": "far-terrain",
+          "kind": "mixin",
+          "class": "me/cortex/voxy/client/core/gl/shader/ShaderLoader",
+          "method": "parse",
+          "desc": "(Ljava/lang/String;)Ljava/lang/String;",
+          "members": [
+            {
+              "kind": "method",
+              "owner": "me/cortex/voxy/client/core/gl/shader/ShaderLoader",
+              "name": "parse",
+              "desc": "(Ljava/lang/String;)Ljava/lang/String;",
+              "access": [
+                "public",
+                "static"
+              ]
+            }
+          ]
+        },
+        {
+          "branch": "far-terrain",
+          "kind": "mixin",
+          "class": "me/cortex/voxy/client/core/gl/shader/Shader$Builder",
+          "method": "compile",
+          "desc": "()Lme/cortex/voxy/client/core/gl/shader/Shader;",
+          "anchors": [
+            {
+              "type": "INVOKE",
+              "owner": "me/cortex/voxy/client/core/gl/shader/Shader$Builder",
+              "name": "compileToProgram",
+              "desc": "()I"
+            }
+          ],
+          "members": [
+            {
+              "kind": "method",
+              "owner": "me/cortex/voxy/client/core/gl/shader/Shader$Builder",
+              "name": "compile",
+              "desc": "()Lme/cortex/voxy/client/core/gl/shader/Shader;",
+              "access": [
+                "public",
+                "!static"
+              ]
+            },
+            {
+              "kind": "field",
+              "owner": "me/cortex/voxy/client/core/gl/shader/Shader$Builder",
+              "name": "sources",
+              "desc": "Ljava/util/Map;",
+              "access": [
+                "final",
+                "!static"
+              ]
+            }
+          ]
+        },
+        {
+          "branch": "far-terrain",
+          "kind": "api",
+          "class": "me/cortex/voxy/client/core/gl/shader/Shader$Builder",
+          "method": "compileToProgram",
+          "desc": "()I",
+          "anchors": [
+            {
+              "type": "FIELD",
+              "owner": "me/cortex/voxy/client/core/gl/shader/Shader$Builder",
+              "name": "sources",
+              "desc": "Ljava/util/Map;"
+            },
+            {
+              "type": "INVOKE",
+              "owner": "java/util/Map",
+              "name": "entrySet",
+              "desc": "()Ljava/util/Set;"
+            }
+          ]
+        },
+        {
+          "branch": "far-terrain",
+          "kind": "api",
+          "class": "me/cortex/voxy/client/core/gl/shader/Shader$Builder",
+          "method": "addSource",
+          "desc": "(Lme/cortex/voxy/client/core/gl/shader/ShaderType;Ljava/lang/String;)Lme/cortex/voxy/client/core/gl/shader/Shader$Builder;",
+          "anchors": [
+            {
+              "type": "FIELD",
+              "owner": "me/cortex/voxy/client/core/gl/shader/Shader$Builder",
+              "name": "sources",
+              "desc": "Ljava/util/Map;"
+            },
+            {
+              "type": "INVOKE",
+              "owner": "java/util/Map",
+              "name": "put",
+              "desc": "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;"
+            }
+          ]
+        },
+        {
+          "branch": "far-terrain",
+          "kind": "api",
+          "class": "me/cortex/voxy/client/core/VoxyRenderSystem",
+          "method": "renderOpaque",
+          "desc": "(Lme/cortex/voxy/client/core/rendering/Viewport;)V",
+          "members": [
+            {
+              "kind": "method",
+              "owner": "me/cortex/voxy/client/core/VoxyRenderSystem",
+              "name": "renderOpaque",
+              "desc": "(Lme/cortex/voxy/client/core/rendering/Viewport;)V",
+              "access": [
+                "public",
+                "!static"
+              ]
+            }
+          ]
+        },
+        {
+          "branch": "far-terrain",
+          "kind": "api",
+          "class": "me/cortex/voxy/client/mixin/sodium/MixinDefaultChunkRenderer",
+          "method": "doRender",
+          "desc": "(Lnet/caffeinemc/mods/sodium/client/render/chunk/ChunkRenderMatrices;Lnet/caffeinemc/mods/sodium/client/render/chunk/terrain/TerrainRenderPass;Lnet/caffeinemc/mods/sodium/client/render/viewport/CameraTransform;)V",
+          "anchors": [
+            {
+              "type": "INVOKE",
+              "owner": "me/cortex/voxy/client/core/VoxyRenderSystem",
+              "name": "renderOpaque",
+              "desc": "(Lme/cortex/voxy/client/core/rendering/Viewport;)V"
+            }
+          ]
+        },
+        {
+          "branch": "far-terrain",
+          "kind": "resource",
+          "class": "voxy",
+          "method": "assets/voxy/shaders/lod/gl46/quads3.vert",
+          "desc": "f1f75b3545508c216bd3ee862accb7e5613769ad1012b60e93e988c6ec69ed0d"
+        },
+        {
+          "branch": "far-terrain",
+          "kind": "resource",
+          "class": "voxy",
+          "method": "assets/voxy/shaders/lod/gl46/quads.frag",
+          "desc": "ce92f3337ce47ab6d6e5b78dd94b8698d28afba485c488135163b787b4f926a0"
+        },
+        {
+          "branch": "far-terrain",
+          "kind": "resource",
+          "class": "voxy",
+          "method": "assets/voxy/shaders/lod/gl46/cmdgen.comp",
+          "desc": "acc826526287ed7003118076b3df4d127879bac081a268b536291bfae4e18aa8"
+        },
+        {
+          "branch": "far-terrain",
+          "kind": "resource",
+          "class": "voxy",
+          "method": "assets/voxy/shaders/lod/hierarchical/traversal_dev.comp",
+          "desc": "ed1b36f0eb8f1dc4a51ad1f62b9825c87ab56b67cd9aba9bbb9cddb86f30e959"
+        },
+        {
+          "branch": "render-timing",
+          "kind": "mixin",
+          "class": "me/cortex/voxy/client/core/VoxyRenderSystem",
+          "method": "renderOpaque",
+          "desc": "(Lme/cortex/voxy/client/core/rendering/Viewport;)V",
+          "members": [
+            {
+              "kind": "method",
+              "owner": "me/cortex/voxy/client/core/VoxyRenderSystem",
+              "name": "renderOpaque",
+              "desc": "(Lme/cortex/voxy/client/core/rendering/Viewport;)V",
+              "access": [
+                "public",
+                "!static"
+              ]
+            }
+          ]
+        },
+        {
+          "branch": "depth-probe",
+          "kind": "api",
+          "class": "me/cortex/voxy/client/core/IGetVoxyRenderSystem",
+          "method": "getNullable",
+          "desc": "()Lme/cortex/voxy/client/core/VoxyRenderSystem;",
+          "members": [
+            {
+              "kind": "method",
+              "owner": "me/cortex/voxy/client/core/IGetVoxyRenderSystem",
+              "name": "getNullable",
+              "desc": "()Lme/cortex/voxy/client/core/VoxyRenderSystem;",
+              "access": [
+                "public",
+                "static"
+              ]
+            }
+          ]
+        },
+        {
+          "branch": "depth-probe",
+          "kind": "api",
+          "class": "me/cortex/voxy/client/core/VoxyRenderSystem",
+          "method": "getViewport",
+          "desc": "()Lme/cortex/voxy/client/core/rendering/Viewport;",
+          "members": [
+            {
+              "kind": "method",
+              "owner": "me/cortex/voxy/client/core/VoxyRenderSystem",
+              "name": "getViewport",
+              "desc": "()Lme/cortex/voxy/client/core/rendering/Viewport;",
+              "access": [
+                "public",
+                "!static"
+              ]
+            },
+            {
+              "kind": "field",
+              "owner": "me/cortex/voxy/client/core/rendering/Viewport",
+              "name": "width",
+              "desc": "I",
+              "access": [
+                "public",
+                "!static"
+              ]
+            },
+            {
+              "kind": "field",
+              "owner": "me/cortex/voxy/client/core/rendering/Viewport",
+              "name": "height",
+              "desc": "I",
+              "access": [
+                "public",
+                "!static"
+              ]
+            },
+            {
+              "kind": "field",
+              "owner": "me/cortex/voxy/client/core/rendering/Viewport",
+              "name": "frameId",
+              "desc": "I",
+              "access": [
+                "public",
+                "!static"
+              ]
+            },
+            {
+              "kind": "field",
+              "owner": "me/cortex/voxy/client/core/rendering/Viewport",
+              "name": "prevBuildFrameId",
+              "desc": "I",
+              "access": [
+                "public",
+                "!static"
+              ]
+            }
+          ]
+        },
+        {
+          "branch": "depth-probe",
+          "kind": "api",
+          "class": "me/cortex/voxy/client/core/VoxyRenderSystem",
+          "method": "getSableOcclusionDepthTexture",
+          "desc": "()I",
+          "members": [
+            {
+              "kind": "method",
+              "owner": "me/cortex/voxy/client/core/VoxyRenderSystem",
+              "name": "getSableOcclusionDepthTexture",
+              "desc": "()I",
+              "access": [
+                "public",
+                "!static"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "modId": "sodium",
+      "verified": [
+        {
+          "version": "0.8.14-beta.3+mc1.21.1",
+          "jar": "[钠] sodium-neoforge-0.8.14-beta.3-mc1.21.1.jar",
+          "sha256": "55c311153a0a5e4053c1ad5e8b108603a1aa2e7f32b20ddc04b82b9e780bda79",
+          "date": "2026-12-03"
+        },
+        {
+          "version": "0.8.14-beta.3+mc1.21.1",
+          "jar": "net.caffeinemc.sodium-neoforge-0.8.14-beta.3+mc1.21.1-mod.jar",
+          "sha256": "7546ea720572570ed3fe4080966a68ba3d89ba6b0d3fe129f06fba1933112d42",
+          "date": "2026-12-03"
+        },
+        {
+          "version": "0.8.12+mc1.21.1",
+          "jar": "sodium-neoforge-0.8.12+mc1.21.1.jar",
+          "sha256": "2f9e69ec9521e657100ef83b3bdf3f18dba6078d57f9853722d7643a577b2266",
+          "date": "2026-12-09"
+        },
+        {
+          "version": "0.8.13+mc1.21.1",
+          "jar": "sodium-neoforge-0.8.13+mc1.21.1.jar",
+          "sha256": "575d187b15328d7bddd8a9b1bee64333c22c14735f5780ec49eac0cd5503c08d",
+          "date": "2026-12-09"
+        },
+        {
+          "version": "0.8.14+mc1.21.1",
+          "jar": "sodium-neoforge-0.8.14+mc1.21.1.jar",
+          "sha256": "fe9fbed5eba308a365918ae3edfc332584dbb755aabf5f4d37bf94a9cea5c651",
+          "date": "2026-12-09"
+        },
+        {
+          "version": "0.8.15+mc1.21.1",
+          "jar": "sodium-neoforge-0.8.15+mc1.21.1.jar",
+          "sha256": "2cb5842101f43d21ebeaa03dc0cf3cd5c88e3893306d00431f276ddfa599bb9a",
+          "date": "2026-12-09"
+        }
+      ],
+      "hooks": [
+        {
+          "branch": "far-terrain",
+          "kind": "mixin",
+          "class": "net/caffeinemc/mods/sodium/client/render/chunk/DefaultChunkRenderer",
+          "method": "render",
+          "desc": "(Lnet/caffeinemc/mods/sodium/client/render/chunk/ChunkRenderMatrices;Lnet/caffeinemc/mods/sodium/client/gl/device/CommandList;Lnet/caffeinemc/mods/sodium/client/render/chunk/lists/ChunkRenderListIterable;Lnet/caffeinemc/mods/sodium/client/render/chunk/terrain/TerrainRenderPass;Lnet/caffeinemc/mods/sodium/client/render/viewport/CameraTransform;Z)V",
+          "anchors": [
+            {
+              "type": "INVOKE",
+              "owner": "net/caffeinemc/mods/sodium/client/render/chunk/lists/ChunkRenderListIterable",
+              "name": "iterator",
+              "desc": "(Z)Ljava/util/Iterator;"
+            }
+          ],
+          "members": [
+            {
+              "kind": "method",
+              "owner": "net/caffeinemc/mods/sodium/client/render/chunk/DefaultChunkRenderer",
+              "name": "render",
+              "desc": "(Lnet/caffeinemc/mods/sodium/client/render/chunk/ChunkRenderMatrices;Lnet/caffeinemc/mods/sodium/client/gl/device/CommandList;Lnet/caffeinemc/mods/sodium/client/render/chunk/lists/ChunkRenderListIterable;Lnet/caffeinemc/mods/sodium/client/render/chunk/terrain/TerrainRenderPass;Lnet/caffeinemc/mods/sodium/client/render/viewport/CameraTransform;Z)V",
+              "access": [
+                "public",
+                "!static"
+              ]
+            }
+          ]
+        },
+        {
+          "branch": "far-terrain",
+          "kind": "api",
+          "class": "net/caffeinemc/mods/sodium/client/render/chunk/lists/SortedRenderLists",
+          "method": "empty",
+          "desc": "()Lnet/caffeinemc/mods/sodium/client/render/chunk/lists/SortedRenderLists;",
+          "members": [
+            {
+              "kind": "method",
+              "owner": "net/caffeinemc/mods/sodium/client/render/chunk/lists/SortedRenderLists",
+              "name": "empty",
+              "desc": "()Lnet/caffeinemc/mods/sodium/client/render/chunk/lists/SortedRenderLists;",
+              "access": [
+                "public",
+                "static"
+              ]
+            }
+          ],
+          "supertypes": [
+            "net/caffeinemc/mods/sodium/client/render/chunk/lists/ChunkRenderListIterable"
+          ]
+        },
+        {
+          "branch": "far-terrain",
+          "kind": "api",
+          "class": "net/caffeinemc/mods/sodium/client/render/chunk/lists/ChunkRenderListIterable",
+          "method": "iterator",
+          "desc": "(Z)Ljava/util/Iterator;",
+          "members": [
+            {
+              "kind": "method",
+              "owner": "net/caffeinemc/mods/sodium/client/render/chunk/lists/ChunkRenderListIterable",
+              "name": "iterator",
+              "desc": "(Z)Ljava/util/Iterator;",
+              "access": [
+                "public",
+                "!static"
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

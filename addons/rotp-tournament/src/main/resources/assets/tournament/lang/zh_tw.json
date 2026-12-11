@@ -1,0 +1,17 @@
+{
+  "block.tournament.spikes": "尖刺",
+  "block.tournament.tile": "瓷磚",
+  "block.tournament.light_bulb": "燈泡",
+  "block.tournament.fake_spikes": "假尖刺",
+  "item.tournament.assgore_disc": "音樂唱片",
+  "item.tournament.assgore_disc.desc": "KennyTheLyr1c1st - truck anthem",
+  "weakness.tournament.spike_undead_drain": "落在尖刺上流失血量或能量",
+  "weakness.tournament.grade.full": "完全抑制",
+  "tournament.configuration.title": "Tournament 附屬設定",
+  "tournament.configuration.section.tournament.common.toml": "Tournament 通用設定",
+  "tournament.configuration.section.tournament.common.toml.title": "Tournament 通用設定",
+  "tournament.configuration.Tournament compatibility": "Tournament 相容性",
+  "tournament.configuration.enableCorrectedRecordPlayerList": "啟用修正後的唱片掉落玩家名單",
+  "tournament.configuration.enableCorrectedRecordPlayerList.tooltip": "修正舊版音樂唱片的掉落名單。",
+  "tournament.configuration.enableCorrectedRecordPlayerList.hover": "關閉時原樣保留原始的單一名單。"
+}

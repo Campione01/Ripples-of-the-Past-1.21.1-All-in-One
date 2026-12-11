@@ -1,0 +1,13 @@
+{
+  "enabled": true,
+  "group": "negation",
+  "handler": "seal_all",
+  "kind": "state",
+  "wave": 4,
+  "targets": ["stand"],
+  "beneficial": false,
+  "base_cost": 150,
+  "realm_price": "bound",
+  "voice": "negate",
+  "category": "living"
+}

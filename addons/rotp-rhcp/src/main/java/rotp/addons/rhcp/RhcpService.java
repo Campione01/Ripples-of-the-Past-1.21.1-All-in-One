@@ -780,7 +780,7 @@ public final class RhcpService {
         return entity instanceof LivingEntity living ? living : null;
     }
 
-    private static void releaseCarriedTarget(
+    static void releaseCarriedTarget(
             ServerPlayer player, RhcpState state) {
         LivingEntity target = carriedTarget(player, state);
         if (target != null) {

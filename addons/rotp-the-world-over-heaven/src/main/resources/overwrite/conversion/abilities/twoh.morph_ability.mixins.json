@@ -1,0 +1,13 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "rotp.addons.twoh.overwrite.conversion.abilities.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "MorphProjectileImpactMixin",
+    "MorphAreaEffectCloudMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "entity.rotp_zkq.killer_queen": "殺手雪",
+  "entity.rotp_zkq.bites_za_dust": "敗者食塵",
+  "stand.rotp_zkq.killer_queen": "『殺手雪』",
+  "stand.rotp_zkq.bites_za_dust": "『敗者食塵』",
+  "rotp_zkq.configuration.bubbleBomb": "泡泡炸彈",
+  "rotp_zkq.configuration.bubbleBomb.tooltip": "『貓草』泡泡炸彈的設定。",
+  "rotp_zkq.configuration.visibleToOthers": "能看見替身者隨時可見",
+  "rotp_zkq.configuration.visibleToOthers.tooltip": "其他人能否看見泡泡。",
+  "rotp_zkq.configuration.pathBreaksBlocks": "沿途破壞方塊",
+  "rotp_zkq.configuration.pathBreaksBlocks.tooltip": "泡泡飛行時破壞路徑上的方塊。",
+  "rotp_zkq.configuration.pathMaxBlastResistance": "爆炸抗性上限",
+  "rotp_zkq.configuration.pathMaxBlastResistance.tooltip": "泡泡能破壞的方塊最高爆炸抗性。",
+  "rotp_zkq.configuration.revealParticleRadius": "粒子顯形半徑",
+  "rotp_zkq.configuration.revealParticleRadius.tooltip": "露出泡泡的粒子距離（格）。"
+}

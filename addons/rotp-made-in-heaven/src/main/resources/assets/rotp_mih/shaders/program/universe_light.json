@@ -1,0 +1,19 @@
+{
+    "blend": {
+        "func": "add",
+        "srcrgb": "one",
+        "dstrgb": "zero"
+    },
+    "vertex": "blit",
+    "fragment": "rotp_mih:universe_light",
+    "samplers": [
+        { "name": "DiffuseSampler" }
+    ],
+    "attributes": [ "Position" ],
+    "uniforms": [
+        { "name": "ProjMat", "type": "matrix4x4", "count": 16, "values": [ 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0 ] },
+        { "name": "OutSize", "type": "float", "count": 2, "values": [ 1.0, 1.0 ] },
+        { "name": "Drain", "type": "float", "count": 1, "values": [ 0.0 ] },
+        { "name": "Light", "type": "float", "count": 1, "values": [ 0.0 ] }
+    ]
+}

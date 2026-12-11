@@ -102,6 +102,14 @@ final class GerMeleeGameTestScene implements GameTestListener, AutoCloseable {
     static final int TICKET_RADIUS = 2;
     static final TicketType<UUID> TICKET =
             TicketType.create("rotp_ger_gametest", Comparator.<UUID>naturalOrder());
+    /**
+     * The chunk radius of a test's Return to Zero mark: the user's chunk and its neighbours, which the scene's own
+     * tickets hold for as long as the test runs. A mark holds every thing of its chunks, and a rewind is refused
+     * while one of them stands in a chunk that is no longer loaded. The ability's own 8 chunks reach far past a test
+     * cell, to what earlier batches dropped in the world, in chunks that load and unload with other players' tickets
+     * (GerRtzMarkReachGameTests).
+     */
+    static final int MARK_CHUNK_RADIUS = 1;
 
     final GameTestHelper helper;
     final String id;

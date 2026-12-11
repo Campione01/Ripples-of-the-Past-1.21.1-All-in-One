@@ -1,0 +1,37 @@
+{
+  "list": "object",
+  "body": "ground",
+  "sizes": [
+    "small",
+    "medium"
+  ],
+  "model": "scary_monsters:dinosaur_volley_dilo",
+  "health": 0.8,
+  "attack": 0.8,
+  "speed": 0.9,
+  "armor": 1.0,
+  "rarity": "uncommon",
+  "habitat": "land",
+  "family": "biped_raptor",
+  "rideable": false,
+  "instinct": {
+    "hunts": [],
+    "targets": [],
+    "pack": false
+  },
+  "backpack": {
+    "small": 9,
+    "medium": 9
+  },
+  "classes": [
+    "redstone"
+  ],
+  "orders": [
+    "volley",
+    "pose_as_source"
+  ],
+  "dimensions": [
+    0.875,
+    2.5806
+  ]
+}

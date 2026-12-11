@@ -23,6 +23,7 @@
     "jojo.message.action_condition.whitesnake_stand_disc_already_extracted":  "El Stand del objetivo ya fue extraído.",
     "jojo.message.action_condition.whitesnake_stand_disc_stale":  "Ese disco ya no coincide con el Stand extraído del objetivo.",
     "jojo.message.action_condition.whitesnake_stand_disc_target":  "El disco Stand pertenece a otro objetivo.",
+    "jojo.message.action_condition.whitesnake_stand_held":  "Otro jugador ya tiene el Stand de ese disco.",
     "rotp_whitesnake.stand_disc.owner":  "Propietario del Stand: %s",
     "rotp_whitesnake.stand_disc.bound_hint":  "Disco extraído vinculado; restáuralo con Whitesnake.",
     "rotp_whitesnake.stand_disc.bound_use":  "Este disco extraído debe restaurarse con Whitesnake.",
@@ -90,7 +91,7 @@
     "tooltip.rotp_whitesnake.disc.duration":  "Duración: %s",
     "tooltip.rotp_whitesnake.disc.effect_count":  "Efectos: %s",
     "tooltip.rotp_whitesnake.disc.more":  "... %s efectos más",
-    "tooltip.rotp_whitesnake.disc.shift_hint":  "Mantén Shift para ver todos",
+    "tooltip.rotp_whitesnake.disc.shift_hint":  "Mantén %1$s o %2$s para ver todos los efectos",
     "message.rotp_whitesnake.random_disc":  "El disco obtuvo un efecto aleatorio: %s",
     "message.rotp_whitesnake.no_buff_to_extract":  "No tienes ningún buff para extraer.",
     "message.rotp_whitesnake.extracted_buff":  "Has extraído %s en un disco."

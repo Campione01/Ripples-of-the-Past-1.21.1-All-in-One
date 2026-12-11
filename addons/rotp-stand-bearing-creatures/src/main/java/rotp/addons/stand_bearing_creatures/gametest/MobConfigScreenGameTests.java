@@ -78,8 +78,8 @@ public final class MobConfigScreenGameTests {
             collect(spec, spec.getValues(), spec.getSpec(),
                     List.of(), keys);
         }
-        helper.assertTrue(keys.size() == 19,
-                "the Stand-Bearing Creatures config screen shows 19 named texts, found "
+        helper.assertTrue(keys.size() == 31,
+                "the Stand-Bearing Creatures config screen shows 31 named texts, found "
                         + keys);
         return keys;
     }

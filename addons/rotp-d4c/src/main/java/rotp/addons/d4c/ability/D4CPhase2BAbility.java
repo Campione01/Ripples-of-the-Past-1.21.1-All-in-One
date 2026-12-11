@@ -8,6 +8,8 @@ import rotp.core.powersystem.ability.AbilityType;
 import rotp.core.powersystem.ability.AbilityUsageGroup;
 import rotp.core.powersystem.ability.condition.ConditionCheck;
 import rotp.core.powersystem.ability.controls.InputMethod;
+import rotp.core.powersystem.PowerClass;
+import rotp.core.powersystem.ability.input.AbilityInput;
 import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.powersystem.entityaction.ActionAnimIdentifier;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
@@ -408,6 +410,15 @@ public final class D4CPhase2BAbility extends StandEntityAbility {
         public float stamina() {
             return stamina;
         }
+    }
+
+
+    public static int heldLoveTrainChargeTick(LivingEntity owner) {
+        var held = AbilityInput.getHeldAction(owner, PowerClass.STAND);
+        return held instanceof Phase2BAction action && action.mode == Mode.LOVE_TRAIN
+                && action.presentationStarted && !action.presentationCancelled
+                && action.getPhase() == ActionPhase.BUTTON_CHARGE
+                ? (int) action.getPhaseTick() : -1;
     }
 
     private static final class Phase2BAction
@@ -879,6 +890,10 @@ public final class D4CPhase2BAbility extends StandEntityAbility {
                 EntityActionInstance newAction) {
             if (!committed) {
                 cancelLoveTrainPresentation();
+                if (mode == Mode.FLAG_TRAVEL && !level().isClientSide()
+                        && getPowerUser() instanceof ServerPlayer player) {
+                    D4CParallelTerrainMirror.cancelPrewarm(player);
+                }
             }
             super.onActionCleared(newAction);
         }

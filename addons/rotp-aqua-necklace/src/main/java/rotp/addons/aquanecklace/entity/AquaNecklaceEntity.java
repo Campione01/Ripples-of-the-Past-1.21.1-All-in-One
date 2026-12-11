@@ -54,11 +54,14 @@ import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.animal.AbstractGolem;
 import net.minecraft.world.entity.animal.horse.SkeletonHorse;
 import net.minecraft.world.entity.boss.wither.WitherBoss;
 import net.minecraft.world.entity.monster.AbstractSkeleton;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.item.Tiers;
 import net.minecraft.world.level.BlockCollisions;
 import net.minecraft.world.level.Level;
@@ -78,7 +81,12 @@ import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
 public final class AquaNecklaceEntity extends StandEntity {
+    private static final int CREATURE_PULSE_TICKS = 40;
+    private static final int CREATURE_POSSESSION_TICKS = 3 * CREATURE_PULSE_TICKS;
+    private static final String CREATURE_HOST_LINK = "rotp_mwp:aqua_necklace_possessor";
+
     private boolean suppressPossessionAutoRetraction;
+    private int creaturePossessionTicks;
     private static final ResourceLocation THE_HAND_STAND =
             id("rotp_the_hand", "the_hand");
     private static final ResourceLocation THE_HAND_ERASE =
@@ -231,7 +239,17 @@ public final class AquaNecklaceEntity extends StandEntity {
         if (!level().isClientSide()
                 && target != null
                 && target.isAlive()) {
-            applySmallHostPressure(target);
+            if (isCreaturePossession()) {
+                if (--creaturePossessionTicks % CREATURE_PULSE_TICKS == 0) {
+                    target.hurt(target.damageSources().drown(), 2.0F);
+                }
+                if (creaturePossessionTicks == 0 || !target.isAlive()) {
+                    clearPossession();
+                }
+            }
+            else {
+                applySmallHostPressure(target);
+            }
         }
     }
 
@@ -615,6 +633,43 @@ public final class AquaNecklaceEntity extends StandEntity {
         return getPossessedTarget() != null;
     }
 
+    public boolean startCreaturePossession(LivingEntity target) {
+        if (!(level() instanceof ServerLevel server) || !(getUser() instanceof Mob)
+                || target == null || !canAttack(target)) {
+            return false;
+        }
+        var data = target.getPersistentData();
+        if (data.hasUUID(CREATURE_HOST_LINK)
+                && server.getEntity(data.getUUID(CREATURE_HOST_LINK)) instanceof AquaNecklaceEntity occupant
+                && occupant.isCreaturePossession() && occupant.getPossessedTarget() == target) {
+            return false;
+        }
+        if (!attachTo(target)) {
+            return false;
+        }
+        creaturePossessionTicks = CREATURE_POSSESSION_TICKS;
+        data.putUUID(CREATURE_HOST_LINK, getUUID());
+        target.addEffect(new MobEffectInstance(MobEffects.CONFUSION, CREATURE_POSSESSION_TICKS), getUser());
+        return true;
+    }
+
+    public boolean isCreaturePossession() {
+        return creaturePossessionTicks > 0;
+    }
+
+    public static void releaseCreatureHostAfterDrinking(LivingEntity target, ItemStack item) {
+        if (item.is(Items.MILK_BUCKET) && target.level() instanceof ServerLevel server) {
+            var data = target.getPersistentData();
+            if (data.hasUUID(CREATURE_HOST_LINK)) {
+                if (server.getEntity(data.getUUID(CREATURE_HOST_LINK)) instanceof AquaNecklaceEntity stand
+                        && stand.getPossessedTarget() == target) {
+                    stand.clearPossession();
+                }
+                data.remove(CREATURE_HOST_LINK);
+            }
+        }
+    }
+
     public boolean attachTo(LivingEntity target) {
         LivingEntity owner = getUser();
         if (!canPossessTarget(owner, target)
@@ -626,6 +681,14 @@ public final class AquaNecklaceEntity extends StandEntity {
     }
 
     public void clearPossession() {
+        LivingEntity target = getPossessedTarget();
+        if (!level().isClientSide() && target != null) {
+            var data = target.getPersistentData();
+            if (data.hasUUID(CREATURE_HOST_LINK) && getUUID().equals(data.getUUID(CREATURE_HOST_LINK))) {
+                data.remove(CREATURE_HOST_LINK);
+            }
+        }
+        creaturePossessionTicks = 0;
         entityData.set(POSSESSED_TARGET_ID, -1);
     }
 

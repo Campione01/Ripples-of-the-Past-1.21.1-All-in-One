@@ -234,6 +234,9 @@ public final class TheHandActionOffsetGameTests {
         if (context == null) {
             return;
         }
+        Vec3 owner = context.owner().position();
+        GameTestChunkTickets.forTest(helper)
+                .coverBox(owner.x, owner.z - 6.0D, owner.x + 5.0D, owner.z + 2.5D);
         TheHandGameTests.onceStandTicks(helper, context, () -> {
             Cow kept = sturdyCow(helper);
             Cow looked = sturdyCow(helper);

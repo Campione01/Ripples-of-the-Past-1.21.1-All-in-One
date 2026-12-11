@@ -9,7 +9,6 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.function.Consumer;
 
-import com.google.gson.JsonObject;
 import com.mojang.authlib.GameProfile;
 
 import io.netty.buffer.Unpooled;
@@ -59,8 +58,6 @@ import rotp.addons.madeinheaven.MadeInHeavenServerConfig;
 import rotp.addons.madeinheaven.ability.LightSpeedDashAbility;
 import rotp.addons.madeinheaven.ability.TimeAuraAbility;
 import rotp.addons.madeinheaven.ability.TimeSystemAbility;
-import rotp.addons.madeinheaven.ability.UniverseResetAbility;
-import rotp.core.powersystem.standpower.StandTuning;
 import rotp.addons.madeinheaven.state.TimeAccelerationMode;
 import rotp.addons.madeinheaven.state.TimeAccelerationService;
 import rotp.addons.madeinheaven.state.TimeAccelerationState;
@@ -116,7 +113,6 @@ public final class LightSpeedDashGameTests {
     private static final short PUNCH_KEY = 42;
     private static final short AURA_KEY = 43;
     private static final short SYSTEM_KEY = 44;
-    private static final short RESET_KEY = 45;
     private static WarmDaylightSuite warmDaylight;
     private static final String NO_ACCELERATION =
             "jojo.message.action_condition.cant_use_without_acceleration";
@@ -952,8 +948,8 @@ public final class LightSpeedDashGameTests {
                             "1.16 TimeSystem.checkConditions refuses below 300 stamina with a plain NEGATIVE" + mode
                                     + ", got " + describe(startShort));
                     helper.assertTrue(!resetShort.isPositive() && key(resetShort) == null,
-                            "1.16 UniverseReset.checkStandConditions refuses below 300 stamina with a plain NEGATIVE"
-                                    + mode + ", got " + describe(resetShort));
+                            "The universe reset is never pressed: a plain NEGATIVE" + mode + ", got "
+                                    + describe(resetShort));
                     accelerate(fixture);
                     ConditionCheck clearShort = clear.checkConditions(power);
                     helper.assertTrue(!clearShort.isPositive() && key(clearShort) == null,
@@ -965,8 +961,10 @@ public final class LightSpeedDashGameTests {
                     ConditionCheck resetFull = reset.checkConditions(power);
                     MadeInHeavenAddon.accelerationState(fixture.player().level()).clear();
                     ConditionCheck startFull = start.checkConditions(power);
-                    helper.assertTrue(startFull.isPositive() && clearFull.isPositive() && resetFull.isPositive(),
-                            "At 300 stamina" + mode + " the start, the clear and the reset must pass: "
+                    // Owner R773 (I.10): the universe ends only at the top of the climb, with no stamina condition.
+                    helper.assertTrue(startFull.isPositive() && clearFull.isPositive()
+                                    && !resetFull.isPositive() && key(resetFull) == null,
+                            "At 300 stamina" + mode + " the start and the clear must pass, the reset stay unpressable: "
                                     + describe(startFull) + ", " + describe(clearFull) + ", " + describe(resetFull));
                 }
             } finally {
@@ -1014,6 +1012,52 @@ public final class LightSpeedDashGameTests {
                                         messages, fixture.listener().overlayMessages().size()));
             } finally {
                 AbilityInput.keyRelease(SYSTEM_KEY, fixture.player());
+                overworld.getGameRules().getRule(GameRules.RULE_DAYLIGHT).set(originalRule, overworld.getServer());
+                cleanup(fixture);
+            }
+            helper.succeed();
+        });
+    }
+
+    // A Creative user's stamina is infinite (StandPower.isStaminaInfinite): the 300 floor of the time system must not
+    // refuse the press or end the hold, whatever the stored bar says, and the climb must not take stamina from it.
+    @GameTest(template = "empty", templateNamespace = NAMESPACE, timeoutTicks = 60, batch = "mihTimeSystemCreative")
+    public static void timeSystemHoldStartsTheClimbInCreativeWithoutSpendingStamina(GameTestHelper helper) {
+        ServerLevel overworld = helper.getLevel().getServer().overworld();
+        boolean originalRule = overworld.getGameRules().getBoolean(GameRules.RULE_DAYLIGHT);
+        helper.runAfterDelay(2, () -> {
+            Fixture fixture = user(helper, "mih-system-creative", true);
+            try {
+                overworld.getGameRules().getRule(GameRules.RULE_DAYLIGHT).set(true, overworld.getServer());
+                StandPower power = fixture.power();
+                TimeAccelerationState state = MadeInHeavenAddon.accelerationState(fixture.player().level());
+                state.clear();
+                fixture.player().setGameMode(GameType.CREATIVE);
+                power.setStamina(100.0F);
+                float stored = storedStamina(fixture);
+                helper.assertTrue(power.isUserCreative() && power.isStaminaInfinite()
+                                && stored < TimeSystemAbility.REQUIRED_STAMINA,
+                        "Setup: a Creative user whose stored bar is under 300; creative " + power.isUserCreative()
+                                + ", infinite " + power.isStaminaInfinite() + ", stored " + stored);
+                Ability start = power.getAbility(MadeInHeavenAddon.TIME_SYSTEM_NAME);
+                ConditionCheck check = start.checkConditions(power);
+                helper.assertTrue(check.isPositive(),
+                        "A Creative user's time system was refused (" + describe(check) + "); the bar reads "
+                                + power.getStamina() + " of " + power.getMaxStamina());
+                helper.assertTrue(tryAbility(fixture, start, SYSTEM_KEY, InputMethod.HOLD),
+                        "The press of a Creative user's time system was refused");
+                EntityActionInstance hold = LivingComponentAction.getCurEntityAction(fixture.stand());
+                for (int tick = 0; tick < TimeSystemAbility.WINDUP_TICKS + 5
+                        && !state.isOwner(fixture.player().getUUID()); tick++) {
+                    tickStand(fixture);
+                }
+                helper.assertTrue(hold != null && state.active() && state.isOwner(fixture.player().getUUID()),
+                        "The hold of a Creative user did not start the climb; active " + state.active());
+                helper.assertTrue(storedStamina(fixture) == stored,
+                        "The climb of a Creative user took stamina: " + stored + " -> " + storedStamina(fixture));
+            } finally {
+                AbilityInput.keyRelease(SYSTEM_KEY, fixture.player());
+                MadeInHeavenAddon.accelerationState(overworld).clear();
                 overworld.getGameRules().getRule(GameRules.RULE_DAYLIGHT).set(originalRule, overworld.getServer());
                 cleanup(fixture);
             }
@@ -1475,11 +1519,12 @@ public final class LightSpeedDashGameTests {
         helper.runAfterDelay(2, () -> test.step(() -> {
             // The real start already ran. Seed phase 11 four ticks past the previous phase's end, without 1500 world ticks.
             int seededTicks = 10 * TimeAccelerationService.LEGACY_PHASE_TICKS + 4;
-            while (test.state.tickCounter() < seededTicks) {
+            while (test.state.tickCounter() < seededTicks - 1) {
                 test.state.advance(1 + test.state.tickCounter() / TimeAccelerationService.LEGACY_PHASE_TICKS);
             }
+            TimeAccelerationService.tick(test.server);
             helper.assertTrue(test.state.phase() == 11 && test.state.tickCounter() == seededTicks
-                            && LevelTimeRates.rate(LevelTimeRates.Channel.RANDOM_TICKS, test.level) == 4.0F,
+                            && test.levelRate(LevelTimeRates.Channel.RANDOM_TICKS) == 4.0F,
                     "Setup: expected native phase 11 with 4x world rates at seeded age " + seededTicks);
             Ability guard = test.owner.power().getAbility("guard");
             helper.assertTrue(tryAbility(test.owner, guard, PUNCH_KEY, InputMethod.HOLD),
@@ -1520,7 +1565,7 @@ public final class LightSpeedDashGameTests {
                 test.clickPause(test.owner);
                 helper.assertTrue(test.state.isOwner(test.owner.player().getUUID()) && test.state.active()
                                 && test.state.tickCounter() == seededTicks - elapsed && test.state.phase() == 10
-                                && LevelTimeRates.rate(LevelTimeRates.Channel.RANDOM_TICKS, test.level) == 3.0F
+                                && test.levelRate(LevelTimeRates.Channel.RANDOM_TICKS) == 3.0F
                                 && test.state.dayTime() == currentDay && !test.owner.power().isSummoned(),
                         "Resume must roll back by elapsed server ticks without summoning: t=" + test.state.tickCounter()
                                 + ", phase=" + test.state.phase());
@@ -1541,9 +1586,10 @@ public final class LightSpeedDashGameTests {
         helper.runAfterDelay(4, () -> test.step(() -> {
             int elapsedAtPause = test.state.tickCounter();
             helper.assertTrue(elapsedAtPause > 0 && elapsedAtPause < 12 && test.state.phase() == 1
-                            && TimeLagService.mode(test.other.player()) == TimeLagService.Mode.ATTRIBUTE
-                            && EntityTimeRates.rate(EntityTimeRates.Channel.MOTION, test.other.player()) == 0.5F,
-                    "Setup: natural acceleration did not reach the first 2x phase and slow another player");
+                            && test.state.isMergedClimb()
+                            && EntityTimeRates.rate(EntityTimeRates.Channel.MOTION, test.owner.player()) == 2.0F
+                            && EntityTimeRates.rate(EntityTimeRates.Channel.MOTION, test.other.player()) == 1.0F,
+                    "Setup: the merged climb did not reach the first 2x phase with the other player at normal speed");
             test.clickPause(test.owner);
             test.assertPaused();
             int pausedAt = test.server.getTickCount();
@@ -1568,6 +1614,26 @@ public final class LightSpeedDashGameTests {
                     }));
                 }));
             }));
+        }));
+    }
+
+    // The same hold for a Creative owner bound to the real player lookup: the server's own ticks keep the climb running.
+    @GameTest(template = "empty", templateNamespace = NAMESPACE, timeoutTicks = 40, batch = "mihPauseCreativeClimb")
+    public static void climbKeepsRunningOnTheServerTicksOfACreativeOwner(GameTestHelper helper) {
+        PauseFixture test = new PauseFixture(helper);
+        test.step(() -> {
+            test.setUp(TimeAccelerationMode.WORLD_ACCELERATES);
+            test.owner.player().setGameMode(GameType.CREATIVE);
+            helper.assertTrue(test.owner.power().isUserCreative() && test.owner.power().isStaminaInfinite(),
+                    "Setup: the owner must be a Creative user with infinite stamina");
+            test.holdTimeSystem(test.owner, MadeInHeavenAddon.TIME_SYSTEM_NAME, false);
+        });
+        helper.runAfterDelay(6, () -> test.step(() -> {
+            helper.assertTrue(test.state.active() && test.state.isOwner(test.owner.player().getUUID())
+                            && test.state.tickCounter() >= 3,
+                    "A Creative owner's climb stopped running on the server's ticks; active " + test.state.active()
+                            + ", ticks " + test.state.tickCounter());
+            test.succeed();
         }));
     }
 
@@ -1813,12 +1879,17 @@ public final class LightSpeedDashGameTests {
                             && !state.ownsSession(other.player().getUUID()),
                     "A pause must keep only its owner's reservation without a running acceleration");
             for (LevelTimeRates.Channel channel : LevelTimeRates.Channel.values()) {
-                helper.assertTrue(LevelTimeRates.rate(channel, level) == 1.0F, "Paused world rate not neutral: " + channel);
+                helper.assertTrue(levelRate(channel) == 1.0F, "Paused world rate not neutral: " + channel);
             }
             helper.assertTrue(TimeLagService.multiplier(level) == 1
                             && TimeLagService.mode(other.player()) == TimeLagService.Mode.NONE
                             && EntityTimeRates.rate(EntityTimeRates.Channel.MOTION, other.player()) == 1.0F,
                     "A paused acceleration still slowed a player");
+        }
+
+        private float levelRate(LevelTimeRates.Channel channel) {
+            var chunk = owner.player().chunkPosition();
+            return LevelTimeRates.rateAt(channel, level, chunk.x, chunk.z);
         }
 
         private void step(Runnable step) {
@@ -1859,93 +1930,6 @@ public final class LightSpeedDashGameTests {
         @Override public void testPassed(GameTestInfo info, GameTestRunner runner) { close(); }
         @Override public void testFailed(GameTestInfo info, GameTestRunner runner) { close(); }
         @Override public void testAddedForRerun(GameTestInfo oldInfo, GameTestInfo newInfo, GameTestRunner runner) { close(); }
-    }
-
-    @GameTest(template = "empty", templateNamespace = NAMESPACE, timeoutTicks = 40, batch = "mihUniverseResetBar")
-    public static void universeResetRunsOnAShortBarAndDrainsIt(GameTestHelper helper) {
-        helper.runAfterDelay(2, () -> {
-            Fixture pressed = user(helper, "mih-reset-press", true);
-            Fixture automatic = user(helper, "mih-reset-auto", true);
-            try {
-                StandPower power = pressed.power();
-                power.setStamina(300.0F);
-                Ability reset = power.getAbility(MadeInHeavenAddon.UNIVERSE_RESET_NAME);
-                helper.assertTrue(power.isAbilityUnlocked(MadeInHeavenAddon.UNIVERSE_RESET_NAME)
-                                && tryAbility(pressed, reset, RESET_KEY, InputMethod.CLICK),
-                        "Setup: the universe reset did not start at 300 stamina");
-                tickStand(pressed);
-                tickStand(pressed);
-                MobEffectInstance resistance = pressed.player().getEffect(MobEffects.DAMAGE_RESISTANCE);
-                helper.assertTrue(resistance != null && resistance.getAmplifier() == 4,
-                        "1.16 StandEntityTask performed the reset first and paid its 500 after, so a reset started"
-                                + " at 300 stamina still happens; the user has no Resistance V: " + resistance);
-                helper.assertTrue(power.getStamina() == 0.0F
-                                && power.getAbilityCooldown(MadeInHeavenAddon.TIME_SYSTEM_NAME)
-                                        == UniverseResetAbility.RESET_TICKS,
-                        "The reset must drain the 300 bar to 0 and set the time system cooldown, got stamina "
-                                + power.getStamina() + ", cooldown "
-                                + power.getAbilityCooldown(MadeInHeavenAddon.TIME_SYSTEM_NAME));
-
-                // The automatic reset at the end of phase 31 clicked the action, so its condition applied.
-                StandPower ownerPower = automatic.power();
-                ServerPlayer owner = automatic.player();
-                ownerPower.setStamina(299.0F);
-                helper.assertTrue(!UniverseResetAbility.execute(owner)
-                                && !owner.hasEffect(MobEffects.DAMAGE_RESISTANCE)
-                                && ownerPower.getStamina() == 299.0F,
-                        "1.16 refused the automatic reset below 300 stamina without touching the bar; stamina "
-                                + ownerPower.getStamina());
-                ownerPower.setStamina(450.0F);
-                helper.assertTrue(UniverseResetAbility.execute(owner)
-                                && owner.hasEffect(MobEffects.DAMAGE_RESISTANCE)
-                                && ownerPower.getStamina() == 0.0F,
-                        "1.16 ran the automatic reset at 450 stamina and drained the bar to 0; stamina "
-                                + ownerPower.getStamina());
-            } finally {
-                AbilityInput.keyRelease(RESET_KEY, pressed.player());
-                cleanup(pressed);
-                cleanup(automatic);
-            }
-            helper.succeed();
-        });
-    }
-
-    // R772.1 EV-STANDCFG item4: the reset locks every unlocked ability of another Stand for its 1200 ticks, a lock and no
-    // cooldown of that Stand, so the Stands page's cooldown share of its type (here 50 %) leaves it whole.
-    @GameTest(template = "empty", templateNamespace = NAMESPACE, timeoutTicks = 40, batch = "mihUniverseResetLock")
-    public static void universeResetLocksAnotherStandForItsFullLength(GameTestHelper helper) {
-        helper.runAfterDelay(2, () -> {
-            Fixture owner = user(helper, "mih-lock-owner", true);
-            Fixture victim = user(helper, "mih-lock-victim", false);
-            StandTuning tuning = MadeInHeavenAddon.MADE_IN_HEAVEN.get().getTuning();
-            try {
-                owner.power().setStamina(450.0F);
-                JsonObject half = new JsonObject();
-                half.addProperty("cooldowns", 50);
-                tuning.applyConfig(half);
-                helper.assertTrue(UniverseResetAbility.execute(owner.player()), "Setup: the reset did not run");
-                StandPower power = victim.power();
-                String locked = null;
-                for (String name : power.getMoveset().abilities.keySet()) {
-                    if (power.isAbilityUnlocked(name)) {
-                        locked = name;
-                        helper.assertTrue(power.getAbilityCooldown(name) == UniverseResetAbility.RESET_TICKS,
-                                "The reset locks " + name + " of another Stand for " + UniverseResetAbility.RESET_TICKS
-                                        + " ticks whatever its cooldown share (50 %); it is locked for " + power.getAbilityCooldown(name));
-                    }
-                }
-                helper.assertTrue(locked != null, "Setup: the other Stand has no unlocked ability");
-                helper.assertTrue(owner.power().getAbilityCooldown(MadeInHeavenAddon.TIME_SYSTEM_NAME)
-                                == tuning.cooldown(UniverseResetAbility.RESET_TICKS),
-                        "The user's own Time System cooldown stays in his share: "
-                                + owner.power().getAbilityCooldown(MadeInHeavenAddon.TIME_SYSTEM_NAME));
-            } finally {
-                tuning.restoreDefaults();
-                cleanup(owner);
-                cleanup(victim);
-            }
-            helper.succeed();
-        });
     }
 
     @GameTest(template = "empty", templateNamespace = NAMESPACE, timeoutTicks = 40, batch = "mihDashResolveGate")

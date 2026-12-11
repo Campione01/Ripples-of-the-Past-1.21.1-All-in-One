@@ -29,5 +29,8 @@ public final class SurvivorEventHandler {
         } else {
             AngerHelper.resetAnger(entity);
         }
+        if (!AngerHelper.isAngry(entity)) {
+            MobAggroHandler.endHunt(entity);
+        }
     }
 }

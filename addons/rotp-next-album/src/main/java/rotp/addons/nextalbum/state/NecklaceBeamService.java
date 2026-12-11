@@ -8,6 +8,7 @@ import rotp.core.customobjects.entity_projectile.LightBeamEntity;
 import rotp.core.init.ModEntityTypes;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.powersystem.playerpower.PlayerPower;
+import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
 import rotp.core.impl.powers.hamon.HamonData;
 import rotp.core.impl.powers.hamon.HamonPowerType;
 import rotp.core.impl.powers.hamon.ModHamonSkills;
@@ -37,7 +38,7 @@ public final class NecklaceBeamService {
         UUID id = player.getUUID();
         ChargeState current = CHARGES.get(id);
         if (current != null) {
-            // Sneak only starts the charge; the held use keeps it.
+            // Variation only starts the charge; the held use keeps it.
             if (!canContinue(player)) {
                 endCharge(player);
                 return false;
@@ -137,7 +138,7 @@ public final class NecklaceBeamService {
     private static boolean canStart(ServerPlayer player) {
         return player.isAlive()
                 && !player.isUsingItem()
-                && player.isShiftKeyDown()
+                && StandManualInput.isShiftHeld(player)
                 && AjaStoneNecklaceItem.isEquipped(
                         player,
                         NextAlbumAddon.AJA_STONE_NECKLACE.get())

@@ -1,0 +1,29 @@
+{
+  "list": "attack",
+  "body": "ground",
+  "sizes": [
+    "small"
+  ],
+  "model": "scary_monsters:dinosaur_dart_raptor",
+  "health": 0.4,
+  "attack": 1.0,
+  "speed": 1.6,
+  "armor": 0.0,
+  "rarity": "common",
+  "habitat": "land",
+  "family": "biped_small",
+  "rideable": false,
+  "instinct": {
+    "hunts": [],
+    "targets": [],
+    "pack": false
+  },
+  "backpack": {
+    "small": 0
+  },
+  "crumbleBlock": "minecraft:gravel",
+  "dimensions": [
+    0.5625,
+    1.6418
+  ]
+}

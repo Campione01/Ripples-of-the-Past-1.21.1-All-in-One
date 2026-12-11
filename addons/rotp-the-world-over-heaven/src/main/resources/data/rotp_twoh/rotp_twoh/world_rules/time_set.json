@@ -1,0 +1,11 @@
+{
+  "enabled": true,
+  "group": "sky",
+  "handler": "time_set",
+  "params": {},
+  "options": ["sunrise", "noon", "sunset", "midnight"],
+  "base_cost": 150,
+  "scopes": ["realm", "dimension"],
+  "forms": ["inscribed"],
+  "wave": 3
+}

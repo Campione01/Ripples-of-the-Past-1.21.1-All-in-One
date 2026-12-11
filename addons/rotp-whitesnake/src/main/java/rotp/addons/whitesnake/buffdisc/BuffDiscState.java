@@ -63,6 +63,20 @@ public final class BuffDiscState
         return owner;
     }
 
+    /** The user whose Stand's disc set the explosion going, left in place; null when none did. */
+    @Nullable
+    public UUID explosionOwner() {
+        return explosionOwner;
+    }
+
+    /** Ends the pending explosion without its blast (a Stand nullification, R773). */
+    public void cancelExplosion() {
+        pendingExplosion = false;
+        explosionTimer = 0;
+        explosionPower = 0.0F;
+        explosionOwner = null;
+    }
+
     public boolean hasPendingExplosion() {
         return pendingExplosion;
     }

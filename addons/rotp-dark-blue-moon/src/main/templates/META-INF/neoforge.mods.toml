@@ -14,7 +14,8 @@ credits="Grasshopper (Author), Day_GeE (Modeler) | Support: https://ifdian.net/a
 description='''${mod_description}
 
 Dark Blue Moon - A JoJo Stand addon by Grasshopper.
-The original GPL-3.0 models, animations, textures, sounds and language files are retained from RotP-DarkBlueMoon-1.0.jar.
+The GPL-3.0 models, animations, textures, sounds and language files come from the author's
+2026-11-13 build, staged as RotP-DarkBlueMoon-1.0-20261113.jar.
 The source and the migration boundary are packaged in SOURCE_AND_LICENSE.md.'''
 
 [[dependencies.${mod_id}]]

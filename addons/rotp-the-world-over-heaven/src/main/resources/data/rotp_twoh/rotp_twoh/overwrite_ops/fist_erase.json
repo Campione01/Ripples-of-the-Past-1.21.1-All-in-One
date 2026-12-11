@@ -1,0 +1,17 @@
+{
+  "batch": false,
+  "enabled": true,
+  "group": "existence",
+  "handler": "fist_erase",
+  "kind": "process",
+  "wave": 2,
+  "targets": ["self"],
+  "beneficial": true,
+  "base_cost": 100,
+  "opening_cost": 100,
+  "cost_per_second": 20,
+  "options": [],
+  "shapes": [],
+  "params": {},
+  "category": "living"
+}

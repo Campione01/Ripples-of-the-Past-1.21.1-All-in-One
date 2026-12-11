@@ -35,6 +35,10 @@ public final class EpitaphClock {
         }
     }
 
+    void advanceClip() {
+        elapsed++;
+    }
+
     /** A window opens: the bodies stay at the press until they are pulled back to it. */
     public void holdBodies() {
         bodiesWait = true;

@@ -1,0 +1,37 @@
+{
+  "list": "object",
+  "body": "ground",
+  "sizes": [
+    "small",
+    "medium"
+  ],
+  "model": "scary_monsters:dinosaur_root_raptor",
+  "health": 0.8,
+  "attack": 0.9,
+  "speed": 1.0,
+  "armor": 1.0,
+  "rarity": "common",
+  "habitat": "land",
+  "family": "biped_small",
+  "rideable": false,
+  "instinct": {
+    "hunts": [],
+    "targets": [],
+    "pack": false
+  },
+  "backpack": {
+    "small": 0,
+    "medium": 0
+  },
+  "classes": [
+    "plant"
+  ],
+  "orders": [
+    "pose_as_source"
+  ],
+  "manga": "SBR ch. 42, 67: dinosaurs from lily pads; a guard blended into a tree's roots",
+  "dimensions": [
+    0.6875,
+    2.4244
+  ]
+}

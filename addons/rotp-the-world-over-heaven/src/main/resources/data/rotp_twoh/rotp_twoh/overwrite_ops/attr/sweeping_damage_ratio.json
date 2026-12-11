@@ -1,0 +1,31 @@
+{
+  "enabled": true,
+  "group": "attributes",
+  "handler": "attribute",
+  "kind": "state",
+  "wave": 1,
+  "targets": [
+    "self",
+    "player"
+  ],
+  "beneficial": "by_sign",
+  "base_cost": 140,
+  "magnitude": {
+    "min": 0,
+    "max": 1,
+    "step": 0.1,
+    "default": 0.5,
+    "reference": 0.25,
+    "exponent": 1,
+    "unit": "attribute"
+  },
+  "options": [],
+  "shapes": [],
+  "params": {
+    "attribute": "minecraft:player.sweeping_damage_ratio",
+    "operation": "add_value",
+    "good_direction": 1
+  },
+  "voice": "release",
+  "category": "living"
+}

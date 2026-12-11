@@ -6,6 +6,7 @@ import java.util.UUID;
 import javax.annotation.Nullable;
 
 import rotp.addons.badcompany.BadCompanyAddon;
+import rotp.core.api.simulation.EntitySimulations;
 import rotp.core.powersystem.standpower.StandPower;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.syncher.EntityDataAccessor;
@@ -75,6 +76,11 @@ public final class BadCompanyMineEntity
         }
         // A landed mine goes on through a recall (owner's rule of 2026-11-05): it answers to its owner and his power.
         LivingEntity owner = resolveOwner(serverLevel);
+        // King Crimson's Epitaph room ticks a copy of the mine (EntitySimulations) and replays its removal on the real
+        // one: a copy whose owner is not in the room does nothing.
+        if (owner == null && EntitySimulations.isSimulated(this)) {
+            return;
+        }
         if (owner == null
                 || !owner.isAlive()
                 || ownerLostTheStand(owner)
@@ -83,10 +89,12 @@ public final class BadCompanyMineEntity
             return;
         }
         // A relog must not bring it back: after a load only a live coordinator or the recall that carries it keeps it.
+        // A copy is loaded too, under a UUID of its own that neither the coordinator nor the recall knows.
         if (loadedFromSave) {
             loadedFromSave = false;
             if (resolveCoordinator() == null
-                    && !BadCompanyStandEntity.isRecalledMine(owner, getUUID())) {
+                    && !BadCompanyStandEntity.isRecalledMine(owner, getUUID())
+                    && !EntitySimulations.isSimulated(this)) {
                 discard();
                 return;
             }

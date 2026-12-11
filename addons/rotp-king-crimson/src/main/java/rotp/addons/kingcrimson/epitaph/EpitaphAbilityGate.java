@@ -8,6 +8,7 @@ import net.neoforged.fml.common.EventBusSubscriber;
 import rotp.addons.kingcrimson.KingCrimsonAddon;
 import rotp.addons.kingcrimson.ability.KingCrimsonTimeEraseAbility;
 import rotp.addons.kingcrimson.ability.KingCrimsonTimeEraseStepAbility;
+import rotp.addons.kingcrimson.epitaph.api.FateVisions;
 import rotp.addons.kingcrimson.epitaph.human.ForcedWalk;
 import rotp.addons.kingcrimson.epitaph.human.PhantomAbilityAllowList;
 import rotp.addons.kingcrimson.epitaph.sandbox.EpitaphSandbox;
@@ -49,8 +50,10 @@ public final class EpitaphAbilityGate {
         if (user instanceof ServerPlayer player && EpitaphSessions.isWalked(player)) {
             if (ForcedWalk.refuse(ability, event.getPower(), player) != null) {
                 event.setCanceled(true);
-            } else if (ability instanceof KingCrimsonTimeEraseAbility || ability instanceof KingCrimsonTimeEraseStepAbility) {
-                // His own prediction, or the one of another that walks him.
+            } else if (ability instanceof KingCrimsonTimeEraseAbility || ability instanceof KingCrimsonTimeEraseStepAbility
+                    || FateVisions.isReturnToZero(ability)) {
+                // His own prediction, or the one of another that walks him. Return to Zero gets this far only in a vision
+                // of fate; its Stand performs it, so it is his again, and its press frees him (EpitaphPredictions.breakPrediction).
                 EpitaphSession session = EpitaphSessions.walking(player);
                 if (session != null) {
                     session.wayOutPressed(player);

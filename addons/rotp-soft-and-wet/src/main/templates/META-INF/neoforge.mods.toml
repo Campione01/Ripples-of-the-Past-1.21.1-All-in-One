@@ -30,3 +30,6 @@ type="required"
 versionRange="[${core_mod_version}]"
 ordering="AFTER"
 side="BOTH"
+
+[[mixins]]
+config="rotp_sw.mixins.json"

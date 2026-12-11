@@ -1,0 +1,38 @@
+{
+    "entities":  [
+                     "minecraft:magma_cube"
+                 ],
+    "traits":  [
+                   {
+                       "type":  "fire_immunity"
+                   },
+                   {
+                       "type":  "fall_immunity"
+                   },
+                   {
+                       "type":  "jump_boost",
+                       "amplifier":  1
+                   }
+               ],
+    "weaknesses":  [
+                       {
+                           "type":  "freeze_extra"
+                       }
+                   ],
+    "relations":  {
+                      "allies":  [
+
+                                 ],
+                      "hostile_to_him":  [
+                                             "minecraft:frog",
+                                             "minecraft:iron_golem",
+                                             "minecraft:snow_golem"
+                                         ],
+                      "flee_from_him":  [
+
+                                        ]
+                  },
+    "abilities":  [
+
+                  ]
+}

@@ -1,0 +1,40 @@
+{
+  "list": "living",
+  "body": "flying",
+  "sizes": [
+    "large"
+  ],
+  "model": "scary_monsters:dinosaur_quetzalcoatlus",
+  "health": 1.2,
+  "attack": 1.1,
+  "speed": 1.1,
+  "armor": 1.0,
+  "rarity": "rare",
+  "habitat": "air",
+  "family": "pterosaur",
+  "rideable": true,
+  "instinct": {
+    "hunts": [
+      "small"
+    ],
+    "targets": [
+      "animals"
+    ],
+    "pack": false
+  },
+  "backpack": {
+    "large": 9
+  },
+  "orders": [
+    "ride"
+  ],
+  "seat": [
+    0.0,
+    2.0625,
+    0.25
+  ],
+  "dimensions": [
+    2.1303,
+    3.9128
+  ]
+}

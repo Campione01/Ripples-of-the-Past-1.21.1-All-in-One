@@ -1,0 +1,9 @@
+{
+  "stand.bastet.bastet": "『巴絲特女神』",
+  "action.bastet.bastet_place_outlet": "放置插頭",
+  "action.bastet.bastet_remove_outlet": "取消插頭",
+  "block.bastet.bastet_outlet": "巴斯特插頭",
+  "bastet.ability.bastet_place_outlet": "放置插頭",
+  "bastet.ability.bastet_remove_outlet": "取消插頭",
+  "entity.bastet.bastet": "巴絲特女神"
+}

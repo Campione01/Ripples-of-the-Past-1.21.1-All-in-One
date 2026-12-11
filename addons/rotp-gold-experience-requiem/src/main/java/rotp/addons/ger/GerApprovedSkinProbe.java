@@ -162,7 +162,9 @@ public final class GerApprovedSkinProbe {
             String file = root + LANG + language + ".json";
             JsonObject lang = json(resources.resolve(file));
             String stand = lang.get("stand.geraddon.ger_stand").getAsString();
-            check(!stand.isBlank() && stand.equals(lang.get("entity.geraddon.ger_stand").getAsString()),
+            String entity = lang.get("entity.geraddon.ger_stand").getAsString();
+            // R773: the Chinese Stand names carry the core's brackets, the entity names do not
+            check(!stand.isBlank() && (stand.equals(entity) || stand.equals("\u300e" + entity + "\u300f")),
                     skin + " has no name in " + language);
             files.add(file);
         }
@@ -188,7 +190,7 @@ public final class GerApprovedSkinProbe {
         part(root, "left_leg_xrot").x = 1.9F;
         expectRejected(root, "rig 2 hips on the pack's body offset");
         root = bake(packModel);
-        part(root, "left_item").z = -1.5F;
+        part(root, "left_item").z = -1.25F;
         expectRejected(root, "pack rig with rig 2's item anchor");
         root = bake(packModel);
         part(root, "left_leg_bend").y = 7;

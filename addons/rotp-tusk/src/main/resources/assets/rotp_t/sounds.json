@@ -1,4 +1,85 @@
 {
+  "tusk_hole_enter": {
+    "sounds": [
+      "rotp_t:tusk_hole_enter"
+    ]
+  },
+  "tusk_hole_warp": {
+    "sounds": [
+      "rotp_t:tusk_hole_warp"
+    ]
+  },
+  "johnny_who_is_sacrifice": {
+    "subtitle": "rotp_t.johnny_who_is_sacrifice",
+    "sounds": [
+      "rotp_t:user/johnny_who_is_sacrifice"
+    ]
+  },
+  "johnny_golden_spin": {
+    "subtitle": "rotp_t.johnny_golden_spin",
+    "sounds": [
+      "rotp_t:user/johnny_golden_spin"
+    ]
+  },
+  "johnny_golden_spin_nail": {
+    "subtitle": "rotp_t.johnny_golden_spin_nail",
+    "sounds": [
+      "rotp_t:user/johnny_golden_spin_nail"
+    ]
+  },
+  "johnny_perfect_golden_spin": {
+    "subtitle": "rotp_t.johnny_perfect_golden_spin",
+    "sounds": [
+      "rotp_t:user/johnny_perfect_golden_spin"
+    ]
+  },
+  "johnny_burst": {
+    "subtitle": "rotp_t.johnny_burst",
+    "sounds": [
+      "rotp_t:user/johnny_burst"
+    ]
+  },
+  "johnny_ora2": {
+    "subtitle": "rotp_t.johnny_ora2",
+    "sounds": [
+      "rotp_t:user/johnny_ora2"
+    ]
+  },
+  "infinite_spin_tick": {
+    "sounds": [
+      "rotp_t:infinite_spin_tick"
+    ]
+  },
+  "nail_impale_charge": {
+    "sounds": [
+      "rotp_t:nail_impale_charge"
+    ]
+  },
+  "cavalry_spin_ready": {
+    "subtitle": "rotp_t.cavalry_spin_ready",
+    "sounds": [
+      "rotp_t:cavalry_spin_ready"
+    ]
+  },
+  "chimimi": {
+    "subtitle": "rotp_t.chimimi",
+    "sounds": [
+      "rotp_t:stand/chimimi"
+    ]
+  },
+  "scratch": {
+    "subtitle": "rotp_t.scratch",
+    "sounds": [
+      "rotp_t:stand/scratch1",
+      "rotp_t:stand/scratch2"
+    ]
+  },
+  "nail_shot": {
+    "subtitle": "rotp_t.nail_shot",
+    "sounds": [
+      "rotp_t:stand/nail_shot"
+    ]
+  },
   "johnny_act_1_summon": {
     "subtitle": "rotp_t.johnny_act_1_summon",
     "sounds": [
@@ -6,7 +87,7 @@
     ]
   },
   "johnny_act_2_summon": {
-    "subtitle": "rotp_t.johnny_act_2_summon",
+    "subtitle": "rotp_t.johnny_act_1_summon",
     "sounds": [
       "rotp_t:user/johnny_act_2_summon",
       "rotp_t:user/johnny_act_2_summon_2"
@@ -26,6 +107,18 @@
       "rotp_t:user/johnny_act_4_summon_2"
     ]
   },
+  "tusk_summon": {
+    "subtitle": "rotp_t.tusk_summon",
+    "sounds": [
+      "rotp_t:stand/tusk_summon"
+    ]
+  },
+  "tusk_unsummon": {
+    "subtitle": "rotp_t.tusk_unsummon",
+    "sounds": [
+      "rotp_t:stand/tusk_unsummon"
+    ]
+  },
   "johnny_ora": {
     "subtitle": "rotp_t.johnny_ora",
     "sounds": [
@@ -43,6 +136,12 @@
       "rotp_t:user/johnny_light_attack6"
     ]
   },
+  "tusk_light_punch": {
+    "subtitle": "rotp_t.tusk_light_punch",
+    "sounds": [
+      "rotp_t:stand/tusk_light_punch"
+    ]
+  },
   "johnny_heavy_attack": {
     "subtitle": "rotp_t.johnny_heavy_attack",
     "sounds": [
@@ -53,65 +152,159 @@
       "rotp_t:user/johnny_heavy_attack5"
     ]
   },
-  "tusk_light_punch": {
-    "subtitle": "rotp_t.tusk_light_punch",
-    "sounds": [
-      "rotp_t:stand/tusk_light_punch"
-    ]
-  },
   "tusk_heavy_punch": {
     "subtitle": "rotp_t.tusk_heavy_punch",
     "sounds": [
       "rotp_t:stand/tusk_heavy_punch"
     ]
   },
-  "tusk_summon": {
-    "subtitle": "rotp_t.tusk_summon",
+  "act1_charge": {
     "sounds": [
-      "rotp_t:stand/tusk_summon"
+      "rotp_t:reference/tusk_1_charge"
+    ],
+    "subtitle": "rotp_t.act1_charge"
+  },
+  "act1_shoot": {
+    "sounds": [
+      "rotp_t:reference/tusk_1_shoot"
+    ],
+    "subtitle": "rotp_t.act1_shoot"
+  },
+  "act1_shockwave": {
+    "sounds": [
+      "rotp_t:reference/tusk_shockwave"
+    ],
+    "subtitle": "rotp_t.act1_shockwave"
+  },
+  "act2_charge": {
+    "sounds": [
+      "rotp_t:reference/act2_charge"
     ]
   },
-  "tusk_unsummon": {
-    "subtitle": "rotp_t.tusk_unsummon",
+  "act2_shoot": {
     "sounds": [
-      "rotp_t:stand/tusk_unsummon"
+      "rotp_t:reference/act2_shoot"
     ]
   },
-  "nail_shot": {
-    "subtitle": "rotp_t.nail_shot",
+  "hole_move": {
     "sounds": [
-      "rotp_t:stand/nail_shot"
+      "rotp_t:reference/hole_move"
     ]
   },
-  "scratch": {
-    "subtitle": "rotp_t.scratch",
+  "hole_impact": {
     "sounds": [
-      "rotp_t:stand/scratch1",
-      "rotp_t:stand/scratch2"
+      "rotp_t:reference/hole_impact"
     ]
   },
-  "wormhole_open": {
-    "subtitle": "rotp_t.wormhole_open",
+  "johnny_ora3": {
     "sounds": [
-      "rotp_t:stand/wormhole_open"
+      "rotp_t:user/johnny_ora3"
+    ],
+    "subtitle": "rotp_t.johnny_ora3"
+  },
+  "tusk_hole_grab": {
+    "sounds": [
+      "rotp_t:tusk_hole_grab"
     ]
   },
-  "wormhole_close": {
-    "subtitle": "rotp_t.wormhole_close",
+  "tusk_nail_leap": {
     "sounds": [
-      "rotp_t:stand/wormhole_close"
+      "rotp_t:reference/tusk_leap"
     ]
   },
-  "wormhole_teleport": {
-    "subtitle": "rotp_t.wormhole_teleport",
+  "johnny_lesson5": {
+    "subtitle": "rotp_t.johnny_lesson5",
     "sounds": [
-      "rotp_t:stand/wormhole_teleport"
+      {
+        "name": "rotp_t:user/johnny_lesson5",
+        "stream": true,
+        "attenuation_distance": 64
+      }
     ]
   },
-  "chimimi": {
-    "subtitle": "rotp_t.chimimi",
+  "johnny_lesson5_ora": {
+    "subtitle": "rotp_t.johnny_lesson5_ora",
     "sounds": [
-      "rotp_t:stand/chimimi"
+      {
+        "name": "rotp_t:user/johnny_lesson5_ora",
+        "stream": true,
+        "attenuation_distance": 64
+      }
     ]
+  },
+  "johnny_lesson5_ora2": {
+    "subtitle": "rotp_t.johnny_lesson5_ora2",
+    "sounds": [
+      {
+        "name": "rotp_t:user/johnny_lesson5_ora2",
+        "stream": true,
+        "attenuation_distance": 64
+      }
+    ]
+  },
+  "d4c_breach_start": {
+    "subtitle": "rotp_t.d4c_breach_start",
+    "sounds": [
+      {
+        "name": "rotp_t:user/d4c_breach_start",
+        "stream": true,
+        "attenuation_distance": 64
+      }
+    ]
+  },
+  "tusk_breach_chomimi": {
+    "subtitle": "rotp_t.tusk_breach_chomimi",
+    "sounds": [
+      {
+        "name": "rotp_t:user/tusk_breach_chomimi",
+        "stream": true,
+        "attenuation_distance": 64
+      }
+    ]
+  },
+  "tusk_nail_air_slash": {
+    "sounds": [
+      "rotp_t:user/cutter",
+      "rotp_t:user/cutter2"
+    ]
+  },
+  "tusk3_control": {
+    "sounds": [
+      {
+        "name": "rotp_t:user/tusk3_1",
+        "stream": true,
+        "attenuation_distance": 16
+      }
+    ]
+  },
+  "tusk3_self_enter": {
+    "sounds": [
+      {
+        "name": "rotp_t:user/tusk3_2",
+        "stream": true,
+        "attenuation_distance": 16
+      }
+    ]
+  },
+  "tusk_ost_30": {
+    "sounds": []
+  },
+  "tusk_ost_60": {
+    "sounds": []
+  },
+  "tusk_ost_75": {
+    "sounds": []
+  },
+  "tusk_ost_90": {
+    "sounds": []
+  },
+  "tusk_ost_120": {
+    "sounds": []
+  },
+  "tusk_ost_full": {
+    "sounds": []
+  },
+  "tusk_ost_cassette": {
+    "sounds": []
   }
 }

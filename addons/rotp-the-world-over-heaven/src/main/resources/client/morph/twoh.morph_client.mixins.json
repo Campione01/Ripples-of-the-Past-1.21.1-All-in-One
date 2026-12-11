@@ -1,0 +1,14 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "rotp.addons.twoh.client.morph.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "client": [
+    "MorphClientLivingMixin",
+    "MorphClientPowderSnowMixin",
+    "MorphClientStuckMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

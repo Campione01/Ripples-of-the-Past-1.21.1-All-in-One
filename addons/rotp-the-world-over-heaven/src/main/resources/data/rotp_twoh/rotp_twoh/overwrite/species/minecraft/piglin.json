@@ -1,0 +1,27 @@
+{
+    "entities":  [
+                     "minecraft:piglin"
+                 ],
+    "traits":  [
+
+               ],
+    "weaknesses":  [
+
+                   ],
+    "relations":  {
+                      "allies":  [
+                                     "minecraft:piglin",
+                                     "minecraft:piglin_brute"
+                                 ],
+                      "hostile_to_him":  [
+                                             "minecraft:wither_skeleton",
+                                             "minecraft:zoglin"
+                                         ],
+                      "flee_from_him":  [
+
+                                        ]
+                  },
+    "abilities":  [
+
+                  ]
+}

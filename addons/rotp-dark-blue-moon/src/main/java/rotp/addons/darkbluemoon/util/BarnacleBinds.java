@@ -32,6 +32,20 @@ public final class BarnacleBinds {
         }
     }
 
+    /** The user whose Barnacle Bind holds the target; null for a bind the Barnacle Trap or the user's own Self bind made. */
+    @Nullable
+    public static UUID userOf(LivingEntity target) {
+        return TARGET_TO_USER.get(target.getUUID());
+    }
+
+    /** Forgets the bind that holds the target, for the user's cancel it no longer has. */
+    public static void release(LivingEntity target) {
+        UUID userId = TARGET_TO_USER.remove(target.getUUID());
+        if (userId != null) {
+            USER_TO_TARGET.remove(userId, target.getUUID());
+        }
+    }
+
     public static boolean isBinding(@Nullable LivingEntity user) {
         return user != null && USER_TO_TARGET.containsKey(user.getUUID());
     }

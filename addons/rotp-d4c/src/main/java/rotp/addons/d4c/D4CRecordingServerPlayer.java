@@ -74,6 +74,20 @@ final class D4CRecordingServerPlayer implements AutoCloseable {
         return sent;
     }
 
+    <T extends Packet<?>> List<T> packets(Class<T> type) {
+        return connection.packets.stream().filter(type::isInstance).map(type::cast).toList();
+    }
+
+    int count(Class<?> packetType) {
+        int count = 0;
+        for (Packet<?> packet : connection.packets) {
+            if (packetType.isInstance(packet)) {
+                count++;
+            }
+        }
+        return count;
+    }
+
     List<Component> actionBarMessages() {
         List<Component> sent = new ArrayList<>();
         for (Packet<?> packet : connection.packets) {

@@ -1,0 +1,11 @@
+{
+  "rotp_tempdisc.configuration.title": "RotP 暫借替身光碟設定",
+  "rotp_tempdisc.configuration.section.rotp.tempdisc.common.toml": "通用設定",
+  "rotp_tempdisc.configuration.section.rotp.tempdisc.common.toml.title": "暫借替身光碟設定",
+  "rotp_tempdisc.configuration.durationSeconds": "借用時間（秒）",
+  "rotp_tempdisc.configuration.durationSeconds.tooltip": "借用光碟裡替身的時間。",
+  "rotp_tempdisc.configuration.durationSeconds.hover": "生存模式中，已有替身時使用另一個替身的光碟就能借用。\n時間到後你的替身回來，光碟還到物品欄。",
+  "rotp_tempdisc.configuration.cooldownSeconds": "借用後冷卻時間（秒）",
+  "rotp_tempdisc.configuration.cooldownSeconds.tooltip": "借用結束後再次使用替身光碟前的等待。",
+  "rotp_tempdisc.configuration.cooldownSeconds.hover": "你的替身回來後開始。被指令提前結束的借用不冷卻。\n0：不冷卻。"
+}

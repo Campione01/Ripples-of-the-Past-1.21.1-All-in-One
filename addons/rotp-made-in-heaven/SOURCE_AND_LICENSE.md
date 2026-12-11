@@ -2,9 +2,9 @@
 
 ## Public release
 
-- Module: `rotp-made-in-heaven`, mod id `rotp_mih`, version `1.0.0-port.19`.
+- Module: `rotp-made-in-heaven`, mod id `rotp_mih`, version `1.0.0-port.20`.
 - Original 1.16.5 add-on: `RotP-天堂制造-1.2.5-1.jar` (RotP 天堂制造, mod id `rotp_mih`), by Weever; declared license: GNU GPL v3.0; SHA-256 `B4FCD7C0CAF8680225CB21D3717DEFA6CD7895C5B539BF596BF62891A14F4A4D`.
-- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-27 to 2026-11-14); it is a modified version of the original add-on, not the original.
+- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-27 to 2026-12-10); it is a modified version of the original add-on, not the original.
 - License of this module: GPL-3.0-only (see `LICENSE`).
 - The port record below is the one kept with the port; local file-system paths in it were reduced to file names, and links into the private port workspace to their titles.
 
@@ -55,3 +55,15 @@ declared by `MadeInHeavenClientConfig.ENABLE_NEW_TIME_SYSTEM_ICONS` in
 MadeInHeavenClientConfig.java.
 All four new/old acceleration/clear clock icons are copied
 byte-for-byte into the current ability resource namespace.
+
+<!-- R773 grab-series icons -->
+### Grab-series icons
+
+The release icon
+`assets/rotp_mih/stand_skins/made_in_heaven/assets/rotp_mih/textures/ability/stand_grab_release.png`
+is pixel art drawn for this port on the skin's own grab icon (`grab.png`): the same sleeve, pulled
+back, ends in an open hand in the grab hand's own colours, and the zombie drops below it under three
+fall lines; the zombie is the one of the grab icon, which comes from the grab icon of the GPLv3 RotP
+Echoes add-on by Day_GeE; the parts of it that the gripping hand hides there (its collar and hanging
+arm) are taken from the release icon of the same add-on. It replaces an earlier release icon made
+for this port that was not pixel art.

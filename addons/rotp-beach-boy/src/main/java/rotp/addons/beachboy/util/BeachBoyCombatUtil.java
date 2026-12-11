@@ -294,7 +294,11 @@ public final class BeachBoyCombatUtil {
         if (level.isClientSide() || user == null) {
             return false;
         }
-        BeachBoyHookEntity hook = BeachBoyStandUtil.findHook(user);
+        return performRip(level, user, power, heartCrush, BeachBoyStandUtil.findHook(user));
+    }
+
+    static boolean performRip(Level level, LivingEntity user, @Nullable StandPower power, boolean heartCrush,
+            @Nullable BeachBoyHookEntity hook) {
         LivingEntity target = hookedLiving(hook);
         if (hook == null || target == null) {
             return false;

@@ -1,0 +1,23 @@
+{
+  "enabled": true,
+  "group": "block",
+  "handler": "block_property",
+  "kind": "state",
+  "wave": 2,
+  "targets": [
+    "block"
+  ],
+  "beneficial": true,
+  "base_cost": 711,
+  "options": [
+    "lock"
+  ],
+  "shapes": [
+    "single"
+  ],
+  "params": {},
+  "voice": "release",
+  "category": "block",
+  "realm_price": "none",
+  "batch": true
+}

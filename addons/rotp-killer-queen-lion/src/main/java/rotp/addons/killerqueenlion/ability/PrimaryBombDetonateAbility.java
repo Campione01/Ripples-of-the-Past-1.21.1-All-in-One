@@ -75,9 +75,6 @@ public final class PrimaryBombDetonateAbility
     @Override
     public ConditionCheck checkSpecificConditions(
             Power<?> context) {
-        if (BitesTheDustLock.applies(context)) {
-            return ConditionCheck.NEGATIVE;
-        }
         ConditionCheck check = super.checkSpecificConditions(context);
         if (!check.isPositive()) {
             return check;
@@ -93,13 +90,12 @@ public final class PrimaryBombDetonateAbility
     }
 
     // 1.16 tickHeldAction re-ran EntityExplode.checkConditions on every held
-    // tick: only the bound Bites the Dust victim, not the bomb
+    // tick: only the bound Bites the Dust victim, not the bomb, and Part 8's
+    // Killer Queen has no Bites the Dust now
     @Override
     protected ConditionCheck checkHeldSpecificConditions(
             EntityActionInstance action, Power<?> context) {
-        return BitesTheDustLock.applies(context)
-                ? ConditionCheck.NEGATIVE
-                : ConditionCheck.POSITIVE;
+        return ConditionCheck.POSITIVE;
     }
 
     // 1.16 EntityExplode kept StandEntityLightAttack.standKeepsTarget: its

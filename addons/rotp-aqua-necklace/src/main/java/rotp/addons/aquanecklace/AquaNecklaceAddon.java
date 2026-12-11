@@ -17,6 +17,7 @@ import rotp.core.powersystem.standpower.type.StandType;
 import rotp.core.util.sound.OstSoundList;
 
 import rotp.addons.aquanecklace.ability.AquaNecklaceAbilities;
+import rotp.addons.aquanecklace.compat.mwp.AquaNecklaceMwpCompat;
 import rotp.addons.aquanecklace.entity.AquaNecklaceEntity;
 import rotp.addons.aquanecklace.stand.AquaNecklaceStandType;
 import net.minecraft.core.registries.Registries;
@@ -27,7 +28,9 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.MobCategory;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
+import net.neoforged.fml.ModList;
 import net.neoforged.fml.common.Mod;
+import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredRegister;
 
@@ -200,6 +203,9 @@ public final class AquaNecklaceAddon {
                             + "with namespaced ability resources and "
                             + "Stand visual contexts.");
         }
+        if (!RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_STAND_NULLIFICATION_V1)) {
+            throw new IllegalStateException("RotP Aqua Necklace requires the core's Stand nullification event (stand_nullification_v1).");
+        }
 
         ABILITY_TYPES.register(modEventBus);
         ENTITY_TYPES.register(modEventBus);
@@ -207,6 +213,10 @@ public final class AquaNecklaceAddon {
         STAND_TYPES.register(modEventBus);
         modEventBus.addListener(
                 AquaNecklaceEvents::registerAttributes);
+        NeoForge.EVENT_BUS.addListener(AquaNecklaceEvents::finishDrinking);
+        if (ModList.get().isLoaded("rotp_mwp")) {
+            AquaNecklaceMwpCompat.register();
+        }
     }
 
     public static ResourceLocation id(String path) {
@@ -283,9 +293,11 @@ public final class AquaNecklaceAddon {
                             ENTER_ENTITY_NAME,
                             0,
                             InputMethod.HOLD)
-                    .addToHotbar(
+                    // When Enter is unavailable, its slot uses Leave on a plain press.
+                    .addHotbarSlotVariation(
                             LEAVE_ENTITY_NAME,
-                            0,
+                            ENTER_ENTITY_NAME,
+                            InputKey.Modifier.SHIFT,
                             InputMethod.CLICK)
                     .addToHotbar(
                             DROWN_HOST_NAME,

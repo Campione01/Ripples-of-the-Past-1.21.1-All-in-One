@@ -1,0 +1,2863 @@
+{
+  "schema": "tusk-stand-pose-editor-v1",
+  "modelId": "tusk-act4",
+  "referenceStage": 0,
+  "poseId": "f38ca9609e44476a8293055c7eb86728",
+  "poseName": "牙4 · 直立模板",
+  "nodes": [
+    {
+      "id": "root",
+      "modelPart": "",
+      "pos": [
+        0,
+        0,
+        0
+      ],
+      "matrix": [
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          1
+        ]
+      ]
+    },
+    {
+      "id": "body",
+      "modelPart": "body",
+      "pos": [
+        -0.03863999992609024,
+        0.2613300085067749,
+        10.331960678100586
+      ],
+      "matrix": [
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          1
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4",
+      "modelPart": "tusk_act_4",
+      "pos": [
+        0,
+        0,
+        0
+      ],
+      "matrix": [
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          1
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_Head",
+      "modelPart": "Tusk_act_4_Head",
+      "pos": [
+        0.03863999992609024,
+        -0.21299001574516296,
+        1.3969001770019531
+      ],
+      "matrix": [
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          1
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_Head/Tusk_act_4_Head_r0",
+      "modelPart": "Tusk_act_4_Head_r0",
+      "pos": [
+        -2.5,
+        5.160000324249268,
+        1.9229888916015625
+      ],
+      "matrix": [
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          0.9914448857307434,
+          0.13052619993686676
+        ],
+        [
+          0,
+          -0.13052619993686676,
+          0.9914448857307434
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_Head/Tusk_act_4_Head_r1",
+      "modelPart": "Tusk_act_4_Head_r1",
+      "pos": [
+        0,
+        3.0530498027801514,
+        -0.40450096130371094
+      ],
+      "matrix": [
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          0.9762960076332092,
+          0.2164396196603775
+        ],
+        [
+          0,
+          -0.2164396196603775,
+          0.9762960076332092
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_Head/Tusk_act_4_Head_r2",
+      "modelPart": "Tusk_act_4_Head_r2",
+      "pos": [
+        -1.2999999523162842,
+        4.268900394439697,
+        1.2508296966552734
+      ],
+      "matrix": [
+        [
+          -0.05604257434606552,
+          -0.5972388386726379,
+          0.8001031279563904
+        ],
+        [
+          0.6123723387718201,
+          0.6123725771903992,
+          0.5
+        ],
+        [
+          -0.788580596446991,
+          0.5179823637008667,
+          0.331413596868515
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_Head/Tusk_act_4_Head_r3",
+      "modelPart": "Tusk_act_4_Head_r3",
+      "pos": [
+        1.2999999523162842,
+        4.268900394439697,
+        1.2508296966552734
+      ],
+      "matrix": [
+        [
+          -0.05604257434606552,
+          0.5972388386726379,
+          -0.8001031279563904
+        ],
+        [
+          -0.6123723387718201,
+          0.6123725771903992,
+          0.5
+        ],
+        [
+          0.788580596446991,
+          0.5179823637008667,
+          0.331413596868515
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_Head/eyes",
+      "modelPart": "eyes",
+      "pos": [
+        -1.2999999523162842,
+        5.100000381469727,
+        1.2999992370605469
+      ],
+      "matrix": [
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          0.9914448857307434,
+          0.13052619993686676
+        ],
+        [
+          0,
+          -0.13052619993686676,
+          0.9914448857307434
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_body",
+      "modelPart": "Tusk_act_4_body",
+      "pos": [
+        0,
+        0,
+        0
+      ],
+      "matrix": [
+        [
+          0.9807852804032304,
+          0.19509032201612825,
+          0
+        ],
+        [
+          -0.19509032201612825,
+          0.9807852804032304,
+          0
+        ],
+        [
+          0,
+          0,
+          1
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_body/LeftLeg",
+      "modelPart": "LeftLeg",
+      "pos": [
+        -4.724820137023926,
+        -0.6363300085067749,
+        -7.171840667724609
+      ],
+      "matrix": [
+        [
+          0.9780609633558941,
+          -0.15462864897425743,
+          0.1395948884298293
+        ],
+        [
+          0.0981190080275344,
+          0.9330593029920191,
+          0.3460823563311779
+        ],
+        [
+          -0.18376455649290277,
+          -0.3247927308553005,
+          0.9277608904025452
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_body/LeftLeg/LeftLeg_r0",
+      "modelPart": "LeftLeg_r0",
+      "pos": [
+        0.7634601593017578,
+        0.375,
+        -5.160120010375977
+      ],
+      "matrix": [
+        [
+          0.9990481734275818,
+          0,
+          -0.04361938312649727
+        ],
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0.04361938312649727,
+          0,
+          0.9990481734275818
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_body/LeftLeg/LeftLeg_r1",
+      "modelPart": "LeftLeg_r1",
+      "pos": [
+        0.7634601593017578,
+        0.375,
+        -5.160120010375977
+      ],
+      "matrix": [
+        [
+          0.9990481734275818,
+          0,
+          0.04361938312649727
+        ],
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          -0.04361938312649727,
+          0,
+          0.9990481734275818
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_body/LeftLeg/leftLowerLeg",
+      "modelPart": "leftLowerLeg",
+      "pos": [
+        0.2634601593017578,
+        -0.32499998807907104,
+        -5.910120010375977
+      ],
+      "matrix": [
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          0.9142097557035306,
+          0.40524131400498997
+        ],
+        [
+          0,
+          -0.40524131400498997,
+          0.9142097557035306
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_body/LeftLeg/leftLowerLeg/leftLowerLeg_r0",
+      "modelPart": "leftLowerLeg_r0",
+      "pos": [
+        0,
+        0.19999998807907104,
+        -3.2249999046325684
+      ],
+      "matrix": [
+        [
+          0.8870108723640442,
+          -0.4617486000061035,
+          0
+        ],
+        [
+          0.4617486000061035,
+          0.8870108723640442,
+          0
+        ],
+        [
+          0,
+          0,
+          1
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_body/LeftLeg/leftLowerLeg/leftLowerLeg_r1",
+      "modelPart": "leftLowerLeg_r1",
+      "pos": [
+        0,
+        0.19999998807907104,
+        -3.25
+      ],
+      "matrix": [
+        [
+          0.8870108723640442,
+          -0.4617486000061035,
+          0
+        ],
+        [
+          0.4617486000061035,
+          0.8870108723640442,
+          0
+        ],
+        [
+          0,
+          0,
+          1
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_body/LeftLeg/leftLowerLeg/leftLowerLeg_r2",
+      "modelPart": "leftLowerLeg_r2",
+      "pos": [
+        0,
+        0.19999998807907104,
+        -3.25
+      ],
+      "matrix": [
+        [
+          0.8870108723640442,
+          -0.4617486000061035,
+          0
+        ],
+        [
+          0.4617486000061035,
+          0.8870108723640442,
+          0
+        ],
+        [
+          0,
+          0,
+          1
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_body/LeftLeg/leftLowerLeg/leftleg3",
+      "modelPart": "leftleg3",
+      "pos": [
+        0,
+        -0.050000011920928955,
+        -7.25
+      ],
+      "matrix": [
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          0.8577286100002719,
+          0.514102744193222
+        ],
+        [
+          0,
+          -0.514102744193222,
+          0.8577286100002719
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_body/LeftLeg/leftLowerLeg/leftleg3/leftleg3_r0",
+      "modelPart": "leftleg3_r0",
+      "pos": [
+        1,
+        4.550000190734863,
+        -1
+      ],
+      "matrix": [
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          0.941741943359375,
+          0.3363363444805145
+        ],
+        [
+          0,
+          -0.3363363444805145,
+          0.941741943359375
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_body/RightLeg",
+      "modelPart": "RightLeg",
+      "pos": [
+        4.80210018157959,
+        -0.6363300085067749,
+        -7.171840667724609
+      ],
+      "matrix": [
+        [
+          0.9852776423889412,
+          -0.05759532564011492,
+          -0.1609681517347414
+        ],
+        [
+          0.08059087648321522,
+          0.9868384703497841,
+          0.14019609147677975
+        ],
+        [
+          0.15077492509086765,
+          -0.15110463891657183,
+          0.9769515392596174
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_body/RightLeg/RightLeg_r0",
+      "modelPart": "RightLeg_r0",
+      "pos": [
+        -0.7634601593017578,
+        0.375,
+        -5.160120010375977
+      ],
+      "matrix": [
+        [
+          0.9990481734275818,
+          0,
+          0.04361938312649727
+        ],
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          -0.04361938312649727,
+          0,
+          0.9990481734275818
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_body/RightLeg/RightLeg_r1",
+      "modelPart": "RightLeg_r1",
+      "pos": [
+        -0.7634601593017578,
+        0.375,
+        -5.160120010375977
+      ],
+      "matrix": [
+        [
+          0.9990481734275818,
+          0,
+          -0.04361938312649727
+        ],
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0.04361938312649727,
+          0,
+          0.9990481734275818
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_body/RightLeg/rightLowerLeg",
+      "modelPart": "rightLowerLeg",
+      "pos": [
+        -0.2634601593017578,
+        -0.32499998807907104,
+        -5.910120010375977
+      ],
+      "matrix": [
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          0.9142097557035306,
+          0.40524131400498997
+        ],
+        [
+          0,
+          -0.40524131400498997,
+          0.9142097557035306
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_body/RightLeg/rightLowerLeg/rightLowerLeg_r0",
+      "modelPart": "rightLowerLeg_r0",
+      "pos": [
+        0,
+        0.19999998807907104,
+        -3.2249999046325684
+      ],
+      "matrix": [
+        [
+          0.8870108723640442,
+          0.4617486000061035,
+          0
+        ],
+        [
+          -0.4617486000061035,
+          0.8870108723640442,
+          0
+        ],
+        [
+          0,
+          0,
+          1
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_body/RightLeg/rightLowerLeg/rightLowerLeg_r1",
+      "modelPart": "rightLowerLeg_r1",
+      "pos": [
+        0,
+        0.19999998807907104,
+        -3.25
+      ],
+      "matrix": [
+        [
+          0.8870108723640442,
+          0.4617486000061035,
+          0
+        ],
+        [
+          -0.4617486000061035,
+          0.8870108723640442,
+          0
+        ],
+        [
+          0,
+          0,
+          1
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_body/RightLeg/rightLowerLeg/rightLowerLeg_r2",
+      "modelPart": "rightLowerLeg_r2",
+      "pos": [
+        0,
+        0.19999998807907104,
+        -3.25
+      ],
+      "matrix": [
+        [
+          0.8870108723640442,
+          0.4617486000061035,
+          0
+        ],
+        [
+          -0.4617486000061035,
+          0.8870108723640442,
+          0
+        ],
+        [
+          0,
+          0,
+          1
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_body/RightLeg/rightLowerLeg/rifhtleg3",
+      "modelPart": "rifhtleg3",
+      "pos": [
+        0,
+        -0.050000011920928955,
+        -7.25
+      ],
+      "matrix": [
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          1
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_body/RightLeg/rightLowerLeg/rifhtleg3/rifhtleg3_r0",
+      "modelPart": "rifhtleg3_r0",
+      "pos": [
+        -1,
+        4.550000190734863,
+        -1
+      ],
+      "matrix": [
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          0.941741943359375,
+          0.3363363444805145
+        ],
+        [
+          0,
+          -0.3363363444805145,
+          0.941741943359375
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_body/tusk_act_4_upper_part",
+      "modelPart": "tusk_act_4_upper_part",
+      "pos": [
+        0,
+        0,
+        0
+      ],
+      "matrix": [
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          1
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_body/tusk_act_4_upper_part/rightArmXRot",
+      "modelPart": "rightArmXRot",
+      "pos": [
+        9.502050399780272,
+        0.13856998085975647,
+        3.668508529663086
+      ],
+      "matrix": [
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          1
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_body/tusk_act_4_upper_part/rightArmXRot/rightArmBone",
+      "modelPart": "rightArmBone",
+      "pos": [
+        0,
+        0,
+        0
+      ],
+      "matrix": [
+        [
+          0.9238795325112867,
+          0.11108713665473,
+          -0.3662052122466032
+        ],
+        [
+          0,
+          0.9569403357322088,
+          0.29028467725446233
+        ],
+        [
+          0.38268343236508995,
+          -0.2681880719170424,
+          0.8840975900174669
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_body/tusk_act_4_upper_part/rightArmXRot/rightArmBone/rightForeArm",
+      "modelPart": "rightForeArm",
+      "pos": [
+        -1.0873699188232422,
+        -0.12966999411582947,
+        -5.5948486328125
+      ],
+      "matrix": [
+        [
+          0.989176509964781,
+          0.07232318560406635,
+          0.12766827702281933
+        ],
+        [
+          0,
+          0.8700869911087113,
+          -0.49289819222978426
+        ],
+        [
+          -0.14673047445536175,
+          0.48756331355780774,
+          0.8606696132306726
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_body/tusk_act_4_upper_part/rightArmXRot/rightArmBone/rightForeArm/rightHand",
+      "modelPart": "rightHand",
+      "pos": [
+        1.2185993194580078,
+        -0.29082000255584717,
+        -5.226170539855957
+      ],
+      "matrix": [
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          1
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_body/tusk_act_4_upper_part/rightArmXRot/rightArmBone/rightForeArm/rightHand/rightFinger",
+      "modelPart": "rightFinger",
+      "pos": [
+        0.9999599456787108,
+        1.2499899864196775,
+        -1.0000495910644531
+      ],
+      "matrix": [
+        [
+          0.9142097557035305,
+          0,
+          0.4052413140049902
+        ],
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          -0.4052413140049902,
+          0,
+          0.9142097557035305
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_body/tusk_act_4_upper_part/rightArmXRot/rightArmBone/rightForeArm/rightHand/rightFinger2",
+      "modelPart": "rightFinger2",
+      "pos": [
+        1,
+        0,
+        -1.0000495910644531
+      ],
+      "matrix": [
+        [
+          0.8175848131515837,
+          0,
+          0.5758081914178452
+        ],
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          -0.5758081914178452,
+          0,
+          0.8175848131515837
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_body/tusk_act_4_upper_part/rightArmXRot/rightArmBone/rightForeArm/rightHand/rightFinger3",
+      "modelPart": "rightFinger3",
+      "pos": [
+        0,
+        1.5,
+        0.29994964599609375
+      ],
+      "matrix": [
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          1
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_body/tusk_act_4_upper_part/leftArmXRot",
+      "modelPart": "leftArmXRot",
+      "pos": [
+        -9.42477035522461,
+        0.13856998085975647,
+        3.668508529663086
+      ],
+      "matrix": [
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          1
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_body/tusk_act_4_upper_part/leftArmXRot/leftArmBone",
+      "modelPart": "leftArmBone",
+      "pos": [
+        0,
+        0,
+        0
+      ],
+      "matrix": [
+        [
+          0.9325695749461876,
+          -0.08163228863245289,
+          0.351639243170205
+        ],
+        [
+          -0.016757195441625173,
+          0.963256721641174,
+          0.2680591065679894
+        ],
+        [
+          -0.3606011429344309,
+          -0.2558762545953131,
+          0.8969359832500068
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_body/tusk_act_4_upper_part/leftArmXRot/leftArmBone/leftForeArm",
+      "modelPart": "leftForeArm",
+      "pos": [
+        1.0873699188232422,
+        -0.12966999411582947,
+        -5.5948486328125
+      ],
+      "matrix": [
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          0.9039892931234432,
+          -0.42755509343028225
+        ],
+        [
+          0,
+          0.42755509343028225,
+          0.9039892931234432
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_body/tusk_act_4_upper_part/leftArmXRot/leftArmBone/leftForeArm/leftHand",
+      "modelPart": "leftHand",
+      "pos": [
+        -1.2185993194580078,
+        -0.29082000255584717,
+        -5.226170539855957
+      ],
+      "matrix": [
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          1
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_body/tusk_act_4_upper_part/leftArmXRot/leftArmBone/leftForeArm/leftHand/leftFinger",
+      "modelPart": "leftFinger",
+      "pos": [
+        -0.9999599456787108,
+        1.25,
+        -1.0000495910644531
+      ],
+      "matrix": [
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          1
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_body/tusk_act_4_upper_part/leftArmXRot/leftArmBone/leftForeArm/leftHand/leftFinger2",
+      "modelPart": "leftFinger2",
+      "pos": [
+        -1,
+        0,
+        -1
+      ],
+      "matrix": [
+        [
+          0.8700869911087116,
+          0,
+          -0.4928981922297837
+        ],
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0.4928981922297837,
+          0,
+          0.8700869911087116
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_body/tusk_act_4_upper_part/leftArmXRot/leftArmBone/leftForeArm/leftHand/leftFinger3",
+      "modelPart": "leftFinger3",
+      "pos": [
+        0,
+        1.5,
+        0.3000001907348633
+      ],
+      "matrix": [
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          1
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_body/tusk_act_4_upper_part/tusk_act_4_torso",
+      "modelPart": "tusk_act_4_torso",
+      "pos": [
+        0,
+        0,
+        0
+      ],
+      "matrix": [
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          1
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_body/tusk_act_4_upper_part/tusk_act_4_torso/tusk_act_4_torso_r0",
+      "modelPart": "tusk_act_4_torso_r0",
+      "pos": [
+        -5.961359977722168,
+        3.3665499687194824,
+        0.3084297180175781
+      ],
+      "matrix": [
+        [
+          0.9961947798728944,
+          0.0030416413210332394,
+          0.0871027335524559
+        ],
+        [
+          -0.015134395100176334,
+          0.9902451038360596,
+          0.13851270079612732
+        ],
+        [
+          -0.08583173900842667,
+          -0.13930386304855347,
+          0.986522912979126
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_body/tusk_act_4_upper_part/tusk_act_4_torso/tusk_act_4_torso_r1",
+      "modelPart": "tusk_act_4_torso_r1",
+      "pos": [
+        -7.961359977722168,
+        -3.1060900688171387,
+        7.15751838684082
+      ],
+      "matrix": [
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          0.984807789325714,
+          0.1736481636762619
+        ],
+        [
+          0,
+          -0.1736481636762619,
+          0.984807789325714
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_body/tusk_act_4_upper_part/tusk_act_4_torso/tusk_act_4_torso_r2",
+      "modelPart": "tusk_act_4_torso_r2",
+      "pos": [
+        -8.661359786987305,
+        -2.9510397911071777,
+        -0.9277801513671876
+      ],
+      "matrix": [
+        [
+          0.9972501397132874,
+          0,
+          0.07410848140716553
+        ],
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          -0.07410848140716553,
+          0,
+          0.9972501397132874
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_body/tusk_act_4_upper_part/tusk_act_4_torso/tusk_act_4_torso_r3",
+      "modelPart": "tusk_act_4_torso_r3",
+      "pos": [
+        8.338640213012695,
+        -2.9510397911071777,
+        -0.9277801513671876
+      ],
+      "matrix": [
+        [
+          0.9972501397132874,
+          0,
+          -0.07410848140716553
+        ],
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0.07410848140716553,
+          0,
+          0.9972501397132874
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_body/tusk_act_4_upper_part/tusk_act_4_torso/tusk_act_4_torso_r4",
+      "modelPart": "tusk_act_4_torso_r4",
+      "pos": [
+        2.6498000621795654,
+        0.16800999641418457,
+        2.6039886474609375
+      ],
+      "matrix": [
+        [
+          0.984794020652771,
+          -0.003041656222194433,
+          0.17369945347309113
+        ],
+        [
+          -0.02123103104531765,
+          0.99024498462677,
+          0.13771015405654907
+        ],
+        [
+          -0.17242388427257538,
+          -0.13930395245552063,
+          0.9751227498054504
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_body/tusk_act_4_upper_part/tusk_act_4_torso/tusk_act_4_torso_r5",
+      "modelPart": "tusk_act_4_torso_r5",
+      "pos": [
+        -2.572520017623902,
+        0.16800999641418457,
+        2.6039886474609375
+      ],
+      "matrix": [
+        [
+          0.984794020652771,
+          0.003041656222194433,
+          -0.17369945347309113
+        ],
+        [
+          0.02123103104531765,
+          0.99024498462677,
+          0.13771015405654907
+        ],
+        [
+          0.17242388427257538,
+          -0.13930395245552063,
+          0.9751227498054504
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_body/tusk_act_4_upper_part/tusk_act_4_torso/tusk_act_4_torso_r6",
+      "modelPart": "tusk_act_4_torso_r6",
+      "pos": [
+        6.038640022277832,
+        3.3665499687194824,
+        0.3084297180175781
+      ],
+      "matrix": [
+        [
+          0.9961947798728944,
+          -0.0030416413210332394,
+          -0.0871027335524559
+        ],
+        [
+          0.015134395100176334,
+          0.9902451038360596,
+          0.13851270079612732
+        ],
+        [
+          0.08583173900842667,
+          -0.13930386304855347,
+          0.986522912979126
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_body/act4_skirt_front",
+      "modelPart": "act4_skirt_front",
+      "pos": [
+        0.03863999992609024,
+        -0.5613300204277039,
+        -1.831960678100586
+      ],
+      "matrix": [
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          1
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_body/act4_skirt_front/act4_skirt_front_sheet",
+      "modelPart": "act4_skirt_front_sheet",
+      "pos": [
+        8,
+        3.610290050506592,
+        -1.0208206176757812
+      ],
+      "matrix": [
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          0.9990481734275818,
+          -0.04361938312649727
+        ],
+        [
+          0,
+          0.04361938312649727,
+          0.9990481734275818
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_body/act4_skirt_front/act4_skirt_front_sheet/act4_chain_0_root",
+      "modelPart": "act4_chain_0_root",
+      "pos": [
+        -1.9499998092651367,
+        0,
+        1
+      ],
+      "matrix": [
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          1
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_body/act4_skirt_front/act4_skirt_front_sheet/act4_chain_0_root/act4_chain_0_mid",
+      "modelPart": "act4_chain_0_mid",
+      "pos": [
+        0,
+        0,
+        -4
+      ],
+      "matrix": [
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          1
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_body/act4_skirt_front/act4_skirt_front_sheet/act4_chain_0_root/act4_chain_0_mid/act4_chain_0_tip",
+      "modelPart": "act4_chain_0_tip",
+      "pos": [
+        0,
+        0,
+        -3.999999046325683
+      ],
+      "matrix": [
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          1
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_body/act4_skirt_front/act4_skirt_front_sheet/act4_chain_1_root",
+      "modelPart": "act4_chain_1_root",
+      "pos": [
+        -6.253125190734863,
+        0,
+        1
+      ],
+      "matrix": [
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          1
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_body/act4_skirt_front/act4_skirt_front_sheet/act4_chain_1_root/act4_chain_1_mid",
+      "modelPart": "act4_chain_1_mid",
+      "pos": [
+        0,
+        0,
+        -4
+      ],
+      "matrix": [
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          1
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_body/act4_skirt_front/act4_skirt_front_sheet/act4_chain_1_root/act4_chain_1_mid/act4_chain_1_tip",
+      "modelPart": "act4_chain_1_tip",
+      "pos": [
+        0,
+        0,
+        -3.999999046325683
+      ],
+      "matrix": [
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          1
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_body/act4_skirt_front/act4_skirt_front_sheet/act4_chain_2_root",
+      "modelPart": "act4_chain_2_root",
+      "pos": [
+        -10.809374809265137,
+        0,
+        1
+      ],
+      "matrix": [
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          1
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_body/act4_skirt_front/act4_skirt_front_sheet/act4_chain_2_root/act4_chain_2_mid",
+      "modelPart": "act4_chain_2_mid",
+      "pos": [
+        0,
+        0,
+        -4
+      ],
+      "matrix": [
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          1
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_body/act4_skirt_front/act4_skirt_front_sheet/act4_chain_2_root/act4_chain_2_mid/act4_chain_2_tip",
+      "modelPart": "act4_chain_2_tip",
+      "pos": [
+        0,
+        0,
+        -3.999999046325683
+      ],
+      "matrix": [
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          1
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_body/act4_skirt_front/act4_skirt_front_sheet/act4_chain_3_root",
+      "modelPart": "act4_chain_3_root",
+      "pos": [
+        -14.606249809265137,
+        0,
+        1
+      ],
+      "matrix": [
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          1
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_body/act4_skirt_front/act4_skirt_front_sheet/act4_chain_3_root/act4_chain_3_mid",
+      "modelPart": "act4_chain_3_mid",
+      "pos": [
+        0,
+        0,
+        -4
+      ],
+      "matrix": [
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          1
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_body/act4_skirt_front/act4_skirt_front_sheet/act4_chain_3_root/act4_chain_3_mid/act4_chain_3_tip",
+      "modelPart": "act4_chain_3_tip",
+      "pos": [
+        0,
+        0,
+        -3.999999046325683
+      ],
+      "matrix": [
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          1
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_body/act4_skirt_front/act4_skirt_front_sheet/act4_chain_4_root",
+      "modelPart": "act4_chain_4_root",
+      "pos": [
+        0.07499980926513672,
+        -3.125,
+        1
+      ],
+      "matrix": [
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          1
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_body/act4_skirt_front/act4_skirt_front_sheet/act4_chain_4_root/act4_chain_4_mid",
+      "modelPart": "act4_chain_4_mid",
+      "pos": [
+        0,
+        0,
+        -4
+      ],
+      "matrix": [
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          1
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_body/act4_skirt_front/act4_skirt_front_sheet/act4_chain_4_root/act4_chain_4_mid/act4_chain_4_tip",
+      "modelPart": "act4_chain_4_tip",
+      "pos": [
+        0,
+        0,
+        -3.999999046325683
+      ],
+      "matrix": [
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          1
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_body/act4_skirt_front/act4_skirt_front_sheet/act4_chain_5_root",
+      "modelPart": "act4_chain_5_root",
+      "pos": [
+        -16.125,
+        -3.125,
+        1
+      ],
+      "matrix": [
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          1
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_body/act4_skirt_front/act4_skirt_front_sheet/act4_chain_5_root/act4_chain_5_mid",
+      "modelPart": "act4_chain_5_mid",
+      "pos": [
+        0,
+        0,
+        -4
+      ],
+      "matrix": [
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          1
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_body/act4_skirt_front/act4_skirt_front_sheet/act4_chain_5_root/act4_chain_5_mid/act4_chain_5_tip",
+      "modelPart": "act4_chain_5_tip",
+      "pos": [
+        0,
+        0,
+        -3.999999046325683
+      ],
+      "matrix": [
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          1
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_body/act4_skirt_mid",
+      "modelPart": "act4_skirt_mid",
+      "pos": [
+        0.03863999992609024,
+        -0.5613300204277039,
+        -1.831960678100586
+      ],
+      "matrix": [
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          1
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_body/act4_skirt_back",
+      "modelPart": "act4_skirt_back",
+      "pos": [
+        0.03863999992609024,
+        -0.5613300204277039,
+        -1.831960678100586
+      ],
+      "matrix": [
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          1
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_body/act4_skirt_back/act4_skirt_back_sheet",
+      "modelPart": "act4_skirt_back_sheet",
+      "pos": [
+        -8,
+        -4.1075897216796875,
+        0.12620925903320312
+      ],
+      "matrix": [
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          0.9537169337272644,
+          0.30070579051971436
+        ],
+        [
+          0,
+          -0.30070579051971436,
+          0.9537169337272644
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_body/act4_skirt_back/act4_skirt_back_sheet/act4_chain_6_root",
+      "modelPart": "act4_chain_6_root",
+      "pos": [
+        2.25,
+        1,
+        0.3000011444091797
+      ],
+      "matrix": [
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          1
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_body/act4_skirt_back/act4_skirt_back_sheet/act4_chain_6_root/act4_chain_6_mid",
+      "modelPart": "act4_chain_6_mid",
+      "pos": [
+        0,
+        0,
+        -4
+      ],
+      "matrix": [
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          1
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_body/act4_skirt_back/act4_skirt_back_sheet/act4_chain_6_root/act4_chain_6_mid/act4_chain_6_tip",
+      "modelPart": "act4_chain_6_tip",
+      "pos": [
+        0,
+        0,
+        -4
+      ],
+      "matrix": [
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          1
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_body/act4_skirt_back/act4_skirt_back_sheet/act4_chain_7_root",
+      "modelPart": "act4_chain_7_root",
+      "pos": [
+        6.5,
+        1,
+        0.3000011444091797
+      ],
+      "matrix": [
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          1
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_body/act4_skirt_back/act4_skirt_back_sheet/act4_chain_7_root/act4_chain_7_mid",
+      "modelPart": "act4_chain_7_mid",
+      "pos": [
+        0,
+        0,
+        -4
+      ],
+      "matrix": [
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          1
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_body/act4_skirt_back/act4_skirt_back_sheet/act4_chain_7_root/act4_chain_7_mid/act4_chain_7_tip",
+      "modelPart": "act4_chain_7_tip",
+      "pos": [
+        0,
+        0,
+        -4
+      ],
+      "matrix": [
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          1
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_body/act4_skirt_back/act4_skirt_back_sheet/act4_chain_8_root",
+      "modelPart": "act4_chain_8_root",
+      "pos": [
+        10.5,
+        1,
+        0.3000011444091797
+      ],
+      "matrix": [
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          1
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_body/act4_skirt_back/act4_skirt_back_sheet/act4_chain_8_root/act4_chain_8_mid",
+      "modelPart": "act4_chain_8_mid",
+      "pos": [
+        0,
+        0,
+        -4
+      ],
+      "matrix": [
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          1
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_body/act4_skirt_back/act4_skirt_back_sheet/act4_chain_8_root/act4_chain_8_mid/act4_chain_8_tip",
+      "modelPart": "act4_chain_8_tip",
+      "pos": [
+        0,
+        0,
+        -4
+      ],
+      "matrix": [
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          1
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_body/act4_skirt_back/act4_skirt_back_sheet/act4_chain_9_root",
+      "modelPart": "act4_chain_9_root",
+      "pos": [
+        14.25,
+        1,
+        0.3000011444091797
+      ],
+      "matrix": [
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          1
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_body/act4_skirt_back/act4_skirt_back_sheet/act4_chain_9_root/act4_chain_9_mid",
+      "modelPart": "act4_chain_9_mid",
+      "pos": [
+        0,
+        0,
+        -4
+      ],
+      "matrix": [
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          1
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_body/act4_skirt_back/act4_skirt_back_sheet/act4_chain_9_root/act4_chain_9_mid/act4_chain_9_tip",
+      "modelPart": "act4_chain_9_tip",
+      "pos": [
+        0,
+        0,
+        -4
+      ],
+      "matrix": [
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          1
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_body/act4_skirt_back/act4_skirt_back_sheet/act4_chain_10_root",
+      "modelPart": "act4_chain_10_root",
+      "pos": [
+        16,
+        3.625,
+        0.3000011444091797
+      ],
+      "matrix": [
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          1
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_body/act4_skirt_back/act4_skirt_back_sheet/act4_chain_10_root/act4_chain_10_mid",
+      "modelPart": "act4_chain_10_mid",
+      "pos": [
+        0,
+        0,
+        -4
+      ],
+      "matrix": [
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          1
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_body/act4_skirt_back/act4_skirt_back_sheet/act4_chain_10_root/act4_chain_10_mid/act4_chain_10_tip",
+      "modelPart": "act4_chain_10_tip",
+      "pos": [
+        0,
+        0,
+        -4
+      ],
+      "matrix": [
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          1
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_body/act4_skirt_back/act4_skirt_back_sheet/act4_chain_11_root",
+      "modelPart": "act4_chain_11_root",
+      "pos": [
+        0,
+        3.625,
+        0.3000011444091797
+      ],
+      "matrix": [
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          1
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_body/act4_skirt_back/act4_skirt_back_sheet/act4_chain_11_root/act4_chain_11_mid",
+      "modelPart": "act4_chain_11_mid",
+      "pos": [
+        0,
+        0,
+        -4
+      ],
+      "matrix": [
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          1
+        ]
+      ]
+    },
+    {
+      "id": "body/tusk_act_4/Tusk_act_4_body/act4_skirt_back/act4_skirt_back_sheet/act4_chain_11_root/act4_chain_11_mid/act4_chain_11_tip",
+      "modelPart": "act4_chain_11_tip",
+      "pos": [
+        0,
+        0,
+        -4
+      ],
+      "matrix": [
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          1
+        ]
+      ]
+    }
+  ],
+  "joints": {
+    "root": [
+      0,
+      0,
+      0
+    ],
+    "body": [
+      -0.03863999992609024,
+      0.2613300085067749,
+      10.331960678100586
+    ],
+    "body/tusk_act_4": [
+      -0.03863999992609024,
+      0.2613300085067749,
+      10.331960678100586
+    ],
+    "body/tusk_act_4/Tusk_act_4_Head": [
+      0,
+      0.04833999276161194,
+      11.728860855102539
+    ],
+    "body/tusk_act_4/Tusk_act_4_Head/Tusk_act_4_Head_r0": [
+      -2.5,
+      5.2083403170108795,
+      13.651849746704102
+    ],
+    "body/tusk_act_4/Tusk_act_4_Head/Tusk_act_4_Head_r1": [
+      0,
+      3.1013897955417633,
+      11.324359893798828
+    ],
+    "body/tusk_act_4/Tusk_act_4_Head/Tusk_act_4_Head_r2": [
+      -1.2999999523162842,
+      4.317240387201309,
+      12.979690551757812
+    ],
+    "body/tusk_act_4/Tusk_act_4_Head/Tusk_act_4_Head_r3": [
+      1.2999999523162842,
+      4.317240387201309,
+      12.979690551757812
+    ],
+    "body/tusk_act_4/Tusk_act_4_Head/eyes": [
+      -1.2999999523162842,
+      5.1483403742313385,
+      13.028860092163086
+    ],
+    "body/tusk_act_4/Tusk_act_4_body": [
+      -0.03863999992609024,
+      0.2613300085067749,
+      10.331960678100586
+    ],
+    "body/tusk_act_4/Tusk_act_4_body/LeftLeg": [
+      -4.796815869140043,
+      0.5589935846847526,
+      3.1601200103759766
+    ],
+    "body/tusk_act_4/Tusk_act_4_body/LeftLeg/LeftLeg_r0": [
+      -5.093331889498342,
+      -0.769708956192417,
+      -1.8893317166792567
+    ],
+    "body/tusk_act_4/Tusk_act_4_body/LeftLeg/LeftLeg_r1": [
+      -5.093331889498342,
+      -0.769708956192417,
+      -1.8893317166792567
+    ],
+    "body/tusk_act_4/Tusk_act_4_body/LeftLeg/leftLowerLeg": [
+      -5.757120605196473,
+      -1.6182779901763293,
+      -2.265915198507834
+    ],
+    "body/tusk_act_4/Tusk_act_4_body/LeftLeg/leftLowerLeg/leftLowerLeg_r0": [
+      -6.410556941214905,
+      -3.626617491139878,
+      -4.711363579429419
+    ],
+    "body/tusk_act_4/Tusk_act_4_body/LeftLeg/leftLowerLeg/leftLowerLeg_r1": [
+      -6.415536969399552,
+      -3.643329775030317,
+      -4.729277363363198
+    ],
+    "body/tusk_act_4/Tusk_act_4_body/LeftLeg/leftLowerLeg/leftLowerLeg_r2": [
+      -6.415536969399552,
+      -3.643329775030317,
+      -4.729277363363198
+    ],
+    "body/tusk_act_4/Tusk_act_4_body/LeftLeg/leftLowerLeg/leftleg3": [
+      -7.198569476268,
+      -6.501706049582321,
+      -7.427247927744048
+    ],
+    "body/tusk_act_4/Tusk_act_4_body/LeftLeg/leftLowerLeg/leftleg3/leftleg3_r0": [
+      -7.043610481500409,
+      -6.233682797653438,
+      -12.181893338503233
+    ],
+    "body/tusk_act_4/Tusk_act_4_body/RightLeg": [
+      4.547047346920739,
+      -1.2996163680936026,
+      3.1601200103759766
+    ],
+    "body/tusk_act_4/Tusk_act_4_body/RightLeg/RightLeg_r0": [
+      4.52181108188758,
+      -1.717616934723694,
+      -2.0528420644474856
+    ],
+    "body/tusk_act_4/Tusk_act_4_body/RightLeg/RightLeg_r1": [
+      4.52181108188758,
+      -1.717616934723694,
+      -2.0528420644474856
+    ],
+    "body/tusk_act_4/Tusk_act_4_body/RightLeg/rightLowerLeg": [
+      5.015514666671548,
+      -2.586263065742862,
+      -2.6043950109064724
+    ],
+    "body/tusk_act_4/Tusk_act_4_body/RightLeg/rightLowerLeg/rightLowerLeg_r0": [
+      5.258011114425508,
+      -4.198524299696286,
+      -5.394096350912136
+    ],
+    "body/tusk_act_4/Tusk_act_4_body/RightLeg/rightLowerLeg/rightLowerLeg_r1": [
+      5.259616120308588,
+      -4.21230415607287,
+      -5.4148940498891065
+    ],
+    "body/tusk_act_4/Tusk_act_4_body/RightLeg/rightLowerLeg/rightLowerLeg_r2": [
+      5.259616120308588,
+      -4.21230415607287,
+      -5.4148940498891065
+    ],
+    "body/tusk_act_4/Tusk_act_4_body/RightLeg/rightLowerLeg/rifhtleg3": [
+      5.472101723379734,
+      -6.623739534462718,
+      -8.609002577215206
+    ],
+    "body/tusk_act_4/Tusk_act_4_body/RightLeg/rightLowerLeg/rifhtleg3/rifhtleg3_r0": [
+      5.360754765457383,
+      -3.3004205524451145,
+      -12.021575585139022
+    ],
+    "body/tusk_act_4/Tusk_act_4_body/tusk_act_4_upper_part": [
+      -0.03863999992609024,
+      0.2613300085067749,
+      10.331960678100586
+    ],
+    "body/tusk_act_4/Tusk_act_4_body/tusk_act_4_upper_part/rightArmXRot": [
+      9.30786482801573,
+      -1.456520666266832,
+      14.000469207763672
+    ],
+    "body/tusk_act_4/Tusk_act_4_body/tusk_act_4_upper_part/rightArmXRot/rightArmBone": [
+      9.30786482801573,
+      -1.456520666266832,
+      14.000469207763672
+    ],
+    "body/tusk_act_4/Tusk_act_4_body/tusk_act_4_upper_part/rightArmXRot/rightArmBone/rightForeArm": [
+      9.976881593030058,
+      -3.3720306265260067,
+      8.672734507903211
+    ],
+    "body/tusk_act_4/Tusk_act_4_body/tusk_act_4_upper_part/rightArmXRot/rightArmBone/rightForeArm/rightHand": [
+      12.590058122946035,
+      -3.0515384381945143,
+      3.987543768174123
+    ],
+    "body/tusk_act_4/Tusk_act_4_body/tusk_act_4_upper_part/rightArmXRot/rightArmBone/rightForeArm/rightHand/rightFinger": [
+      14.040245132712315,
+      -1.9156947966442233,
+      3.576069707807828
+    ],
+    "body/tusk_act_4/Tusk_act_4_body/tusk_act_4_upper_part/rightArmXRot/rightArmBone/rightForeArm/rightHand/rightFinger2": [
+      13.82120614867883,
+      -3.1136648921098273,
+      3.294352577342667
+    ],
+    "body/tusk_act_4/Tusk_act_4_body/tusk_act_4_upper_part/rightArmXRot/rightArmBone/rightForeArm/rightHand/rightFinger3": [
+      12.765840174750954,
+      -1.6644891248228595,
+      4.608160125251226
+    ],
+    "body/tusk_act_4/Tusk_act_4_body/tusk_act_4_upper_part/leftArmXRot": [
+      -9.255282373323414,
+      2.2359188895686097,
+      14.000469207763672
+    ],
+    "body/tusk_act_4/Tusk_act_4_body/tusk_act_4_upper_part/leftArmXRot/leftArmBone": [
+      -9.255282373323414,
+      2.2359188895686097,
+      14.000469207763672
+    ],
+    "body/tusk_act_4/Tusk_act_4_body/tusk_act_4_upper_part/leftArmXRot/leftArmBone/leftForeArm": [
+      -10.500412343996716,
+      0.8085278891010961,
+      8.62332078506461
+    ],
+    "body/tusk_act_4/Tusk_act_4_body/tusk_act_4_upper_part/leftArmXRot/leftArmBone/leftForeArm/leftHand": [
+      -13.324185947462448,
+      2.002159913173685,
+      4.2092564091852855
+    ],
+    "body/tusk_act_4/Tusk_act_4_body/tusk_act_4_upper_part/leftArmXRot/leftArmBone/leftForeArm/leftHand/leftFinger": [
+      -14.21432791498238,
+      3.6250181986298218,
+      3.8398009442966727
+    ],
+    "body/tusk_act_4/Tusk_act_4_body/tusk_act_4_upper_part/leftArmXRot/leftArmBone/leftForeArm/leftHand/leftFinger2": [
+      -14.548496878906898,
+      2.435619889741793,
+      3.6496358307044723
+    ],
+    "body/tusk_act_4/Tusk_act_4_body/tusk_act_4_upper_part/leftArmXRot/leftArmBone/leftForeArm/leftHand/leftFinger3": [
+      -12.829329438754355,
+      3.358906543532763,
+      4.713593331529344
+    ],
+    "body/tusk_act_4/Tusk_act_4_body/tusk_act_4_upper_part/tusk_act_4_torso": [
+      -0.03863999992609024,
+      0.2613300085067749,
+      10.331960678100586
+    ],
+    "body/tusk_act_4/Tusk_act_4_body/tusk_act_4_upper_part/tusk_act_4_torso/tusk_act_4_torso_r0": [
+      -5.2286727997800515,
+      4.726196301276676,
+      10.640390396118164
+    ],
+    "body/tusk_act_4/Tusk_act_4_body/tusk_act_4_upper_part/tusk_act_4_torso/tusk_act_4_torso_r1": [
+      -8.452992789804016,
+      -1.2318931288555985,
+      17.489479064941406
+    ],
+    "body/tusk_act_4/Tusk_act_4_body/tusk_act_4_upper_part/tusk_act_4_torso/tusk_act_4_torso_r2": [
+      -9.109293490409204,
+      -0.9432589105544718,
+      9.404180526733398
+    ],
+    "body/tusk_act_4/Tusk_act_4_body/tusk_act_4_upper_part/tusk_act_4_torso/tusk_act_4_torso_r3": [
+      7.564056276445713,
+      -4.259794384828652,
+      9.404180526733398
+    ],
+    "body/tusk_act_4/Tusk_act_4_body/tusk_act_4_upper_part/tusk_act_4_torso/tusk_act_4_torso_r4": [
+      2.593022021373564,
+      -0.09083860745856143,
+      12.935949325561523
+    ],
+    "body/tusk_act_4/Tusk_act_4_body/tusk_act_4_upper_part/tusk_act_4_torso/tusk_act_4_torso_r5": [
+      -2.5289526424519004,
+      0.9279854985815895,
+      12.935949325561523
+    ],
+    "body/tusk_act_4/Tusk_act_4_body/tusk_act_4_upper_part/tusk_act_4_torso/tusk_act_4_torso_r6": [
+      6.540750565058714,
+      2.385112437083137,
+      10.640390396118164
+    ],
+    "body/tusk_act_4/Tusk_act_4_body/act4_skirt_front": [
+      -0.11025251120635962,
+      -0.29675250300544576,
+      8.5
+    ],
+    "body/tusk_act_4/Tusk_act_4_body/act4_skirt_front/act4_skirt_front_sheet": [
+      8.440362380544439,
+      1.6834442603886286,
+      7.479179382324219
+    ],
+    "body/tusk_act_4/Tusk_act_4_body/act4_skirt_front/act4_skirt_front_sheet/act4_chain_0_root": [
+      6.519321551327793,
+      2.021089102198815,
+      8.4782275557518
+    ],
+    "body/tusk_act_4/Tusk_act_4_body/act4_skirt_front/act4_skirt_front_sheet/act4_chain_0_root/act4_chain_0_mid": [
+      6.553360429328966,
+      2.1922140978417652,
+      4.482034862041473
+    ],
+    "body/tusk_act_4/Tusk_act_4_body/act4_skirt_front/act4_skirt_front_sheet/act4_chain_0_root/act4_chain_0_mid/act4_chain_0_tip": [
+      6.5873992992146375,
+      2.3633390526853373,
+      0.48584312109773053
+    ],
+    "body/tusk_act_4/Tusk_act_4_body/act4_skirt_front/act4_skirt_front_sheet/act4_chain_1_root": [
+      2.2988795174527494,
+      2.8605872185455192,
+      8.4782275557518
+    ],
+    "body/tusk_act_4/Tusk_act_4_body/act4_skirt_front/act4_skirt_front_sheet/act4_chain_1_root/act4_chain_1_mid": [
+      2.3329183954539223,
+      3.0317122141884694,
+      4.482034862041473
+    ],
+    "body/tusk_act_4/Tusk_act_4_body/act4_skirt_front/act4_skirt_front_sheet/act4_chain_1_root/act4_chain_1_mid/act4_chain_1_tip": [
+      2.3669572653395945,
+      3.2028371690320414,
+      0.48584312109773053
+    ],
+    "body/tusk_act_4/Tusk_act_4_body/act4_skirt_front/act4_skirt_front_sheet/act4_chain_2_root": [
+      -2.169823042244577,
+      3.7494674238104513,
+      8.4782275557518
+    ],
+    "body/tusk_act_4/Tusk_act_4_body/act4_skirt_front/act4_skirt_front_sheet/act4_chain_2_root/act4_chain_2_mid": [
+      -2.135784164243404,
+      3.9205924194534014,
+      4.482034862041473
+    ],
+    "body/tusk_act_4/Tusk_act_4_body/act4_skirt_front/act4_skirt_front_sheet/act4_chain_2_root/act4_chain_2_mid/act4_chain_2_tip": [
+      -2.1017452943577317,
+      4.091717374296973,
+      0.48584312109773053
+    ],
+    "body/tusk_act_4/Tusk_act_4_body/act4_skirt_front/act4_skirt_front_sheet/act4_chain_3_root": [
+      -5.893742153775591,
+      4.490200990215438,
+      8.4782275557518
+    ],
+    "body/tusk_act_4/Tusk_act_4_body/act4_skirt_front/act4_skirt_front_sheet/act4_chain_3_root/act4_chain_3_mid": [
+      -5.859703275774418,
+      4.661325985858388,
+      4.482034862041473
+    ],
+    "body/tusk_act_4/Tusk_act_4_body/act4_skirt_front/act4_skirt_front_sheet/act4_chain_3_root/act4_chain_3_mid/act4_chain_3_tip": [
+      -5.825664405888746,
+      4.8324509407019605,
+      0.48584312109773053
+    ],
+    "body/tusk_act_4/Tusk_act_4_body/act4_skirt_front/act4_skirt_front_sheet/act4_chain_4_root": [
+      7.896334401680655,
+      -1.4360054220612488,
+      8.341916983481497
+    ],
+    "body/tusk_act_4/Tusk_act_4_body/act4_skirt_front/act4_skirt_front_sheet/act4_chain_4_root/act4_chain_4_mid": [
+      7.930373279681828,
+      -1.2648804264182987,
+      4.345724289771169
+    ],
+    "body/tusk_act_4/Tusk_act_4_body/act4_skirt_front/act4_skirt_front_sheet/act4_chain_4_root/act4_chain_4_mid/act4_chain_4_tip": [
+      7.9644121495675,
+      -1.0937554715747266,
+      0.34953254882742657
+    ],
+    "body/tusk_act_4/Tusk_act_4_body/act4_skirt_front/act4_skirt_front_sheet/act4_chain_5_root": [
+      -7.992386953781729,
+      1.7244577573895028,
+      8.341916983481497
+    ],
+    "body/tusk_act_4/Tusk_act_4_body/act4_skirt_front/act4_skirt_front_sheet/act4_chain_5_root/act4_chain_5_mid": [
+      -7.958348075780556,
+      1.895582753032453,
+      4.345724289771169
+    ],
+    "body/tusk_act_4/Tusk_act_4_body/act4_skirt_front/act4_skirt_front_sheet/act4_chain_5_root/act4_chain_5_mid/act4_chain_5_tip": [
+      -7.924309205894884,
+      2.066707707876025,
+      0.34953254882742657
+    ],
+    "body/tusk_act_4/Tusk_act_4_body/act4_skirt_mid": [
+      -0.11025251120635962,
+      -0.29675250300544576,
+      8.5
+    ],
+    "body/tusk_act_4/Tusk_act_4_body/act4_skirt_back": [
+      -0.11025251120635962,
+      -0.29675250300544576,
+      8.5
+    ],
+    "body/tusk_act_4/Tusk_act_4_body/act4_skirt_back/act4_skirt_back_sheet": [
+      -8.757885755944832,
+      -2.7646934638354597,
+      8.626209259033203
+    ],
+    "body/tusk_act_4/Tusk_act_4_body/act4_skirt_back/act4_skirt_back_sheet/act4_chain_6_root": [
+      -6.347458427336572,
+      -2.179776476660521,
+      8.611619640074082
+    ],
+    "body/tusk_act_4/Tusk_act_4_body/act4_skirt_back/act4_skirt_back_sheet/act4_chain_6_root/act4_chain_6_mid": [
+      -6.582117585354994,
+      -3.359487728955534,
+      4.796751905165024
+    ],
+    "body/tusk_act_4/Tusk_act_4_body/act4_skirt_back/act4_skirt_back_sheet/act4_chain_6_root/act4_chain_6_mid/act4_chain_6_tip": [
+      -6.816776743373416,
+      -4.539198981250546,
+      0.9818841702559666
+    ],
+    "body/tusk_act_4/Tusk_act_4_body/act4_skirt_back/act4_skirt_back_sheet/act4_chain_7_root": [
+      -2.179120985622842,
+      -3.0089103452290664,
+      8.611619640074082
+    ],
+    "body/tusk_act_4/Tusk_act_4_body/act4_skirt_back/act4_skirt_back_sheet/act4_chain_7_root/act4_chain_7_mid": [
+      -2.4137801436412643,
+      -4.188621597524079,
+      4.796751905165024
+    ],
+    "body/tusk_act_4/Tusk_act_4_body/act4_skirt_back/act4_skirt_back_sheet/act4_chain_7_root/act4_chain_7_mid/act4_chain_7_tip": [
+      -2.6484393016596863,
+      -5.368332849819091,
+      0.9818841702559666
+    ],
+    "body/tusk_act_4/Tusk_act_4_body/act4_skirt_back/act4_skirt_back_sheet/act4_chain_8_root": [
+      1.7440201359900787,
+      -3.7892716332935796,
+      8.611619640074082
+    ],
+    "body/tusk_act_4/Tusk_act_4_body/act4_skirt_back/act4_skirt_back_sheet/act4_chain_8_root/act4_chain_8_mid": [
+      1.5093609779716568,
+      -4.968982885588592,
+      4.796751905165024
+    ],
+    "body/tusk_act_4/Tusk_act_4_body/act4_skirt_back/act4_skirt_back_sheet/act4_chain_8_root/act4_chain_8_mid/act4_chain_8_tip": [
+      1.274701819953235,
+      -6.148694137883605,
+      0.9818841702559666
+    ],
+    "body/tusk_act_4/Tusk_act_4_body/act4_skirt_back/act4_skirt_back_sheet/act4_chain_9_root": [
+      5.421964937502192,
+      -4.52086034085406,
+      8.611619640074082
+    ],
+    "body/tusk_act_4/Tusk_act_4_body/act4_skirt_back/act4_skirt_back_sheet/act4_chain_9_root/act4_chain_9_mid": [
+      5.18730577948377,
+      -5.700571593149073,
+      4.796751905165024
+    ],
+    "body/tusk_act_4/Tusk_act_4_body/act4_skirt_back/act4_skirt_back_sheet/act4_chain_9_root/act4_chain_9_mid/act4_chain_9_tip": [
+      4.952646621465348,
+      -6.880282845444086,
+      0.9818841702559666
+    ],
+    "body/tusk_act_4/Tusk_act_4_body/act4_skirt_back/act4_skirt_back_sheet/act4_chain_10_root": [
+      7.626749155454698,
+      -2.406865637420899,
+      7.822266939959832
+    ],
+    "body/tusk_act_4/Tusk_act_4_body/act4_skirt_back/act4_skirt_back_sheet/act4_chain_10_root/act4_chain_10_mid": [
+      7.392089997436276,
+      -3.5865768897159116,
+      4.007399205050774
+    ],
+    "body/tusk_act_4/Tusk_act_4_body/act4_skirt_back/act4_skirt_back_sheet/act4_chain_10_root/act4_chain_10_mid/act4_chain_10_tip": [
+      7.157430839417854,
+      -4.766288142010924,
+      0.19253147014171645
+    ],
+    "body/tusk_act_4/Tusk_act_4_body/act4_skirt_back/act4_skirt_back_sheet/act4_chain_11_root": [
+      -8.065815330996989,
+      0.7145795148371534,
+      7.822266939959832
+    ],
+    "body/tusk_act_4/Tusk_act_4_body/act4_skirt_back/act4_skirt_back_sheet/act4_chain_11_root/act4_chain_11_mid": [
+      -8.30047448901541,
+      -0.46513173745785896,
+      4.007399205050774
+    ],
+    "body/tusk_act_4/Tusk_act_4_body/act4_skirt_back/act4_skirt_back_sheet/act4_chain_11_root/act4_chain_11_mid/act4_chain_11_tip": [
+      -8.535133647033833,
+      -1.6448429897528714,
+      0.19253147014171645
+    ]
+  }
+}

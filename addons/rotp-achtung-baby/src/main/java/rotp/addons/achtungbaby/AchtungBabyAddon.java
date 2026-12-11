@@ -165,6 +165,11 @@ public final class AchtungBabyAddon {
             throw new IllegalStateException(
                     "RotP Achtung Baby requires ROTP addon ABI 1.");
         }
+        if (!RotpAddonApi.supportsFeature(
+                RotpAddonApi.FEATURE_STAND_NULLIFICATION_V1)) {
+            throw new IllegalStateException(
+                    "RotP Achtung Baby requires the core's Stand nullification event (stand_nullification_v1).");
+        }
         ABILITY_TYPES.register(modEventBus);
         ENTITY_TYPES.register(modEventBus);
         STAND_TYPES.register(modEventBus);

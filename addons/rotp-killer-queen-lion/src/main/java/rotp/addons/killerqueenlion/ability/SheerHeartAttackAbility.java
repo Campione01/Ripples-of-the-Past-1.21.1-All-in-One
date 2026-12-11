@@ -92,9 +92,6 @@ public final class SheerHeartAttackAbility
     @Override
     public ConditionCheck checkSpecificConditions(
             Power<?> context) {
-        if (BitesTheDustLock.applies(context)) {
-            return ConditionCheck.NEGATIVE;
-        }
         ConditionCheck check =
                 super.checkSpecificConditions(context);
         if (!check.isPositive()) {

@@ -1,0 +1,32 @@
+{
+    "entities":  [
+                     "minecraft:llama"
+                 ],
+    "traits":  [
+
+               ],
+    "weaknesses":  [
+
+                   ],
+    "relations":  {
+                      "allies":  [
+                                     "minecraft:llama",
+                                     "minecraft:trader_llama"
+                                 ],
+                      "hostile_to_him":  [
+
+                                         ],
+                      "flee_from_him":  [
+                                            "minecraft:wolf"
+                                        ]
+                  },
+    "abilities":  [
+                      {
+                          "slot":  "primary",
+                          "type":  "shoot_projectile",
+                          "cooldown":  20,
+                          "power":  1.5,
+                          "projectile":  "minecraft:llama_spit"
+                      }
+                  ]
+}

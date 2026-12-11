@@ -1,7 +1,5 @@
 package rotp.addons.ger.ability;
 
-import rotp.core.config.client.PlayerClientBroadcastedSettings;
-import rotp.core.init.ModStatusEffects;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
@@ -15,7 +13,6 @@ import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.entityaction.netcode.SyncType;
 import rotp.core.powersystem.entityaction.type.EntityActionType;
 import rotp.core.powersystem.standpower.StandPower;
-import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.entity.StandEntityAbility;
 import rotp.core.subsystems.timestop.TimeStopState;
 
@@ -81,7 +78,9 @@ public final class GerReturnToZeroAbility
 
     /**
      * Owner Q9: its holder may press it while frozen in someone else's stopped
-     * time. He still does not see in it: canUserSeeInStoppedTime stays false.
+     * time. This ability gives him no sight in it (canUserSeeInStoppedTime
+     * stays false); what he sees there is through the Requiem he controls, which
+     * the stop leaves moving.
      */
     @Override
     public boolean canBeUsedInStoppedTime(Power<?> context) {
@@ -142,63 +141,9 @@ public final class GerReturnToZeroAbility
         }
     }
 
-    /**
-     * Runs the normal RTZ action once for the narrow server-side response to
-     * a newly covering time stop, past the core's checks of a press; every
-     * other normal availability check remains.
-     */
-    public boolean tryAutomaticTimeStopResponse(
-            ServerLevel level,
-            ServerPlayer player,
-            StandPower power) {
-        if (player.serverLevel() != level
-                || !player.isAlive()
-                || power == null
-                || !power.hasPower()
-                || power.getUser() != player
-                || power.getPowerType()
-                        != GoldExperienceRequiemAddon.GER_STAND.get()
-                || !power.canUsePower()
-                || power.getMoveset().getAbility(
-                        GoldExperienceRequiemAddon
-                                .GER_RETURN_TO_ZERO_NAME) != this
-                || !isAbilityAvailable(power)
-                || (!PlayerClientBroadcastedSettings
-                                .isNoStandAbilityCooldownEnabled(power)
-                        && power.isAbilityOnCooldown(name()))) {
-            return false;
-        }
-
-        StandEntity summoned = power.getSummonedStandEntity();
-        if (summoned != null
-                && (!summoned.isAlive()
-                        || ModStatusEffects.isStunned(summoned))) {
-            return false;
-        }
-        if (!checkSpecificConditions(power).isPositive()) {
-            return false;
-        }
-
-        HeldInput initiated = super.onKeyPress(
-                level,
-                player,
-                null,
-                InputMethod.CLICK,
-                0.0F,
-                BufferingState.clickOnly());
-        if (!(initiated instanceof ReturnToZeroAction action)
-                || action.getPerformer() == null) {
-            return false;
-        }
-        action.automatic = true;
-        return performAtOnce(action);
-    }
-
     public static final class ReturnToZeroAction
             extends EntityActionInstance {
         private GerRtzRewindService.Result result;
-        // The coordinator, R772.1: only a key press breaks a prediction; the answer to a stop answers the stop.
-        private boolean automatic;
 
         public ReturnToZeroAction(EntityActionType ability) {
             super(ability);
@@ -214,8 +159,7 @@ public final class GerReturnToZeroAbility
                 return;
             }
             // EPITAPH-ARCH 3.7: before the mark and the stamina are looked at.
-            if (!automatic
-                    && GerRtzRewindService.breaksEpitaphPrediction(player)) {
+            if (GerRtzRewindService.breaksEpitaphPrediction(player)) {
                 result = GerRtzRewindService.Result.PREDICTION_BROKEN;
                 return;
             }

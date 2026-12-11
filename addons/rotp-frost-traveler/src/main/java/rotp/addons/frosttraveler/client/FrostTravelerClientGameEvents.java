@@ -5,7 +5,6 @@ import rotp.addons.frosttraveler.FrostTravelerAddon;
 import rotp.addons.frosttraveler.item.DisguiseData;
 import rotp.addons.frosttraveler.state.CreamStarterService;
 import net.minecraft.client.player.AbstractClientPlayer;
-import net.minecraft.network.chat.Component;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -44,9 +43,8 @@ public final class FrostTravelerClientGameEvents {
             return;
         }
         if (data.targetUuid().isPresent()
-                && !data.targetName().isBlank()) {
-            event.setContent(Component.literal(
-                    data.targetName()));
+                && data.targetDisplayName().isPresent()) {
+            event.setContent(data.targetDisplayName().orElseThrow());
         } else if (data.targetType().isPresent()) {
             event.setCanRender(TriState.FALSE);
         }

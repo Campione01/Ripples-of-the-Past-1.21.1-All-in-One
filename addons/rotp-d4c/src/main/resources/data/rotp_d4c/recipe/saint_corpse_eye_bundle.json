@@ -1,0 +1,12 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    { "item": "rotp_d4c:saint_corpse_left_eye" },
+    { "item": "rotp_d4c:saint_corpse_right_eye" }
+  ],
+  "result": {
+    "id": "rotp_d4c:saint_corpse_eye_bundle",
+    "count": 1
+  }
+}

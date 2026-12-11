@@ -90,7 +90,7 @@ public final class WhitesnakeClientEvents {
                 .ifPresent(data -> {
                     event.getToolTip().add(Component.translatable(
                                     "rotp_whitesnake.stand_disc.owner",
-                                    data.ownerName())
+                                    data.ownerName().copy())
                             .withStyle(ChatFormatting.GRAY));
                     event.getToolTip().add(Component.translatable(
                                     "rotp_whitesnake.stand_disc.bound_hint")

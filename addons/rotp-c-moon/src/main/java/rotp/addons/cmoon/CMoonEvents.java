@@ -5,6 +5,7 @@ import rotp.core.init.ModStatusEffects;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
+import rotp.addons.cmoon.ability.CenterOfGravityAbility.CenterAction;
 import rotp.addons.cmoon.ability.HeartInversionAbility;
 import rotp.addons.cmoon.ability.InversionUtil;
 import rotp.addons.cmoon.entity.CMoonStandEntity;
@@ -179,6 +180,10 @@ public final class CMoonEvents {
         if (event.getEntity() instanceof LivingEntity user
                 && !event.getLevel().isClientSide()) {
             GravityField.endWithUser(user);
+            if (user instanceof CMoonStandEntity stand && stand.isRemoved()
+                    && stand.getCurStandAction() instanceof CenterAction center) {
+                center.unpublishWorldEffect();
+            }
         }
     }
 

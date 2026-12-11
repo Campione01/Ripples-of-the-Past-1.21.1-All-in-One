@@ -1,0 +1,327 @@
+package rotp.addons.tusk.gametest;
+
+import java.util.List;
+import java.util.Map;
+
+import io.netty.buffer.Unpooled;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.gametest.GameTestHolder;
+import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import rotp.addons.tusk.TuskAddon;
+import rotp.addons.tusk.TuskConfig;
+import rotp.addons.tusk.entity.NailEntity;
+import rotp.core.powersystem.PowerClass;
+import rotp.core.powersystem.ability.condition.AvailableAbilities.AbilityConditionCheck;
+import rotp.core.powersystem.ability.controls.InputKey;
+import rotp.core.powersystem.ability.controls.InputMethod;
+import rotp.core.powersystem.ability.input.AbilityInput;
+import rotp.core.powersystem.ability.input.ActionInputBuffer.BufferingState;
+import rotp.core.powersystem.entityaction.EntityActionInstance;
+import rotp.core.powersystem.entityaction.LivingComponentAction;
+import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
+
+@GameTestHolder(TuskAddon.MOD_ID)
+@PrefixGameTestTemplate(false)
+public final class TuskNailGameTests {
+    private static final short INPUT_KEY = 92;
+    private static final String NAIL_SHOT = "tusk_nail_shot";
+    private static final String NAIL_SCRATCH = "tusk_nail_scratch";
+
+    private TuskNailGameTests() {}
+
+    @GameTest(template = "empty", batch = "tusk_b2_n1", timeoutTicks = TuskFixture.TIMEOUT_TICKS)
+    public static void act1ChargeFiresTheBurstOfItsCount(GameTestHelper helper) {
+        TuskFixture.whenTicking(helper, () -> {
+            var fixture = summon(helper, "TuskBurst", 0, 0);
+            fire(helper, fixture, 35);
+            var nails = nails(fixture);
+            helper.assertTrue(nails.size() == 10, "35 held ticks spawned " + nails.size() + " nails instead of ten");
+            int shotCount = TuskAddon.state(fixture.owner).getShotCount();
+            helper.assertTrue(shotCount == 10, "35 held ticks recorded a shot count of " + shotCount);
+            nails.forEach(NailEntity::discard);
+            helper.succeed();
+        });
+    }
+
+    @GameTest(template = "empty", batch = "tusk_b2_n2", timeoutTicks = TuskFixture.TIMEOUT_TICKS)
+    public static void act1TapFiresOnePointShot(GameTestHelper helper) {
+        TuskFixture.whenTicking(helper, () -> {
+            var fixture = summon(helper, "TuskPoint", 0, 0);
+            fire(helper, fixture, 1);
+            var nails = nails(fixture);
+            helper.assertTrue(nails.size() == 1 && nails.getFirst().isPointShot(),
+                    "One held tick must spawn one ACT1 point shot, got " + nails.size() + " nails");
+            nails.getFirst().discard();
+            helper.succeed();
+        });
+    }
+
+    @GameTest(template = "empty", batch = "tusk_b2_n3", timeoutTicks = TuskFixture.TIMEOUT_TICKS)
+    public static void act2NailUsesItsOwnTimer(GameTestHelper helper) {
+        TuskFixture.whenTicking(helper, () -> {
+            var fixture = summon(helper, "TuskRegrow", 1, 1);
+            var state = TuskAddon.state(fixture.owner);
+            fire(helper, fixture, 25);
+            int cooldown = TuskConfig.cooldown(1);
+            helper.assertTrue(nails(fixture).size() == 1, "The charged ACT2 shot did not spawn one nail");
+            helper.assertTrue(state.getNailCooldown(0) == cooldown && state.getNailCooldownLength(0) == cooldown
+                            && state.getNailCount() == 9,
+                    "Only the fired nail should be missing for its full ACT2 cooldown");
+            for (int slot = 1; slot < 10; slot++) {
+                helper.assertTrue(state.isNailReady(slot), "The shot unexpectedly consumed nail slot " + slot);
+            }
+            for (int tick = 1; tick < cooldown; tick++) {
+                state.tick();
+            }
+            helper.assertTrue(state.getNailCooldown(0) == 1 && state.getNailCount() == 9,
+                    "The missing nail recovered before its cooldown expired");
+            state.tick();
+            helper.assertTrue(state.getNailCooldown(0) == 0 && state.getNailCount() == 10,
+                    "The nail did not recover on its last cooldown tick");
+            nails(fixture).forEach(NailEntity::discard);
+            helper.succeed();
+        });
+    }
+
+    @GameTest(template = "empty", batch = "tusk_b2_n4", timeoutTicks = TuskFixture.TIMEOUT_TICKS)
+    public static void act2NailOnAWallLeavesAHoleThatHurtsAMob(GameTestHelper helper) {
+        TuskFixture.whenTicking(helper, () -> {
+            var fixture = summon(helper, "TuskWall", 1, 1);
+            BlockPos origin = BlockPos.containing(fixture.feet);
+            BlockPos wall = origin.south(6);
+            for (int x = -2; x <= 2; x++) {
+                for (int y = 0; y <= 3; y++) {
+                    fixture.level.setBlockAndUpdate(wall.offset(x, y, 0), Blocks.STONE.defaultBlockState());
+                }
+            }
+            // Leave a gap from the flight line so that only the hole can hurt this target.
+            var target = fixture.spawnStillZombie(fixture.feet.add(1.25, 0, 5.15));
+            float health = target.getHealth();
+            fixture.owner.setLastHurtMob(target);
+            fire(helper, fixture, 25);
+
+            boolean[] sawWallHole = {false};
+            helper.succeedWhen(() -> {
+                sawWallHole[0] |= !fixture.level.getEntities(TuskAddon.NAIL_HOLE_ENTITY.get(),
+                        hole -> hole.ownedBy(fixture.owner) && hole.getAct() == 1
+                                && hole.getSurfaceNormal() == Direction.NORTH
+                                && Math.abs(hole.getZ() - wall.getZ()) < 0.08).isEmpty();
+                helper.assertTrue(sawWallHole[0], "No owned ACT2 hole appeared on the wall's near face");
+                helper.assertTrue(target.getHealth() < health, "The wall hole has not hurt the adjacent zombie");
+            });
+        });
+    }
+
+    @GameTest(template = "empty", batch = "tusk_b2_n5", timeoutTicks = TuskFixture.TIMEOUT_TICKS)
+    public static void nailScratchShockwaveNeedsTheGround(GameTestHelper helper) {
+        TuskFixture.whenTicking(helper, () -> {
+            var grounded = summon(helper, "TuskScratch", 0, 0);
+            stoneFloor(grounded, -2, 2, -1, 6);
+            grounded.owner.setOnGround(true);
+            var target = grounded.spawnStillZombie(grounded.feet.add(0, 0, 3));
+            float health = target.getHealth();
+
+            var airborne = summon(helper, "TuskAirScratch", 0, 0);
+            var air = airborne.feet.add(0, 3, 0);
+            airborne.owner.setPos(air);
+            airborne.owner.setOnGround(false);
+            var refused = resolved(airborne, NAIL_SCRATCH);
+            helper.assertTrue(refused == null || !AbilityInput.withConditionCheck(refused, airborne.owner, InputMethod.CLICK),
+                    "An airborne ACT1 user can start the scratch");
+
+            click(grounded, NAIL_SCRATCH);
+            var state = TuskAddon.state(grounded.owner);
+            helper.assertTrue(state.getShockTicks() == 0, "Nail scratch did not start its shockwave");
+            for (int tick = 1; tick <= 10; tick++) {
+                state.tick();
+                helper.assertTrue(target.getHealth() == health, "Shockwave hit early on tick " + tick);
+            }
+            state.tick();
+            helper.assertTrue(state.getShockTicks() == 11 && target.getHealth() < health,
+                    "The grounded shockwave did not hit the zombie on tick 11");
+            helper.succeed();
+        });
+    }
+
+    @GameTest(template = "empty", batch = "tusk_b2_n6", timeoutTicks = TuskFixture.TIMEOUT_TICKS)
+    public static void nailLeapLaunchesForwardAndUp(GameTestHelper helper) {
+        TuskFixture.whenTicking(helper, () -> {
+            var fixture = summon(helper, "TuskLeap", 0, 0);
+            stoneFloor(fixture, -1, 1, -1, 1);
+            fixture.owner.setOnGround(true);
+            fixture.owner.fallDistance = 2.0F;
+            helper.assertTrue(NAIL_SCRATCH.equals(hotbarClick(fixture, NAIL_SCRATCH)),
+                    "The unmodified wheel slot did not select nail scratch");
+            StandManualInput.setServerVariationKey(fixture.owner, true);
+            try {
+                String variation = hotbarClick(fixture, NAIL_SCRATCH);
+                helper.assertTrue("tusk_nail_leap".equals(variation),
+                        "The Variation key did not select the nail leap");
+                click(fixture, variation);
+            } finally {
+                StandManualInput.setServerVariationKey(fixture.owner, false);
+            }
+            Vec3 velocity = fixture.owner.getDeltaMovement();
+            Vec3 forward = fixture.owner.getLookAngle().multiply(1, 0, 1).normalize();
+            helper.assertTrue(velocity.y > 0.5 && velocity.dot(forward) > 0,
+                    "Nail leap did not launch forward and up: " + velocity);
+            helper.assertTrue(fixture.owner.fallDistance == 0, "Nail leap did not clear launch fall distance");
+            var state = TuskAddon.state(fixture.owner);
+            for (int tick = 1; tick <= 60; tick++) {
+                fixture.owner.fallDistance = 3.0F;
+                state.tick();
+                helper.assertTrue(fixture.owner.fallDistance == 0, "Nail leap fall protection failed on tick " + tick);
+            }
+            helper.succeed();
+        });
+    }
+
+    @GameTest(template = "empty", batch = "tusk_b2_n7", timeoutTicks = TuskFixture.TIMEOUT_TICKS)
+    public static void lmbSlotsResolveToTheNailActionsBelowAct4(GameTestHelper helper) {
+        TuskFixture.whenTicking(helper, () -> {
+            var tap = summon(helper, "TuskLmbTap", 0, 3);
+            var hold = summon(helper, "TuskLmbHold", 0, 3);
+            stoneFloor(tap, -1, 1, -1, 1);
+            tap.owner.setOnGround(true);
+
+            assertResolved(helper, tap, "tusk_punch", NAIL_SCRATCH);
+            assertResolved(helper, hold, "tusk_barrage", NAIL_SHOT);
+            click(tap, "tusk_punch");
+            helper.assertTrue(TuskAddon.state(tap.owner).getShockTicks() == 0,
+                    "The LMB click through the punch slot did not start the scratch");
+            var action = pressHold(helper, hold, "tusk_barrage");
+            tickUserAction(hold);
+            helper.assertTrue(action.ability == hold.power().getAbility(NAIL_SHOT)
+                            && TuskAddon.state(hold.owner).isCharging(),
+                    "The LMB hold through the barrage slot did not start the nail shot");
+            AbilityInput.keyRelease(INPUT_KEY, hold.owner);
+            nails(hold).forEach(NailEntity::discard);
+
+            var state = TuskAddon.state(tap.owner);
+            helper.assertTrue(state.selectAct(3), "Could not switch the LMB test to ACT4");
+            assertResolved(helper, tap, "tusk_punch", "tusk_punch");
+            assertResolved(helper, tap, "tusk_barrage", "tusk_barrage");
+            helper.succeed();
+        });
+    }
+
+    @GameTest(template = "empty", batch = "tusk_b2_n8", timeoutTicks = TuskFixture.TIMEOUT_TICKS)
+    public static void teaClearsEveryNailCooldown(GameTestHelper helper) {
+        TuskFixture.whenTicking(helper, () -> {
+            var fixture = new TuskFixture(helper, "TuskTea");
+            fixture.giveTusk(1);
+            var state = TuskAddon.state(fixture.owner);
+            helper.assertTrue(state.selectAct(1), "Could not select ACT2");
+            for (int slot = 0; slot < 10; slot++) {
+                state.setNailCooldown(slot, 100 + slot);
+            }
+            helper.assertTrue(state.getNailCount() == 0, "Tea fixture must begin with all ten nails on cooldown");
+
+            ItemStack result = new ItemStack(TuskAddon.TEA_BOTTLE.get()).finishUsingItem(fixture.level, fixture.owner);
+            helper.assertTrue(result.is(Items.GLASS_BOTTLE), "Drinking the tea should leave a glass bottle");
+            for (int slot = 0; slot < 10; slot++) {
+                helper.assertTrue(state.getNailCooldown(slot) == 0, "Tea left nail slot " + slot + " on cooldown");
+            }
+            helper.assertTrue(state.getNailCount() == 10, "Tea did not make all ten nails available");
+            helper.succeed();
+        });
+    }
+
+    static TuskFixture summon(GameTestHelper helper, String name, int act, int resolve) {
+        var fixture = new TuskFixture(helper, name);
+        fixture.giveTusk(resolve);
+        if (act == TuskAddon.ACT_3) {
+            fixture.restoreAct3Unlock();
+        }
+        helper.assertTrue(TuskAddon.state(fixture.owner).selectAct(act), "Could not select ACT index " + act);
+        var stand = fixture.summon();
+        stand.summonLockTicks = 0;
+        stand.gradualSummonWeaknessTicks = 0;
+        return fixture;
+    }
+
+    static void stoneFloor(TuskFixture fixture, int minX, int maxX, int minZ, int maxZ) {
+        BlockPos floor = BlockPos.containing(fixture.feet).below();
+        for (int x = minX; x <= maxX; x++) {
+            for (int z = minZ; z <= maxZ; z++) {
+                fixture.level.setBlockAndUpdate(floor.offset(x, 0, z), Blocks.STONE.defaultBlockState());
+            }
+        }
+    }
+
+    static void click(TuskFixture fixture, String baseName) {
+        fixture.click(baseName);
+        tickUserAction(fixture);
+    }
+
+    private static void tickUserAction(TuskFixture fixture) {
+        LivingComponentAction.getComponent(fixture.owner, PowerClass.STAND).tick();
+    }
+
+    private static void fire(GameTestHelper helper, TuskFixture fixture, int ticks) {
+        var action = pressHold(helper, fixture, NAIL_SHOT);
+        for (int tick = 0; tick < ticks; tick++) {
+            helper.assertTrue(AbilityInput.getHeldAction(fixture.owner, PowerClass.STAND) == action,
+                    "The nail shot stopped before held tick " + (tick + 1));
+            tickUserAction(fixture);
+        }
+        helper.assertTrue(action.getPhaseTick() == ticks,
+                "The nail shot did not record " + ticks + " held ticks: " + action.getPhaseTick());
+        AbilityInput.keyRelease(INPUT_KEY, fixture.owner);
+    }
+
+    private static EntityActionInstance pressHold(GameTestHelper helper, TuskFixture fixture, String baseName) {
+        var base = fixture.power().getAbility(baseName);
+        var checked = resolved(fixture, baseName);
+        helper.assertTrue(base != null && checked != null
+                        && AbilityInput.withConditionCheck(checked, fixture.owner, InputMethod.HOLD),
+                "The HOLD preflight refused " + baseName);
+        var input = new FriendlyByteBuf(Unpooled.buffer());
+        try {
+            AbilityInput.keyPress(INPUT_KEY, checked.ability, fixture.owner, input, InputMethod.HOLD,
+                    0.0F, BufferingState.clickCanBuffer(), base.abilityId);
+        } finally {
+            input.release();
+        }
+        var action = AbilityInput.getHeldAction(fixture.owner, PowerClass.STAND);
+        helper.assertTrue(action != null && action.ability == checked.ability, "HOLD did not start " + baseName);
+        return action;
+    }
+
+    static String hotbarClick(TuskFixture fixture, String baseName) {
+        var scheme = fixture.power().getPowerType().makeDefaultControlSchemeTemplate();
+        var slot = scheme.groups.values().stream()
+                .flatMap(group -> group.hotbars.stream())
+                .flatMap(hotbar -> hotbar.slots.stream())
+                .filter(binds -> baseName.equals(binds.getOrDefault(null, Map.of()).get(InputMethod.CLICK)))
+                .findFirst().orElseThrow();
+        var modifier = StandManualInput.isShiftHeld(fixture.owner) ? InputKey.Modifier.SHIFT : null;
+        return slot.getOrDefault(modifier, Map.of()).get(InputMethod.CLICK);
+    }
+
+    static AbilityConditionCheck resolved(TuskFixture fixture, String baseName) {
+        var power = fixture.power();
+        var available = power.updateAvailableMoves();
+        available.update(power, power.getMoveset());
+        return available.getContextVariationContainer(baseName);
+    }
+
+    private static void assertResolved(GameTestHelper helper, TuskFixture fixture, String baseName, String name) {
+        var checked = resolved(fixture, baseName);
+        helper.assertTrue(checked != null && checked.ability == fixture.power().getAbility(name),
+                baseName + " must resolve to " + name + " for ACT index " + TuskAddon.act(fixture.owner)
+                        + ", got " + (checked == null ? "unavailable" : checked.ability.name()));
+    }
+
+    private static List<? extends NailEntity> nails(TuskFixture fixture) {
+        return fixture.level.getEntities(TuskAddon.NAIL_ENTITY.get(), nail -> nail.getOwner() == fixture.owner);
+    }
+}

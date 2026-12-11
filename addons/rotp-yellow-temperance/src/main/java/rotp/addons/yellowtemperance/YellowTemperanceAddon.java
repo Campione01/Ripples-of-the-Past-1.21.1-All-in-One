@@ -258,6 +258,12 @@ public final class YellowTemperanceAddon {
                             + "action port slot "
                             + "(a core from the same release).");
         }
+        if (!RotpAddonApi.supportsFeature(
+                RotpAddonApi.FEATURE_STAND_NULLIFICATION_V1)) {
+            throw new IllegalStateException(
+                    "RotP Yellow Temperance requires the core's Stand "
+                            + "nullification event (stand_nullification_v1).");
+        }
         YellowTemperanceScaleTypes.initialize();
         ABILITY_TYPES.register(modEventBus);
         ATTACHMENT_TYPES.register(modEventBus);

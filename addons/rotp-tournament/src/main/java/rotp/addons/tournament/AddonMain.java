@@ -3,6 +3,7 @@ package rotp.addons.tournament;
 import rotp.addons.tournament.init.AddonBlocks;
 import rotp.addons.tournament.init.AddonSounds;
 import rotp.addons.tournament.item.AddonItems;
+import rotp.addons.tournament.util.GameplayUtilHandler;
 import rotp.core.api.RotpAddonApi;
 
 import net.minecraft.resources.ResourceLocation;
@@ -28,6 +29,7 @@ public final class AddonMain {
         AddonItems.ITEMS.register(modEventBus);
         AddonSounds.SOUNDS.register(modEventBus);
         modEventBus.addListener(AddonItems::buildCreativeTab);
+        GameplayUtilHandler.registerWeaknesses();
         modContainer.registerConfig(
                 ModConfig.Type.COMMON,
                 TournamentConfig.SPEC,

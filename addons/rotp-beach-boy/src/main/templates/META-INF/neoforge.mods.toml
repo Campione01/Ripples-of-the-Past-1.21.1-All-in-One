@@ -41,6 +41,13 @@ ordering="AFTER"
 side="BOTH"
 
 [[dependencies.${mod_id}]]
+modId="rotp_mwp"
+type="optional"
+versionRange="*"
+ordering="AFTER"
+side="BOTH"
+
+[[dependencies.${mod_id}]]
 modId="rotp_nextalbum"
 type="optional"
 versionRange="[0,)"

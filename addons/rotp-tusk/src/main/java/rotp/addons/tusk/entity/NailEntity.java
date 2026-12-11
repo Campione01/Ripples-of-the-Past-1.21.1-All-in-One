@@ -1,48 +1,153 @@
 package rotp.addons.tusk.entity;
 
-import java.util.LinkedList;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
+import java.util.UUID;
 
-import rotp.core.customobjects.entity_projectile.ModdedProjectileEntity;
-import rotp.core.subsystems.target.ActionTarget.TargetType;
-
-import rotp.addons.tusk.TuskAddon;
-import rotp.addons.tusk.state.TuskActRules;
+import net.minecraft.core.particles.BlockParticleOption;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.core.particles.SimpleParticleType;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.nbt.IntArrayTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.NbtUtils;
+import net.minecraft.nbt.Tag;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.Mth;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
+import rotp.addons.tusk.TuskAddon;
+import rotp.addons.tusk.TuskConfig;
+import rotp.addons.tusk.ability.Act2Nails;
+import rotp.addons.tusk.ability.Act4Nails;
+import rotp.addons.tusk.ability.TuskShockwave;
+import rotp.addons.tusk.compat.TuskGoldenSpin;
+import rotp.addons.tusk.time.TuskTimeStop;
+import rotp.addons.tusk.util.Act4AutoTargets;
+import rotp.addons.tusk.util.ExecutionDeathLock;
+import rotp.addons.tusk.util.TuskMultipartTargets;
+import rotp.addons.tusk.util.TuskParticleEmitter;
+import rotp.core.customobjects.DamageSourceModified;
+import rotp.core.customobjects.entity_projectile.ModdedProjectileEntity;
+import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.subsystems.target.ActionTarget.TargetType;
 
 public final class NailEntity extends ModdedProjectileEntity {
-    public static final float BASE_DAMAGE = 4.0F;
-    public static final float MAX_HARDNESS = 0.5F;
-    public static final int LIFESPAN_TICKS = 360;
-    public static final double GRAVITY_ACCELERATION = 1.5D;
-
+    private static final EntityDataAccessor<Integer> ACT =
+            SynchedEntityData.defineId(NailEntity.class, EntityDataSerializers.INT);
+    private static final EntityDataAccessor<Boolean> GUARD_BREAK =
+            SynchedEntityData.defineId(NailEntity.class, EntityDataSerializers.BOOLEAN);
+    private static final EntityDataAccessor<Boolean> POINT_SHOT =
+            SynchedEntityData.defineId(NailEntity.class, EntityDataSerializers.BOOLEAN);
+    private static final EntityDataAccessor<Boolean> GOLDEN =
+            SynchedEntityData.defineId(NailEntity.class, EntityDataSerializers.BOOLEAN);
+    private static final EntityDataAccessor<Float> CHARGE_FRACTION =
+            SynchedEntityData.defineId(NailEntity.class, EntityDataSerializers.FLOAT);
     private static final EntityDataAccessor<Integer> SPIN_CHARGE =
-            SynchedEntityData.defineId(
-                    NailEntity.class, EntityDataSerializers.INT);
+            SynchedEntityData.defineId(NailEntity.class, EntityDataSerializers.INT);
+    private static final EntityDataAccessor<Boolean> INFINITE =
+            SynchedEntityData.defineId(NailEntity.class, EntityDataSerializers.BOOLEAN);
+    private static final EntityDataAccessor<Integer> HOMING_TARGET =
+            SynchedEntityData.defineId(NailEntity.class, EntityDataSerializers.INT);
+    private static final EntityDataAccessor<Boolean> TIME_STOP_SLOW =
+            SynchedEntityData.defineId(NailEntity.class, EntityDataSerializers.BOOLEAN);
+    private static final EntityDataAccessor<Boolean> MOUNTED_CONDUIT =
+            SynchedEntityData.defineId(NailEntity.class, EntityDataSerializers.BOOLEAN);
+    private static final EntityDataAccessor<Boolean> EXECUTION_NAIL =
+            SynchedEntityData.defineId(NailEntity.class, EntityDataSerializers.BOOLEAN);
+    private static final double HIT_PADDING = 0.45;
+    private static final double HOMING_RAY_RANGE = 64.0;
+    private static final double HOMING_SEARCH_RANGE = 32.0;
+    private static final double HOMING_SEARCH_COS = Math.cos(Math.toRadians(30.0));
+    private static final double HOMING_TURN_COS = Math.cos(Math.toRadians(15.0));
+    private static final double HOMING_TURN_SIN = Math.sin(Math.toRadians(15.0));
+    private static final int INFINITE_LIFESPAN = 1200;
 
-    public final List<Vec3> tracePos = new LinkedList<>();
-    public Vec3 initialPos;
+    private final List<Vec3> trail = new ArrayList<>();
+    private final Set<UUID> piercedTargets = new HashSet<>();
+    private UUID homingTarget;
+    private boolean executionSpinEligible;
 
-    public NailEntity(
-            EntityType<? extends NailEntity> entityType, Level level) {
-        super(entityType, level);
-        setNoGravity(true);
+    public NailEntity(EntityType<? extends NailEntity> type, Level level) {
+        super(type, level);
+        TuskTimeStop.trackSlowFlag(this, slow -> entityData.set(TIME_STOP_SLOW, slow));
     }
 
     public NailEntity(LivingEntity shooter, Level level) {
         super(TuskAddon.NAIL_ENTITY.get(), shooter, level);
-        setSpinCharge(0);
+        entityData.set(ACT, TuskAddon.act(shooter));
+        TuskTimeStop.trackSlowFlag(this, slow -> entityData.set(TIME_STOP_SLOW, slow));
+    }
+
+    @Override
+    protected void defineSynchedData(SynchedEntityData.Builder builder) {
+        super.defineSynchedData(builder);
+        builder.define(ACT, TuskAddon.ACT_1);
+        builder.define(GUARD_BREAK, false);
+        builder.define(POINT_SHOT, false);
+        builder.define(GOLDEN, false);
+        builder.define(CHARGE_FRACTION, 0.0F);
+        builder.define(SPIN_CHARGE, 0);
+        builder.define(INFINITE, false);
+        builder.define(HOMING_TARGET, -1);
+        builder.define(TIME_STOP_SLOW, false);
+        builder.define(MOUNTED_CONDUIT, false);
+        builder.define(EXECUTION_NAIL, false);
+    }
+
+    public int getAct() {
+        return entityData.get(ACT);
+    }
+
+    public boolean isPointShot() {
+        return entityData.get(POINT_SHOT);
+    }
+
+    public void setPointShot(boolean pointShot) {
+        entityData.set(POINT_SHOT, pointShot);
+    }
+
+    public void setGuardBreak(boolean guardBreak) {
+        entityData.set(GUARD_BREAK, guardBreak);
+    }
+
+    public boolean isGolden() {
+        return entityData.get(GOLDEN);
+    }
+
+    public void setGolden(boolean golden) {
+        setChargeFraction(golden ? 1.0F : 0.0F);
+    }
+
+    public float getChargeFraction() {
+        return entityData.get(CHARGE_FRACTION);
+    }
+
+    public void setChargeTicks(int ticks) {
+        setChargeFraction((float) Math.clamp(ticks, 0, Act2Nails.FULL_CHARGE) / Act2Nails.FULL_CHARGE);
+    }
+
+    private void setChargeFraction(float fraction) {
+        float value = Float.isFinite(fraction) ? Math.clamp(fraction, 0.0F, 1.0F) : 0.0F;
+        entityData.set(CHARGE_FRACTION, value);
+        entityData.set(GOLDEN, value >= 1.0F);
     }
 
     public int getSpinCharge() {
@@ -53,31 +158,398 @@ public final class NailEntity extends ModdedProjectileEntity {
         entityData.set(SPIN_CHARGE, Math.max(0, spinCharge));
     }
 
-    @Override
-    public void tick() {
-        super.tick();
-        if (tickCount == 5) {
-            setNoGravity(false);
+    public boolean isInfiniteNail() {
+        return entityData.get(INFINITE);
+    }
+
+    public void setInfiniteNail(boolean active) {
+        LivingEntity owner = getOwner();
+        setInfiniteNail(active, owner != null && TuskGoldenSpin.active(owner));
+    }
+
+    /** {@code golden}: the shot carries the Perfect Golden Spin and homes in on its target. */
+    public void setInfiniteNail(boolean active, boolean golden) {
+        setInfiniteNail(active, golden, null);
+    }
+
+    /** {@code eye}: where the shooter aims from (the Execution's raised camera); null for the shooter's eyes. */
+    public void setInfiniteNail(boolean active, boolean golden, Vec3 eye) {
+        if (active == isInfiniteNail()) {
+            return;
         }
-        if (level().isClientSide() && !isRemoved()) {
-            Vec3 pos = position();
-            boolean addPos = tracePos.isEmpty()
-                    || pos.distanceToSqr(
-                            tracePos.get(tracePos.size() - 1)) >= 0.0625D;
-            if (addPos) {
-                tracePos.add(pos);
+        entityData.set(INFINITE, active);
+        if (level() instanceof ServerLevel) {
+            LivingEntity owner = getOwner();
+            setHomingTarget(active && golden && owner != null ? findHomingTarget(owner, eye != null ? eye : owner.getEyePosition()) : null);
+        }
+    }
+
+    public int getHomingTargetId() {
+        return entityData.get(HOMING_TARGET);
+    }
+
+    public boolean tracks(LivingEntity target) {
+        return target.getUUID().equals(homingTarget);
+    }
+
+    private void setHomingTarget(LivingEntity target) {
+        homingTarget = target != null ? target.getUUID() : null;
+        entityData.set(HOMING_TARGET, target != null ? target.getId() : -1);
+    }
+
+    private LivingEntity findHomingTarget(LivingEntity owner, Vec3 eye) {
+        Vec3 look = owner.getLookAngle().normalize();
+        Vec3 end = eye.add(look.scale(HOMING_RAY_RANGE));
+        BlockHitResult block = level().clip(new ClipContext(eye, end, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, owner));
+        Vec3 limit = block.getType() == HitResult.Type.BLOCK ? block.getLocation() : end;
+        LivingEntity aimedTarget = null;
+        double closest = eye.distanceToSqr(limit);
+        for (LivingEntity candidate : level().getEntitiesOfClass(LivingEntity.class, new AABB(eye, limit).inflate(1.0),
+                target -> validHomingTarget(owner, target) && target.isPickable() && !Act4AutoTargets.friendly(owner, target))) {
+            AABB box = candidate.getBoundingBox();
+            Vec3 hit = box.contains(eye) ? eye : box.clip(eye, limit).orElse(null);
+            if (hit != null && eye.distanceToSqr(hit) < closest) {
+                aimedTarget = candidate;
+                closest = eye.distanceToSqr(hit);
+            }
+        }
+        if (aimedTarget != null) {
+            return aimedTarget;
+        }
+
+        LivingEntity nearest = null;
+        closest = HOMING_SEARCH_RANGE * HOMING_SEARCH_RANGE;
+        for (LivingEntity candidate : level().getEntitiesOfClass(LivingEntity.class,
+                new AABB(eye, eye).inflate(HOMING_SEARCH_RANGE), target -> validHomingTarget(owner, target))) {
+            Vec3 center = candidate.getBoundingBox().getCenter();
+            Vec3 direction = center.subtract(eye);
+            double distance = direction.lengthSqr();
+            if (distance <= closest && direction.normalize().dot(look) >= HOMING_SEARCH_COS
+                    && SurfacePath.clear(level(), eye, center)) {
+                nearest = candidate;
+                closest = distance;
+            }
+        }
+        return nearest;
+    }
+
+    private boolean validHomingTarget(LivingEntity owner, LivingEntity target) {
+        return target != owner && target.isAlive() && !target.isRemoved() && !target.isSpectator()
+                && target.level() == level() && (!(target instanceof StandEntity stand) || stand.getUser() != owner)
+                && !Act4AutoTargets.protectedTeam(owner, target);
+    }
+
+    private void steerTowardTarget(ServerLevel server) {
+        LivingEntity owner = getOwner();
+        Entity entity = server.getEntity(homingTarget);
+        if (owner == null || !(entity instanceof LivingEntity target) || !validHomingTarget(owner, target)) {
+            setHomingTarget(null);
+            return;
+        }
+        if (getHomingTargetId() != target.getId()) {
+            entityData.set(HOMING_TARGET, target.getId());
+        }
+
+        Vec3 movement = getDeltaMovement();
+        Vec3 desired = target.getBoundingBox().getCenter().subtract(position()).normalize();
+        double speed = movement.length();
+        if (speed < 1.0E-4 || desired.lengthSqr() < 1.0E-8) {
+            return;
+        }
+
+        Vec3 forward = movement.scale(1.0 / speed);
+        double alignment = Mth.clamp(forward.dot(desired), -1.0, 1.0);
+        if (alignment >= HOMING_TURN_COS) {
+            setDeltaMovement(desired.scale(speed));
+        } else {
+            Vec3 tangent = desired.subtract(forward.scale(alignment));
+            if (tangent.lengthSqr() < 1.0E-8) {
+                Vec3 axis = Math.abs(forward.y) < 0.9 ? new Vec3(0.0, 1.0, 0.0) : new Vec3(1.0, 0.0, 0.0);
+                tangent = forward.cross(axis);
+            }
+            setDeltaMovement(forward.scale(HOMING_TURN_COS * speed)
+                    .add(tangent.normalize().scale(HOMING_TURN_SIN * speed)));
+        }
+        rotateTowardsMovement(1.0F);
+        hasImpulse = true;
+    }
+
+    public boolean isMountedConduit() {
+        return entityData.get(MOUNTED_CONDUIT);
+    }
+
+    public void setMountedConduit(boolean active) {
+        entityData.set(MOUNTED_CONDUIT, active);
+    }
+
+    @Override
+    public boolean shouldBeSaved() {
+        return !isMountedConduit() && super.shouldBeSaved();
+    }
+
+    public boolean isExecutionNail() {
+        return entityData.get(EXECUTION_NAIL);
+    }
+
+    public void setExecutionNail(boolean active, boolean spinEligible) {
+        entityData.set(EXECUTION_NAIL, active);
+        executionSpinEligible = active && spinEligible;
+    }
+
+    public boolean executionSpinEligible() {
+        return executionSpinEligible;
+    }
+
+    public boolean timeStopSlow() {
+        return entityData.get(TIME_STOP_SLOW);
+    }
+
+    public List<Vec3> getTrail() {
+        return trail;
+    }
+
+    @Override
+    public boolean isPickable() {
+        return false;
+    }
+
+    @Override
+    public float getPickRadius() {
+        return 0.0F;
+    }
+
+    public boolean piercesEntities() {
+        return getAct() != TuskAddon.ACT_1 && !isInfiniteNail() && !isMountedConduit();
+    }
+
+    private static UUID hitIdentity(Entity target) {
+        LivingEntity living = TuskMultipartTargets.living(target);
+        return living != null ? living.getUUID() : target.getUUID();
+    }
+
+    @Override
+    protected boolean canHitEntity(Entity target) {
+        if (protectedAlly(target)) {
+            return false;
+        }
+        LivingEntity owner = getOwner();
+        if (getAct() != TuskAddon.ACT_1 && owner != null) {
+            if (target == owner || target instanceof StandEntity stand && stand.getUser() == owner) {
+                return false;
+            }
+            for (Entity mount = owner.getVehicle(); mount != null; mount = mount.getVehicle()) {
+                if (target == mount) {
+                    return false;
+                }
+            }
+        }
+
+        return (!(target instanceof HoleBodyEntity body) || body.owner() != owner)
+                && (!piercesEntities() || !piercedTargets.contains(hitIdentity(target)))
+                && super.canHitEntity(target);
+    }
+
+    @Override
+    protected HitResult[] rayTrace() {
+        if (isMountedConduit()) {
+            return new HitResult[0];
+        }
+        if (getAct() == TuskAddon.ACT_1) {
+            return super.rayTrace();
+        }
+
+        Vec3 start = position();
+        Vec3 end = start.add(getDeltaMovement());
+        BlockHitResult block = level().clip(new ClipContext(start, end, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, this));
+        boolean hitBlock = block.getType() == HitResult.Type.BLOCK;
+        Vec3 limit = hitBlock ? block.getLocation() : end;
+        double limitDistance = start.distanceToSqr(limit);
+        List<HitResult> hits = new ArrayList<>();
+        AABB search = getBoundingBox().expandTowards(limit.subtract(start)).inflate(1.0);
+        for (Entity target : level().getEntities(this, search, this::canHitEntity)) {
+            AABB box = target.getBoundingBox().inflate(HIT_PADDING);
+            Vec3 hit = box.contains(start) ? start : box.clip(start, limit).orElse(null);
+            if (hit != null && (!hitBlock || start.distanceToSqr(hit) < limitDistance)) {
+                hits.add(new EntityHitResult(target, hit));
+            }
+        }
+
+        hits.sort(Comparator.comparingDouble(hit -> start.distanceToSqr(hit.getLocation())));
+        if (hitBlock) {
+            hits.add(block);
+        }
+        if (!piercesEntities() && !hits.isEmpty()) {
+            return new HitResult[] { hits.getFirst() };
+        }
+        return hits.toArray(HitResult[]::new);
+    }
+
+    @Override
+    protected void onHitEntity(EntityHitResult hit) {
+        if (protectedAlly(hit.getEntity())) {
+            return;
+        }
+        if (!piercesEntities() || piercedTargets.add(hitIdentity(hit.getEntity()))) {
+            super.onHitEntity(hit);
+        }
+    }
+
+    // With friendly fire off, a nail passes the owner's teammates, their Stands and hole bodies without a hit (0.8.1).
+    private boolean protectedAlly(Entity target) {
+        LivingEntity owner = getOwner();
+        return owner != null && (target instanceof StandEntity || target instanceof Player || target instanceof HoleBodyEntity)
+                && Act4AutoTargets.protectedTeam(owner, target);
+    }
+
+    @Override
+    protected void afterEntityHit(EntityHitResult hit, boolean hurt) {
+        if (hurt && isInfiniteNail() && getAct() == TuskAddon.ACT_4) {
+            LivingEntity owner = getOwner();
+            if (owner != null) {
+                if (isExecutionNail()) {
+                    TuskEntity stand = Act4Nails.stand(owner);
+                    if (stand != null && !stand.beginNailImpact(this, hit.getEntity(), false)) {
+                        LivingEntity victim = TuskMultipartTargets.living(hit.getEntity());
+                        if (victim != null) {
+                            ExecutionDeathLock.release(victim, stand);
+                        }
+                    }
+                } else {
+                    Act4Nails.impact(owner, this, hit.getEntity());
+                }
             }
         }
     }
 
     @Override
+    protected void breakProjectile(TargetType type, HitResult hit) {
+        if (type != TargetType.ENTITY || !piercesEntities()) {
+            super.breakProjectile(type, hit);
+        }
+    }
+
+    @Override
     protected float getBaseDamage() {
-        return BASE_DAMAGE + getSpinCharge();
+        int act = getAct();
+        float damage = act == TuskAddon.ACT_1 ? 3.0F : 5.0F * (1.0F + getChargeFraction());
+        return (float) (damage * TuskConfig.damage(act)) + getSpinCharge();
+    }
+
+    @Override
+    protected DamageSource getDamageSource(LivingEntity owner) {
+        DamageSource source = super.getDamageSource(owner);
+        if (getAct() != TuskAddon.ACT_1 && owner != null) {
+            ((DamageSourceModified) source).jojo_ripples$setStandPower(StandPower.get(owner));
+        }
+        return source;
+    }
+
+    @Override
+    protected boolean hurtTarget(Entity target, LivingEntity owner) {
+        Vec3 before = target.getDeltaMovement();
+        float damage = getDamageAmount();
+        if (target instanceof Player || target instanceof HoleBodyEntity body && body.owner() instanceof Player) {
+            damage *= getAct() == TuskAddon.ACT_1 ? 0.23333333F : 0.6F;
+        }
+        LivingEntity victim = isExecutionNail() ? TuskMultipartTargets.living(target) : null;
+        TuskEntity stand = victim != null ? Act4Nails.stand(owner) : null;
+        boolean held = stand != null && stand.executionCarrier(this);
+        if (held) {
+            ExecutionDeathLock.acquire(victim, stand);
+        }
+        boolean hurt = hurtTarget(target, getDamageSource(owner), isExecutionNail() ? 1.0F : damage);
+        if (held && !hurt) {
+            ExecutionDeathLock.release(victim, stand);
+        }
+
+        if (hurt) {
+            if (owner != null && target instanceof LivingEntity living) {
+                owner.setLastHurtMob(living);
+            }
+            if (getAct() != TuskAddon.ACT_1 && !isInfiniteNail() && owner != null) {
+                double strength = isGolden() ? 0.045 : 0.03;
+                Vec3 horizontal = before.multiply(1.0, 0.0, 1.0);
+                if (horizontal.length() < strength) {
+                    horizontal = getDeltaMovement().multiply(1.0, 0.0, 1.0).normalize().scale(strength);
+                }
+                target.setDeltaMovement(horizontal.x, before.y, horizontal.z);
+                target.hurtMarked = true;
+            }
+        } else if (entityData.get(GUARD_BREAK) && target instanceof LivingEntity living && living.isBlocking()) {
+            TuskShockwave.disableBlock(living, 60);
+        }
+        return hurt;
+    }
+
+    @Override
+    protected void onHitBlock(BlockHitResult hit) {
+        if (!(level() instanceof ServerLevel server)) {
+            return;
+        }
+        LivingEntity owner = getOwner();
+        int act = getAct();
+        if (act != TuskAddon.ACT_1 && owner != null && !isRemoved()) {
+            NailHoleEntity hole = new NailHoleEntity(owner, hit, isGolden(), getDamageAmount());
+            if (act == TuskAddon.ACT_4) {
+                hole.setAct4(isInfiniteNail());
+                hole.inheritHomingTarget(homingTarget);
+                hole.setExecutionNail(isExecutionNail(), executionSpinEligible);
+            } else if (act == TuskAddon.ACT_3) {
+                hole.setAct3();
+            }
+            if (SurfacePath.exposed(level(), hole.getSurface()) && server.addFreshEntity(hole)) {
+                hole.playSpawnSound();
+                if (isInfiniteNail()) {
+                    TuskEntity stand = Act4Nails.stand(owner);
+                    if (stand != null && stand.carriesNail(this)) {
+                        stand.attachNailCarrier(hole);
+                    }
+                }
+            }
+        }
+
+        Vec3 position = hit.getLocation();
+        server.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK, level().getBlockState(hit.getBlockPos())),
+                position.x, position.y, position.z, 15, 0.1, 0.02, 0.1, 0.1);
+        discard();
+    }
+
+    @Override
+    public void remove(RemovalReason reason) {
+        if (!level().isClientSide() && isInfiniteNail()) {
+            TuskEntity.onNailCarrierRemoved(getOwner(), this);
+        }
+        super.remove(reason);
+    }
+
+    @Override
+    protected void moveProjectile() {
+        if (isMountedConduit() && tickCount > 3) {
+            setDeltaMovement(Vec3.ZERO);
+        } else {
+            super.moveProjectile();
+        }
+    }
+
+    @Override
+    public int ticksLifespan() {
+        if (isMountedConduit()) {
+            return 5;
+        }
+        if (isInfiniteNail()) {
+            return INFINITE_LIFESPAN;
+        }
+        return getAct() == TuskAddon.ACT_1 ? 7 : 100;
     }
 
     @Override
     protected float getMaxHardnessBreakable() {
-        return MAX_HARDNESS;
+        return 0.5F;
+    }
+
+    @Override
+    protected MovementEmission getMovementEmission() {
+        return MovementEmission.NONE;
     }
 
     @Override
@@ -86,97 +558,112 @@ public final class NailEntity extends ModdedProjectileEntity {
     }
 
     @Override
-    public int ticksLifespan() {
-        return LIFESPAN_TICKS;
+    protected float knockbackMultiplier() {
+        return getAct() != TuskAddon.ACT_1 && !isInfiniteNail() ? 0.0F : super.knockbackMultiplier();
     }
 
-    @Override
-    protected boolean hasGravity() {
-        return false;
-    }
-
-    // 1.16 kept the core's constVelocity() == true, so this gravity and the tick-5 switch in tick() never apply.
     @Override
     protected double getGravityAcceleration() {
-        return GRAVITY_ACCELERATION;
+        return 1.5;
     }
 
     @Override
-    public boolean hasDeflectedVisuals() {
-        return true;
-    }
+    public void tick() {
+        if (!TuskTimeStop.step(this)) {
+            --tickCount;
+            return;
+        }
+        if (homingTarget != null && level() instanceof ServerLevel server) {
+            steerTowardTarget(server);
+        }
+        Vec3 previous = position();
+        if (level().isClientSide() && isPointShot() && trail.isEmpty()) {
+            trail.add(previous);
+        }
 
-    @Override
-    public void setIsDeflected(Vec3 deflectVec, Vec3 deflectPos) {
-        super.setIsDeflected(deflectVec, deflectPos);
-        if (level().isClientSide() && deflectVec != null) {
-            setDeltaMovement(deflectVec);
-            if (deflectPos != null) {
-                tracePos.add(deflectPos);
+        super.tick();
+        if (level().isClientSide() && !isRemoved()) {
+            Vec3 current = position();
+            trail.add(current.add(0.0, isPointShot() ? 0.0 : 0.3, 0.0));
+            if (trail.size() > 10) {
+                trail.removeFirst();
+            }
+            if (isInfiniteNail()) {
+                int samples = Math.min(8, (int) Math.ceil(previous.distanceTo(current) / 0.22));
+                for (int i = 0; i < samples; i++) {
+                    Vec3 sample = previous.lerp(current, (i + 0.5) / samples);
+                    level().addParticle(TuskAddon.STEEL_SPIN_TRAIL.get(), sample.x, sample.y, sample.z,
+                            0.0, getId(), 0.0);
+                }
+            } else if (getAct() != TuskAddon.ACT_1 && tickCount % 2 == 0 && previous.distanceToSqr(current) > 1.0E-6) {
+                Vec3 center = previous.lerp(current, 0.5);
+                Vec3 direction = current.subtract(previous);
+                SimpleParticleType type = isGolden() ? TuskAddon.GOLDEN_NAIL_RING.get() : TuskAddon.BLUE_NAIL_RING.get();
+                Entity previousEmitter = TuskParticleEmitter.begin(this);
+                try {
+                    level().addParticle(type, center.x, center.y, center.z, direction.x, direction.y, direction.z);
+                } finally {
+                    TuskParticleEmitter.end(previousEmitter);
+                }
             }
         }
-    }
-
-    // 1.16: a broken soft block only lets the rest of this tick's path be checked; the nail still breaks below.
-    @Override
-    protected void afterBlockHit(
-            BlockHitResult blockHitResult, boolean blockDestroyed) {
-        if (blockDestroyed && !level().isClientSide()) {
-            setDeltaMovement(getDeltaMovement().scale(0.9D));
-            checkHit();
-        }
-    }
-
-    @Override
-    protected void breakProjectile(
-            TargetType targetType, HitResult hitTarget) {
-        if (!level().isClientSide()
-                && getSpinCharge() > 0
-                && getOwner() != null) {
-            LivingEntity target = hitTarget
-                    instanceof EntityHitResult entityHit
-                    && entityHit.getEntity()
-                            instanceof LivingEntity living
-                    ? living
-                    : null;
-            WormholeEntity wormhole = new WormholeEntity(
-                    getOwner(),
-                    level(),
-                    TuskActRules.wormholeLifetimeForSpinCharge(
-                            getSpinCharge()),
-                    target);
-            wormhole.setPos(position());
-            level().addFreshEntity(wormhole);
-        }
-        super.breakProjectile(targetType, hitTarget);
-    }
-
-    @Override
-    protected void defineSynchedData(SynchedEntityData.Builder builder) {
-        super.defineSynchedData(builder);
-        builder.define(SPIN_CHARGE, 0);
-    }
-
-    @Override
-    public void readSpawnData(RegistryFriendlyByteBuf buffer) {
-        super.readSpawnData(buffer);
-        initialPos = position();
     }
 
     @Override
     protected void addAdditionalSaveData(CompoundTag tag) {
         super.addAdditionalSaveData(tag);
+        tag.putInt("TuskAct", getAct());
+        tag.putBoolean("GuardBreak", entityData.get(GUARD_BREAK));
+        tag.putBoolean("PointShot", isPointShot());
+        tag.putBoolean("Golden", isGolden());
+        tag.putFloat("ChargeFraction", getChargeFraction());
         tag.putInt("SpinCharge", getSpinCharge());
+        if (isInfiniteNail()) {
+            tag.putBoolean("InfiniteNail", true);
+            tag.putBoolean("ExecutionNail", isExecutionNail());
+            tag.putBoolean("ExecutionSpinEligible", executionSpinEligible);
+            tag.putInt("FlightTicks", tickCount);
+            if (homingTarget != null) {
+                tag.putUUID("HomingTarget", homingTarget);
+            }
+        }
+
+        ListTag pierced = new ListTag();
+        for (UUID target : piercedTargets) {
+            pierced.add(NbtUtils.createUUID(target));
+        }
+        tag.put("PiercedTargets", pierced);
     }
 
     @Override
     protected void readAdditionalSaveData(CompoundTag tag) {
         super.readAdditionalSaveData(tag);
+        entityData.set(ACT, Math.clamp(tag.getInt("TuskAct"), TuskAddon.ACT_1, TuskAddon.ACT_4));
+        setGuardBreak(tag.getBoolean("GuardBreak"));
+        setPointShot(tag.getBoolean("PointShot"));
         setSpinCharge(tag.getInt("SpinCharge"));
-    }
+        entityData.set(INFINITE, getAct() == TuskAddon.ACT_4 && tag.getBoolean("InfiniteNail"));
+        setExecutionNail(isInfiniteNail() && tag.getBoolean("ExecutionNail"), tag.getBoolean("ExecutionSpinEligible"));
+        homingTarget = isInfiniteNail() && tag.hasUUID("HomingTarget") ? tag.getUUID("HomingTarget") : null;
+        entityData.set(HOMING_TARGET, -1);
+        if (isInfiniteNail()) {
+            tickCount = Mth.clamp(tag.getInt("FlightTicks"), 0, INFINITE_LIFESPAN);
+        }
+        if (tag.contains("ChargeFraction")) {
+            setChargeFraction(tag.getFloat("ChargeFraction"));
+        } else {
+            setGolden(tag.getBoolean("Golden"));
+        }
 
-    @Override
-    public boolean shouldRenderAtSqrDistance(double distance) {
-        return true;
+        piercedTargets.clear();
+        for (Tag target : tag.getList("PiercedTargets", Tag.TAG_INT_ARRAY)) {
+            if (target instanceof IntArrayTag ids && ids.getAsIntArray().length == 4) {
+                piercedTargets.add(NbtUtils.loadUUID(ids));
+            }
+        }
+        if (getAct() == TuskAddon.ACT_3) {
+            setNoGravity(true);
+            setPointShot(true);
+        }
     }
 }

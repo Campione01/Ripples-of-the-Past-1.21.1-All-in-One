@@ -73,5 +73,26 @@
       "rotp_littlefeet:stand_user/formaggio_rage",
       "rotp_littlefeet:stand_user/formaggio_barrage_yap"
     ]
+  },
+  "little_feet_ost_30": {
+    "sounds": []
+  },
+  "little_feet_ost_60": {
+    "sounds": []
+  },
+  "little_feet_ost_75": {
+    "sounds": []
+  },
+  "little_feet_ost_90": {
+    "sounds": []
+  },
+  "little_feet_ost_120": {
+    "sounds": []
+  },
+  "little_feet_ost_full": {
+    "sounds": []
+  },
+  "little_feet_ost_cassette": {
+    "sounds": []
   }
 }

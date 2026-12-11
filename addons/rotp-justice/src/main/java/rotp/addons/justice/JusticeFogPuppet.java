@@ -1,13 +1,16 @@
 package rotp.addons.justice;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.function.Predicate;
 
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.server.level.ServerLevel;
@@ -28,7 +31,10 @@ public final class JusticeFogPuppet {
 
 	private final Set<UUID> enabled = new HashSet<>();
 	private final Map<UUID, Set<Mob>> allies = new HashMap<>();
-	private final Set<LivingEntity> injured = identitySet();
+	private final Map<UUID, Set<UUID>> releasedPuppets = new HashMap<>();
+	private final Map<LivingEntity, Set<UUID>> injured = new IdentityHashMap<>();
+	// What a puppet targeted before the fog first gave it a target; a null value is a puppet that had none.
+	private final Map<Mob, LivingEntity> priorTargets = new IdentityHashMap<>();
 
 	public boolean enable(ServerPlayer caster) {
 		return enabled.add(caster.getUUID());
@@ -48,20 +54,86 @@ public final class JusticeFogPuppet {
 	/** Dismisses this caster's exact retained puppets on Fog off, death or logout. Not on recall. */
 	public boolean stop(UUID casterId) {
 		boolean wasEnabled = enabled.remove(casterId);
+		releasedPuppets.remove(casterId);
 		Set<Mob> retained = allies.remove(casterId);
 		if (retained != null) {
 			for (Mob ally : retained) {
+				priorTargets.remove(ally);
 				if (ally.isAlive()) ally.kill();
 			}
 		}
 		return wasEnabled;
 	}
 
+	/**
+	 * Ends this caster's fog without the kill, for a Stand nullification: the retained puppets live, and each one the fog
+	 * had sent after something goes back to the target it had.
+	 */
+	public boolean release(UUID casterId) {
+		boolean wasEnabled = enabled.remove(casterId);
+		releasedPuppets.remove(casterId);
+		Set<Mob> retained = allies.remove(casterId);
+		if (retained != null) {
+			retained.forEach(this::restoreTargetIfFree);
+		}
+		return wasEnabled;
+	}
+
+	/** Detaches one body from the foreign fogs holding it. A later activation starts with a clean field. */
+	void releaseTarget(LivingEntity target, Predicate<UUID> protectedOwner) {
+		if (target instanceof Mob mob) {
+			boolean released = false;
+			var holders = allies.entrySet().iterator();
+			while (holders.hasNext()) {
+				var holder = holders.next();
+				UUID owner = holder.getKey();
+				Set<Mob> retained = holder.getValue();
+				if (protectedOwner.test(owner) || !retained.remove(mob)) continue;
+				releasedPuppets.computeIfAbsent(owner, ignored -> new HashSet<>()).add(target.getUUID());
+				if (retained.isEmpty()) holders.remove();
+				released = true;
+			}
+			if (released) restoreTargetIfFree(mob);
+		}
+		Set<UUID> smokeOwners = injured.get(target);
+		if (smokeOwners != null) {
+			smokeOwners.removeIf(owner -> !protectedOwner.test(owner));
+			if (smokeOwners.isEmpty()) forgetInjured(target);
+		}
+	}
+
+	private void restoreTargetIfFree(Mob ally) {
+		if (isRetained(ally) || !priorTargets.containsKey(ally)) return;
+		LivingEntity prior = priorTargets.remove(ally);
+		if (ally.isAlive()) {
+			ally.setTarget(prior != null && prior.isAlive() && prior != ally ? prior : null);
+		}
+	}
+
+	/** The casters whose fog holds a living puppet the test accepts, for a nullification that acts on where they stand. */
+	public List<UUID> castersWithPuppetsIn(Predicate<Mob> accepts) {
+		List<UUID> casters = new ArrayList<>();
+		allies.forEach((casterId, retained) -> {
+			if (retained.stream().anyMatch(ally -> ally.isAlive() && accepts.test(ally))) casters.add(casterId);
+		});
+		return casters;
+	}
+
+	public boolean isRetained(Mob mob) {
+		return allies.values().stream().anyMatch(retained -> retained.contains(mob));
+	}
+
+	boolean hasInjurySmoke(LivingEntity victim) {
+		return injured.containsKey(victim);
+	}
+
 	/** Drops server-local references after lifecycle stop callbacks have been handled. */
 	public void clear() {
 		enabled.clear();
 		allies.clear();
+		releasedPuppets.clear();
 		injured.clear();
+		priorTargets.clear();
 	}
 
 	/** Puppet's click; a wound need not have been marked by a Fog hurt event. */
@@ -73,7 +145,8 @@ public final class JusticeFogPuppet {
 		int launched = 0;
 		for (LivingEntity target : level.getEntitiesOfClass(LivingEntity.class,
 				caster.getBoundingBox().inflate(RADIUS), candidate -> candidate != caster && candidate.isAlive()
-						&& candidate.getHealth() < candidate.getMaxHealth() && withinFog(caster, candidate))) {
+						&& candidate.getHealth() < candidate.getMaxHealth() && withinFog(caster, candidate)
+						&& !releasedPuppets.getOrDefault(owner, Set.of()).contains(candidate.getUUID()))) {
 			target.setDeltaMovement(launch);
 			target.hasImpulse = true;
 			target.hurtMarked = true;
@@ -94,15 +167,15 @@ public final class JusticeFogPuppet {
 	public void onHurt(LivingEntity victim, float amount) {
 		if (!(amount > 0.0F) || !(victim.level() instanceof ServerLevel level) || enabled.isEmpty()) return;
 		for (ServerPlayer caster : level.players()) {
-			if (isEnabled(caster.getUUID()) && withinFog(caster, victim)) {
-				injured.add(victim);
-				return;
+			UUID owner = caster.getUUID();
+			if (isEnabled(owner) && withinFog(caster, victim)) {
+				injured.computeIfAbsent(victim, ignored -> new HashSet<>()).add(owner);
 			}
 		}
 	}
 
 	public void tickInjured(LivingEntity victim) {
-		if (!(victim.level() instanceof ServerLevel level) || !injured.contains(victim)) return;
+		if (!(victim.level() instanceof ServerLevel level) || !hasInjurySmoke(victim)) return;
 		if (!victim.isAlive() || victim.getHealth() >= victim.getMaxHealth()) {
 			forgetInjured(victim);
 			return;
@@ -142,10 +215,12 @@ public final class JusticeFogPuppet {
 			Mob ally = it.next();
 			if (!ally.isAlive()) {
 				it.remove();
+				priorTargets.remove(ally);
 				continue;
 			}
 			for (LivingEntity attacker : attackers) {
 				if (attacker == ally || retained.contains(attacker)) continue;
+				if (!priorTargets.containsKey(ally)) priorTargets.put(ally, ally.getTarget());
 				ally.setTarget(attacker);
 				break;
 			}
@@ -167,7 +242,9 @@ public final class JusticeFogPuppet {
 	}
 
 	private void retain(UUID caster, Mob mob) {
-		allies.computeIfAbsent(caster, ignored -> identitySet()).add(mob);
+		if (!releasedPuppets.getOrDefault(caster, Set.of()).contains(mob.getUUID())) {
+			allies.computeIfAbsent(caster, ignored -> identitySet()).add(mob);
+		}
 	}
 
 	private static boolean withinFog(ServerPlayer caster, LivingEntity target) {

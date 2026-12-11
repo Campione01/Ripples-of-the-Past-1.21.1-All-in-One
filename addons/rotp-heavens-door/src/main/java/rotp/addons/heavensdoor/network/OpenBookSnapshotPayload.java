@@ -6,6 +6,12 @@ import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Consumer;
 
+import com.google.gson.JsonElement;
+import com.google.gson.JsonParser;
+import com.mojang.serialization.JsonOps;
+
+import io.netty.handler.codec.DecoderException;
+import io.netty.handler.codec.EncoderException;
 import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
@@ -27,7 +33,7 @@ import net.neoforged.neoforge.network.handling.IPayloadContext;
 
 public record OpenBookSnapshotPayload(
         int entityId,
-        String name,
+        Component name,
         Component entityTypeName,
         float health,
         float maxHealth,
@@ -47,7 +53,7 @@ public record OpenBookSnapshotPayload(
         boolean selfHarmActive,
         List<BookPlayerOption> playerOptions)
         implements CustomPacketPayload {
-    private static final int MAX_TEXT_LENGTH = 128;
+    private static final int MAX_TARGET_NAME_JSON_LENGTH = 4096;
     private static final int MAX_PLAYER_OPTIONS = 256;
     private static final int MAX_PLAYER_OPTION_NAME_LENGTH = 64;
     public static final String NONE_KEY = "gui.rotp_hd.book.none";
@@ -68,7 +74,7 @@ public record OpenBookSnapshotPayload(
                         RegistryFriendlyByteBuf buffer) {
                     return new OpenBookSnapshotPayload(
                             buffer.readVarInt(),
-                            buffer.readUtf(MAX_TEXT_LENGTH),
+                            readTargetName(buffer),
                             ComponentSerialization.STREAM_CODEC
                                     .decode(buffer),
                             buffer.readFloat(),
@@ -98,8 +104,7 @@ public record OpenBookSnapshotPayload(
                         RegistryFriendlyByteBuf buffer,
                         OpenBookSnapshotPayload payload) {
                     buffer.writeVarInt(payload.entityId());
-                    buffer.writeUtf(
-                            payload.name(), MAX_TEXT_LENGTH);
+                    writeTargetName(buffer, payload.name(), payload.entityTypeName());
                     ComponentSerialization.STREAM_CODEC.encode(
                             buffer, payload.entityTypeName());
                     buffer.writeFloat(payload.health());
@@ -127,8 +132,8 @@ public record OpenBookSnapshotPayload(
             };
 
     public OpenBookSnapshotPayload {
-        name = boundedText(name, MAX_TEXT_LENGTH);
         // Server-built display components; the client translates them.
+        name = Objects.requireNonNull(name);
         entityTypeName = Objects.requireNonNull(entityTypeName);
         ownerLine = Objects.requireNonNull(ownerLine);
         standName = Objects.requireNonNull(standName);
@@ -150,7 +155,7 @@ public record OpenBookSnapshotPayload(
         PlayerPower playerPower = PlayerPower.get(holder);
         return new OpenBookSnapshotPayload(
                 target.getId(),
-                target.getDisplayName().getString(),
+                target.getDisplayName(),
                 target.getType().getDescription(),
                 target.getHealth(),
                 target.getMaxHealth(),
@@ -251,6 +256,25 @@ public record OpenBookSnapshotPayload(
     @Override
     public Type<? extends CustomPacketPayload> type() {
         return TYPE;
+    }
+
+    private static Component readTargetName(RegistryFriendlyByteBuf buffer) {
+        var ops = buffer.registryAccess().createSerializationContext(JsonOps.INSTANCE);
+        String encoded = buffer.readUtf(MAX_TARGET_NAME_JSON_LENGTH);
+        return ComponentSerialization.CODEC.parse(ops, JsonParser.parseString(encoded))
+                .getOrThrow(DecoderException::new);
+    }
+
+    private static void writeTargetName(RegistryFriendlyByteBuf buffer, Component name, Component entityTypeName) {
+        var ops = buffer.registryAccess().createSerializationContext(JsonOps.INSTANCE);
+        String encoded = ComponentSerialization.CODEC.encodeStart(ops, name)
+                .result()
+                .map(JsonElement::toString)
+                .filter(json -> json.length() <= MAX_TARGET_NAME_JSON_LENGTH)
+                .orElseGet(() -> ComponentSerialization.CODEC.encodeStart(ops, entityTypeName)
+                        .map(JsonElement::toString)
+                        .getOrThrow(EncoderException::new));
+        buffer.writeUtf(encoded, MAX_TARGET_NAME_JSON_LENGTH);
     }
 
     private static List<BookPlayerOption> readPlayerOptions(

@@ -294,6 +294,12 @@ public final class AquaNecklaceAbilities {
             setCancelHeldOnGettingAttacked();
         }
 
+        @Override
+        public boolean isAbilityAvailable(Power<?> context) {
+            AquaNecklaceEntity stand = AquaNecklaceAddon.activeStand(context.getUser());
+            return super.isAbilityAvailable(context) && (stand == null || !stand.isPossessing());
+        }
+
         // 1.16 getting_into_entity is holdToFire(20, false) and set its
         // cooldown when the hold fired, so a cancelled hold leaves none.
         @Override
@@ -510,6 +516,12 @@ public final class AquaNecklaceAbilities {
             partsRequired(StandPart.MAIN_BODY);
             cooldown(POSSESSION_COOLDOWN_TICKS);
             resolveLevelToUnlock(2);
+        }
+
+        @Override
+        public boolean isAbilityAvailable(Power<?> context) {
+            AquaNecklaceEntity stand = AquaNecklaceAddon.activeStand(context.getUser());
+            return super.isAbilityAvailable(context) && stand != null && stand.isPossessing();
         }
 
         @Override

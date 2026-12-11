@@ -5,8 +5,10 @@ import java.util.UUID;
 import javax.annotation.Nullable;
 
 import rotp.addons.madeinheaven.MadeInHeavenAddon;
+import rotp.addons.madeinheaven.state.TimeAccelerationKind;
 import rotp.addons.madeinheaven.state.TimeAccelerationMode;
 import rotp.addons.madeinheaven.state.TimeAccelerationState;
+import rotp.addons.madeinheaven.state.TimeAccelerationState.ClimbSnapshot;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
@@ -16,7 +18,11 @@ public record TimeAccelerationStatePayload(
         @Nullable UUID ownerUuid,
         boolean active,
         int phase,
-        TimeAccelerationMode mode) implements CustomPacketPayload {
+        TimeAccelerationMode mode,
+        TimeAccelerationKind kind,
+        boolean allLevels,
+        int multiplierLimit,
+        @Nullable ClimbSnapshot climb) implements CustomPacketPayload {
     public static final Type<TimeAccelerationStatePayload> TYPE =
             new Type<>(MadeInHeavenAddon.id(
                     "time_acceleration_state"));
@@ -35,7 +41,14 @@ public record TimeAccelerationStatePayload(
                             buffer.readBoolean(),
                             buffer.readVarInt(),
                             TimeAccelerationMode.byId(
-                                    buffer.readVarInt()));
+                                    buffer.readVarInt()),
+                            TimeAccelerationKind.byId(
+                                    buffer.readVarInt()),
+                            buffer.readBoolean(),
+                            buffer.readVarInt(),
+                            buffer.readBoolean() ? new ClimbSnapshot(buffer.readUUID(), buffer.readFloat(),
+                                    buffer.readFloat(), buffer.readFloat(), buffer.readBoolean(), buffer.readFloat())
+                                    : null);
                 }
 
                 @Override
@@ -50,6 +63,19 @@ public record TimeAccelerationStatePayload(
                     buffer.writeBoolean(payload.active());
                     buffer.writeVarInt(payload.phase());
                     buffer.writeVarInt(payload.mode().ordinal());
+                    buffer.writeVarInt(payload.kind().ordinal());
+                    buffer.writeBoolean(payload.allLevels());
+                    buffer.writeVarInt(payload.multiplierLimit());
+                    ClimbSnapshot climb = payload.climb();
+                    buffer.writeBoolean(climb != null);
+                    if (climb != null) {
+                        buffer.writeUUID(climb.session());
+                        buffer.writeFloat(climb.progress());
+                        buffer.writeFloat(climb.motionRate());
+                        buffer.writeFloat(climb.skyRate());
+                        buffer.writeBoolean(climb.thinkingActive());
+                        buffer.writeFloat(climb.thoughtRate());
+                    }
                 }
             };
 
@@ -59,19 +85,26 @@ public record TimeAccelerationStatePayload(
                 state.ownerUuid(),
                 state.active(),
                 state.phase(),
-                state.mode());
+                state.mode(),
+                state.kind(),
+                state.allLevels(),
+                state.multiplierLimit(),
+                state.climbSnapshot());
     }
 
     public static void handle(
             TimeAccelerationStatePayload payload,
             IPayloadContext context) {
-        MadeInHeavenAddon.accelerationState(
-                        context.player().level())
-                .applyClientSnapshot(
+        TimeAccelerationState state = MadeInHeavenAddon.accelerationState(context.player().level());
+        state.applyClientSnapshot(
                         payload.ownerUuid(),
                         payload.active(),
                         payload.phase(),
-                        payload.mode());
+                        payload.mode(),
+                        payload.kind(),
+                        payload.allLevels(),
+                        payload.multiplierLimit());
+        state.applyClimbSnapshot(payload.climb());
     }
 
     @Override

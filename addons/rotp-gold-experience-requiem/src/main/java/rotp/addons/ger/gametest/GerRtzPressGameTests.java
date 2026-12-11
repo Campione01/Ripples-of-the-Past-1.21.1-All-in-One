@@ -2,10 +2,12 @@ package rotp.addons.ger.gametest;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
@@ -14,6 +16,7 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.entity.animal.IronGolem;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.monster.Husk;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -32,8 +35,12 @@ import rotp.addons.ger.state.GerLivingState;
 import rotp.addons.ger.state.GerRtzRewindService;
 import rotp.core.api.entity.MobAiPause;
 import rotp.core.api.stand.StandAbilityFatigue;
+import rotp.core.api.time.TimeImmunities;
+import rotp.core.api.time.event.RewindAppliedEvent;
+import rotp.core.gametest.GameTestTimeStops;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.ModStatusEffects;
+import rotp.core.init.power.ModStands;
 
 /**
  * The owner, 2026-11-08, on the press: "歸零時玩家自身和友方生物不改變位置，
@@ -45,8 +52,16 @@ import rotp.core.init.ModStatusEffects;
 @GameTestHolder(GoldExperienceRequiemAddon.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class GerRtzPressGameTests {
-    private static final int MARK_CHUNK_RADIUS = 8;
+    private static final int MARK_CHUNK_RADIUS = GerMeleeGameTestScene.MARK_CHUNK_RADIUS;
     private static final float STAMINA_COST = 200.0F;
+    private static EntityImmunity protectedEntities;
+    private static boolean entityRulesRegistered;
+
+    private record EntityImmunity(ServerLevel level, long point, Set<Entity> live, UUID absent) {
+        boolean matches(ServerLevel level, long point) {
+            return this.level == level && this.point == point;
+        }
+    }
 
     private GerRtzPressGameTests() {}
 
@@ -189,7 +204,8 @@ public final class GerRtzPressGameTests {
                             GerRtzRewindService.Result result = GerRtzRewindService.rewind(
                                     scene.level, owner.user(), owner.stand(), owner.power(), STAMINA_COST);
                             helper.assertTrue(result == GerRtzRewindService.Result.SUCCESS,
-                                    scene.id + ": Return to Zero answered " + result);
+                                    scene.id + ": Return to Zero answered " + result + ": "
+                                            + GerRtzRewindService.lastRefusalForTests());
                             verify();
                             return true;
                         }
@@ -270,29 +286,111 @@ public final class GerRtzPressGameTests {
             timeoutTicks = GerMeleeGameTestScene.WAIT_TEST_TICKS + 200, batch = "ger_rtz_press_sides")
     public static void aCreatureAfterTheUserIsHisEnemyAtThePress(GameTestHelper helper) {
         new Sequence(helper, "rtz/press-sides", 150) {
+            private Actor owner;
+            private Actor immunePlayer;
+            private IronGolem golem;
+            private ObservedCow immuneCow;
+            private ItemEntity bornAfterMark;
+            private ItemEntity discardedAfterMark;
+            private Vec3 mark;
+            private Vec3 immunePosition;
+            private float full;
+            private RewindAppliedEvent applied;
+
             @Override
             boolean step() {
-                Actor owner = scene.actor();
-                Vec3 mark = scene.origin.add(3, 0, 0);
-                IronGolem golem = EntityType.IRON_GOLEM.create(scene.level);
-                golem.setNoAi(true);
-                scene.add(golem, mark);
-                scene.premise(GerRtzRewindService.setMark(scene.level, owner.user(), MARK_CHUNK_RADIUS)
-                                == GerRtzRewindService.Result.SUCCESS,
-                        "the mark is set");
-                float full = golem.getHealth();
-                hurt(golem, 30);
-                golem.teleportTo(mark.x + 1, mark.y, mark.z + 1);
-                golem.setTarget(owner.user());
-                scene.premise(golem.getTarget() == owner.user() && golem.getHealth() == full - 30,
-                        "the golem is after the user, wounded");
+                if (owner == null) {
+                    prepare();
+                    return false;
+                }
                 helper.assertTrue(GerRtzRewindService.rewind(scene.level, owner.user(), owner.stand(), owner.power(), 0)
                                 == GerRtzRewindService.Result.SUCCESS,
-                        scene.id + ": Return to Zero did not run");
+                        scene.id + ": Return to Zero did not run: " + GerRtzRewindService.lastRefusalForTests());
                 helper.assertTrue(golem.getHealth() == full - 30 && near(golem, mark),
                         scene.id + ": a golem that was after the user was treated as his side: health "
                                 + golem.getHealth() + " at " + golem.position());
+                helper.assertTrue(!owner.user().hasEffect(MobEffects.POISON),
+                        "C5 GerSelf: an exemption prevented the owner from undoing their own poison");
+                helper.assertTrue(immuneCow.getHealth() == 150 && !bornAfterMark.isRemoved(),
+                        "C5 GerLive: Return to Zero restored an exempt mob or removed an exempt post-mark item");
+                helper.assertTrue(near(immunePlayer.user(), immunePosition) && near(immunePlayer.stand(), immunePosition),
+                        "C5 GerPlayerStand: Return to Zero moved an exempt player or Stand");
+                helper.assertTrue(scene.level.getEntity(discardedAfterMark.getUUID()) == null,
+                        "C5 GerAbsent: Return to Zero recreated an exempt absent item");
+                helper.assertTrue(!state(immuneCow).returnToZeroDisabled()
+                                && !state(immunePlayer.user()).returnToZeroDisabled()
+                                && !state(immunePlayer.stand()).returnToZeroDisabled()
+                                && state(golem).returnToZeroDisabled(),
+                        "C5 GerLockdown: Return to Zero did not distinguish exempt living entities from its control");
+                helper.assertTrue(applied != null && applied.getRewindPoint() == protectedEntities.point()
+                                && applied.isExcluded(immuneCow) && applied.isExcluded(bornAfterMark)
+                                && applied.isExcluded(discardedAfterMark) && applied.isExcluded(immunePlayer.user())
+                                && applied.isExcluded(immunePlayer.stand()) && !applied.isExcluded(owner.user())
+                                && !applied.isExcluded(golem),
+                        "C5 GerEvent: RewindAppliedEvent did not report the exact immunity exclusions");
                 return true;
+            }
+
+            private void prepare() {
+                owner = scene.actor();
+                mark = scene.origin.add(3, 0, 0);
+                golem = EntityType.IRON_GOLEM.create(scene.level);
+                golem.setNoAi(true);
+                scene.add(golem, mark);
+                immuneCow = scene.cow(scene.origin.add(2, 0, 3));
+                immunePlayer = scene.standUser(scene.origin.add(0, 0, 3), 0, ModStands.THE_WORLD.get(), true);
+                discardedAfterMark = item(scene.origin.add(0, 0, -2));
+                scene.onClose(() -> {
+                    protectedEntities = null;
+                    Entity recreated = scene.level.getEntity(discardedAfterMark.getUUID());
+                    if (recreated != null) {
+                        recreated.discard();
+                    }
+                });
+                scene.premise(GerRtzRewindService.setMark(scene.level, owner.user(), MARK_CHUNK_RADIUS)
+                                == GerRtzRewindService.Result.SUCCESS,
+                        "the mark is set");
+                bornAfterMark = item(scene.origin.add(0, 0, -3));
+                discardedAfterMark.discard();
+                scene.premise(scene.level.getEntity(discardedAfterMark.getUUID()) == null, "the marked item is absent");
+                if (!entityRulesRegistered) {
+                    var ruleId = GoldExperienceRequiemAddon.id("gametest_press_sides");
+                    TimeImmunities.register(ruleId, (entity, question, point) -> protectedEntities != null
+                            && question == TimeImmunities.Question.EXEMPT_FROM_REWIND
+                            && entity.level() == protectedEntities.level() && point == protectedEntities.point()
+                            && protectedEntities.live().contains(entity));
+                    TimeImmunities.registerRewindEntities(ruleId, (level, uuid, point) -> protectedEntities != null
+                            && protectedEntities.matches(level, point) && protectedEntities.absent().equals(uuid));
+                    entityRulesRegistered = true;
+                }
+                protectedEntities = new EntityImmunity(scene.level, scene.level.getGameTime(),
+                        Set.of(owner.user(), immunePlayer.user(), immunePlayer.stand(), immuneCow, bornAfterMark),
+                        discardedAfterMark.getUUID());
+                scene.listen(RewindAppliedEvent.class, event -> {
+                    if (event.getRewinder() == owner.user()) {
+                        applied = event;
+                    }
+                });
+                immunePosition = scene.origin.add(1, 0, 4);
+                immunePlayer.user().moveTo(immunePosition.x, immunePosition.y, immunePosition.z);
+                immunePlayer.stand().setCanFollowUser(false);
+                immunePlayer.stand().moveTo(immunePosition.x, immunePosition.y, immunePosition.z);
+                full = golem.getHealth();
+                hurt(golem, 30);
+                golem.teleportTo(mark.x + 1, mark.y, mark.z + 1);
+                golem.setTarget(owner.user());
+                hurt(immuneCow, 50);
+                poison(owner.user());
+                scene.premise(golem.getTarget() == owner.user() && golem.getHealth() == full - 30,
+                        "the golem is after the user, wounded");
+                scene.premise(immuneCow.getHealth() == 150 && owner.user().hasEffect(MobEffects.POISON),
+                        "the exempt mob is wounded and the exempt owner is poisoned");
+            }
+
+            private ItemEntity item(Vec3 at) {
+                ItemEntity item = new ItemEntity(scene.level, at.x, at.y, at.z, new ItemStack(Items.STICK));
+                item.setNeverPickUp();
+                return scene.add(item, at);
             }
         }.start();
     }
@@ -443,7 +541,7 @@ public final class GerRtzPressGameTests {
                         "the effects are on the user before the press");
                 helper.assertTrue(GerRtzRewindService.rewind(scene.level, user, owner.stand(), owner.power(), 0)
                                 == GerRtzRewindService.Result.SUCCESS,
-                        scene.id + ": Return to Zero did not run");
+                        scene.id + ": Return to Zero did not run: " + GerRtzRewindService.lastRefusalForTests());
                 helper.assertTrue(!user.hasEffect(MobEffects.POISON) && user.hasEffect(MobEffects.MOVEMENT_SPEED)
                                 && user.hasEffect(ModStatusEffects.RESOLVE) && user.hasEffect(MobEffects.NIGHT_VISION)
                                 && user.hasEffect(MobEffects.WEAKNESS),
@@ -459,8 +557,8 @@ public final class GerRtzPressGameTests {
 
     /**
      * Core 3821a37c, the mode without cooldowns: Return to Zero counts in the fatigue and is no practical skill (the
-     * owner). Its answer to a stop of time runs the same action as a press and reaches setCooldownOnUse, so it records a
-     * use; a second one while the fatigue of the first runs pays the repeat fee on top of its own price.
+     * owner). A press reaches setCooldownOnUse, so it records a use; a second one while the fatigue of the first runs pays
+     * the repeat fee on top of its own price. The holder is held by a stop of time at each press, which takes it at once.
      */
     @GameTest(template = "empty",
             timeoutTicks = GerMeleeGameTestScene.WAIT_TEST_TICKS + 300, batch = "ger_rtz_press_fatigue")
@@ -472,8 +570,10 @@ public final class GerRtzPressGameTests {
 
             private float press() {
                 float stamina = owner.power().getStamina();
-                helper.assertTrue(rtz.tryAutomaticTimeStopResponse(scene.level, owner.user(), owner.power()),
-                        scene.id + ": Return to Zero did not run at stage " + stage);
+                GameTestTimeStops.hold(helper, owner.user().chunkPosition(), 1, 40);
+                helper.assertTrue(GerRtzTimeStatesGameTests.pressReturnToZero(scene, owner),
+                        scene.id + ": Return to Zero did not run at stage " + stage + ": "
+                                + GerRtzRewindService.lastRefusalForTests());
                 return stamina - owner.power().getStamina();
             }
 

@@ -3,6 +3,7 @@ package rotp.addons.jumpingjackflash.entity;
 import java.util.Optional;
 import java.util.UUID;
 
+import rotp.core.api.simulation.EntitySimulations;
 import rotp.core.customobjects.entity_projectile.TommyGunBulletEntity;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
@@ -58,7 +59,11 @@ public final class TrackingBulletEntity extends TommyGunBulletEntity {
                 || !owner.isAlive()
                 || owner.level() != level()
                 || !JumpingJackFlashAddon.isUser(owner)) {
-            discard();
+            // A copy King Crimson's Epitaph room ticks (EntitySimulations) whose owner is not in the room stays: its
+            // removal would be replayed on the real bullet.
+            if (getOwner() != null || !EntitySimulations.isSimulated(this)) {
+                discard();
+            }
             return;
         }
         LivingEntity target = target();
@@ -124,6 +129,10 @@ public final class TrackingBulletEntity extends TommyGunBulletEntity {
                 target != null
                         ? Optional.of(target.getUUID())
                         : Optional.empty());
+    }
+
+    public boolean tracks(UUID target) {
+        return entityData.get(TARGET_UUID).filter(target::equals).isPresent();
     }
 
     private LivingEntity target() {

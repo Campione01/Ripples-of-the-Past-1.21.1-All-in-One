@@ -1,0 +1,31 @@
+{
+  "list": "living",
+  "body": "ground",
+  "sizes": [
+    "large"
+  ],
+  "model": "scary_monsters:dinosaur_ankylosaurus",
+  "health": 1.2,
+  "attack": 0.9,
+  "speed": 0.6,
+  "armor": 10.0,
+  "rarity": "uncommon",
+  "habitat": "land",
+  "family": "quadruped_armored",
+  "rideable": false,
+  "instinct": {
+    "hunts": [],
+    "targets": [],
+    "pack": true
+  },
+  "backpack": {
+    "large": 18
+  },
+  "morphs": [
+    "volcanic"
+  ],
+  "dimensions": [
+    1.875,
+    2.3866
+  ]
+}

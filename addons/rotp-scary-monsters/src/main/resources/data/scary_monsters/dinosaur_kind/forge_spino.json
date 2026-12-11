@@ -1,0 +1,37 @@
+{
+  "list": "object",
+  "body": "ground",
+  "sizes": [
+    "medium"
+  ],
+  "model": "scary_monsters:dinosaur_forge_spino",
+  "health": 1.0,
+  "attack": 1.0,
+  "speed": 0.9,
+  "armor": 2.0,
+  "rarity": "uncommon",
+  "habitat": "land",
+  "family": "sail",
+  "rideable": false,
+  "instinct": {
+    "hunts": [],
+    "targets": [],
+    "pack": false
+  },
+  "backpack": {
+    "medium": 3
+  },
+  "classes": [
+    "fire"
+  ],
+  "orders": [
+    "pose_as_source"
+  ],
+  "tint": {
+    "爐口": "none"
+  },
+  "dimensions": [
+    0.9375,
+    2.2681
+  ]
+}

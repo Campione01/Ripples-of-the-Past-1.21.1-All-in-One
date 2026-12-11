@@ -1,6 +1,6 @@
 {
   "entity.rotp_yellowtemperance.yellow_temperance_controller": "黄色节制能力控制器",
-  "stand.rotp_yellowtemperance.yellow_temperance": "黄色节制",
+  "stand.rotp_yellowtemperance.yellow_temperance": "『黄色节制』",
   "action.rotp_yellowtemperance.yellow_temperance_punch": "拳击",
   "action.rotp_yellowtemperance.yellow_temperance_block": "防御",
   "action.rotp_yellowtemperance.yellow_temperance_absorption": "吸收",
@@ -69,13 +69,16 @@
   "rotp_yellowtemperance.configuration.blockLevel.tooltip": "防御时保护效果的等级，默认 4。",
   "rotp_yellowtemperance.configuration.client": "客户端",
   "rotp_yellowtemperance.configuration.showMangaSlime": "显示漫画版黏液",
-  "rotp_yellowtemperance.configuration.showMangaSlime.tooltip": "替身召出时，在使用者全身绘制黏液，与漫画相同。1.16 版不在使用者身上绘制任何东西。只影响这个客户端的画面。",
+  "rotp_yellowtemperance.configuration.showMangaSlime.tooltip": "替身召出时，在使用者全身绘制黏液。",
+  "rotp_yellowtemperance.configuration.showMangaSlime.hover": "与漫画相同；1.16 版不在使用者身上绘制任何东西。\n只影响这个客户端的画面。",
   "rotp_yellowtemperance.configuration.enableFoodBarOverlay": "启用饥饿值条覆盖",
   "rotp_yellowtemperance.configuration.enableFoodBarOverlay.tooltip": "是否启用饥饿值条覆盖功能，默认开启。",
   "rotp_yellowtemperance.configuration.enableAppleSkinIntegration": "启用 AppleSkin 集成",
-  "rotp_yellowtemperance.configuration.enableAppleSkinIntegration.tooltip": "沿用自 1.16，以便旧配置文件仍可读取。本移植版没有 AppleSkin 集成，此项不产生任何效果。",
+  "rotp_yellowtemperance.configuration.enableAppleSkinIntegration.tooltip": "没有效果；保留以便读取 1.16 的配置文件。",
+  "rotp_yellowtemperance.configuration.enableAppleSkinIntegration.hover": "本移植版没有 AppleSkin 集成。",
   "rotp_yellowtemperance.configuration.standPortraitNamespaces": "替身头像命名空间",
-  "rotp_yellowtemperance.configuration.standPortraitNamespaces.tooltip": "沿用自 1.16，以便旧配置文件仍可读取。本移植版的伪装选择界面以文字列出替身，不使用这些命名空间。",
+  "rotp_yellowtemperance.configuration.standPortraitNamespaces.tooltip": "未使用；保留以便读取 1.16 的配置文件。",
+  "rotp_yellowtemperance.configuration.standPortraitNamespaces.hover": "伪装选择界面以文字列出替身。",
   "rotp_yellowtemperance.configuration.disguise": "伪装",
   "rotp_yellowtemperance.configuration.minimumEntityHeight": "可伪装实体最小高度",
   "rotp_yellowtemperance.configuration.minimumEntityHeight.tooltip": "可伪装实体的最小高度，默认 1.0。",
@@ -88,7 +91,8 @@
   "rotp_yellowtemperance.configuration.entityBlacklist": "实体伪装黑名单",
   "rotp_yellowtemperance.configuration.entityBlacklist.tooltip": "实体伪装黑名单列表（资源定位符格式）。\n例如：minecraft:fireball、minecraft:arrow、minecraft:ender_dragon 等。",
   "rotp_yellowtemperance.configuration.standBlacklist": "替身伪装黑名单",
-  "rotp_yellowtemperance.configuration.standBlacklist.tooltip": "永远不能被选为替身伪装目标的替身 ID。\n例如：jojo_ripples:the_world、rotp_kingcrimson:kingcrimson。",
+  "rotp_yellowtemperance.configuration.standBlacklist.tooltip": "永远不能被选为替身伪装目标的替身 ID。",
+  "rotp_yellowtemperance.configuration.standBlacklist.hover": "例如 jojo_ripples:the_world、rotp_kingcrimson:kingcrimson。",
   "rotp_yellowtemperance.configuration.standTransitionTicks": "替身伪装过渡时间",
-  "rotp_yellowtemperance.configuration.standTransitionTicks.tooltip": "伪装开始后，伪装模型从无到完整大小所需的刻数，默认 10。"
+  "rotp_yellowtemperance.configuration.standTransitionTicks.tooltip": "伪装模型从无到完整大小所需的刻数。"
 }

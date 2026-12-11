@@ -51,7 +51,7 @@ public final class KingCrimsonTwoErasersGameTests {
         int[] sent = new int[2];
         helper.runAfterDelay(2, () -> scene.fixture.guarded(() -> {
             sent[1] = KingCrimsonEraseFixture.listener(second).sentCount();
-            helper.assertTrue(scene.fixture.holdErase(first).isActionSuccess, "Setup: the first erase did not start");
+            helper.assertTrue(scene.fixture.startFullErase(first).isActionSuccess, "Setup: the first erase did not start");
         }));
         helper.runAfterDelay(2 + BEGUN, () -> scene.fixture.guarded(() -> {
             helper.assertTrue(KingCrimsonEraseFixture.erasing(first), "Setup: the first holder does not erase");
@@ -60,7 +60,7 @@ public final class KingCrimsonTwoErasersGameTests {
             scene.rule(KingCrimsonTemporalStateService.canStartTimeSkip(second),
                     "the Time Skip of a holder is refused while another holder erases");
             sent[0] = KingCrimsonEraseFixture.listener(first).sentCount();
-            scene.rule(scene.fixture.holdErase(second).isActionSuccess,
+            scene.rule(scene.fixture.startFullErase(second).isActionSuccess,
                     "the erase key of a holder is refused while another holder erases");
         }));
         helper.runAfterDelay(2 + 2 * BEGUN, () -> scene.fixture.guarded(() -> {
@@ -74,7 +74,7 @@ public final class KingCrimsonTwoErasersGameTests {
             List<String> told = new ArrayList<>(KingCrimsonEraseShiftGameTests.oursSince(first, sent[0]));
             told.removeIf(what -> what.startsWith(TimeEraseShiftPayload.TYPE.id().toString()));
             scene.rule(told.isEmpty(), "a holder who erases was sent, when another holder began to erase: " + told);
-            scene.fixture.release(first, KingCrimsonEraseFixture.ERASE_KEY);
+            scene.fixture.endErase(first);
             scene.rule(!KingCrimsonEraseFixture.erasing(first) && KingCrimsonEraseFixture.erasing(second),
                     "the end of the erase of one holder did not leave the other's running: the first "
                             + KingCrimsonEraseFixture.erasing(first) + ", the second " + KingCrimsonEraseFixture.erasing(second));
@@ -84,13 +84,13 @@ public final class KingCrimsonTwoErasersGameTests {
         }));
         helper.runAfterDelay(6 + 2 * BEGUN, () -> scene.fixture.guarded(() -> {
             StandPower.get(first).setAbilityCooldown("kingcrimson_timeerase", 0, 0);
-            scene.rule(scene.fixture.holdErase(first).isActionSuccess,
+            scene.rule(scene.fixture.startFullErase(first).isActionSuccess,
                     "inside the erase of the second holder the first cannot erase again");
         }));
         helper.runAfterDelay(6 + 3 * BEGUN, () -> scene.fixture.guarded(() -> {
             scene.rule(KingCrimsonEraseFixture.erasing(first) && KingCrimsonEraseFixture.erasing(second),
                     "an erase begun inside the erase of another holder does not run beside it");
-            scene.fixture.release(second, KingCrimsonEraseFixture.ERASE_KEY);
+            scene.fixture.endErase(second);
             scene.rule(KingCrimsonEraseFixture.erasing(first) && !KingCrimsonEraseFixture.erasing(second),
                     "the end of the second erase did not leave the first's running");
             scene.finish();
@@ -110,14 +110,14 @@ public final class KingCrimsonTwoErasersGameTests {
         KingCrimsonTimeEraseDecoyEntity[] decoy = new KingCrimsonTimeEraseDecoyEntity[1];
         Vec3[] decoyStart = new Vec3[1];
         helper.runAfterDelay(2, () -> scene.fixture.guarded(() ->
-                helper.assertTrue(scene.fixture.holdErase(eraser).isActionSuccess, "Setup: the first erase did not start")));
+                helper.assertTrue(scene.fixture.startFullErase(eraser).isActionSuccess, "Setup: the first erase did not start")));
         // He walks 2 blocks east in the erase of the other and is seen 0.6 ahead; then he stands, and erases himself.
         scene.walk(() -> other, 2 + BEGUN, 10, STEP, 0.0D);
         helper.runAfterDelay(18 + BEGUN, () -> scene.fixture.guarded(() -> {
             helper.assertTrue(KingCrimsonEraseFixture.erasing(eraser), "Setup: the first holder does not erase");
             helper.assertTrue(KingCrimsonEraseShiftGameTests.near(offset(eraser, other), new Vec3(0.6D, 0.0D, 0.0D)),
                     "Setup: before he erases he is seen " + offset(eraser, other) + " from where he is, not 0.6 east");
-            helper.assertTrue(scene.fixture.holdErase(other).isActionSuccess, "Setup: the second erase did not start");
+            helper.assertTrue(scene.fixture.startFullErase(other).isActionSuccess, "Setup: the second erase did not start");
         }));
         helper.runAfterDelay(18 + 2 * BEGUN, () -> scene.fixture.guarded(() -> {
             helper.assertTrue(KingCrimsonEraseFixture.erasing(other) && scene.fixture.decoys(other).size() == 1,
@@ -158,7 +158,7 @@ public final class KingCrimsonTwoErasersGameTests {
                     + (atHisDecoy ? "on its image" : "not at all") + ", and the one who erases "
                     + (atHim ? "where he is" : "not at all"));
             int otherSent = KingCrimsonEraseFixture.listener(other).sentCount();
-            scene.fixture.release(eraser, KingCrimsonEraseFixture.ERASE_KEY);
+            scene.fixture.endErase(eraser);
             helper.assertTrue(!KingCrimsonEraseFixture.erasing(eraser) && MobAiPause.remainingTicks(pig) > 0,
                     "Setup: the first erase did not end and daze the pig: " + MobAiPause.remainingTicks(pig));
             scene.rule(KingCrimsonEraseFixture.erasing(other), "the end of an erase ended the erase of another holder");
@@ -182,12 +182,12 @@ public final class KingCrimsonTwoErasersGameTests {
         scene.listed(hidden, eraser);
         int[] sent = new int[1];
         helper.runAfterDelay(2, () -> scene.fixture.guarded(() ->
-                helper.assertTrue(scene.fixture.holdErase(hidden).isActionSuccess, "Setup: the first erase did not start")));
+                helper.assertTrue(scene.fixture.startFullErase(hidden).isActionSuccess, "Setup: the first erase did not start")));
         helper.runAfterDelay(2 + BEGUN, () -> scene.fixture.guarded(() -> {
             helper.assertTrue(KingCrimsonEraseFixture.erasing(hidden) && scene.fixture.decoys(hidden).size() == 1,
                     "Setup: the first holder does not erase with one decoy");
             sent[0] = KingCrimsonEraseFixture.listener(eraser).sentCount();
-            helper.assertTrue(scene.fixture.holdErase(eraser).isActionSuccess, "Setup: the second erase did not start");
+            helper.assertTrue(scene.fixture.startFullErase(eraser).isActionSuccess, "Setup: the second erase did not start");
         }));
         helper.runAfterDelay(2 + 2 * BEGUN, () -> scene.fixture.guarded(() -> {
             helper.assertTrue(KingCrimsonEraseFixture.erasing(eraser), "Setup: the second holder does not erase");
@@ -202,14 +202,14 @@ public final class KingCrimsonTwoErasersGameTests {
             scene.rule(!origins.contains(decoy.getId()) && last != null && imageIn(last, decoy) != null,
                     "the decoy of another eraser is not shown as a shifted player is: by its image, with no trailing "
                             + "afterimage");
-            scene.fixture.release(eraser, KingCrimsonEraseFixture.ERASE_KEY);
+            scene.fixture.endErase(eraser);
             // With the shifted image switched off a player has a trailing afterimage, and so has the decoy of one.
             KingCrimsonConfig.TIME_ERASE_SHIFT_PLAYERS.set(false);
         }));
         helper.runAfterDelay(6 + 2 * BEGUN, () -> scene.fixture.guarded(() -> {
             StandPower.get(eraser).setAbilityCooldown("kingcrimson_timeerase", 0, 0);
             sent[0] = KingCrimsonEraseFixture.listener(eraser).sentCount();
-            helper.assertTrue(scene.fixture.holdErase(eraser).isActionSuccess, "Setup: the erase did not start again");
+            helper.assertTrue(scene.fixture.startFullErase(eraser).isActionSuccess, "Setup: the erase did not start again");
         }));
         helper.runAfterDelay(6 + 3 * BEGUN, () -> scene.fixture.guarded(() -> {
             helper.assertTrue(KingCrimsonEraseFixture.erasing(eraser) && KingCrimsonEraseFixture.erasing(hidden),

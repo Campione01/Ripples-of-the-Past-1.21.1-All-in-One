@@ -4,6 +4,10 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 
+import rotp.core.client.cosmos.CosmosPlateCut;
+import rotp.core.client.cosmos.CosmosPlatePlan;
+import rotp.core.client.cosmos.CosmosPlatePose;
+
 /**
  * How the ground breaks up when Time Erase starts: which plate owns each column, the straight cuts that divide them, and
  * where a plate is at a given tick of the erase. Pure math seeded from the erase's origin, with no client classes, so
@@ -13,8 +17,10 @@ import java.util.List;
  * cuts branch off it toward the outside, alternating sides, and run straight until they meet a line; more chords farther
  * out make plates grow with their distance. Each cut splits one convex piece in two, so every column in range belongs
  * to exactly one plate, and a crack and a plate's edge are the same line.
+ *
+ * <p>The core's plate engine builds and draws the plates through {@link CosmosPlatePlan}.
  */
-public final class KingCrimsonShatterPlan {
+public final class KingCrimsonShatterPlan implements CosmosPlatePlan {
     public static final int DEFAULT_RANGE = 256;
     /** A crest follows the thin dark line of its cut by this much. */
     public static final float WIND_LAG_TICKS = 0.5F;
@@ -882,6 +888,54 @@ public final class KingCrimsonShatterPlan {
         return facingZ;
     }
 
+    @Override
+    public float endTick() {
+        return END_TICK;
+    }
+
+    @Override
+    public DebrisLaw debris() {
+        return DEBRIS_LAW;
+    }
+
+    // The rising blocks of the erase: Roundabout's, and the anime's weightless ones (KingCrimsonShatterPlan's static laws).
+    private static final DebrisLaw DEBRIS_LAW = new DebrisLaw() {
+        @Override
+        public float spawnTick(float earliest, float fraction) {
+            return debrisSpawnTick(earliest, fraction);
+        }
+
+        @Override
+        public float endTick(float spawn, float distance, float fraction) {
+            return debrisEndTick(spawn, distance, fraction);
+        }
+
+        @Override
+        public float riseGrowth() {
+            return DEBRIS_RISE_GROWTH;
+        }
+
+        @Override
+        public float looseRiseGrowth() {
+            return LOOSE_RISE_GROWTH;
+        }
+
+        @Override
+        public float scale(float age, float tick, float end) {
+            return debrisScale(age, tick, end);
+        }
+
+        @Override
+        public float drift(float age) {
+            return debrisDrift(age);
+        }
+
+        @Override
+        public float rise(float speed, float growth, float age) {
+            return debrisRise(speed, growth, age);
+        }
+    };
+
     private static float raceFor(float near, float edgeReach) {
         float race = HEAD_TICKS_TO_EDGE - CRACK_RACES_FROM_TICK;
         float kept = near * (1.0F - (float) Math.exp(-HEAD_TICKS_TO_EDGE / HEAD_TAU_TICKS));
@@ -966,7 +1020,8 @@ public final class KingCrimsonShatterPlan {
     }
 
     /** Fills {@code pose} for a plate at a tick of the erase (with partial ticks). */
-    public void pose(int plate, float tick, Pose pose) {
+    @Override
+    public void pose(int plate, float tick, CosmosPlatePose pose) {
         pose.setIdentity();
         float age = tick - startTick[plate];
         if (age <= 0.0F) {
@@ -985,7 +1040,7 @@ public final class KingCrimsonShatterPlan {
     }
 
     /** One dead straight crack, relative to the origin. Its head leaves the start at the start tick and runs to the end. */
-    public static final class Cut {
+    public static final class Cut implements CosmosPlateCut {
         public final double startX;
         public final double startZ;
         public final double dirX;
@@ -1028,8 +1083,39 @@ public final class KingCrimsonShatterPlan {
         }
 
         /** How far the head of this cut has run at a number of ticks after its start. */
+        @Override
         public float headDistance(float age) {
             return KingCrimsonShatterPlan.headDistance(age, near, race);
+        }
+
+        @Override
+        public double startX() {
+            return startX;
+        }
+
+        @Override
+        public double startZ() {
+            return startZ;
+        }
+
+        @Override
+        public double dirX() {
+            return dirX;
+        }
+
+        @Override
+        public double dirZ() {
+            return dirZ;
+        }
+
+        @Override
+        public double length() {
+            return length;
+        }
+
+        @Override
+        public float startTick() {
+            return startTick;
         }
 
         private float arrivalAtPoint(double x, double z) {
@@ -1037,87 +1123,9 @@ public final class KingCrimsonShatterPlan {
         }
     }
 
-    /** A plate's displacement, rotation and scale about its pivot. */
-    public static final class Pose {
-        public float dx;
-        public float dy;
-        public float dz;
-        public float m00;
-        public float m01;
-        public float m02;
-        public float m10;
-        public float m11;
-        public float m12;
-        public float m20;
-        public float m21;
-        public float m22;
-        public float scale;
-
-        public Pose() {
-            setIdentity();
-        }
-
-        void setIdentity() {
-            dx = 0.0F;
-            dy = 0.0F;
-            dz = 0.0F;
-            m00 = 1.0F;
-            m01 = 0.0F;
-            m02 = 0.0F;
-            m10 = 0.0F;
-            m11 = 1.0F;
-            m12 = 0.0F;
-            m20 = 0.0F;
-            m21 = 0.0F;
-            m22 = 1.0F;
-            scale = 1.0F;
-        }
-
-        public boolean isIdentity() {
-            return dx == 0.0F && dy == 0.0F && dz == 0.0F && scale == 1.0F
-                    && m00 == 1.0F && m01 == 0.0F && m02 == 0.0F
-                    && m10 == 0.0F && m11 == 1.0F && m12 == 0.0F
-                    && m20 == 0.0F && m21 == 0.0F && m22 == 1.0F;
-        }
-
-        // The second rotation about the unit axis b, applied after the first about a.
-        private void rotate(
-                float ax, float ay, float az, float aAngle,
-                float bx, float by, float bz, float bAngle) {
-            float ac = (float) Math.cos(aAngle);
-            float as = (float) Math.sin(aAngle);
-            float at = 1.0F - ac;
-            float a00 = at * ax * ax + ac;
-            float a01 = at * ax * ay - as * az;
-            float a02 = at * ax * az + as * ay;
-            float a10 = at * ax * ay + as * az;
-            float a11 = at * ay * ay + ac;
-            float a12 = at * ay * az - as * ax;
-            float a20 = at * ax * az - as * ay;
-            float a21 = at * ay * az + as * ax;
-            float a22 = at * az * az + ac;
-            float bc = (float) Math.cos(bAngle);
-            float bs = (float) Math.sin(bAngle);
-            float bt = 1.0F - bc;
-            float b00 = bt * bx * bx + bc;
-            float b01 = bt * bx * by - bs * bz;
-            float b02 = bt * bx * bz + bs * by;
-            float b10 = bt * bx * by + bs * bz;
-            float b11 = bt * by * by + bc;
-            float b12 = bt * by * bz - bs * bx;
-            float b20 = bt * bx * bz - bs * by;
-            float b21 = bt * by * bz + bs * bx;
-            float b22 = bt * bz * bz + bc;
-            m00 = b00 * a00 + b01 * a10 + b02 * a20;
-            m01 = b00 * a01 + b01 * a11 + b02 * a21;
-            m02 = b00 * a02 + b01 * a12 + b02 * a22;
-            m10 = b10 * a00 + b11 * a10 + b12 * a20;
-            m11 = b10 * a01 + b11 * a11 + b12 * a21;
-            m12 = b10 * a02 + b11 * a12 + b12 * a22;
-            m20 = b20 * a00 + b21 * a10 + b22 * a20;
-            m21 = b20 * a01 + b21 * a11 + b22 * a21;
-            m22 = b20 * a02 + b21 * a12 + b22 * a22;
-        }
+    /** A plate's displacement, rotation and scale about its pivot: the core's pose, under the name the erase's code knows. */
+    public static final class Pose extends CosmosPlatePose {
+        public Pose() {}
     }
 
     /**

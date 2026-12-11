@@ -1,0 +1,41 @@
+{
+    "entities":  [
+                     "minecraft:fox"
+                 ],
+    "traits":  [
+                   {
+                       "type":  "powder_snow_walk"
+                   },
+                   {
+                       "type":  "immune_to",
+                       "blocks":  [
+                                      "minecraft:sweet_berry_bush"
+                                  ]
+                   }
+               ],
+    "weaknesses":  [
+
+                   ],
+    "relations":  {
+                      "allies":  [
+
+                                 ],
+                      "hostile_to_him":  [
+                                             "minecraft:wolf",
+                                             "minecraft:polar_bear"
+                                         ],
+                      "flee_from_him":  [
+                                            "minecraft:rabbit",
+                                            "minecraft:chicken"
+                                        ]
+                  },
+    "abilities":  [
+                      {
+                          "slot":  "primary",
+                          "type":  "leap",
+                          "cooldown":  40,
+                          "up":  1.2,
+                          "forward":  0.6
+                      }
+                  ]
+}

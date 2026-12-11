@@ -1,0 +1,32 @@
+{
+  "list": "living",
+  "body": "ground",
+  "sizes": [
+    "small"
+  ],
+  "model": "scary_monsters:dinosaur_troodon",
+  "health": 0.8,
+  "attack": 0.9,
+  "speed": 1.2,
+  "armor": 0.0,
+  "rarity": "uncommon",
+  "habitat": "land",
+  "family": "biped_small",
+  "rideable": false,
+  "instinct": {
+    "hunts": [
+      "small"
+    ],
+    "targets": [
+      "animals"
+    ],
+    "pack": false
+  },
+  "backpack": {
+    "small": 0
+  },
+  "dimensions": [
+    0.8125,
+    2.2056
+  ]
+}

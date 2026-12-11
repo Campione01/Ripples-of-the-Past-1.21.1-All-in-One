@@ -10,6 +10,7 @@ import com.mojang.blaze3d.vertex.VertexFormat;
 
 import rotp.addons.kingcrimson.KingCrimsonAddon;
 import rotp.addons.kingcrimson.shatter.KingCrimsonShatterPlan;
+import rotp.core.client.cosmos.CosmosPlateExtras;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.RenderStateShard;
 import net.minecraft.client.renderer.RenderType;
@@ -23,10 +24,11 @@ import net.neoforged.api.distmarker.OnlyIn;
  * strip on its crack line, its base following the ground, tilted a little to one side so that it never goes edge-on. It
  * shows one tile of a strip whose rows are variants and whose columns are the frames of its collapse; the height sinks
  * smoothly on top of those frames, so that their steps do not read as a slideshow. A crest is fired out from the user's
- * feet: anchored there at first, then its tail lets go and it keeps running over the ground toward the horizon.
+ * feet: anchored there at first, then its tail lets go and it keeps running over the ground toward the horizon. The core's plates
+ * draw it as their extras, after the cracks and the rising blocks.
  */
 @OnlyIn(Dist.CLIENT)
-final class KingCrimsonShatterWind {
+final class KingCrimsonShatterWind implements CosmosPlateExtras {
     private static final ResourceLocation STRIP = KingCrimsonAddon.id("textures/environment/time_erase_crests.png");
     private static final int STRIP_ROWS = 4;
     private static final int STRIP_FRAMES = 6;
@@ -224,7 +226,18 @@ final class KingCrimsonShatterWind {
      * Draws what is left of the crests at a tick; returns the vertices written. The offsets take the erase's origin column,
      * at its corner, to the camera; heights come as the ground source gave them, and {@code oy} takes those to the camera.
      */
-    int draw(VertexConsumer out, float tick, float ox, float oy, float oz, int light) {
+    @Override
+    public RenderType renderType() {
+        return RENDER_TYPE;
+    }
+
+    @Override
+    public float lastTick() {
+        return KingCrimsonShatterPlan.WIND_LAST_TICK;
+    }
+
+    @Override
+    public int draw(VertexConsumer out, float tick, float ox, float oy, float oz, int light) {
         int written = 0;
         // The plan measures from the centre of the origin's column.
         float cx = ox + 0.5F;

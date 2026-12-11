@@ -46,6 +46,7 @@ import net.minecraft.world.item.Item;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.attachment.AttachmentType;
+import net.neoforged.neoforge.event.BuildCreativeModeTabContentsEvent;
 import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredRegister;
 import net.neoforged.neoforge.registries.NeoForgeRegistries;
@@ -241,6 +242,15 @@ public final class FrostTravelerAddon {
         modEventBus.addListener(
                 FrostTravelerEvents::registerAttributes);
         modEventBus.addListener(AttackStrengthResetPayload::register);
+        modEventBus.addListener(FrostTravelerAddon::addCreativeTabItems);
+    }
+
+    /** The mask is a power item (it holds the disguise), so it goes in the main tab's items section, not the clothes one. */
+    private static void addCreativeTabItems(
+            BuildCreativeModeTabContentsEvent event) {
+        if (event.getTabKey() == rotp.core.init.ModItems.MAIN_TAB.getKey()) {
+            event.accept(MEAT_DGS_ITEM.get());
+        }
     }
 
     public static ResourceLocation id(String path) {

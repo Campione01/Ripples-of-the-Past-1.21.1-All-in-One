@@ -8,7 +8,11 @@ import java.util.UUID;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.stand.StandArrowPoolOverrides;
 import rotp.core.api.stand.StandPowerTransitions;
+import rotp.core.api.stand.StandUniquenessApi;
+import rotp.core.api.stand.StandUniquenessApi.FixedStandMobPolicy;
+import rotp.core.api.stand.StandUniquenessApi.MobStandSource;
 import rotp.core.impl.stands._entitybase.StandEntityBarrageAbility;
 import rotp.core.impl.stands._entitybase.StandEntityGrabAbility;
 import rotp.core.impl.stands._entitybase.StandEntityGrabThrowAbility;
@@ -34,7 +38,7 @@ import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.powersystem.playerpower.PlayerPowerType;
 import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandPower;
-import rotp.core.powersystem.standpower.StandStats;
+import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.type.StandType;
 import rotp.core.powersystem.standpower.type.StandTypePersistentData;
@@ -61,6 +65,8 @@ import net.minecraft.world.entity.npc.Villager;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.storage.loot.BuiltInLootTables;
 import rotp.addons.stand_bearing_creatures.MobsWithPowersAddon;
+import rotp.addons.stand_bearing_creatures.api.MobStandRollAdjusters;
+import rotp.addons.stand_bearing_creatures.api.MobStandTactics;
 import rotp.addons.stand_bearing_creatures.config.MobPowerConfig;
 import rotp.addons.stand_bearing_creatures.entity.goal.ManualHeldInput;
 
@@ -84,7 +90,6 @@ public final class MobPowerUtil {
     private static final ResourceLocation KING_CRIMSON =
             ResourceLocation.fromNamespaceAndPath("rotp_kingcrimson", "kingcrimson");
     private static final String TIME_ERASE = "kingcrimson_timeerase";
-    private static final double KING_CRIMSON_WEIGHT_SHARE = 0.25D;
     private static final Set<String> CORE_BLOCKED_MOB_ABILITIES = Set.of(
             "jojo_ripples:enhanced_eyesight",
             "jojo_ripples:repair_item",
@@ -194,38 +199,58 @@ public final class MobPowerUtil {
     }
 
     /**
-     * The Stands a creature's roll draws from, in the order of the draw: those an arrow gives a player (add-on
-     * Stands among them only with useAddonStands), and King Crimson, which no arrow gives. The owner, 2026-11-12,
-     * on creatures rolling it: "開放，但機率偏低". It is in the draw whatever useAddonStands says;
-     * blockedStandsForMobs takes it out as it takes any Stand out.
+     * The Stands a creature's roll draws from, in the order of the draw (R773 STANDPOOL): every enabled Stand the core
+     * does not ban and the Arrow does not exclude (an evolution-only form), add-on Stands only with useAddonStands, minus
+     * blockedStandsForMobs, and minus the Stands whose mob tier is OUT (MobStandTiers). It does not read the Arrow's
+     * Stand tag: the tier table decides. King Crimson is VERY RARE there (the owner, 2026-11-12: "開放，但機率偏低";
+     * 2026-11-25: its chance goes down as the pool grows).
      */
     public static List<StandType> randomStandPool() {
         return StandType.getAllEnabledStands()
-                .filter(stand -> KING_CRIMSON.equals(stand.getId())
-                        || ModStands.PLAYER_CAN_GET_FROM_ARROW.contains(stand)
-                                && (MobPowerConfig.USE_ADDON_STANDS.get()
-                                        || stand.getId().getNamespace().equals("jojo_ripples")))
+                .filter(stand -> !StandUtil.isStandBanned(stand, false))
+                .filter(stand -> !StandArrowPoolOverrides.isExcluded(stand.getId()))
+                .filter(stand -> MobPowerConfig.USE_ADDON_STANDS.get()
+                        || stand.getId().getNamespace().equals("jojo_ripples"))
                 .filter(stand -> !MobPowerConfig
                         .BLOCKED_STANDS_FOR_MOBS
                         .get()
                         .contains(stand.getId().toString()))
+                .filter(stand -> randomStandWeight(stand) > 0.0D)
                 .toList();
     }
 
-    /**
-     * What a Stand weighs in that draw: its own random weight, and for King Crimson a quarter of a normal Stand's
-     * (the core's default), unless its own stats give it none.
-     */
+    /** What a Stand weighs in that draw: its mob tier's weight (MobStandTiers), 0 when OUT. */
     public static double randomStandWeight(StandType stand) {
-        double weight = safeRandomWeight(stand);
-        return weight > 0.0D && KING_CRIMSON.equals(stand.getId())
-                ? StandStats.DEFAULT_RANDOM_WEIGHT * KING_CRIMSON_WEIGHT_SHARE
-                : weight;
+        return MobStandTiers.weight(stand);
+    }
+
+    /**
+     * That draw without the Stands a player holds (the core's uniqueness rule 1), for what gives the Stand: a spawn,
+     * an arrow, a random command, a Stand ability.
+     */
+    public static List<StandType> randomStandPool(@Nullable MinecraftServer server, MobStandSource source) {
+        List<StandType> pool = randomStandPool();
+        return server != null ? StandUniquenessApi.filterForMob(server, pool, source) : pool;
+    }
+
+    /**
+     * That draw for one creature: without the Stands its body does not suit (their adapters' MobStandTactic.suits, as
+     * Khnum's disguise needs a villager-like body). With none left the creature rolls nothing, as from an empty pool.
+     */
+    public static List<StandType> randomStandPool(LivingEntity entity, MobStandSource source) {
+        return randomStandPool(entity.getServer(), source).stream()
+                .filter(stand -> MobStandTactics.suits(stand.getId(), entity))
+                .toList();
+    }
+
+    /** A weighted draw from that creature's pool, then the add-ons' MobStandRollAdjusters. */
+    @Nullable
+    public static StandType randomStand(LivingEntity entity, MobStandSource source) {
+        return MobStandRollAdjusters.adjust(entity, randomStand(entity, randomStandPool(entity, source)), source);
     }
 
     @Nullable
-    public static StandType randomStand(LivingEntity entity) {
-        List<StandType> eligible = randomStandPool();
+    private static StandType randomStand(LivingEntity entity, List<StandType> eligible) {
         double totalWeight = 0.0D;
         for (StandType stand : eligible) {
             totalWeight += randomStandWeight(stand);
@@ -252,13 +277,6 @@ public final class MobPowerUtil {
             }
         }
         return lastWeighted;
-    }
-
-    private static double safeRandomWeight(StandType stand) {
-        double weight = stand.getStandStats().getRandomWeight();
-        return Double.isFinite(weight) && weight > 0.0D
-                ? weight
-                : 0.0D;
     }
 
     @Nullable
@@ -346,17 +364,36 @@ public final class MobPowerUtil {
     public static Mob convertBabyVillager(Mob mob) {
         if (!(mob instanceof Villager villager)
                 || !villager.isBaby()
-                || !MobPowerConfig.SPAWN_BOY_2_MAN.get()) {
+                || !MobPowerConfig.SPAWN_BOY_2_MAN.get()
+                || keptFromBoyIIMan(mob)) {
             return null;
         }
+        boolean boyIIManFree = boyIIManFree(mob);
         Mob converted =
                 villager.convertTo(ModEntityTypes.RPS_KID.get(), true);
         if (converted != null) {
             attachPowers(converted);
-            grantStand(converted, ModStands.BOY_II_MAN.get(), true);
+            if (boyIIManFree) {
+                grantStand(converted, ModStands.BOY_II_MAN.get(), true);
+            }
             converted.getPersistentData().putBoolean(PROCESSED_TAG, true);
         }
         return converted;
+    }
+
+    /**
+     * The core's uniqueness rule 1 with fixedStandMobsWhenBlocked SKIP: a baby villager that would become the kid while
+     * a player holds Boy II Man stays an ordinary villager, with no random Stand in its place.
+     */
+    public static boolean keptFromBoyIIMan(Mob mob) {
+        return mob instanceof Villager villager && villager.isBaby() && MobPowerConfig.SPAWN_BOY_2_MAN.get()
+                && !boyIIManFree(mob) && StandUniquenessApi.fixedStandMobPolicy() == FixedStandMobPolicy.SKIP;
+    }
+
+    /** Whether a kid may get Boy II Man now: no player holds it, or the rule leaves such mobs alone. */
+    public static boolean boyIIManFree(LivingEntity mob) {
+        return mob.getServer() == null || StandUniquenessApi.canFixedStandMobGain(mob.getServer(),
+                ModStands.BOY_II_MAN.get().getId(), MobStandSource.SPAWN);
     }
 
     public static boolean isLongRange(StandType stand) {

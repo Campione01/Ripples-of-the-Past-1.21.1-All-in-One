@@ -128,5 +128,26 @@
     "sounds": [
       "rotp_wr:stand/weather_report_fugu_splash"
     ]
+  },
+  "weather_report_ost_30": {
+    "sounds": []
+  },
+  "weather_report_ost_60": {
+    "sounds": []
+  },
+  "weather_report_ost_75": {
+    "sounds": []
+  },
+  "weather_report_ost_90": {
+    "sounds": []
+  },
+  "weather_report_ost_120": {
+    "sounds": []
+  },
+  "weather_report_ost_full": {
+    "sounds": []
+  },
+  "weather_report_ost_cassette": {
+    "sounds": []
   }
 }

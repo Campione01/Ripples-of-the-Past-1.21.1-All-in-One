@@ -21,5 +21,26 @@
   },
   "void":  {
     "sounds":  ["rotp_zcs:void"]
+  },
+  "cs_ost_30": {
+    "sounds": []
+  },
+  "cs_ost_60": {
+    "sounds": []
+  },
+  "cs_ost_75": {
+    "sounds": []
+  },
+  "cs_ost_90": {
+    "sounds": []
+  },
+  "cs_ost_120": {
+    "sounds": []
+  },
+  "cs_ost_full": {
+    "sounds": []
+  },
+  "cs_ost_cassette": {
+    "sounds": []
   }
 }

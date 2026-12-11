@@ -55,9 +55,10 @@ public final class GerStandModelValidator {
     private static final List<BoneRest> APPROVED_RIG = humanoidRig(12.0F, 6.0F, 2.0F);
     private static final List<BoneRest> PACK_RIG = humanoidRig(12.0F, 6.0F, PACK_LEG_X);
     // Rig 2 (2026-11-13): everything above the hips 2 units higher than the pack rig,
-    // hips at y 14, knees at y 7, item points 0.5 nearer the body (z -1.5).
+    // hips at y 14, knees at y 7. Item points on the fist's front face: z -1.25 since the
+    // 2026-11-21 slimmer limbs (2.5-unit forearms), -1.5 before.
     private static final List<BoneRest> RIG_2 =
-            humanoidRig(10.0F, 7.0F, PACK_LEG_X, -1.5F);
+            humanoidRig(10.0F, 7.0F, PACK_LEG_X, -1.25F);
     private static final List<BoneRest> DONOR_RIG = decoratedRig(12.0F, 6.0F);
     private static final List<BoneRest> LEGACY_RIG = decoratedRig(10.0F, 7.0F);
     public static final List<String> APPROVED_BONES = APPROVED_RIG.stream()

@@ -11,11 +11,15 @@ import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.ai.control.LookControl;
 import net.minecraft.world.entity.ai.goal.FloatGoal;
 import net.minecraft.world.level.Level;
 import rotp.addons.kingcrimson.KingCrimsonAddon;
 import rotp.addons.kingcrimson.epitaph.human.goal.PhantomAvoidHarmGoal;
+import rotp.addons.kingcrimson.epitaph.human.goal.PhantomKeepMovingGoal;
 import rotp.addons.kingcrimson.epitaph.human.goal.PhantomMeleeGoal;
+import rotp.addons.kingcrimson.epitaph.human.goal.PhantomRangedGoal;
+import rotp.addons.kingcrimson.epitaph.human.goal.PhantomShieldGoal;
 import rotp.addons.kingcrimson.epitaph.human.goal.PhantomStandPowerGoal;
 import rotp.addons.kingcrimson.epitaph.human.goal.PhantomTargetGoal;
 import rotp.addons.kingcrimson.epitaph.sandbox.PhantomActions;
@@ -34,9 +38,27 @@ public final class PhantomBrain extends PathfinderMob {
 
     @Nullable
     private EpitaphPlayerPhantom body;
+    @Nullable
+    private HumanAwareness awareness;
 
     public PhantomBrain(EntityType<? extends PhantomBrain> type, Level level) {
         super(type, level);
+        lookControl = new HeadPoseLook(this);
+    }
+
+    /**
+     * A mob's look puts its pitch back to level every tick it looks at nothing; a player keeps his. The walked user is
+     * placed at his phantom's pose, so with the mob's look every other client saw his head turn level (pass 4c).
+     */
+    static final class HeadPoseLook extends LookControl {
+        HeadPoseLook(Mob mob) {
+            super(mob);
+        }
+
+        @Override
+        protected boolean resetXRotOnTick() {
+            return false;
+        }
     }
 
     public static AttributeSupplier.Builder createAttributes() {
@@ -62,6 +84,58 @@ public final class PhantomBrain extends PathfinderMob {
         return mind;
     }
 
+    /**
+     * The mind of a human phantom of the manga form (revision 3, §11.12): it sees as a person does (awareness), reacts
+     * after a person's delay, fights only what it has seen with what it carries (blows, a bow, a crossbow, a trident, a
+     * shield, its Stand) and dodges only what it has seen coming. A bystander fights nobody unless struck in the room;
+     * he goes on as he went at the press, then stands.
+     */
+    @Nullable
+    public static PhantomBrain giveHuman(SandboxRoom room, EpitaphPlayerPhantom body, Predicate<LivingEntity> foe,
+            HumanAwareness awareness, boolean bystander) {
+        PhantomBrain mind = KingCrimsonAddon.PHANTOM_BRAIN_ENTITY.get().create(room.level());
+        if (mind == null) {
+            return null;
+        }
+        mind.body = body;
+        mind.awareness = awareness;
+        // it sets on a foe it has had in view for a reaction, keeps after one it has seen, and its Stand strikes only at
+        // one it sees now (EP3-13)
+        Predicate<LivingEntity> sets = living -> awareness.reactsTo(living) && foe.test(living);
+        Predicate<LivingEntity> keeps = living -> awareness.known(living) && foe.test(living);
+        mind.goalSelector.addGoal(0, new FloatGoal(mind));
+        mind.goalSelector.addGoal(1, new PhantomAvoidHarmGoal(mind, room, awareness));
+        mind.goalSelector.addGoal(2, new PhantomShieldGoal(mind, room, awareness));
+        mind.goalSelector.addGoal(2, new PhantomStandPowerGoal(mind, body)
+                .strikingOnlyAt(awareness::actsOn));
+        mind.goalSelector.addGoal(3, new PhantomRangedGoal(mind, room, awareness));
+        mind.goalSelector.addGoal(4, new PhantomMeleeGoal(mind, room, awareness));
+        if (bystander) {
+            mind.goalSelector.addGoal(5, new PhantomKeepMovingGoal(mind));
+        }
+        mind.targetSelector.addGoal(1, new PhantomTargetGoal(mind, room, sets, keeps));
+        body.mind(mind);
+        PhantomActions.handOverToMind(room, body);
+        return mind;
+    }
+
+    /** What this mind has seen; null for a mind of the full form. */
+    @Nullable
+    public HumanAwareness awareness() {
+        return awareness;
+    }
+
+    /** Its goal of that kind; null for none. */
+    @Nullable
+    public <T extends net.minecraft.world.entity.ai.goal.Goal> T goal(Class<T> kind) {
+        for (var wrapped : goalSelector.getAvailableGoals()) {
+            if (kind.isInstance(wrapped.getGoal())) {
+                return kind.cast(wrapped.getGoal());
+            }
+        }
+        return null;
+    }
+
     /** The body this mind steers. */
     public EpitaphPlayerPhantom body() {
         return body;
@@ -72,6 +146,9 @@ public final class PhantomBrain extends PathfinderMob {
         EpitaphPlayerPhantom of = body;
         if (of == null) {
             return;
+        }
+        if (awareness != null) {
+            awareness.look();
         }
         // A rider thinks from where his mount stands: his way is the way it will go.
         Entity at = of.isPassenger() ? of.getRootVehicle() : of;

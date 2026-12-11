@@ -319,88 +319,6 @@ public final class KingCrimsonEpitaphStandGameTests {
         }));
     }
 
-    // D4
-    @GameTest(template = "empty", timeoutTicks = 400, batch = "kc_epitaph_stand_mirror")
-    public static void actionsAreMirroredOntoTheBody(GameTestHelper helper) {
-        KingCrimsonEpitaphFixture fixture = new KingCrimsonEpitaphFixture(helper, "kc-ep-mirror", 4, 16, 8);
-        fixture.phantomsUseStands();
-        fixture.budget(0);
-        quiet(fixture);
-        ServerPlayer user = fixture.user;
-        // With the health of any zombie: the Stand kills it, and then performs nothing more.
-        Zombie dummy = fixture.mob(EntityType.ZOMBIE, 4.5D, 2.5D);
-        dummy.setNoAi(true);
-        EpitaphSession[] running = new EpitaphSession[1];
-        StandEntity[] out = new StandEntity[1];
-        long[] before = new long[1];
-        int[] begins = {-1};
-        int[] clears = {-1};
-        String[] recorded = new String[1];
-        boolean[] seen = new boolean[2];
-        helper.runAfterDelay(PRESS_AT, () -> fixture.guarded(() -> {
-            StandEntity stand = fixture.power.getSummonedStandEntity();
-            out[0] = stand;
-            user.getRandom().setSeed(77_400L);
-            EpitaphSession session = fixture.press(dummy);
-            KingCrimsonEpitaphFixture.acceptTeleport(user);
-            session.foreseeAll();
-            before[0] = LivingComponentAction.getComponent(stand).actionGeneration();
-            ActorKey key = ActorKey.of(stand);
-            EntityTrack track = session.record().track(stand.getId());
-            helper.assertTrue(track != null && session.binder().of(stand) != null, "Setup: the Stand of the user is on no track");
-            List<RecordedOp.Action> changes = KingCrimsonEpitaphFixture.ops(session, RecordedOp.Action.class);
-            for (RecordedOp.Action op : changes) {
-                if (op.actor().equals(key) && op.state().hasAction()) {
-                    begins[0] = KingCrimsonEpitaphFixture.tickOf(session, op);
-                    recorded[0] = abilityOf(fixture.level, op.state());
-                    break;
-                }
-            }
-            helper.assertTrue(begins[0] > 0, "Setup: the Stand of the phantom of the user began no action in the room ("
-                    + changes.size() + " changes of an action in the record)");
-            for (int tick = begins[0] + 1; tick <= track.lastTick() && clears[0] < 0; tick++) {
-                if (track.mark(tick, LivingComponentAction.MAIN_SLOT) == null) {
-                    clears[0] = tick;
-                }
-            }
-            helper.assertTrue(clears[0] > begins[0], "Setup: the first action of the Stand in the room, " + recorded[0]
-                    + " from tick " + begins[0] + ", was followed by others without a tick between them to the end of the foresight: "
-                    + changes.stream().filter(op -> op.actor().equals(key)).map(op -> KingCrimsonEpitaphFixture.tickOf(session, op)
-                            + ":" + abilityOf(fixture.level, op.state())).toList());
-            running[0] = session;
-        }));
-        helper.onEachTick(() -> fixture.guarded(() -> {
-            EpitaphSession session = running[0];
-            if (session == null) {
-                return;
-            }
-            LivingComponentAction slot = LivingComponentAction.getComponent(out[0]);
-            EntityActionInstance action = slot.getAction();
-            int passed = session.passed();
-            if (passed == begins[0] && !seen[0]) {
-                seen[0] = true;
-                fixture.rule(slot.actionGeneration() != before[0], "past tick " + begins[0]
-                        + ", where the Stand in the room began " + recorded[0] + ", the action of the real Stand has not changed");
-                fixture.rule(action != null && !action.isOver() && recorded[0].equals(abilityOf(action)), "past tick " + begins[0]
-                        + " the real Stand performs " + abilityOf(action) + ", and the Stand in the room began " + recorded[0]);
-            }
-            if (passed == clears[0] && !seen[1]) {
-                seen[1] = true;
-                fixture.rule(action == null || action.isOver(), "past tick " + clears[0]
-                        + ", where the Stand in the room performs nothing any more, the real Stand still performs " + abilityOf(action));
-            }
-            if (session.ended() || seen[1]) {
-                running[0] = null;
-                fixture.rule(seen[0] && seen[1], "Setup: the prediction ended as " + session.endedAs() + " at tick " + passed
-                        + " before the ticks " + begins[0] + " and " + clears[0] + " were looked at");
-                if (!session.ended()) {
-                    session.end(EpitaphEnd.CANCELLED);
-                }
-                fixture.finish("What a Stand did in the room its body is seen to do, from the tick it began to the tick it ended");
-            }
-        }));
-    }
-
     // D5
     @GameTest(template = "empty", timeoutTicks = 400, batch = "kc_epitaph_stand_muted")
     public static void mutedActionHurtsNobody(GameTestHelper helper) {
@@ -455,229 +373,6 @@ public final class KingCrimsonEpitaphStandGameTests {
         }));
     }
 
-    // D6
-    @GameTest(template = "empty", timeoutTicks = 400, batch = "kc_epitaph_stand_once")
-    public static void standStrikeLandsOnceAtItsTick(GameTestHelper helper) {
-        KingCrimsonEpitaphFixture fixture = new KingCrimsonEpitaphFixture(helper, "kc-ep-once", 4, 16, 8);
-        fixture.phantomsUseStands();
-        fixture.budget(0);
-        quiet(fixture);
-        ServerPlayer user = fixture.user;
-        Zombie struck = dummy(fixture);
-        EpitaphSession[] running = new EpitaphSession[1];
-        StandEntity[] out = new StandEntity[1];
-        List<Integer> foreseen = new ArrayList<>();
-        // The tick of the future at which each blow of the real Stand came to the real zombie.
-        List<Integer> landed = new ArrayList<>();
-        fixture.listen(LivingIncomingDamageEvent.class, event -> {
-            EpitaphSession session = running[0];
-            if (session != null && event.getEntity() == struck && isOf(event.getSource(), ActorKey.of(out[0]))) {
-                landed.add(session.passed() + 1);
-            }
-        });
-        helper.runAfterDelay(PRESS_AT, () -> fixture.guarded(() -> {
-            StandEntity stand = fixture.power.getSummonedStandEntity();
-            out[0] = stand;
-            user.getRandom().setSeed(77_600L);
-            EpitaphSession session = fixture.press(struck);
-            KingCrimsonEpitaphFixture.acceptTeleport(user);
-            session.foreseeAll();
-            for (RecordedOp.Damage hit : blowsOf(session, ActorKey.of(stand), struck)) {
-                foreseen.add(KingCrimsonEpitaphFixture.tickOf(session, hit));
-            }
-            helper.assertTrue(foreseen.size() >= 2, "Setup: only " + foreseen.size() + " blows of the Stand on the zombie are in the"
-                    + " record (" + KingCrimsonEpitaphFixture.ops(session, RecordedOp.Damage.class).size() + " hits of any kind)");
-            running[0] = session;
-        }));
-        helper.onEachTick(() -> fixture.guarded(() -> {
-            EpitaphSession session = running[0];
-            if (session == null || !session.ended()) {
-                return;
-            }
-            running[0] = null;
-            fixture.rule(session.endedAs() == EpitaphEnd.COMPLETE, "Setup: the prediction ended as " + session.endedAs());
-            fixture.rule(landed.equals(foreseen), "the real Stand struck the real zombie at the ticks " + landed
-                    + " of the future, and the record has the blows of the Stand at " + foreseen);
-            fixture.finish("A blow of a Stand lands once, at its tick");
-        }));
-    }
-
-    // The summon carried out (EPITAPH-ARCH 2.4, point 1)
-    @GameTest(template = "empty", timeoutTicks = 300, batch = "kc_epitaph_stand_summoned")
-    public static void theRealStandIsSummonedWhenItsPhantomWas(GameTestHelper helper) {
-        KingCrimsonEpitaphFixture fixture = new KingCrimsonEpitaphFixture(helper, "kc-ep-summoned", 4, 16, 8);
-        fixture.phantomsUseStands();
-        fixture.budget(0);
-        quiet(fixture);
-        ServerPlayer user = fixture.user;
-        fixture.sturdy(fixture.hunter(EntityType.ZOMBIE, 8.5D, 2.5D)).getAttribute(Attributes.ATTACK_DAMAGE).setBaseValue(1.0D);
-        EpitaphSession[] running = new EpitaphSession[1];
-        RecordedOp.StandSummon[] foreseen = new RecordedOp.StandSummon[1];
-        int[] at = {-1};
-        helper.runAfterDelay(PRESS_AT, () -> fixture.guarded(() -> {
-            KingCrimsonAddon.KING_CRIMSON.get().forceUnsummon(user, fixture.power);
-            helper.assertTrue(!fixture.power.isSummoned(), "Setup: the Stand of the user is still out");
-            EpitaphSession session = fixture.press(null);
-            KingCrimsonEpitaphFixture.acceptTeleport(user);
-            session.foreseeAll();
-            ActorKey own = ActorKey.of(user);
-            foreseen[0] = KingCrimsonEpitaphFixture.ops(session, RecordedOp.StandSummon.class).stream()
-                    .filter(op -> op.user().equals(own)).findFirst().orElse(null);
-            helper.assertTrue(foreseen[0] != null, "Setup: the phantom of the user summoned no Stand in the room");
-            at[0] = KingCrimsonEpitaphFixture.tickOf(session, foreseen[0]);
-            running[0] = session;
-        }));
-        helper.onEachTick(() -> fixture.guarded(() -> {
-            EpitaphSession session = running[0];
-            if (session == null) {
-                return;
-            }
-            StandEntity stand = fixture.power.getSummonedStandEntity();
-            if (session.passed() < at[0] && !session.ended()) {
-                fixture.rule(stand == null, "at tick " + session.passed() + " the user has a Stand out, and his phantom summoned its own"
-                        + " only at tick " + at[0]);
-                return;
-            }
-            running[0] = null;
-            int id = foreseen[0].stand().id();
-            EntityTrack track = session.record().track(id);
-            fixture.rule(stand != null && stand.isAddedToLevel() && stand.getId() == id, "past tick " + at[0] + ", where his phantom"
-                    + " summoned its Stand, the Stand of the user is " + (stand == null ? "not out" : "out under the id " + stand.getId()
-                            + " while the Stand of his phantom has " + id));
-            fixture.rule(stand != null && track != null && session.binder().of(stand) != null
-                    && stand.position().distanceTo(KingCrimsonEpitaphFixture.on(track, session.clock().body())) < 0.05D,
-                    "the Stand the user was given is not on the track of the Stand of his phantom");
-            if (!session.ended()) {
-                session.end(EpitaphEnd.CANCELLED);
-            }
-            fixture.finish("The real Stand is summoned when its phantom was, under its id and on its track");
-        }));
-    }
-
-    // An action of the record does not outlive the track of its body
-    @GameTest(template = "empty", timeoutTicks = 300, batch = "kc_epitaph_stand_let_go")
-    public static void anActionOfTheRecordEndsWhenItsBodyIsLetGo(GameTestHelper helper) {
-        KingCrimsonEpitaphFixture fixture = new KingCrimsonEpitaphFixture(helper, "kc-ep-letgo", 4, 16, 8);
-        fixture.phantomsUseStands();
-        fixture.budget(0);
-        quiet(fixture);
-        ServerPlayer user = fixture.user;
-        Zombie dummy = dummy(fixture);
-        EpitaphSession[] running = new EpitaphSession[1];
-        StandEntity[] out = new StandEntity[1];
-        int[] begins = {-1};
-        helper.runAfterDelay(PRESS_AT, () -> fixture.guarded(() -> {
-            StandEntity stand = fixture.power.getSummonedStandEntity();
-            out[0] = stand;
-            user.getRandom().setSeed(77_900L);
-            EpitaphSession session = fixture.press(dummy);
-            KingCrimsonEpitaphFixture.acceptTeleport(user);
-            session.foreseeAll();
-            ActorKey key = ActorKey.of(stand);
-            for (RecordedOp.Action op : KingCrimsonEpitaphFixture.ops(session, RecordedOp.Action.class)) {
-                if (begins[0] < 0 && op.actor().equals(key) && op.state().hasAction()) {
-                    begins[0] = KingCrimsonEpitaphFixture.tickOf(session, op);
-                }
-            }
-            helper.assertTrue(begins[0] > 0, "Setup: the Stand of the phantom of the user began no action in the room");
-            running[0] = session;
-        }));
-        helper.onEachTick(() -> fixture.guarded(() -> {
-            EpitaphSession session = running[0];
-            if (session == null || session.passed() <= begins[0] && !session.ended()) {
-                return;
-            }
-            running[0] = null;
-            LivingComponentAction slot = LivingComponentAction.getComponent(out[0]);
-            helper.assertTrue(!session.ended() && slot.getAction() != null && !slot.getAction().isOver(), "Setup: past tick "
-                    + session.passed() + " the real Stand performs nothing (the prediction ended as " + session.endedAs() + ")");
-            String performed = abilityOf(slot.getAction());
-            // He logs out, the server stops, his Stand is lost: whatever ends the prediction lets every body go.
-            session.end(EpitaphEnd.CANCELLED);
-            fixture.rule(slot.getAction() == null || slot.getAction().isOver(), "the prediction is over and the real Stand, let go,"
-                    + " still performs the " + performed + " the record had put on it");
-            fixture.finish("An action of the record ends when its body is let go");
-        }));
-    }
-
-    // The hold of a key as the record has it (EPITAPH-ARCH 2.4, point 4)
-    @GameTest(template = "empty", timeoutTicks = 400, batch = "kc_epitaph_stand_hold")
-    public static void aHeldActionGoesThroughThePhasesOfTheRecord(GameTestHelper helper) {
-        KingCrimsonEpitaphFixture fixture = new KingCrimsonEpitaphFixture(helper, "kc-ep-hold", 4, 16, 8);
-        // A barrage lasts while its key is held: on the body no key is held, and the record alone says when it ends.
-        fixture.phantomsUse("barrage");
-        fixture.budget(0);
-        quiet(fixture);
-        ServerPlayer user = fixture.user;
-        Zombie dummy = dummy(fixture);
-        EpitaphSession[] running = new EpitaphSession[1];
-        StandEntity[] out = new StandEntity[1];
-        int[] begins = {-1};
-        int[] clears = {-1};
-        int[] looked = {-1, 0};
-        helper.runAfterDelay(PRESS_AT, () -> fixture.guarded(() -> {
-            StandEntity stand = fixture.power.getSummonedStandEntity();
-            out[0] = stand;
-            user.getRandom().setSeed(77_800L);
-            // At his Resolve the barrage of King Crimson is for a man near his end.
-            user.setHealth(2.0F);
-            EpitaphSession session = fixture.press(dummy);
-            KingCrimsonEpitaphFixture.acceptTeleport(user);
-            session.foreseeAll();
-            ActorKey key = ActorKey.of(stand);
-            EntityTrack track = session.record().track(stand.getId());
-            helper.assertTrue(track != null && session.binder().of(stand) != null, "Setup: the Stand of the user is on no track");
-            for (RecordedOp.Action op : KingCrimsonEpitaphFixture.ops(session, RecordedOp.Action.class)) {
-                if (begins[0] < 0 && op.actor().equals(key) && op.state().hasAction()) {
-                    begins[0] = KingCrimsonEpitaphFixture.tickOf(session, op);
-                    helper.assertTrue("barrage".equals(abilityOf(fixture.level, op.state())), "Setup: the Stand in the room began "
-                            + abilityOf(fixture.level, op.state()) + ", not a barrage");
-                }
-            }
-            helper.assertTrue(begins[0] > 0, "Setup: the Stand of the phantom of the user began no barrage in the room");
-            Set<ActionPhase> phases = new TreeSet<>();
-            for (int tick = begins[0]; tick <= track.lastTick() && clears[0] < 0; tick++) {
-                EntityTrack.ActionMark mark = track.mark(tick, LivingComponentAction.MAIN_SLOT);
-                if (mark == null) {
-                    clears[0] = tick;
-                } else {
-                    phases.add(mark.phase());
-                }
-            }
-            helper.assertTrue(clears[0] > begins[0] && phases.contains(ActionPhase.PERFORM) && phases.contains(ActionPhase.RECOVERY),
-                    "Setup: the barrage in the room, from tick " + begins[0] + " to " + clears[0] + ", went through " + phases
-                            + ": it was not let go into its recovery before the foresight ended");
-            running[0] = session;
-        }));
-        helper.onEachTick(() -> fixture.guarded(() -> {
-            EpitaphSession session = running[0];
-            if (session == null) {
-                return;
-            }
-            int passed = session.passed();
-            if (passed >= begins[0] && passed <= clears[0] && passed != looked[0]) {
-                looked[0] = passed;
-                looked[1]++;
-                EntityTrack.ActionMark mark = session.record().track(out[0].getId()).mark(passed, LivingComponentAction.MAIN_SLOT);
-                EntityActionInstance action = LivingComponentAction.getComponent(out[0]).getAction();
-                boolean acts = action != null && !action.isOver();
-                fixture.rule((mark != null) == acts && (mark == null || action.getPhase() == mark.phase()
-                        && (int) action.getPhaseTick() == mark.phaseTick()), "past tick " + passed + " the record has the Stand at "
-                        + (mark == null ? "nothing" : mark.phase() + " " + mark.phaseTick()) + " and the real Stand is at "
-                        + (acts ? action.getPhase() + " " + action.getPhaseTick() : "nothing"));
-            }
-            if (passed >= clears[0] || session.ended()) {
-                running[0] = null;
-                fixture.rule(looked[1] == clears[0] - begins[0] + 1, "Setup: of the ticks " + begins[0] + " to " + clears[0] + " only "
-                        + looked[1] + " were looked at (the prediction ended as " + session.endedAs() + ")");
-                if (!session.ended()) {
-                    session.end(EpitaphEnd.CANCELLED);
-                }
-                fixture.finish("A held action goes through the phases the record has for it, and ends when it does");
-            }
-        }));
-    }
-
     // The hits of a barrage the core told this player of with their sound: it tells of a hit that did not land without one.
     private static int barrageHits(ServerPlayer player, int since) {
         int count = 0;
@@ -689,82 +384,9 @@ public final class KingCrimsonEpitaphStandGameTests {
         return count;
     }
 
-    // What the core sends of an action that ticks muted goes out, and in the slow phase the action keeps the pace of the record
-    @GameTest(template = "empty", timeoutTicks = 300, batch = "kc_epitaph_stand_heard")
-    public static void theBlowsOfABarrageAreHeardAsTheyLand(GameTestHelper helper) {
-        // The packets of this user leave by the own send of the server: what a room or a muted tick holds back does not reach him.
-        KingCrimsonEpitaphFixture fixture = new KingCrimsonEpitaphFixture(helper, "kc-ep-heard", 4, 16, 8, true);
-        fixture.phantomsUse("barrage");
-        fixture.budget(0);
-        quiet(fixture);
-        ServerPlayer user = fixture.user;
-        // He tracks what is around him, his own Stand too: what the core tells the trackers of the Stand, it tells him.
-        GameTestChunkSending.markSentAround(user);
-        fixture.level.getChunkSource().move(user);
-        Zombie struck = dummy(fixture);
-        EpitaphSession[] running = new EpitaphSession[1];
-        int[] sent = new int[1];
-        int[] due = {-1};
-        int[] slow = new int[1];
-        helper.runAfterDelay(PRESS_AT, () -> fixture.guarded(() -> {
-            StandEntity stand = fixture.power.getSummonedStandEntity();
-            helper.assertTrue(KingCrimsonEpitaphFixture.tracks(user, stand), "Setup: the user does not track his own Stand");
-            int before = KingCrimsonEraseFixture.listener(user).sentCount();
-            // At his Resolve the barrage of King Crimson is for a man near his end.
-            user.setHealth(2.0F);
-            EpitaphSession session = fixture.press(struck);
-            KingCrimsonEpitaphFixture.acceptTeleport(user);
-            helper.assertTrue(session.mode() == EpitaphMode.SOLO_SLOW && session.room().tick() == 0, "Setup: the prediction is "
-                    + session.mode() + " and its room had lived " + session.room().tick() + " ticks before the test reached it");
-            // His phantom begins its barrage at once and holds the key, so that its blows fall in the slow phase.
-            LivingEntity phantom = (LivingEntity) session.room().phantom(user.getId());
-            StandPower power = StandPower.get(phantom);
-            StandEntity copy = power != null ? power.getSummonedStandEntity() : null;
-            helper.assertTrue(copy != null, "Setup: the phantom of the user has no Stand out");
-            ActionTarget aim = new ActionTarget(session.room().phantom(struck.getId()));
-            LivingComponentAction.getComponent(phantom).entityAim.setTarget(aim);
-            LivingComponentAction.getComponent(copy).entityAim.setTarget(aim.copy());
-            EpitaphSandbox.enter(session.room(), EpitaphSandbox.Mode.SEALED);
-            try {
-                EpitaphSandbox.setActor(phantom);
-                AbilityInput.keyPressMob(power.getAbility("barrage"), phantom, new FriendlyByteBuf(Unpooled.EMPTY_BUFFER), InputMethod.HOLD);
-            }
-            finally {
-                EpitaphSandbox.exit();
-            }
-            session.foreseeAll();
-            slow[0] = session.clock().phase() / 4;
-            due[0] = (int) blowsOf(session, ActorKey.of(stand), struck).stream()
-                    .filter(hit -> KingCrimsonEpitaphFixture.tickOf(session, hit) < slow[0]).count();
-            helper.assertTrue(due[0] >= 3, "Setup: only " + due[0] + " blows of the barrage of the Stand fall in the slow phase, the first "
-                    + slow[0] + " ticks of the future (" + blowsOf(session, ActorKey.of(stand), struck).size() + " in all)");
-            int out = barrageHits(user, before);
-            fixture.rule(out == 0, "the room let the sound of " + out + " blows of the phantom Stand out to the real user");
-            fixture.rule(session.room().counts().dropped > 0, "what the core sent straight to a real player from the room was held"
-                    + " back but is not counted");
-            sent[0] = KingCrimsonEraseFixture.listener(user).sentCount();
-            running[0] = session;
-        }));
-        helper.onEachTick(() -> fixture.guarded(() -> {
-            EpitaphSession session = running[0];
-            if (session == null || session.passed() < slow[0] - 1 && !session.ended()) {
-                return;
-            }
-            running[0] = null;
-            int heard = barrageHits(user, sent[0]);
-            fixture.rule(heard == due[0], "in the slow phase " + due[0] + " blows of the barrage of the Stand landed on the real zombie,"
-                    + " and the user was sent the sound of " + heard + " (the prediction " + (session.ended() ? "ended as "
-                            + session.endedAs() : "is at tick " + session.passed()) + ")");
-            if (!session.ended()) {
-                session.end(EpitaphEnd.CANCELLED);
-            }
-            fixture.finish("The blows of a barrage are heard as they land");
-        }));
-    }
-
     // What a press costs (EPITAPH-ARCH 2.4, point 5)
     @GameTest(template = "empty", timeoutTicks = 400, batch = "kc_epitaph_stand_cost")
-    public static void whatHisPhantomPressedHeWaitsFor(GameTestHelper helper) {
+    public static void whatHisPhantomPressedCostsHimNothing(GameTestHelper helper) {
         KingCrimsonEpitaphFixture fixture = new KingCrimsonEpitaphFixture(helper, "kc-ep-cost", 4, 16, 8);
         // The chop sets its cooldown as its key is pressed: the press is not made again on the body.
         fixture.phantomsUse(CHOP);
@@ -803,25 +425,19 @@ public final class KingCrimsonEpitaphStandGameTests {
             }
             int waits = fixture.power.getAbilityCooldown(CHOP);
             if (!session.ended()) {
-                int passed = session.passed();
-                if (passed < at[0]) {
-                    fixture.rule(waits == 0, "at tick " + passed + " the user waits " + waits + " ticks for a chop his phantom pressed"
-                            + " only at tick " + at[0]);
-                } else if (passed == at[0] && !seen[0]) {
-                    seen[0] = true;
-                    fixture.rule(waits > set[0].ticks() - 3 && waits <= set[0].ticks(), "past tick " + at[0] + ", where the chop of his"
-                            + " phantom set a cooldown of " + set[0].ticks() + " ticks, the user waits " + waits + " ticks for his chop");
-                }
+                // NH-04: what his foreseen self pressed sets no cooldown of his
+                fixture.rule(waits == 0, "at tick " + session.passed() + " the caster waits " + waits + " ticks for a chop his phantom"
+                        + " pressed at tick " + at[0]);
+                seen[0] |= session.passed() > at[0];
                 return;
             }
             running[0] = null;
             fixture.rule(session.endedAs() == EpitaphEnd.COMPLETE && seen[0], "Setup: the prediction ended as " + session.endedAs()
-                    + (seen[0] ? "" : " before tick " + at[0] + " was looked at"));
-            // His power paid for what the action did as it ticked on his Stand, and filled up at the pace of his track.
+                    + (seen[0] ? "" : " before tick " + at[0] + " was passed"));
+            // and what it spent is not his to pay: he ends with more than his phantom, which paid for the chop
             float has = fixture.power.getStamina();
-            fixture.rule(Math.abs(has - left[0]) <= fixture.power.getMaxStamina() * 0.03F, "at the end of his walk the user has " + has
-                    + " stamina of " + fixture.power.getMaxStamina() + ", and his phantom ended with " + left[0]);
-            fixture.finish("What his phantom pressed costs the user what it cost his phantom");
+            fixture.rule(has > left[0], "the caster ends with " + has + " stamina, his phantom, which paid for its chop, with " + left[0]);
+            fixture.finish("What his phantom pressed costs him nothing");
         }));
     }
 

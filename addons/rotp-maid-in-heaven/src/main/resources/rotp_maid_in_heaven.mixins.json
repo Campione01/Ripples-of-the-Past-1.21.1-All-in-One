@@ -1,0 +1,13 @@
+{
+  "required": false,
+  "minVersion": "0.8",
+  "package": "rotp.addons.maidinheaven.compat.tlm.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "plugin": "rotp.addons.maidinheaven.compat.tlm.mixin.MihTlmMixinPlugin",
+  "mixins": [
+    "MihTaskManagerMixin"
+  ],
+  "client": [
+    "MihTaskNameMixin"
+  ]
+}

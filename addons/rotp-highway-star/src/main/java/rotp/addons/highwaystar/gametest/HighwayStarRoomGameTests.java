@@ -6,12 +6,15 @@ import static rotp.addons.highwaystar.gametest.RoomTestScene.move;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
@@ -30,6 +33,7 @@ import rotp.addons.highwaystar.HighwayStarRoomConfig;
 import rotp.addons.highwaystar.entity.HighwayStarRoomEntity;
 import rotp.addons.highwaystar.room.HighwayStarRoomLure.Kind;
 import rotp.addons.highwaystar.room.HighwayStarRoomService;
+import rotp.core.api.simulation.EntitySimulations;
 import rotp.core.powersystem.standpower.StandPower;
 
 @GameTestHolder(HighwayStarAddon.MOD_ID)
@@ -512,6 +516,48 @@ public final class HighwayStarRoomGameTests {
                 s.finish();
             });
         });
+    }
+
+    // King Crimson's Epitaph room ticks copies (EntitySimulations), loaded from their entity's saved data under a UUID of
+    // their own and never in the level, and replays their removal on the real entity. A Room's copy is named by no
+    // owner's record: neither its tick nor a hit takes it away. A Room that is no copy and that no record names still goes.
+    @GameTest(template = "empty", templateNamespace = NAMESPACE, timeoutTicks = 30)
+    public static void roomSimulatedCopyNamedByNoRecordStays(GameTestHelper helper) {
+        RoomTestScene.run(helper, s -> {
+            ServerPlayer owner = s.owner();
+            var room = s.cast(owner, 0);
+            var hitter = s.spawn(EntityType.PIG, s.parked());
+            CompoundTag saved = room.saveWithoutId(new CompoundTag());
+            HighwayStarRoomEntity copy = loadedUnder(s, saved, UUID.randomUUID());
+            HighwayStarRoomEntity stale = loadedUnder(s, saved, UUID.randomUUID());
+            s.reached("simulated_copy");
+            ResourceLocation rule = HighwayStarAddon.id("gametest_simulated_room");
+            EntitySimulations.register(rule, entity -> entity == copy);
+            try {
+                copy.tick();
+                s.check(!copy.isRemoved(),
+                        "HS_ROOM_COPY: a copy's tick took it away: its removal is replayed on the real Room");
+                copy.hurt(s.level.damageSources().mobAttack(hitter), 1);
+                s.check(!copy.isRemoved(),
+                        "HS_ROOM_COPY: a hit on a copy no owner answers for took it away: its removal is replayed on the real Room");
+            }
+            finally {
+                EntitySimulations.unregister(rule);
+            }
+            stale.tick();
+            s.check(stale.isRemoved(), "HS_ROOM_COPY: control: a Room that no record names stayed");
+            s.check(isCurrent(owner, room), "HS_ROOM_COPY: the real Room or its record went");
+            s.finish();
+        });
+    }
+
+    // As King Crimson's room makes a copy: the Room's saved data under another UUID.
+    private static HighwayStarRoomEntity loadedUnder(RoomTestScene s, CompoundTag saved, UUID uuid) {
+        CompoundTag data = saved.copy();
+        data.putUUID("UUID", uuid);
+        HighwayStarRoomEntity loaded = HighwayStarAddon.ROOM_ENTITY.get().create(s.level);
+        loaded.load(data);
+        return loaded;
     }
 
     private static boolean isCurrent(ServerPlayer owner, HighwayStarRoomEntity room) {

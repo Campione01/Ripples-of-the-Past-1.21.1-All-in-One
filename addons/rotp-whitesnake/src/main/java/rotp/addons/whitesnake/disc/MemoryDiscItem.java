@@ -37,7 +37,8 @@ public final class MemoryDiscItem
                 new MemoryDiscData(
                         targetUser.getUUID(),
                         extractionId,
-                        targetUser.getDisplayName().getString()));
+                        targetUser.getDisplayName().copy()
+                                .withStyle(style -> style.withHoverEvent(null).withInsertion(null))));
         return stack;
     }
 
@@ -130,7 +131,7 @@ public final class MemoryDiscItem
                 data -> tooltip.add(Component.translatable(
                                 "rotp_whitesnake.memory_disc."
                                         + "current_player",
-                                Component.literal(data.targetName())
+                                data.targetName().copy()
                                         .withStyle(ChatFormatting.GOLD))
                         .withStyle(ChatFormatting.DARK_PURPLE)),
                 () -> tooltip.add(Component.translatable(

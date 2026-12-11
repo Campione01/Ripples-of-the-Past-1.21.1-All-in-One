@@ -24,5 +24,29 @@
     "sounds": [
       "rotp_zemperor:stand/unsummon"
     ]
+  },
+  "void": {
+    "sounds": []
+  },
+  "emp_ost_30": {
+    "sounds": []
+  },
+  "emp_ost_60": {
+    "sounds": []
+  },
+  "emp_ost_75": {
+    "sounds": []
+  },
+  "emp_ost_90": {
+    "sounds": []
+  },
+  "emp_ost_120": {
+    "sounds": []
+  },
+  "emp_ost_full": {
+    "sounds": []
+  },
+  "emp_ost_cassette": {
+    "sounds": []
   }
 }

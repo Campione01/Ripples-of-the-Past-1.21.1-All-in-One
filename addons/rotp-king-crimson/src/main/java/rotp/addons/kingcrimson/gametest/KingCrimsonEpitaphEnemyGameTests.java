@@ -92,7 +92,7 @@ public final class KingCrimsonEpitaphEnemyGameTests {
     }
 
     // A player is given The World and has it out.
-    private static StandEntity theWorld(KingCrimsonEpitaphFixture fixture, LivingEntity bearer) {
+    static StandEntity theWorld(KingCrimsonEpitaphFixture fixture, LivingEntity bearer) {
         StandPower power = PowerClass.STAND.attachGet(bearer);
         StandType type = JojoRegistries.DEFAULT_STANDS_REG.get(JojoMod.resLoc("the_world"));
         fixture.helper.assertTrue(type != null && StandPowerTransitions.insert(power, new StandInstance(type)).status()
@@ -299,14 +299,13 @@ public final class KingCrimsonEpitaphEnemyGameTests {
                 return;
             }
             running[0] = null;
-            fixture.rule(user.getHealth() < health[0] && user.getLastHurtByMob() == enemy, "past tick " + at[0] + ", where the phantom of the"
-                    + " player struck that of the one who foresees, the one who foresees has " + user.getHealth() + " of " + health[0]
-                    + " health and was last hurt by " + user.getLastHurtByMob());
-            fixture.rule(enemy.getHealth() < health[1] && enemy.getLastHurtByMob() == user, "past tick " + at[1] + ", where the phantom of"
-                    + " the one who foresees struck that of the player, the player has " + enemy.getHealth() + " of " + health[1]
-                    + " health and was last hurt by " + enemy.getLastHurtByMob());
+            // NH-04: for real nothing foreseen of or for the caster happens: neither the blows on him nor his own
+            fixture.rule(user.getHealth() == health[0], "past tick " + at[0] + ", where the phantom of the player struck that of the"
+                    + " caster, the caster has " + user.getHealth() + " of " + health[0] + " health: the foreseen blow was forced on him");
+            fixture.rule(enemy.getHealth() == health[1], "past tick " + at[1] + ", where the phantom of the caster struck that of the"
+                    + " player, the player has " + enemy.getHealth() + " of " + health[1] + " health: the caster's foreseen blow was dealt");
             session.end(EpitaphEnd.CANCELLED);
-            fixture.finish("A player under the crosshair fights back, in the room and then for real");
+            fixture.finish("A hostile player under the crosshair fights back in the room; nothing of it is forced on the caster");
         }));
     }
 
@@ -409,9 +408,7 @@ public final class KingCrimsonEpitaphEnemyGameTests {
                     + " is walked, and nothing of his ends");
             LivingEntity copy = session.room().phantom(stand.getId()) instanceof LivingEntity living ? living : null;
             helper.assertTrue(copy != null, "Setup: the Stand of the user has no copy in the room");
-            EntityActionInstance taken = LivingComponentAction.getCurEntityAction(copy);
-            fixture.rule(taken == null, "the copy of the Stand of a user who keeps control took over its " + abilityOf(taken)
-                    + ": what is void does nothing in the room");
+            // his foreseen self may go on with it in the room (the vision); his own Stand goes on with it for real (NH-08)
             fixture.rule(session.binder().of(stand) == null, "the Stand of a user who keeps control is on a track");
             session.end(EpitaphEnd.CANCELLED);
             fixture.finish("The Stand of a user who keeps control goes on with its blow, and no copy takes it over");
@@ -425,8 +422,11 @@ public final class KingCrimsonEpitaphEnemyGameTests {
         quiet(fixture);
         ServerPlayer user = fixture.user;
         StandPower power = fixture.power;
-        // Straight ahead of the user: under his crosshair.
+        // Straight ahead of the user: under his crosshair; a foe of his (NH-03: a friend there costs the plain price).
         ServerPlayer enemy = enemy(fixture, "kc-ep-dear-him", 7.5D, 2.5D, false);
+        fixture.foe(enemy);
+        EpitaphSession[] running = new EpitaphSession[1];
+        float[] before = new float[1];
         helper.runAfterDelay(PRESS_AT, () -> fixture.guarded(() -> {
             float dear = KingCrimsonConfig.epitaphPlayerStamina();
             float plain = KingCrimsonConfig.epitaphStamina();
@@ -460,19 +460,38 @@ public final class KingCrimsonEpitaphEnemyGameTests {
             }
             power.restoreAbilityCooldown(EPITAPH, 0);
             power.setStamina(power.getMaxStamina());
-            float before = power.getStamina();
+            before[0] = power.getStamina();
             went = fixture.base.press(user, EPITAPH, EPITAPH_KEY, InputMethod.CLICK, false).isActionSuccess;
             EpitaphSession session = EpitaphSessions.of(user);
             helper.assertTrue(went && session != null && session.aimsAt(enemy), "Setup: with a full bar the press began no prediction of the"
                     + " player under the crosshair");
-            float took = before - power.getStamina();
+            // NH-02: nothing is paid at the press but the plain wait, a guard against pressing again
+            float took = before[0] - power.getStamina();
             int waits = power.getAbilityCooldown(EPITAPH);
-            fixture.rule(Math.abs(took - dear) < 0.01F, "a press with a player under the crosshair took " + took + " stamina, not " + dear
-                    + " as it is set");
-            fixture.rule(waits > wait - 3 && waits <= wait, "after a press with a player under the crosshair the user waits " + waits
-                    + " ticks for the next, not " + wait + " as it is set");
-            session.end(EpitaphEnd.CANCELLED);
-            fixture.finish("A press of Epitaph at a player costs what is set for it");
+            fixture.rule(Math.abs(took) < 0.01F && waits <= KingCrimsonConfig.epitaphCooldownTicks(), "at the press the user paid " + took
+                    + " stamina and waits " + waits + " ticks");
+            running[0] = session;
+        }));
+        helper.onEachTick(() -> fixture.guarded(() -> {
+            EpitaphSession session = running[0];
+            if (session == null || session.clock().inPhase() && !session.ended()) {
+                return;
+            }
+            running[0] = null;
+            float dear = KingCrimsonConfig.epitaphPlayerStamina();
+            int wait = KingCrimsonConfig.epitaphPlayerCooldownTicks();
+            // paid once the phantoms have been watched: the price of a press at a foe
+            float took = before[0] - power.getStamina();
+            int waits = power.getAbilityCooldown(EPITAPH);
+            fixture.rule(session.endedAs() == null || session.endedAs() == EpitaphEnd.COMPLETE, "Setup: the prediction ended as "
+                    + session.endedAs() + " before its phantoms were watched");
+            fixture.rule(took > dear - power.getMaxStamina() * 0.05F && took <= dear + 0.01F, "a press at a foe under the crosshair took "
+                    + took + " stamina once watched, not " + dear + " as it is set");
+            fixture.rule(waits > wait - 40 && waits <= wait, "once watched, the user waits " + waits + " ticks for the next, not " + wait);
+            if (!session.ended()) {
+                session.end(EpitaphEnd.CANCELLED);
+            }
+            fixture.finish("A press of Epitaph at a foe costs what is set for it, once its vision is watched");
         }));
     }
 
@@ -578,7 +597,7 @@ public final class KingCrimsonEpitaphEnemyGameTests {
         helper.runAfterDelay(PRESS_AT + 8, () -> fixture.guarded(() -> {
             EpitaphSession session = running[0];
             helper.assertTrue(!session.ended() && EpitaphPredictions.isForcedWalking(leaver) && EpitaphPredictions.isForcedWalking(dier)
-                    && EpitaphPredictions.isForcedWalking(user), "Setup: eight ticks after the press the three players are not all walked");
+                    && !EpitaphPredictions.isForcedWalking(user), "Setup: eight ticks after the press the three players are not all walked");
             Vec3 stood = leaver.position();
             EpitaphSessions.onLogout(new PlayerEvent.PlayerLoggedOutEvent(leaver));
             fixture.rule(!EpitaphPredictions.isForcedWalking(leaver) && !EpitaphPredictions.isPredictedPlayer(leaver)
@@ -586,7 +605,7 @@ public final class KingCrimsonEpitaphEnemyGameTests {
                             + (EpitaphPredictions.isForcedWalking(leaver) ? "still walked" : "let go") + ", "
                             + (EpitaphPredictions.isPredictedPlayer(leaver) ? "still" : "no longer") + " predicted, and was moved "
                             + leaver.position().distanceTo(stood) + " blocks");
-            fixture.rule(!session.ended() && EpitaphPredictions.isForcedWalking(dier) && EpitaphPredictions.isForcedWalking(user),
+            fixture.rule(!session.ended() && EpitaphPredictions.isForcedWalking(dier) && !EpitaphPredictions.isForcedWalking(user),
                     "the logout of one walked player ended the prediction (" + session.endedAs() + ") or let the others go");
             // What is saved of him is a player like any other.
             var kept = leaver.saveWithoutId(new CompoundTag()).getCompound(AttachmentHolder.ATTACHMENTS_NBT_KEY).getAllKeys();
@@ -597,7 +616,7 @@ public final class KingCrimsonEpitaphEnemyGameTests {
             fixture.rule(!EpitaphPredictions.isForcedWalking(dier) && !EpitaphPredictions.isPredictedPlayer(dier), "dead in the middle of"
                     + " his walk, the player is " + (EpitaphPredictions.isForcedWalking(dier) ? "still walked" : "let go") + " and "
                     + (EpitaphPredictions.isPredictedPlayer(dier) ? "still" : "no longer") + " predicted");
-            fixture.rule(!session.ended() && EpitaphPredictions.isForcedWalking(user), "the death of a walked player ended the prediction ("
+            fixture.rule(!session.ended() && !EpitaphPredictions.isForcedWalking(user), "the death of a walked player ended the prediction ("
                     + session.endedAs() + ") or let its user go");
             looked[0] = true;
         }));
@@ -643,7 +662,7 @@ public final class KingCrimsonEpitaphEnemyGameTests {
                             + (KingCrimsonEraseFixture.erasing(enemy) ? "erasing" : "not erasing") + ", "
                             + (EpitaphPredictions.isForcedWalking(enemy) ? "still walked" : "let go") + " and "
                             + (EpitaphPredictions.isPredictedPlayer(enemy) ? "still" : "no longer") + " predicted");
-            fixture.rule(!session.ended() && EpitaphPredictions.isForcedWalking(user) && !session.userVoid(), "the erase of the player it"
+            fixture.rule(!session.ended() && !EpitaphPredictions.isForcedWalking(user), "the erase of the player it"
                     + " was aimed at ended the prediction (" + session.endedAs() + ") or voided the part of the one who foresees");
             KingCrimsonTemporalStateService.terminate(enemy);
             session.end(EpitaphEnd.CANCELLED);
@@ -707,7 +726,7 @@ public final class KingCrimsonEpitaphEnemyGameTests {
             fixture.rule(erasing && !walked && !predicted, "with his key of Time Erase held for " + waited + " ticks, the walked player"
                     + " is " + (erasing ? "erasing" : "not erasing") + ", " + (walked ? "still walked" : "let go") + " and "
                     + (predicted ? "still" : "no longer") + " predicted");
-            fixture.rule(!session.ended() && EpitaphPredictions.isForcedWalking(user) && !session.userVoid(), "the erase of the player it"
+            fixture.rule(!session.ended() && !EpitaphPredictions.isForcedWalking(user), "the erase of the player it"
                     + " was aimed at ended the prediction (" + session.endedAs() + ") or voided the part of the one who foresees");
             fixture.base.release(enemy, KingCrimsonEraseFixture.ERASE_KEY);
             KingCrimsonTemporalStateService.terminate(enemy);
@@ -725,6 +744,7 @@ public final class KingCrimsonEpitaphEnemyGameTests {
         ServerPlayer user = fixture.user;
         ServerPlayer enemy = enemy(fixture, "kc-ep-shift-him", 14.5D, 2.5D, false);
         EpitaphSession[] running = new EpitaphSession[1];
+        ServerPlayer[] eraser = new ServerPlayer[1];
         Vec3[] from = new Vec3[1];
         helper.runAfterDelay(PRESS_AT, () -> fixture.guarded(() -> {
             running[0] = fixture.press(enemy);
@@ -732,21 +752,22 @@ public final class KingCrimsonEpitaphEnemyGameTests {
             KingCrimsonEpitaphFixture.acceptTeleport(enemy);
         }));
         helper.runAfterDelay(PRESS_AT + 3, () -> fixture.guarded(() -> {
-            // The one who foresees erases time: his own part is void, and the other walks on.
-            helper.assertTrue(KingCrimsonTemporalStateService.beginTimeErase(user), "Setup: the erase of the one who foresees could not begin");
+            eraser[0] = fixture.base.player("kc-ep-shift-eraser", 5.5D, 2.0D, 5.5D);
+            fixture.base.kingCrimson(eraser[0], 4);
+            helper.assertTrue(KingCrimsonTemporalStateService.beginTimeErase(eraser[0]), "Setup: the other user's erase could not begin");
             from[0] = enemy.position();
         }));
         helper.runAfterDelay(PRESS_AT + 23, () -> fixture.guarded(() -> {
             EpitaphSession session = running[0];
-            helper.assertTrue(KingCrimsonEraseFixture.erasing(user) && !session.ended() && EpitaphPredictions.isForcedWalking(enemy),
-                    "Setup: twenty ticks into the erase the one who foresees does not erase, or the other is not walked");
+            helper.assertTrue(KingCrimsonEraseFixture.erasing(eraser[0]) && !session.ended() && EpitaphPredictions.isForcedWalking(enemy),
+                    "Setup: twenty ticks into the erase, the other user does not erase or the predicted player is not walked");
             double went = enemy.position().distanceTo(from[0]);
             helper.assertTrue(went > 1.5D, "Setup: in twenty ticks of the erase the walked player went only " + went + " blocks");
-            double shifted = KingCrimsonTimeEraseShiftService.imageOf(user, enemy).distanceTo(enemy.position());
-            fixture.rule(shifted < 1.0E-6D, "a walked player who went " + went + " blocks during the erase of the one who foresees is seen "
+            double shifted = KingCrimsonTimeEraseShiftService.imageOf(eraser[0], enemy).distanceTo(enemy.position());
+            fixture.rule(shifted < 1.0E-6D, "a walked player who went " + went + " blocks during another user's erase is seen "
                     + shifted + " blocks from where he is");
             Vec3 before = enemy.position();
-            KingCrimsonTemporalStateService.terminate(user);
+            KingCrimsonTemporalStateService.terminate(eraser[0]);
             double moved = enemy.position().distanceTo(before);
             fixture.rule(moved < 1.0E-6D, "the end of the erase moved a walked player " + moved + " blocks");
             session.end(EpitaphEnd.CANCELLED);

@@ -32,15 +32,26 @@ import rotp.addons.madeinheaven.ability.TimeSystemAbility;
 import rotp.addons.madeinheaven.ability.TimeSystemPauseAbility;
 import rotp.addons.madeinheaven.ability.UniverseResetAbility;
 import rotp.addons.madeinheaven.entity.MadeInHeavenStandEntity;
+import rotp.addons.madeinheaven.network.CriticalPointPayload;
 import rotp.addons.madeinheaven.network.TimeAccelerationStatePayload;
+import rotp.addons.madeinheaven.network.UniverseStatePayload;
+import rotp.addons.madeinheaven.state.AccelerationHistory;
 import rotp.addons.madeinheaven.state.TimeAccelerationRates;
+import rotp.addons.madeinheaven.state.MadeInHeavenWorldEffects;
 import rotp.addons.madeinheaven.state.TimeAccelerationState;
 import rotp.addons.madeinheaven.state.TimeLagService;
+import rotp.addons.madeinheaven.state.UniverseClientState;
+import rotp.addons.madeinheaven.state.UniversePlayerData;
+import rotp.addons.madeinheaven.state.UniverseSavedData;
+import rotp.addons.madeinheaven.state.UniverseView;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvent;
+import net.minecraft.tags.TagKey;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.MobCategory;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.level.Level;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
@@ -55,6 +66,8 @@ import net.neoforged.neoforge.registries.NeoForgeRegistries;
 @Mod(MadeInHeavenAddon.MOD_ID)
 public final class MadeInHeavenAddon {
     public static final String MOD_ID = "rotp_mih";
+    public static final TagKey<Item> STAND_PROOF = TagKey.create(Registries.ITEM,
+            ResourceLocation.fromNamespaceAndPath("jojo_ripples", "stand_proof"));
     public static final int REQUIRED_CORE_ABI = 1;
 
     public static final float STAND_WIDTH = 0.7F;
@@ -98,6 +111,15 @@ public final class MadeInHeavenAddon {
                     "time_acceleration_state",
                     () -> AttachmentType.builder(
                                     TimeAccelerationState::new)
+                            .build());
+    // A player's part of the universe reset: saved, kept through death, the dopamine mark sent to every viewer.
+    public static final Supplier<AttachmentType<UniversePlayerData>>
+            UNIVERSE_PLAYER = ATTACHMENT_TYPES.register(
+                    "universe_player",
+                    () -> AttachmentType.serializable(
+                                    UniversePlayerData::new)
+                            .copyOnDeath()
+                            .sync(UniversePlayerData.SYNC)
                             .build());
 
     public static final DeferredHolder<
@@ -243,15 +265,30 @@ public final class MadeInHeavenAddon {
                 id("time_lag"),
                 TimeLagService::swingDuration);
         TimeAccelerationRates.register();
+        MadeInHeavenWorldEffects.register();
+        AccelerationHistory.register();
     }
 
     public static ResourceLocation id(String path) {
         return ResourceLocation.fromNamespaceAndPath(MOD_ID, path);
     }
 
+    // One session per server, kept on the Overworld, as the day time is the Overworld's in every
+    // dimension; each client level holds the last snapshot sent to it.
     public static TimeAccelerationState accelerationState(
             Level level) {
+        if (level instanceof ServerLevel serverLevel) {
+            return serverLevel.getServer().overworld()
+                    .getData(TIME_ACCELERATION_STATE);
+        }
         return level.getData(TIME_ACCELERATION_STATE);
+    }
+
+    /** The universe as the level's side knows it: the server's record, or the client's last snapshot. */
+    public static UniverseView universe(Level level) {
+        return level instanceof ServerLevel serverLevel
+                ? UniverseSavedData.get(serverLevel.getServer())
+                : UniverseClientState.get();
     }
 
     public static boolean isMadeInHeavenUser(
@@ -263,11 +300,20 @@ public final class MadeInHeavenAddon {
 
     private static void registerPayloads(
             RegisterPayloadHandlersEvent event) {
-        // "3": the snapshot carries the acceleration's mode.
-        event.registrar("3").playToClient(
-                TimeAccelerationStatePayload.TYPE,
-                TimeAccelerationStatePayload.STREAM_CODEC,
-                TimeAccelerationStatePayload::handle);
+        // Version 6 adds the merged climb snapshot and the critical crossing payload.
+        event.registrar("6")
+                .playToClient(
+                        TimeAccelerationStatePayload.TYPE,
+                        TimeAccelerationStatePayload.STREAM_CODEC,
+                        TimeAccelerationStatePayload::handle)
+                .playToClient(
+                        UniverseStatePayload.TYPE,
+                        UniverseStatePayload.STREAM_CODEC,
+                        UniverseStatePayload::handle)
+                .playToClient(
+                        CriticalPointPayload.TYPE,
+                        CriticalPointPayload.STREAM_CODEC,
+                        CriticalPointPayload::handle);
     }
 
     private static DeferredHolder<SoundEvent, SoundEvent> sound(
@@ -295,14 +341,21 @@ public final class MadeInHeavenAddon {
                                 .FEATURE_ABILITY_SHOUTS_V1)
                 || !RotpAddonApi.supportsFeature(
                         RotpAddonApi
-                                .FEATURE_LIVING_SWING_DURATION_MODIFIERS_V1)) {
+                                .FEATURE_LIVING_SWING_DURATION_MODIFIERS_V1)
+                || !RotpAddonApi.supportsFeature(
+                        RotpAddonApi.FEATURE_WORLD_HISTORY_V1)
+                || !RotpAddonApi.supportsFeature(
+                        RotpAddonApi.FEATURE_STAND_NULLIFICATION_V1)
+                || !RotpAddonApi.supportsFeature(
+                        RotpAddonApi.FEATURE_FATE_LEDGER_V1)) {
             throw new IllegalStateException(
                     "RotP Made in Heaven requires ROTP addon ABI 1 "
                             + "with namespaced ability resources, "
                             + "Stand visual contexts, Stand power "
                             + "transitions, time-stop lifecycle "
-                            + "events, and living swing-duration "
-                            + "modifiers.");
+                            + "events, living swing-duration "
+                            + "modifiers, world history, the fate ledger and Stand "
+                            + "nullification.");
         }
     }
 

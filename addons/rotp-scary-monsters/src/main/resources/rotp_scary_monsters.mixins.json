@@ -4,7 +4,27 @@
   "package": "rotp.addons.scarymonsters.mixin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
-    "MobEffectInstanceMixin"
+    "MobEffectInstanceMixin",
+    "PosedBlockLevelMixin",
+    "PosedEntityMixin",
+    "PosedVehicleContainerMixin",
+    "PosedSourceBlockUseMixin",
+    "PosedSourceEntityUseMixin",
+    "RiderJumpAccessor",
+    "FlyingRiderDismountMixin",
+    "MountedCreatureOrdersMixin",
+    "FollowerRosterDinosaurNameMixin",
+    "ToolBreakMixin",
+    "DinosaurizedNameMixin",
+    "DinosaurizedAnvilNameMixin"
+  ],
+  "client": [
+    "MotionVisionRenderMixin",
+    "client.ItemRendererGlintMixin",
+    "client.HumanoidArmorGlintMixin",
+    "client.ElytraGlintMixin",
+    "client.BlockEntityItemGlintMixin",
+    "client.AnvilNameMixin"
   ],
   "injectors": {
     "defaultRequire": 1

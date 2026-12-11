@@ -7,6 +7,8 @@ import org.lwjgl.opengl.GL30;
 
 import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.vertex.ByteBufferBuilder;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 
 import net.minecraft.client.renderer.MultiBufferSource;
@@ -16,17 +18,37 @@ import net.neoforged.api.distmarker.OnlyIn;
 
 /**
  * Redirects entity and baked-model materials through a scoped alpha blend.
+ *
+ * <p>A material of positions and textures only is an enchantment glint (the game's, Gold Experience's, a mod's): the item
+ * renderer asks for it beside the material it lies on and writes every vertex to both. It has no vertex colour to take a
+ * copy's fade and gold from, and the blend set up here would draw it at full strength, so the copies carry none. Its
+ * request is answered with a consumer that writes nothing and never reaches the private source, where it would end the
+ * batch of the other material that is still being written to.</p>
  */
 @OnlyIn(Dist.CLIENT)
 final class GerRtzAlphaBlendBufferSource
         implements MultiBufferSource {
-    private final MultiBufferSource delegate;
+    private static final VertexConsumer DISCARDING_VERTICES =
+            new DiscardingVertexConsumer();
+
+    private final MultiBufferSource.BufferSource delegate;
     private final Map<RenderType, RenderType> alphaBlendTypes =
             new IdentityHashMap<>();
     private RenderTargetBinding renderTarget;
 
-    GerRtzAlphaBlendBufferSource(MultiBufferSource delegate) {
+    private GerRtzAlphaBlendBufferSource(
+            MultiBufferSource.BufferSource delegate) {
         this.delegate = delegate;
+    }
+
+    static GerRtzAlphaBlendBufferSource over(
+            ByteBufferBuilder shared) {
+        return new GerRtzAlphaBlendBufferSource(
+                MultiBufferSource.immediate(shared));
+    }
+
+    void endBatch() {
+        delegate.endBatch();
     }
 
     @Override
@@ -34,6 +56,9 @@ final class GerRtzAlphaBlendBufferSource
         if (renderTarget == null) {
             throw new IllegalStateException(
                     "RTZ ghost render target is not captured");
+        }
+        if (renderType.format() == DefaultVertexFormat.POSITION_TEX) {
+            return DISCARDING_VERTICES;
         }
         RenderType alphaBlendType =
                 alphaBlendTypes.computeIfAbsent(
@@ -117,4 +142,40 @@ final class GerRtzAlphaBlendBufferSource
             int viewportY,
             int viewportWidth,
             int viewportHeight) {}
+
+    private static final class DiscardingVertexConsumer
+            implements VertexConsumer {
+        @Override
+        public VertexConsumer addVertex(
+                float x, float y, float z) {
+            return this;
+        }
+
+        @Override
+        public VertexConsumer setColor(
+                int red, int green, int blue, int alpha) {
+            return this;
+        }
+
+        @Override
+        public VertexConsumer setUv(float u, float v) {
+            return this;
+        }
+
+        @Override
+        public VertexConsumer setUv1(int u, int v) {
+            return this;
+        }
+
+        @Override
+        public VertexConsumer setUv2(int u, int v) {
+            return this;
+        }
+
+        @Override
+        public VertexConsumer setNormal(
+                float x, float y, float z) {
+            return this;
+        }
+    }
 }

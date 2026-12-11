@@ -13,5 +13,6 @@ public enum EpitaphEnd {
     /** The prediction itself failed; the bodies go on as they are. */
     FAULT,
     /** Called off from outside: a command, a test. */
-    CANCELLED
+    CANCELLED,
+    TIME_ERASE
 }

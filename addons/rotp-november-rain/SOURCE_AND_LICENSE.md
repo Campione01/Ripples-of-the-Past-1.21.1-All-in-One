@@ -2,9 +2,9 @@
 
 ## Public release
 
-- Module: `rotp-november-rain`, mod id `rotp_november_rain`, version `1.0.5-mc1.21.1`.
+- Module: `rotp-november-rain`, mod id `rotp_november_rain`, version `1.0.6-mc1.21.1`.
 - Original 1.16.5 add-on: `November-Rain-1.0.jar` (RotP Stand Addon, mod id `november-rain-addon`), by Ptitboo83,the one who will make the texture; declared license: GNU GPL v3.0; SHA-256 `EE86C1E4922B419AE5640538293CF732A50C8B1DEF1433A42DD4C560A9D1C109`.
-- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-26 to 2026-11-04); it is a modified version of the original add-on, not the original.
+- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-26 to 2026-11-26); it is a modified version of the original add-on, not the original.
 - License of this module: GPL-3.0-only (see `LICENSE`).
 - The port record below is the one kept with the port; local file-system paths in it were reduced to file names, and links into the private port workspace to their titles.
 

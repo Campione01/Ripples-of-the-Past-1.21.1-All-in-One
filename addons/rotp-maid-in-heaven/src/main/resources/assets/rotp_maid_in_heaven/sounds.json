@@ -1,0 +1,12 @@
+{
+  "monologue": {
+    "sounds": [
+      {
+        "name": "rotp_maid_in_heaven:monologue",
+        "stream": true,
+        "attenuation_distance": 24
+      }
+    ],
+    "subtitle": "subtitles.rotp_maid_in_heaven.monologue"
+  }
+}

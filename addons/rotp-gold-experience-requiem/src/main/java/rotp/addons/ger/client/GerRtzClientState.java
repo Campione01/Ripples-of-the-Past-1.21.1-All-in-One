@@ -2,9 +2,14 @@ package rotp.addons.ger.client;
 
 import java.util.UUID;
 
+import org.slf4j.Logger;
+
+import com.mojang.logging.LogUtils;
+
 import rotp.addons.ger.GoldExperienceRequiemAddon;
 import rotp.addons.ger.client.GerRtzVfxSettings.Mode;
 import rotp.addons.ger.network.GerRtzPayloads.StartPayload;
+import rotp.addons.ger.state.GerRtzPackRoute;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.util.Mth;
@@ -12,10 +17,13 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 
 public final class GerRtzClientState {
+    private static final Logger LOGGER = LogUtils.getLogger();
     private static StartPayload active;
     private static ClientLevel activeLevel;
     private static Mode effectiveMode = Mode.OFF;
     private static int elapsedTicks;
+    // An invasion's cosmos: it has no end of its own, so it runs on a very long keep and fades when it is ended.
+    private static boolean sustained;
 
     private GerRtzClientState() {}
 
@@ -31,8 +39,13 @@ public final class GerRtzClientState {
         clearActive();
         active = payload;
         activeLevel = Minecraft.getInstance().level;
+        boolean timeEraseTrigger = payload.mode() == 1;
         effectiveMode = GerRtzVfxSettings.modeFor(
-                payload.mode() == 1);
+                timeEraseTrigger);
+        LOGGER.info(GerRtzPackRoute.startLine(
+                timeEraseTrigger,
+                effectiveMode.id(),
+                GerRtzPackAccess.route()));
         elapsedTicks = Math.min(
                 payload.elapsedTicks(),
                 presentationTotalTicks(payload));
@@ -45,6 +58,46 @@ public final class GerRtzClientState {
                     .play(new GerReturnToZeroSound(payload));
         }
         setLocalPresentationFlag(payload.owner(), true);
+    }
+
+    /**
+     * The cosmos of an invasion, for the local player: the time-erase look with no Return to Zero behind it, so no loop
+     * sound and no presentation flag, and none of the ghost trails.
+     */
+    public static void startSustained(StartPayload payload) {
+        clearActive();
+        active = payload;
+        activeLevel = Minecraft.getInstance().level;
+        sustained = true;
+        effectiveMode = GerRtzVfxSettings.modeFor(true);
+        elapsedTicks = 0;
+        LOGGER.info("Requiem's cosmos of an invasion starts on this client: look {}, route {}",
+                effectiveMode.id(),
+                GerRtzPackAccess.route());
+        GerRtzDiagnostics.begin(payload, effectiveMode);
+        updateDiagnostics(0.0F);
+    }
+
+    public static boolean sustainedActive() {
+        return active != null && sustained;
+    }
+
+    /** The cosmos of an invasion that has been told to end and is fading. */
+    public static boolean sustainedEnding() {
+        return sustainedActive() && elapsedTicks >= fadeOutStart(active);
+    }
+
+    /** Lets the cosmos of an invasion fade out from where it stands. */
+    public static void endSustained() {
+        if (sustainedActive()) {
+            elapsedTicks = Math.max(elapsedTicks, fadeOutStart(active));
+        }
+    }
+
+    public static void dropSustained() {
+        if (sustained) {
+            clearActive();
+        }
     }
 
     public static void stop(UUID owner) {
@@ -92,6 +145,11 @@ public final class GerRtzClientState {
 
     public static Mode activeMode() {
         return active != null ? effectiveMode : Mode.OFF;
+    }
+
+    /** The time-erase look of a Return to Zero takes the terrain away; the cosmos of an invasion, where he plays, does not. */
+    public static boolean hidesTerrain() {
+        return active != null && !sustained && effectiveMode == Mode.TIME_ERASE;
     }
 
     public static float lifecycleAlpha(float partialTick) {
@@ -144,6 +202,10 @@ public final class GerRtzClientState {
                 Math.max(1L, ticks));
     }
 
+    private static int fadeOutStart(StartPayload payload) {
+        return payload.expandTicks() + payload.keepTicks();
+    }
+
     public static boolean isCurrent(StartPayload trigger) {
         return active == trigger;
     }
@@ -193,6 +255,7 @@ public final class GerRtzClientState {
         }
         active = null;
         activeLevel = null;
+        sustained = false;
         effectiveMode = Mode.OFF;
         elapsedTicks = 0;
         GerReturnToZeroPostEffect.reset();

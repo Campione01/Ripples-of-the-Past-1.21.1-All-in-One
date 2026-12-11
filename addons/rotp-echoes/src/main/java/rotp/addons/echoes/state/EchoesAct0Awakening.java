@@ -119,7 +119,9 @@ public final class EchoesAct0Awakening {
         EchoesUserState state = RotpEchoes.userState(player);
         state.setAct0Since(Long.MIN_VALUE);
         state.setAct0FailCount(0);
-        EchoesForms.changeForm(player, power, 1);
+        if (!EchoesForms.changeForm(player, power, 1)) {
+            return;
+        }
         if (power.getResolveLevel() < 1) {
             power.setResolveLevel(1);
         }

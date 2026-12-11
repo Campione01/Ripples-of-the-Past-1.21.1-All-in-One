@@ -3,6 +3,7 @@ package rotp.addons.scr;
 import java.util.EnumSet;
 
 import rotp.core.api.stand.StandPowerTransitions;
+import rotp.core.api.stand.StandUniquenessApi;
 import rotp.core.init.ModItems;
 import rotp.core.init.power.ModStands;
 import rotp.core.mechanics.standarrow.StandArrowItem;
@@ -141,15 +142,22 @@ public final class SilverChariotRequiemEvents {
                         current.getStandId(),
                         replacement);
         if (!result.applied()) {
-            player.displayClientMessage(
-                    Component.translatable(
-                            "rotp_silver_chariot_requiem"
-                                    + ".evolution.failed"),
-                    true);
+            // the core's uniqueness veto already told him who holds it
+            if (result.status() != StandPowerTransitions.Status.VETOED
+                    || StandUniquenessApi.canPlayerGain(
+                            player, replacement.getStandId())) {
+                player.displayClientMessage(
+                        Component.translatable(
+                                "rotp_silver_chariot_requiem"
+                                        + ".evolution.failed"),
+                        true);
+            }
             return;
         }
 
-        event.getItemStack().shrink(1);
+        if (!beetleArrow) {
+            event.getItemStack().shrink(1);
+        }
         if (wasSummoned) {
             SilverChariotRequiemAddon
                     .SILVER_CHARIOT_REQUIEM.get()
@@ -200,7 +208,8 @@ public final class SilverChariotRequiemEvents {
     private static void grantStandAfterVirus(
             LivingEntity entity) {
         if (!(entity instanceof ServerPlayer player)
-                || !player.isAlive()) {
+                || !player.isAlive()
+                || RequiemNullification.removingVirus()) {
             return;
         }
         StandPower power = StandPower.get(player);

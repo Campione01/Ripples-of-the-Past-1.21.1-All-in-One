@@ -48,5 +48,6 @@
   "rotp_rhcp.configuration.section.rotp.rhcp.common.toml": "Common Settings",
   "rotp_rhcp.configuration.section.rotp.rhcp.common.toml.title": "Red Hot Chili Pepper Common Configuration",
   "rotp_rhcp.configuration.SaveRHCPData": "Save energy and potency",
-  "rotp_rhcp.configuration.SaveRHCPData.tooltip": "Keep RHCP's energy and potency when it is unsummoned. Off: every summon starts at 0 energy and potency."
+  "rotp_rhcp.configuration.SaveRHCPData.tooltip": "Keep energy and potency when unsummoned.",
+  "rotp_rhcp.configuration.SaveRHCPData.hover": "Off: every summon starts at 0 energy and potency."
 }

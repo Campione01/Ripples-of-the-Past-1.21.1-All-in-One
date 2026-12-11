@@ -9,11 +9,20 @@ import javax.annotation.Nullable;
 import com.mojang.serialization.MapCodec;
 
 import rotp.addons.bastet.BastetAddon;
+import net.neoforged.neoforge.event.EventHooks;
 import rotp.addons.bastet.magnet.MagnetizedData;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.SectionPos;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.Tag;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.context.BlockPlaceContext;
@@ -31,6 +40,7 @@ import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.StateDefinition;
+import net.minecraft.world.level.block.state.properties.BooleanProperty;
 import net.minecraft.world.level.block.state.properties.DirectionProperty;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.material.MapColor;
@@ -46,6 +56,8 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 public final class BastetOutletBlock extends HorizontalDirectionalBlock implements EntityBlock {
     public static final MapCodec<BastetOutletBlock> CODEC = simpleCodec(BastetOutletBlock::new);
     public static final DirectionProperty FACING = HorizontalDirectionalBlock.FACING;
+    public static final BooleanProperty ON_FLOOR = BooleanProperty.create("on_floor");
+    private static final String CREATURE_OUTLETS = "rotp_mwp:bastet_outlets";
 
     /** 1.16 BastetPlaceOutlet: the user's pick reach. */
     public static final double PLACE_REACH = 5.0D;
@@ -54,7 +66,7 @@ public final class BastetOutletBlock extends HorizontalDirectionalBlock implemen
 
     public BastetOutletBlock(BlockBehaviour.Properties properties) {
         super(properties);
-        registerDefaultState(stateDefinition.any().setValue(FACING, Direction.NORTH));
+        registerDefaultState(stateDefinition.any().setValue(FACING, Direction.NORTH).setValue(ON_FLOOR, false));
     }
 
     // 1.16 Material.BARRIER, hardnessAndResistance(3500000), SoundType.METAL, notSolid, doesNotBlockMovement
@@ -75,7 +87,7 @@ public final class BastetOutletBlock extends HorizontalDirectionalBlock implemen
 
     @Override
     protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
-        builder.add(FACING);
+        builder.add(FACING, ON_FLOOR);
     }
 
     @Nullable
@@ -103,6 +115,10 @@ public final class BastetOutletBlock extends HorizontalDirectionalBlock implemen
 
     @Override
     protected boolean canSurvive(BlockState state, LevelReader level, BlockPos pos) {
+        if (state.getValue(ON_FLOOR)) {
+            BlockPos below = pos.below();
+            return level.getBlockState(below).isFaceSturdy(level, below, Direction.UP);
+        }
         Direction facing = state.getValue(FACING);
         BlockPos behind = pos.relative(facing);
         return level.getBlockState(behind).isFaceSturdy(level, behind, facing.getOpposite());
@@ -171,6 +187,53 @@ public final class BastetOutletBlock extends HorizontalDirectionalBlock implemen
      * front of it and a sturdy face to hang on, gets an outlet facing it; the user's other outlets go first.
      */
     public static void placeOutlet(Level level, Player user) {
+        placeOutlet(level, (LivingEntity) user);
+    }
+
+    public static void placeOutlet(Level level, LivingEntity user) {
+        if (user instanceof Player) {
+            placeWallOutlet(level, user);
+        }
+        else if (user instanceof Mob mob) {
+            placeOutlet(level, mob, mob.getTarget());
+        }
+    }
+
+    public static boolean placeOutlet(Level level, LivingEntity user, @Nullable LivingEntity target) {
+        if (!(level instanceof ServerLevel server) || target == null || !target.isAlive()
+                || user.level() != level || target.level() != level || user instanceof Player) {
+            return false;
+        }
+
+        if (user instanceof Mob mob && !EventHooks.canEntityGrief(server, mob)) {
+            return false;
+        }
+
+        ListTag outlets = liveCreatureOutlets(server, user, false);
+        if (outlets.size() >= 2) {
+            return false;
+        }
+        BlockPos middle = BlockPos.containing((user.getX() + target.getX()) * 0.5D, user.getY(),
+                (user.getZ() + target.getZ()) * 0.5D);
+        BlockState state = BastetAddon.OUTLET_BLOCK.get().defaultBlockState().setValue(ON_FLOOR, true);
+        for (int offset : new int[] {0, -1, 1}) {
+            BlockPos pos = middle.above(offset);
+            if (server.hasChunkAt(pos) && server.isEmptyBlock(pos) && state.canSurvive(server, pos)
+                    && server.setBlockAndUpdate(pos, state)
+                    && server.getBlockEntity(pos) instanceof BastetOutletBlockEntity outlet) {
+                outlet.setOwnerUUID(user.getUUID());
+                CompoundTag entry = new CompoundTag();
+                entry.putString("dimension", server.dimension().location().toString());
+                entry.putLong("pos", pos.asLong());
+                outlets.add(entry);
+                user.getPersistentData().put(CREATURE_OUTLETS, outlets);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static void placeWallOutlet(Level level, LivingEntity user) {
         HitResult ray = user.pick(PLACE_REACH, 1.0F, false);
         if (ray.getType() != HitResult.Type.BLOCK) {
             return;
@@ -197,6 +260,16 @@ public final class BastetOutletBlock extends HorizontalDirectionalBlock implemen
 
     /** 1.16 BastetRemoveOutlet.standPerform: the user's outlets go, and every magnetized creature near the user is freed. */
     public static void removeOutlets(Level level, Player user) {
+        removeOutlets(level, (LivingEntity) user);
+    }
+
+    public static void removeOutlets(Level level, LivingEntity user) {
+        if (!(user instanceof Player)) {
+            if (level instanceof ServerLevel server) {
+                liveCreatureOutlets(server, user, true);
+            }
+            return;
+        }
         removeOwnOutlets(level, user);
         AABB area = user.getBoundingBox().inflate(OWN_OUTLET_RADIUS);
         for (LivingEntity entity : level.getEntitiesOfClass(LivingEntity.class, area)) {
@@ -206,12 +279,40 @@ public final class BastetOutletBlock extends HorizontalDirectionalBlock implemen
         }
     }
 
+    private static ListTag liveCreatureOutlets(ServerLevel level, LivingEntity user, boolean remove) {
+        var data = user.getPersistentData();
+        ListTag recorded = data.getList(CREATURE_OUTLETS, Tag.TAG_COMPOUND);
+        ListTag retained = new ListTag();
+        for (int index = 0; index < recorded.size(); index++) {
+            CompoundTag entry = recorded.getCompound(index);
+            ResourceLocation dimension = ResourceLocation.tryParse(entry.getString("dimension"));
+            if (dimension == null) {
+                continue;
+            }
+            ServerLevel world = level.getServer().getLevel(ResourceKey.create(Registries.DIMENSION, dimension));
+            BlockPos pos = BlockPos.of(entry.getLong("pos"));
+            if (world == null || !world.hasChunkAt(pos)) {
+                retained.add(entry);
+            }
+            else if (user.getUUID().equals(getOwner(world, pos))) {
+                if (remove) {
+                    world.removeBlock(pos, false);
+                }
+                else {
+                    retained.add(entry);
+                }
+            }
+        }
+        data.put(CREATURE_OUTLETS, retained);
+        return retained;
+    }
+
     /*
      * 1.16 visited every block of the 129-block cube around the user (loading any chunk not loaded) and removed the
      * outlets the user owns. Outlets always have their block entity, so this reads the block entities of the loaded
      * chunks in that cube instead.
      */
-    private static void removeOwnOutlets(Level level, Player user) {
+    private static void removeOwnOutlets(Level level, LivingEntity user) {
         BlockPos center = user.blockPosition();
         UUID uuid = user.getUUID();
         List<BlockPos> owned = new ArrayList<>();

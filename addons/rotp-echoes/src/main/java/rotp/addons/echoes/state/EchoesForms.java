@@ -2,6 +2,7 @@ package rotp.addons.echoes.state;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.stand.StandUniquenessApi;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.EntityStandType;
 import rotp.core.powersystem.standpower.entity.StandEntity;
@@ -70,27 +71,37 @@ public final class EchoesForms {
         return Math.max(current, Math.min(power.getHighestResolveLevel(), HIGHEST_ACT));
     }
 
+    /** Also refused, with standIdentity STAND_ID only, while another player holds that ACT (the core's uniqueness rule). */
     public static boolean canSwitchTo(@Nullable StandPower power, int act) {
         int current = power != null ? actOf(power.getPowerType()) : -1;
-        return current >= 1 && act >= 1 && act != current && act <= highestAct(power);
+        return current >= 1 && act >= 1 && act != current && act <= highestAct(power)
+                && !(power.getUser() instanceof ServerPlayer player
+                        && !StandUniquenessApi.canPlayerGain(player, typeOf(act).getId()));
     }
 
     /** The selector's switch: only to an ACT on offer. */
     public static boolean select(ServerPlayer player, int act) {
         StandPower power = StandPower.get(player);
         if (!canSwitchTo(power, act)) {
+            if (act >= 1 && act <= HIGHEST_ACT) {
+                StandUniquenessApi.refusal(player, typeOf(act).getId())
+                        .ifPresent(refusal -> player.displayClientMessage(refusal, true));
+            }
             return false;
         }
         changeForm(player, power, act);
         return true;
     }
 
-    /** Puts the user's Echoes in the given form; a summoned Stand changes where it stands. */
-    public static void changeForm(ServerPlayer player, StandPower power, int act) {
+    /**
+     * Puts the user's Echoes in the given form; a summoned Stand changes where it stands. False when the core kept the
+     * form from him (another player holds it, standIdentity STAND_ID).
+     */
+    public static boolean changeForm(ServerPlayer player, StandPower power, int act) {
         int oldAct = actOf(power.getPowerType());
         EntityStandType target = typeOf(act);
         if (oldAct == act) {
-            return;
+            return true;
         }
         StandEntity old = power.getSummonedStandEntity();
         boolean inPlace = old != null && old.isAlive() && !old.isArmsOnlyMode();
@@ -107,6 +118,9 @@ public final class EchoesForms {
         }
 
         power.setStand(target);
+        if (power.getPowerType() != target) {
+            return false;
+        }
         if (power.getHighestResolveLevel() < highest) {
             power.setResolveLevel(highest);
         }
@@ -125,5 +139,6 @@ public final class EchoesForms {
                 serverLevel.sendParticles(ParticleTypes.END_ROD, x, y + 0.6D, z, 24, 0.3D, 0.5D, 0.3D, 0.05D);
             }
         }
+        return true;
     }
 }

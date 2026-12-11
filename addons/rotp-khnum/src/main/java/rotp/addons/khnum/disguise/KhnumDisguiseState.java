@@ -11,7 +11,10 @@ import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.EntityDimensions;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
 
 /**
  * The disguise on its user, so that it goes on with the Stand recalled. A synced attachment with no serializer: a
@@ -63,6 +66,30 @@ public record KhnumDisguiseState(
             user.removeData(KhnumAddon.DISGUISE_STATE);
         }
         DisguiseScaleService.reset(user);
+    }
+
+    public static boolean disguiseCreature(Mob user) {
+        if (user.level().isClientSide() || !user.isAlive() || !KhnumAddon.isKhnumUser(user)
+                || of(user).isDisguised() || !passesAsVillager(user)) {
+            return false;
+        }
+        user.setData(KhnumAddon.DISGUISE_STATE, new KhnumDisguiseState(DisguiseMode.ENTITY,
+                Optional.of(ResourceLocation.withDefaultNamespace("villager")), Optional.empty(), ""));
+        return true;
+    }
+
+    /**
+     * Whether a creature's body is close enough to a villager's of its age to wear the look: the look is drawn over
+     * the creature's own hitbox and shadow, so a spider or an enderman would show a villager where its body is not.
+     */
+    public static boolean passesAsVillager(LivingEntity creature) {
+        if (creature.getType() == EntityType.VILLAGER) {
+            return false;
+        }
+        EntityDimensions villager = EntityType.VILLAGER.getDimensions().scale(creature.getAgeScale());
+        float width = creature.getBbWidth() / villager.width();
+        float height = creature.getBbHeight() / villager.height();
+        return width >= 0.5F && width <= 1.6F && height >= 0.65F && height <= 1.35F;
     }
 
     public boolean isDisguised() {

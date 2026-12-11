@@ -1,0 +1,36 @@
+{
+  "list": "living",
+  "body": "ground",
+  "sizes": [
+    "large"
+  ],
+  "model": "scary_monsters:dinosaur_large",
+  "health": 1.0,
+  "attack": 1.0,
+  "speed": 1.0,
+  "armor": 0.0,
+  "rarity": "uncommon",
+  "habitat": "land",
+  "family": "biped_heavy",
+  "rideable": false,
+  "instinct": {
+    "hunts": [
+      "small",
+      "medium",
+      "large"
+    ],
+    "targets": [
+      "animals",
+      "monsters",
+      "players"
+    ],
+    "pack": false
+  },
+  "backpack": {
+    "large": 9
+  },
+  "orders": [
+    "roar"
+  ],
+  "manga": "SBR ch. 29: the tyrannosaur made from a bear's corpse"
+}

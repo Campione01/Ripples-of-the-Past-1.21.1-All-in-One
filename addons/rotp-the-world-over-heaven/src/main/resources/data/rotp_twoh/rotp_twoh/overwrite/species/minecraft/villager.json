@@ -1,0 +1,28 @@
+{
+    "entities":  [
+                     "minecraft:villager"
+                 ],
+    "traits":  [
+
+               ],
+    "weaknesses":  [
+
+                   ],
+    "relations":  {
+                      "allies":  [
+                                     "minecraft:iron_golem"
+                                 ],
+                      "hostile_to_him":  [
+                                             "#minecraft:zombies",
+                                             "#minecraft:raiders",
+                                             "minecraft:vex",
+                                             "minecraft:zoglin"
+                                         ],
+                      "flee_from_him":  [
+
+                                        ]
+                  },
+    "abilities":  [
+
+                  ]
+}

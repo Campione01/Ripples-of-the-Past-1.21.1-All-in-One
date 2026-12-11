@@ -2,12 +2,14 @@ package rotp.addons.cmoon.field;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Random;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 
 import javax.annotation.Nullable;
@@ -15,6 +17,10 @@ import javax.annotation.Nullable;
 import rotp.core.api.gravity.DirectionalGravityApi;
 import rotp.core.api.gravity.DirectionalGravitySource;
 import rotp.core.api.gravity.DirectionalGravityTransforms;
+import rotp.core.api.stand.WorldEffects.Bounds;
+import rotp.core.api.stand.WorldEffects.Effect;
+import rotp.core.api.stand.WorldEffects.Magnitude;
+import rotp.core.api.stand.WorldEffects.Type;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
@@ -22,8 +28,11 @@ import rotp.addons.cmoon.CMoonAddon;
 import io.netty.buffer.ByteBuf;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
@@ -57,9 +66,11 @@ public final class GravityField implements DirectionalGravitySource {
     public static final int UNSUPPORTED_TICKS_TO_SEARCH = 20;
 
     public static final StreamCodec<ByteBuf, GravityField> CLIENT_VIEW =
-            Direction.STREAM_CODEC.map(GravityField::new, GravityField::direction);
+            StreamCodec.composite(Direction.STREAM_CODEC, GravityField::direction,
+                    ByteBufCodecs.DOUBLE, GravityField::strength, GravityField::new);
 
     private static final ResourceLocation SOURCE_ID = CMoonAddon.id("gravity_field");
+    private static final Bounds STRENGTH_BOUNDS = new Bounds(1.0D, FALL_MULTIPLIER);
     // over Gravity Shift's
     private static final int PRIORITY = 200;
     // past half of a client's step of 1/4096, so that its rounding on the other two axes does not count as being stuck
@@ -73,7 +84,11 @@ public final class GravityField implements DirectionalGravitySource {
     @Nullable
     private final Level level;
     private Direction direction;
+    private double strength = FALL_MULTIPLIER;
+    @Nullable
+    private Runnable unpublishWorldEffect;
     private final Set<Entity> held = Collections.newSetFromMap(new IdentityHashMap<>());
+    private final Set<UUID> releasedByNullification = new HashSet<>();
     // Once over it stays over: a way back to this level must not bring the gravity back.
     private boolean over;
     private boolean ended;
@@ -86,10 +101,11 @@ public final class GravityField implements DirectionalGravitySource {
     }
 
     // what a client knows of a field
-    private GravityField(Direction direction) {
+    private GravityField(Direction direction, double strength) {
         this.user = null;
         this.level = null;
         this.direction = direction;
+        this.strength = strength;
         this.over = true;
         this.ended = true;
     }
@@ -98,7 +114,11 @@ public final class GravityField implements DirectionalGravitySource {
         return direction;
     }
 
-    /** The user's own running field; on a client only its direction can be read. */
+    public double strength() {
+        return strength;
+    }
+
+    /** The user's own running field; clients receive its direction and strength. */
     @Nullable
     public static GravityField of(LivingEntity user) {
         return user.getExistingDataOrNull(CMoonAddon.USER_GRAVITY_FIELD);
@@ -131,6 +151,9 @@ public final class GravityField implements DirectionalGravitySource {
         }
         GravityField field = new GravityField(user, direction);
         user.setData(CMoonAddon.USER_GRAVITY_FIELD, field);
+        if (direction != Direction.DOWN && level instanceof ServerLevel server) {
+            field.unpublishWorldEffect = GravityWorldEffects.publish(server, field::worldEffect);
+        }
         field.scan();
     }
 
@@ -227,6 +250,7 @@ public final class GravityField implements DirectionalGravitySource {
         List<Entity> all = new ArrayList<>(held);
         if (next == Direction.DOWN) {
             // a field that finds only the floor holds nobody, as at the start
+            unpublishWorldEffect();
             held.clear();
             all.forEach(this::release);
             return;
@@ -269,15 +293,46 @@ public final class GravityField implements DirectionalGravitySource {
 
     private boolean isOver() {
         if (!over) {
-            StandPower power = StandPower.get(user);
-            over = !user.isAlive()
-                    || user.isRemoved()
-                    || user.level() != level
-                    || power == null
-                    || !power.hasPower()
-                    || power.getPowerType() != CMoonAddon.C_MOON.get();
+            over = !hasLiveOwner();
         }
         return over;
+    }
+
+    private boolean hasLiveOwner() {
+        StandPower power = StandPower.get(user);
+        return user.isAlive()
+                && !user.isRemoved()
+                && user.level() == level
+                && power != null
+                && power.hasPower()
+                && power.getPowerType() == CMoonAddon.C_MOON.get();
+    }
+
+    @Nullable
+    private Effect worldEffect(String id) {
+        if (over || !hasLiveOwner()) {
+            return null;
+        }
+        return new Effect(id, user, Type.GRAVITY, Component.translatable("rotp_cm.ability.gravity_field"),
+                new Magnitude(strength, "multiplier"), STRENGTH_BOUNDS,
+                by -> {
+                    end();
+                    return true;
+                }, (by, value) -> {
+                    if (strength != value) {
+                        strength = value;
+                        user.syncData(CMoonAddon.USER_GRAVITY_FIELD);
+                        held.forEach(entity -> entity.syncData(CMoonAddon.HELD_BY_GRAVITY_FIELD));
+                    }
+                    return true;
+                });
+    }
+
+    private void unpublishWorldEffect() {
+        if (unpublishWorldEffect != null) {
+            unpublishWorldEffect.run();
+            unpublishWorldEffect = null;
+        }
     }
 
     private void scan() {
@@ -299,7 +354,7 @@ public final class GravityField implements DirectionalGravitySource {
 
     // One field at a time holds an entity. Anything that does not fall by itself, a Stand's flying parts for one, is left alone.
     private boolean canHold(Entity entity) {
-        if (holding(entity) != null || entity.isSpectator()) {
+        if (releasedByNullification.contains(entity.getUUID()) || holding(entity) != null || entity.isSpectator()) {
             return false;
         }
         return entity instanceof LivingEntity living ? living.isAlive() : entity.getGravity() != 0.0D;
@@ -315,27 +370,51 @@ public final class GravityField implements DirectionalGravitySource {
     }
 
     private void release(Entity entity) {
+        release(entity, GravityField::protectFromFall);
+    }
+
+    /** Releases this victim for the rest of the current field's lifetime. */
+    public void releaseTarget(LivingEntity target, Consumer<LivingEntity> landing) {
+        if (held.remove(target)) {
+            releasedByNullification.add(target.getUUID());
+            release(target, landing);
+        }
+    }
+
+    private void release(Entity entity, Consumer<LivingEntity> landing) {
         entity.removeData(CMoonAddon.HELD_BY_GRAVITY_FIELD);
         if (entity instanceof LivingEntity living) {
             DirectionalGravityApi.unbind(living, SOURCE_ID, this);
             if (living.isAlive() && !(living instanceof StandEntity)) {
-                protectFromFall(living);
+                landing.accept(living);
             }
         }
     }
 
     public void end() {
+        end(GravityField::protectFromFall);
+    }
+
+    /** The user, who owns the field; null for what a client knows of one. */
+    @Nullable
+    public LivingEntity user() {
+        return user;
+    }
+
+    /** Ends the field as {@link #end()} does, but hands everyone it lets go of, the user included, to the landing. */
+    public void end(Consumer<LivingEntity> landing) {
         if (ended) {
             return;
         }
         over = true;
         ended = true;
+        unpublishWorldEffect();
         List<Entity> all = new ArrayList<>(held);
         held.clear();
-        all.forEach(this::release);
+        all.forEach(entity -> release(entity, landing));
         user.removeData(CMoonAddon.USER_GRAVITY_FIELD);
         if (user.isAlive()) {
-            protectFromFall(user);
+            landing.accept(user);
         }
     }
 
@@ -358,7 +437,8 @@ public final class GravityField implements DirectionalGravitySource {
         double gravity = entity.getGravity();
         if (field != null && gravity != 0.0D) {
             stepOutOfSurface(entity, field.direction);
-            Vec3 along = Vec3.atLowerCornerOf(field.direction.getNormal()).scale(gravity);
+            double pull = gravity * (field.strength / FALL_MULTIPLIER);
+            Vec3 along = Vec3.atLowerCornerOf(field.direction.getNormal()).scale(pull);
             entity.setDeltaMovement(entity.getDeltaMovement().add(along.x, along.y + gravity, along.z));
         }
     }
@@ -445,7 +525,7 @@ public final class GravityField implements DirectionalGravitySource {
         }
         Vec3 local = DirectionalGravityTransforms.toLocal(field.direction, entity.getDeltaMovement());
         if (local.y < 0.0D) {
-            double fall = Math.max(local.y * FALL_MULTIPLIER, -MAX_FALL_SPEED);
+            double fall = Math.max(local.y * field.strength, -MAX_FALL_SPEED);
             entity.setDeltaMovement(DirectionalGravityTransforms.toWorld(
                     field.direction, new Vec3(local.x, fall, local.z)));
         }

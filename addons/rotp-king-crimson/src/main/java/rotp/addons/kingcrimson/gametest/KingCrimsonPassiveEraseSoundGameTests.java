@@ -73,7 +73,7 @@ public final class KingCrimsonPassiveEraseSoundGameTests {
             helper.assertTrue(KingCrimsonEraseFixture.state(user).isIdle(), "Setup: the last-chance erase of 4 s still runs");
             power.setStamina(power.getMaxStamina());
             keyFrom[0] = KingCrimsonEraseFixture.listener(user).sentCount();
-            fixture.holdErase(user);
+            fixture.startFullErase(user);
         }));
         helper.runAfterDelay(148, () -> fixture.guarded(() -> {
             KingCrimsonTemporalState state = KingCrimsonEraseFixture.state(user);

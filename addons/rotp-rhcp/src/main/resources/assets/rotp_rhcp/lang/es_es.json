@@ -47,5 +47,6 @@
   "rotp_rhcp.configuration.section.rotp.rhcp.common.toml": "Ajustes comunes",
   "rotp_rhcp.configuration.section.rotp.rhcp.common.toml.title": "Configuración común de Pimiento Rojo Picante",
   "rotp_rhcp.configuration.SaveRHCPData": "Guardar energía y potencia",
-  "rotp_rhcp.configuration.SaveRHCPData.tooltip": "Conserva la energía y la potencia de RHCP al retirarlo. Desactivado: cada invocación empieza con 0 de energía y potencia."
+  "rotp_rhcp.configuration.SaveRHCPData.tooltip": "Conserva la energía y la potencia de RHCP al retirarlo. Desactivado: cada invocación empieza con 0 de energía y potencia.",
+  "rotp_rhcp.configuration.SaveRHCPData.hover": ""
 }

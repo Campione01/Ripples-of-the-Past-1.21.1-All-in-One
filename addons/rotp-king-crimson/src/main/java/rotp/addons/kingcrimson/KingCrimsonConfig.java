@@ -1,9 +1,14 @@
 package rotp.addons.kingcrimson;
 
 import java.util.HashSet;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 
+import javax.annotation.Nullable;
+
+import rotp.core.api.temporal.TemporalSuspension;
 import rotp.core.init.ModItems;
 
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -23,6 +28,8 @@ import net.neoforged.neoforge.common.ModConfigSpec;
  * timeEraseShiftCreatures.
  */
 public final class KingCrimsonConfig {
+    public enum EpitaphForm { MANGA, FULL_PREDICTION }
+
     public static final String FILE_NAME = "rotp_kingcrimson.toml";
     /** 1.16 ids used the core's old "jojo" namespace. */
     private static final String LEGACY_CORE_NAMESPACE = "jojo";
@@ -42,6 +49,19 @@ public final class KingCrimsonConfig {
     public static final ModConfigSpec.IntValue EPITAPH_PLAYER_STAMINA;
     public static final ModConfigSpec.IntValue EPITAPH_PLAYER_COOLDOWN_SECONDS;
     public static final ModConfigSpec.BooleanValue EPITAPH_ENABLED;
+    public static final ModConfigSpec.EnumValue<EpitaphForm> EPITAPH_FORM;
+    public static final ModConfigSpec.IntValue EPITAPH_CLIP_HORIZON_SECONDS;
+    public static final ModConfigSpec.BooleanValue EPITAPH_CLIP_SLOW_TIME;
+    public static final ModConfigSpec.DoubleValue EPITAPH_CLIP_SLOW_FACTOR;
+    public static final ModConfigSpec.IntValue EPITAPH_CLIP_SLOW_TICKS;
+    public static final ModConfigSpec.IntValue EPITAPH_CLIP_RADIUS;
+    public static final ModConfigSpec.IntValue EPITAPH_CLIP_MAX_TARGETS;
+    public static final ModConfigSpec.IntValue EPITAPH_CLIP_SIGHT_RANGE;
+    public static final ModConfigSpec.IntValue EPITAPH_CLIP_VIEW_HALF_ANGLE;
+    private static EpitaphForm epitaphFormOverride;
+    private static Boolean epitaphClipSlowOverride;
+    private static Double epitaphClipFactorOverride;
+    private static Integer epitaphClipTicksOverride;
     public static final ModConfigSpec.IntValue EPITAPH_MAX_FORESIGHT_SECONDS;
     public static final ModConfigSpec.IntValue EPITAPH_RADIUS;
     public static final ModConfigSpec.DoubleValue EPITAPH_MULTIPLAYER_PHASE_SCALE;
@@ -61,6 +81,10 @@ public final class KingCrimsonConfig {
     public static final ModConfigSpec.DoubleValue EPITAPH_CHASE_RETURN_SHARE;
     public static final ModConfigSpec.DoubleValue EPITAPH_CHASE_MAX_OFFSET;
     public static final ModConfigSpec.IntValue TIME_ERASE_MAX_SECONDS;
+    public static final ModConfigSpec.IntValue TIME_ERASE_MAX_SUSPENSIONS;
+    public static final ModConfigSpec.IntValue TIME_ERASE_TEMP_CANCEL_OPENER_TICKS;
+    public static final ModConfigSpec.ConfigValue<List<? extends Number>> TIME_ERASE_HOLD_WINDOW_SECONDS;
+    public static final ModConfigSpec.ConfigValue<List<? extends Number>> TIME_ERASE_EXTRA_COOLDOWN_SECONDS;
     public static final ModConfigSpec.IntValue TIME_ERASE_COOLDOWN;
     public static final ModConfigSpec.BooleanValue TIME_ERASE_DYNAMIC_COOLDOWN;
     public static final ModConfigSpec.DoubleValue TIME_ERASE_DYNAMIC_COOLDOWN_MULTIPLIER;
@@ -82,6 +106,10 @@ public final class KingCrimsonConfig {
     public static final ModConfigSpec.DoubleValue BLOOD_THROW_HEALTH_COST;
     public static final ModConfigSpec.DoubleValue BLOOD_THROW_STAMINA;
     public static final ModConfigSpec.IntValue BLOOD_THROW_COOLDOWN_SECONDS;
+    public static final ModConfigSpec.DoubleValue BLOOD_THROW_OUTSIDE_ERASE_EXTRA_STAMINA_FACTOR;
+    public static final ModConfigSpec.IntValue BLOOD_THROW_OUTSIDE_ERASE_MOB_BLINDNESS_TICKS;
+    public static final ModConfigSpec.IntValue BLOOD_THROW_OUTSIDE_ERASE_PLAYER_SPLASH_TICKS;
+    public static final ModConfigSpec.DoubleValue BLOOD_THROW_OUTSIDE_ERASE_BEHIND_DISTANCE;
     public static final ModConfigSpec.IntValue TIME_ERASE_STEP_MAX_DISTANCE;
     public static final ModConfigSpec.IntValue TIME_SKIP_DURATION;
     public static final ModConfigSpec.IntValue TIME_SKIP_COOLDOWN;
@@ -160,6 +188,16 @@ public final class KingCrimsonConfig {
         EPITAPH_ENABLED = builder
                 .comment("Whether Epitaph foresees at all. Off, the ability is refused.")
                 .define("epitaphEnabled", true);
+        EPITAPH_FORM = builder.defineEnum("epitaphForm", EpitaphForm.MANGA);
+        EPITAPH_CLIP_HORIZON_SECONDS = builder.defineInRange("epitaphClipHorizonSeconds", 10, 5, 15);
+        EPITAPH_CLIP_SLOW_TIME = builder.define("epitaphClipSlowTime", true);
+        EPITAPH_CLIP_SLOW_FACTOR = builder.defineInRange("epitaphClipSlowFactor", 0.5D, 0.1D, 1.0D);
+        EPITAPH_CLIP_SLOW_TICKS = builder.defineInRange("epitaphClipSlowTicks", 0, 0, 200);
+        EPITAPH_CLIP_RADIUS = builder.defineInRange("epitaphClipRadius", (int) KingCrimsonEpitaphForesightSpec.CLIP_RADIUS, 16, 128);
+        EPITAPH_CLIP_MAX_TARGETS = builder.defineInRange("epitaphClipMaxTargets", KingCrimsonEpitaphForesightSpec.CLIP_MAX_TARGETS, 1, 32);
+        EPITAPH_CLIP_SIGHT_RANGE = builder.defineInRange("epitaphClipSightRange", KingCrimsonEpitaphForesightSpec.CLIP_SIGHT_RANGE, 8, 64);
+        EPITAPH_CLIP_VIEW_HALF_ANGLE = builder.defineInRange("epitaphClipViewHalfAngle",
+                KingCrimsonEpitaphForesightSpec.CLIP_VIEW_HALF_ANGLE, 30, 90);
         EPITAPH_MAX_FORESIGHT_SECONDS = builder
                 .comment("The longest foresight in seconds, reached at Resolve 4. Resolve 0 and 1 see 10% of it, "
                         + "Resolve 2 sees 30%, Resolve 3 sees 60%.")
@@ -285,6 +323,22 @@ public final class KingCrimsonConfig {
         TIME_ERASE_AMNESIA_EXEMPT = builder
                 .comment("Comma-separated entity type ids the end of a Time Erase never pauses.")
                 .define("timeEraseAmnesiaExempt", "");
+        builder.push("suspension");
+        TIME_ERASE_MAX_SUSPENSIONS = builder
+                .comment("Temporary cancels per fully charged erase, limited by both lists below. Set to 0 to disable.")
+                .defineInRange("maxSuspensions", 2, 0, 16);
+        TIME_ERASE_TEMP_CANCEL_OPENER_TICKS = builder
+                .comment("Server ticks after full activation before Temporary Cancel unlocks.")
+                .defineInRange("tempCancelOpenerTicks", 89, 0, 2400);
+        TIME_ERASE_HOLD_WINDOW_SECONDS = builder
+                .comment("Seconds the unused erase duration is held after each Temporary Cancel, in order.")
+                .defineListAllowEmpty("holdWindowSeconds", List.<Number>of(5.0D, 3.0D), () -> 3.0D,
+                        value -> validSuspensionSeconds(value, true));
+        TIME_ERASE_EXTRA_COOLDOWN_SECONDS = builder
+                .comment("Seconds added to the final cooldown for each Temporary Cancel, in order and cumulative.")
+                .defineListAllowEmpty("extraCooldownSeconds", List.<Number>of(1.5D, 1.5D), () -> 1.5D,
+                        value -> validSuspensionSeconds(value, false));
+        builder.pop();
         builder.pop();
 
         builder.push("King Crimson Time Erase Reflex Config");
@@ -337,6 +391,21 @@ public final class KingCrimsonConfig {
                 .comment("Blood Throw cooldown in seconds.")
                 .defineInRange("bloodThrowCooldownSeconds",
                         KingCrimsonPhase5Spec.BLOOD_THROW_COOLDOWN_SECONDS, 0, 3600);
+        builder.pop();
+
+        builder.push("bloodThrow");
+        BLOOD_THROW_OUTSIDE_ERASE_EXTRA_STAMINA_FACTOR = builder
+                .comment("Extra stamina outside Time Erase, as a multiple of the Step for the same distance.")
+                .defineInRange("outsideEraseExtraStaminaFactor", 1.0D, 0.0D, 20.0D);
+        BLOOD_THROW_OUTSIDE_ERASE_MOB_BLINDNESS_TICKS = builder
+                .comment("Mob blindness duration in ticks when Blood Throw is used outside Time Erase.")
+                .defineInRange("outsideEraseMobBlindnessTicks", 10, 1, 1200);
+        BLOOD_THROW_OUTSIDE_ERASE_PLAYER_SPLASH_TICKS = builder
+                .comment("Player blood screen duration in ticks when Blood Throw is used outside Time Erase.")
+                .defineInRange("outsideErasePlayerSplashTicks", 10, 1, 1200);
+        BLOOD_THROW_OUTSIDE_ERASE_BEHIND_DISTANCE = builder
+                .comment("The spacing in blocks from the back face of the target's hitbox.")
+                .defineInRange("outsideEraseBehindDistance", 1.0D, 0.0D, 8.0D);
         builder.pop();
 
         builder.push("King Crimson Time Erase Step Config");
@@ -394,6 +463,83 @@ public final class KingCrimsonConfig {
 
     public static boolean epitaphEnabled() {
         return read(EPITAPH_ENABLED);
+    }
+
+    public static EpitaphForm epitaphForm() {
+        return epitaphFormOverride != null ? epitaphFormOverride
+                : SPEC.isLoaded() ? EPITAPH_FORM.get() : EpitaphForm.MANGA;
+    }
+
+    public static int epitaphClipHorizonTicks() {
+        return read(EPITAPH_CLIP_HORIZON_SECONDS) * 20;
+    }
+
+    /** Blocks around the caster within which a manga press looks for what will attack him. */
+    public static double epitaphClipRadius() {
+        return read(EPITAPH_CLIP_RADIUS);
+    }
+
+    /** Roots a manga press takes past the crosshair entity. */
+    public static int epitaphClipMaxTargets() {
+        return read(EPITAPH_CLIP_MAX_TARGETS);
+    }
+
+    /** How far the caster's foreseen self sees: farther is unseen. */
+    public static double epitaphClipSightRange() {
+        return read(EPITAPH_CLIP_SIGHT_RANGE);
+    }
+
+    /** Half the angle of the cone the caster's foreseen self sees in, in degrees. */
+    public static double epitaphClipViewHalfAngle() {
+        return read(EPITAPH_CLIP_VIEW_HALF_ANGLE);
+    }
+
+    public static boolean epitaphClipSlowTime() {
+        return epitaphClipSlowOverride != null ? epitaphClipSlowOverride : read(EPITAPH_CLIP_SLOW_TIME);
+    }
+
+    public static double epitaphClipSlowFactor() {
+        return epitaphClipFactorOverride != null ? epitaphClipFactorOverride : read(EPITAPH_CLIP_SLOW_FACTOR);
+    }
+
+    public static int epitaphClipSlowTicks(int clipLength) {
+        int ticks = epitaphClipTicksOverride != null ? epitaphClipTicksOverride : read(EPITAPH_CLIP_SLOW_TICKS);
+        return ticks == 0 ? clipLength : ticks;
+    }
+
+    static void epitaphFormForTests(@Nullable EpitaphForm form) {
+        epitaphFormOverride = form;
+    }
+
+    static void epitaphClipSlowForTests(@Nullable Boolean enabled, @Nullable Double factor, @Nullable Integer ticks) {
+        epitaphClipSlowOverride = enabled;
+        epitaphClipFactorOverride = factor;
+        epitaphClipTicksOverride = ticks;
+    }
+
+    public static final class TestOverrides {
+        private record Form(EpitaphForm value) {}
+        private static final List<Form> FORMS = new ArrayList<>();
+
+        private TestOverrides() {}
+
+        public static Runnable form(EpitaphForm form) {
+            Form override = new Form(form);
+            FORMS.add(override);
+            epitaphFormForTests(form);
+            return () -> {
+                FORMS.removeIf(entry -> entry == override);
+                epitaphFormForTests(FORMS.isEmpty() ? null : FORMS.getLast().value());
+            };
+        }
+
+        public static Runnable slow(boolean enabled, double factor, int ticks) {
+            Boolean previousSwitch = epitaphClipSlowOverride;
+            Double previousFactor = epitaphClipFactorOverride;
+            Integer previousTicks = epitaphClipTicksOverride;
+            epitaphClipSlowForTests(enabled, factor, ticks);
+            return () -> epitaphClipSlowForTests(previousSwitch, previousFactor, previousTicks);
+        }
     }
 
     public static float epitaphStamina() {
@@ -513,6 +659,25 @@ public final class KingCrimsonConfig {
     public static int timeEraseMaxTicks(int resolveLevel) {
         return KingCrimsonPhase5Spec.timeEraseTicks(timeEraseCapTicks(),
                 Math.max(resolveLevel, KingCrimsonPhase5Spec.TIME_ERASE_UNLOCK_RESOLVE_LEVEL));
+    }
+
+    public static TemporalSuspension.Settings timeEraseSuspensionSettings() {
+        List<? extends Number> holds = SPEC.isLoaded() ? TIME_ERASE_HOLD_WINDOW_SECONDS.get()
+                : TIME_ERASE_HOLD_WINDOW_SECONDS.getDefault();
+        List<? extends Number> surcharges = SPEC.isLoaded() ? TIME_ERASE_EXTRA_COOLDOWN_SECONDS.get()
+                : TIME_ERASE_EXTRA_COOLDOWN_SECONDS.getDefault();
+        int limit = Math.min(read(TIME_ERASE_MAX_SUSPENSIONS), Math.min(holds.size(), surcharges.size()));
+        return new TemporalSuspension.Settings(limit, read(TIME_ERASE_TEMP_CANCEL_OPENER_TICKS),
+                holds.subList(0, limit).stream().map(seconds -> Math.max(1, (int) Math.round(seconds.doubleValue() * 20))).toList(),
+                surcharges.subList(0, limit).stream().map(seconds -> (int) Math.round(seconds.doubleValue() * 20)).toList());
+    }
+
+    private static boolean validSuspensionSeconds(Object value, boolean positive) {
+        if (!(value instanceof Number number)) {
+            return false;
+        }
+        double seconds = number.doubleValue();
+        return Double.isFinite(seconds) && seconds <= 120.0D && (positive ? seconds > 0.0D : seconds >= 0.0D);
     }
 
     public static boolean timeEraseShiftsPlayers() {
@@ -669,6 +834,22 @@ public final class KingCrimsonConfig {
 
     public static int bloodThrowCooldownTicks() {
         return read(BLOOD_THROW_COOLDOWN_SECONDS) * 20;
+    }
+
+    public static float bloodThrowOutsideEraseExtraStaminaFactor() {
+        return (float) read(BLOOD_THROW_OUTSIDE_ERASE_EXTRA_STAMINA_FACTOR);
+    }
+
+    public static int bloodThrowOutsideEraseMobBlindnessTicks() {
+        return read(BLOOD_THROW_OUTSIDE_ERASE_MOB_BLINDNESS_TICKS);
+    }
+
+    public static int bloodThrowOutsideErasePlayerSplashTicks() {
+        return read(BLOOD_THROW_OUTSIDE_ERASE_PLAYER_SPLASH_TICKS);
+    }
+
+    public static double bloodThrowOutsideEraseBehindDistance() {
+        return read(BLOOD_THROW_OUTSIDE_ERASE_BEHIND_DISTANCE);
     }
 
     private static int secondsToTicks(double seconds) {

@@ -46,5 +46,9 @@
   "death.attack.love_train_reflect.player": "%1$s §6was killed by §kLOVE TRAIN",
   "message.trace_on.none": "§cThis item can't be made any stronger",
   "message.trace_on.success": "",
-  "message.tears_blade.refilled": " "
+  "message.tears_blade.refilled": " ",
+  "rotp_ttr.configuration.loveTrain": "Love Train",
+  "rotp_ttr.configuration.mangaMode": "Manga mode (Love Train)",
+  "rotp_ttr.configuration.mangaMode.tooltip": "With D4C's manga mode on, Love Train is D4C's.",
+  "rotp_ttr.configuration.mangaMode.hover": "As in Steel Ball Run: the Saint's Corpse makes it in an unconscious user.\nIts own Love Train is hidden; a vessel cannot leave.\nOff, or no D4C: Ticket to Ride keeps its own."
 }

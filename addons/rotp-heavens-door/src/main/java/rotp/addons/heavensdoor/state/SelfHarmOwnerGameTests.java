@@ -20,6 +20,7 @@ import rotp.addons.heavensdoor.HeavensDoorGameTestArea;
 import rotp.addons.heavensdoor.entity.HeavensDoorStandEntity;
 import rotp.addons.heavensdoor.mixin.EntityPersistentDataAccessor;
 import rotp.addons.heavensdoor.network.BookCommand;
+import rotp.core.gametest.NoGameTestChunkMargin;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandPower;
@@ -121,6 +122,7 @@ public final class SelfHarmOwnerGameTests {
                 () -> registeredBookCommandManuallyTogglesSelfHarmOffInLoadedArea(helper));
     }
 
+    @NoGameTestChunkMargin
     @GameTest(template = "empty", timeoutTicks = HeavensDoorGameTestArea.WAIT_TEST_TICKS + 20,
             batch = "hd_chunk_border")
     public static void registeredBookCommandManuallyTogglesSelfHarmOffAcrossAChunkBorder(GameTestHelper helper) {

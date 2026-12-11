@@ -3,6 +3,8 @@ package rotp.addons.d4c.entity;
 import java.util.Optional;
 import java.util.UUID;
 
+import javax.annotation.Nullable;
+
 import rotp.addons.d4c.D4CAddon;
 import rotp.addons.d4c.D4CPhase2BService;
 import rotp.addons.d4c.D4CPhase2BSpec;
@@ -93,6 +95,12 @@ public final class D4CMarkerEntity extends Entity {
         entityData.set(AGE, 0);
         entityData.set(PORTAL_PLACED, false);
         setPos(x, y, z);
+    }
+
+    /** Who set the marker; null for one that keeps no owner. */
+    @Nullable
+    public UUID ownerId() {
+        return entityData.get(OWNER).orElse(null);
     }
 
     public Mode mode() {
@@ -257,7 +265,7 @@ public final class D4CMarkerEntity extends Entity {
                         || D4CPhase2BService.canBePulledIn(owner, targetEntity))
                 && !D4CPhase2BService.doorMeetsUnperceived(owner, sourceLevel, pullPosition)
                 && D4CDimensionTravelService.placePulledPortal(
-                        sourceLevel, pullPosition, pullDestination)) {
+                        sourceLevel, pullPosition, pullDestination, ownerId())) {
             entityData.set(PORTAL_PLACED, true);
             sourceLevel.playSound(
                     null, pullPosition, D4CAddon.D4C_TELEPORT.get(),

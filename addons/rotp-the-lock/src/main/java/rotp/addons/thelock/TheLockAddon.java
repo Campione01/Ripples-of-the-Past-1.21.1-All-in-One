@@ -175,6 +175,10 @@ public final class TheLockAddon {
                     "RotP The Lock requires the core performer stun "
                             + "check (a core from the same release).");
         }
+        if (!RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_STAND_NULLIFICATION_V1)) {
+            throw new IllegalStateException(
+                    "RotP The Lock requires the core's Stand nullification event (stand_nullification_v1).");
+        }
 
         ABILITY_TYPES.register(modEventBus);
         ENTITY_TYPES.register(modEventBus);

@@ -135,6 +135,7 @@ public final class HarvestStandEntity extends StandEntity {
     private final long[] pendingRespawnAt = new long[MEMBER_CAP];
     private final boolean[] permanentlyLost = new boolean[MEMBER_CAP];
     private final int[] missingMemberTicks = new int[MEMBER_CAP];
+    private final Set<UUID> releasedTargets = new HashSet<>();
     @Nullable
     private UUID automaticTargetUuid;
     private int lastOwnerHurtMobTimestamp;
@@ -252,10 +253,12 @@ public final class HarvestStandEntity extends StandEntity {
     }
 
     public boolean isOwnedBy(@Nullable UUID ownerUuid) {
-        return ownerUuid != null
-                && entityData.get(OWNER_UUID)
-                        .filter(ownerUuid::equals)
-                        .isPresent();
+        return ownerUuid != null && ownerUuid.equals(ownerId());
+    }
+
+    @Nullable
+    public UUID ownerId() {
+        return entityData.get(OWNER_UUID).orElse(null);
     }
 
     public HarvestMemberMode commandMode() {
@@ -365,6 +368,7 @@ public final class HarvestStandEntity extends StandEntity {
                 || !JojoModUtil.canHarm(owner, target)) {
             return;
         }
+        releasedTargets.remove(target.getUUID());
         setCommand(
                 HarvestMemberMode.ATTACK,
                 Optional.of(target.getUUID()),
@@ -415,6 +419,7 @@ public final class HarvestStandEntity extends StandEntity {
         if (target == null) {
             return;
         }
+        releasedTargets.remove(target.getUUID());
         setCommand(
                 HarvestMemberMode.STAY_WITH,
                 Optional.of(target.getUUID()),
@@ -881,6 +886,7 @@ public final class HarvestStandEntity extends StandEntity {
         return candidate != null
                 && candidate != owner
                 && candidate.isAlive()
+                && !isReleasedTarget(candidate.getUUID())
                 && candidate.level() == level()
                 && owner.distanceToSqr(candidate)
                         <= MAX_OWNER_DISTANCE
@@ -890,6 +896,27 @@ public final class HarvestStandEntity extends StandEntity {
                 && !(candidate instanceof Player player
                         && player.getAbilities().invulnerable)
                 && JojoModUtil.canHarm(owner, candidate);
+    }
+
+    public void releaseCommandOn(UUID targetId) {
+        if (targetId.equals(automaticTargetUuid)) {
+            excludeTarget(targetId);
+        }
+        if (commandTarget().filter(targetId::equals).isPresent()) {
+            setCommand(HarvestMemberMode.FOLLOW, Optional.empty(), BlockPos.ZERO);
+            excludeTarget(targetId);
+        }
+    }
+
+    void excludeTarget(UUID targetId) {
+        releasedTargets.add(targetId);
+        if (targetId.equals(automaticTargetUuid)) {
+            automaticTargetUuid = null;
+        }
+    }
+
+    boolean isReleasedTarget(UUID targetId) {
+        return releasedTargets.contains(targetId);
     }
 
     public void onTargetDefeated(UUID targetUuid) {
@@ -1050,6 +1077,24 @@ public final class HarvestStandEntity extends StandEntity {
         }
     }
 
+    public void releaseMember(HarvestMemberEntity member) {
+        int slot = member.slot();
+        UUID memberId = member.getUUID();
+        if (!member.isBoundTo(getUUID()) || !memberId.equals(childUuids.get(slot))) {
+            return;
+        }
+        childUuids.remove(slot);
+        permanentlyLost[slot] = true;
+        pendingRespawnAt[slot] = -1L;
+        missingMemberTicks[slot] = 0;
+        if (controlledMemberUuid().filter(memberId::equals).isPresent()) {
+            clearControlledMember();
+        }
+        if (isCarryUpMember(member)) {
+            deactivateCarryUp(getUser());
+        }
+    }
+
     private void assignSearchTargets(
             ServerLevel level, LivingEntity owner) {
         List<HarvestMemberEntity> available = activeMembers().stream()
@@ -1199,6 +1244,7 @@ public final class HarvestStandEntity extends StandEntity {
         }
         childUuids.clear();
         automaticTargetUuid = null;
+        releasedTargets.clear();
         clearControlledMember();
         Arrays.fill(pendingRespawnAt, -1L);
         Arrays.fill(missingMemberTicks, 0);

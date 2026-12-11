@@ -15,7 +15,8 @@ import net.neoforged.neoforge.network.handling.IPayloadContext;
  * user's client to restart its attack indicator.
  */
 public record AttackStrengthResetPayload() implements CustomPacketPayload {
-    public static final String NETWORK_PROTOCOL_VERSION = "1";
+    // Required Frost Traveler channel also gates the synchronized mask component format.
+    public static final String NETWORK_PROTOCOL_VERSION = "2";
     public static final AttackStrengthResetPayload INSTANCE =
             new AttackStrengthResetPayload();
     public static final Type<AttackStrengthResetPayload> TYPE =

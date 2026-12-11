@@ -9,6 +9,7 @@ import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -52,7 +53,13 @@ public final class GerIdlePlacementGameTests {
         try {
             user.getData(ModDataAttachmentTypes.PLAYER_BROADCASTED_SETTINGS.get())
                     .standSide = HumanoidArm.RIGHT;
-            Vec3 pos = helper.absoluteVec(new Vec3(2.5D, 12.0D, 2.5D));
+            // In the middle of the cell's chunk, so that every idle place lies in the user's own chunk: the core
+            // stands a Stand on its user when its place is in a chunk that does not tick entities, and a cell can
+            // fall at a chunk's edge with a neighbour that is not ticking yet.
+            ChunkPos chunk = new ChunkPos(helper.absolutePos(BlockPos.ZERO));
+            Vec3 pos = new Vec3(chunk.getMiddleBlockX() + 0.5D,
+                    helper.absoluteVec(new Vec3(0.0D, 12.0D, 0.0D)).y,
+                    chunk.getMiddleBlockZ() + 0.5D);
             user.setNoGravity(true);
             user.moveTo(pos.x, pos.y, pos.z, 0.0F, 0.0F);
             helper.assertTrue(helper.getLevel().addFreshEntity(user),

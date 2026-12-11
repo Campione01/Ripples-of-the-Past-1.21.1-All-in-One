@@ -16,7 +16,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 
 /**
- * Wheel entry for the Saint Corpse X-ray, which 1.16 bound to a private U key. Usable while the eyes or the
+ * Wheel entry for the Saint Corpse X-ray, which 1.16 bound to a private U key. Usable while the right eye, eye bundle or
  * complete corpse is carried or worn; each use flips the X-ray on or off.
  */
 public final class D4CSaintCorpseXrayAbility extends Ability {

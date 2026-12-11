@@ -1,0 +1,37 @@
+{
+    "entities":  [
+                     "minecraft:iron_golem"
+                 ],
+    "traits":  [
+                   {
+                       "type":  "fall_immunity"
+                   },
+                   {
+                       "type":  "sinks"
+                   }
+               ],
+    "weaknesses":  [
+
+                   ],
+    "relations":  {
+                      "allies":  [
+                                     "minecraft:villager",
+                                     "minecraft:iron_golem"
+                                 ],
+                      "hostile_to_him":  [
+                                             "#minecraft:zombies",
+                                             "#minecraft:raiders"
+                                         ],
+                      "flee_from_him":  [
+
+                                        ]
+                  },
+    "abilities":  [
+                      {
+                          "slot":  "primary",
+                          "type":  "toss",
+                          "cooldown":  20,
+                          "lift":  0.4
+                      }
+                  ]
+}

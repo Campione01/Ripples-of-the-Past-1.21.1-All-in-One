@@ -1,0 +1,13 @@
+{
+  "replace": false,
+  "values": [
+    "#scary_monsters:spell_school/fire",
+    "#scary_monsters:spell_school/ice",
+    "#scary_monsters:spell_school/lightning",
+    "#scary_monsters:spell_school/holy",
+    "#scary_monsters:spell_school/ender",
+    "#scary_monsters:spell_school/blood",
+    "#scary_monsters:spell_school/nature",
+    "#scary_monsters:spell_school/eldritch"
+  ]
+}

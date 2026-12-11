@@ -25,13 +25,13 @@ out float widthPixels;
 out float acrossPixels;
 
 const float NEAR = 0.12;
-const float UPPER_WIDTH = 1.7;
-const float UNDER_WIDTH = 1.0;
+const float UPPER_WIDTH = 2.5;
+const float UNDER_WIDTH = 2.0;
 const float EDGE_ROOM = 2.0;
 // Near lines lead: this much of its width is left to a line far off.
 const float FAR_WIDTH = 0.75;
-// Thinner than a pixel a line only gets dimmer, and its distance is not what it says then.
-const float THINNEST = 0.9;
+// In pixels, at any window size: a thinner line is lost over the cosmos's cloud (PF6).
+const float THINNEST = 2.0;
 
 // How far out of the reach: a far wall keeps its top, a block far overhead goes.
 float reachOf(vec3 at) {
@@ -72,7 +72,7 @@ void main() {
     floorLine = fract(Color.w) > 0.25 ? 1.0 : 0.0;
     float recede = smoothstep(0.06, 0.7, reachOf(world));
     widthPixels = max(THINNEST, (height >= FeetLevel ? UPPER_WIDTH : UNDER_WIDTH) * ViewScale * mix(1.0, FAR_WIDTH, recede));
-    float wide = (UPPER_WIDTH * ViewScale) + EDGE_ROOM;
+    float wide = max(UPPER_WIDTH * ViewScale, THINNEST) + EDGE_ROOM;
     vec2 offset = vec2(-direction.y, direction.x) * wide / ViewSize;
     vec4 here = atB ? clipB : clipA;
     gl_Position = vec4((here.xy / here.w + offset * side) * here.w, here.z, here.w);

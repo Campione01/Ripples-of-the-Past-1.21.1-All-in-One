@@ -84,5 +84,26 @@
   "trish_arividerchi": {
     "subtitle": "rotp_sg.subtitle.trish_arividerchi",
     "sounds": ["rotp_sg:stand_user/trish_arividerchi"]
+  },
+  "spice_girl_ost_30": {
+    "sounds": []
+  },
+  "spice_girl_ost_60": {
+    "sounds": []
+  },
+  "spice_girl_ost_75": {
+    "sounds": []
+  },
+  "spice_girl_ost_90": {
+    "sounds": []
+  },
+  "spice_girl_ost_120": {
+    "sounds": []
+  },
+  "spice_girl_ost_full": {
+    "sounds": []
+  },
+  "spice_girl_ost_cassette": {
+    "sounds": []
   }
 }

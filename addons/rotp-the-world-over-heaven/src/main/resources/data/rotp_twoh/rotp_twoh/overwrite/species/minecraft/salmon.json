@@ -1,0 +1,34 @@
+{
+    "entities":  [
+                     "minecraft:salmon"
+                 ],
+    "traits":  [
+                   {
+                       "type":  "water_breathing"
+                   },
+                   {
+                       "type":  "aquatic",
+                       "swim":  2
+                   }
+               ],
+    "weaknesses":  [
+                       {
+                           "type":  "dries_out",
+                           "ticks":  300
+                       }
+                   ],
+    "relations":  {
+                      "allies":  [
+
+                                 ],
+                      "hostile_to_him":  [
+                                             "minecraft:axolotl"
+                                         ],
+                      "flee_from_him":  [
+
+                                        ]
+                  },
+    "abilities":  [
+
+                  ]
+}

@@ -1,0 +1,38 @@
+{
+  "list": "living",
+  "body": "ground",
+  "sizes": [
+    "medium"
+  ],
+  "model": "scary_monsters:dinosaur_dilophosaurus",
+  "health": 0.9,
+  "attack": 0.9,
+  "speed": 1.0,
+  "armor": 0.0,
+  "rarity": "uncommon",
+  "habitat": "land",
+  "family": "biped_raptor",
+  "rideable": false,
+  "instinct": {
+    "hunts": [
+      "small",
+      "medium"
+    ],
+    "targets": [
+      "animals",
+      "monsters",
+      "players"
+    ],
+    "pack": false
+  },
+  "backpack": {
+    "medium": 3
+  },
+  "orders": [
+    "spit"
+  ],
+  "dimensions": [
+    1.0625,
+    3.0494
+  ]
+}

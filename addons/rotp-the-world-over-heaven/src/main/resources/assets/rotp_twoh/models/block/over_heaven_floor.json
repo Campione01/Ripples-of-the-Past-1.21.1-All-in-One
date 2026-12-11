@@ -1,0 +1,6 @@
+{
+  "parent": "minecraft:block/cube_all",
+  "textures": {
+    "all": "rotp_twoh:block/over_heaven_floor"
+  }
+}

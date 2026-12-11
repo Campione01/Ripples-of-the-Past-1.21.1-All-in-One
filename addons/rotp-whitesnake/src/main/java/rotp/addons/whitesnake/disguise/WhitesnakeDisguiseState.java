@@ -12,9 +12,9 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.LivingEntity;
 
 /**
- * The look the Stand has taken, on its user as well as on the Stand, so that it goes on with the Stand recalled. A
- * synced attachment with no serializer: a client gets it when it starts tracking the user, and nothing saves it, so a
- * relog does not bring it back. The Stand keeps its own copy for a client that has it in range and not its user.
+ * The look the Stand has taken, on its user as well as on the Stand, for the clients that track the user and not the
+ * Stand. It ends with the Stand's recall (WhitesnakeEntity.remove). A synced attachment with no serializer: a client
+ * gets it when it starts tracking the user, and nothing saves it, so a relog does not bring it back.
  */
 public record WhitesnakeDisguiseState(Optional<ResourceLocation> type) {
     public static final WhitesnakeDisguiseState NONE =

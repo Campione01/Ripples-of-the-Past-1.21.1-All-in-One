@@ -2,6 +2,9 @@ package rotp.addons.kingcrimson.client;
 
 import rotp.addons.kingcrimson.KingCrimsonAddon;
 import rotp.addons.kingcrimson.client.epitaph.EpitaphClientSession;
+import rotp.addons.kingcrimson.client.epitaph.EpitaphClipClient;
+import rotp.addons.kingcrimson.client.epitaph.EpitaphClipOverlay;
+import rotp.addons.kingcrimson.client.epitaph.EpitaphFixedFutureHint;
 import rotp.addons.kingcrimson.client.epitaph.EpitaphNotice;
 import rotp.addons.kingcrimson.client.epitaph.EpitaphRemotePlayer;
 import rotp.addons.kingcrimson.client.shatter.KingCrimsonShatterClient;
@@ -45,6 +48,8 @@ public final class KingCrimsonClientGameEvents {
     public static void onClientTick(ClientTickEvent.Post event) {
         EpitaphPostEffect.syncFromLocalPlayer();
         EpitaphClientSession.tick();
+        EpitaphClipClient.tick();
+        EpitaphFixedFutureHint.tick();
         KingCrimsonTemporalClientState.sync();
         KingCrimsonTemporalPostEffect.sync();
         KingCrimsonTemporalClientState.syncDecoyStandVisibility();
@@ -59,6 +64,7 @@ public final class KingCrimsonClientGameEvents {
     public static void onRenderLevelStage(RenderLevelStageEvent event) {
         KingCrimsonShatterClient.onRenderLevelStage(event);
         if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_LEVEL) {
+            EpitaphClipOverlay.afterLevel(event);
             KingCrimsonAfterimageHalo.afterLevel(event);
             KingCrimsonTimeEraseTerrainOutline.afterLevel(event);
             KingCrimsonShatterDiagnostics.afterLevel();
@@ -117,8 +123,10 @@ public final class KingCrimsonClientGameEvents {
     public static void onLogout(ClientPlayerNetworkEvent.LoggingOut event) {
         KingCrimsonTemporalState.resetEraseCount();
         KingCrimsonShiftedImagesClient.clear();
+        EpitaphClipClient.clear();
         EpitaphClientSession.end();
         EpitaphNotice.clear();
+        EpitaphClipOverlay.close();
         KingCrimsonBloodSplashOverlay.clear();
         KingCrimsonEraseOutsideView.clear();
         KingCrimsonShatterClient.onLogout();

@@ -1,0 +1,11 @@
+{
+  "rotp_tempdisc.configuration.title": "RotP Temporary Stand Disc Configuration",
+  "rotp_tempdisc.configuration.section.rotp.tempdisc.common.toml": "Common Settings",
+  "rotp_tempdisc.configuration.section.rotp.tempdisc.common.toml.title": "Temporary Stand Disc Settings",
+  "rotp_tempdisc.configuration.durationSeconds": "Loan Duration (seconds)",
+  "rotp_tempdisc.configuration.durationSeconds.tooltip": "How long a borrowed disc's Stand stays.",
+  "rotp_tempdisc.configuration.durationSeconds.hover": "In survival, using another Stand's disc while you have your own lends its Stand.\nThen your Stand comes back and the disc returns to your inventory.",
+  "rotp_tempdisc.configuration.cooldownSeconds": "Cooldown After a Loan (seconds)",
+  "rotp_tempdisc.configuration.cooldownSeconds.tooltip": "Wait after a loan before the next disc.",
+  "rotp_tempdisc.configuration.cooldownSeconds.hover": "Starts when your own Stand is back. A loan ended by a command starts none.\n0: no cooldown."
+}

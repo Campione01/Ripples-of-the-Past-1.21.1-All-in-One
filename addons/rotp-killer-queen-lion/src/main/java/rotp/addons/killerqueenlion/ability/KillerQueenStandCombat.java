@@ -15,8 +15,9 @@ import rotp.core.powersystem.entityaction.type.EntityActionType;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
 /**
- * 1.16 rotp_zkq8 KQNormalPunch, KQBarrage, KQHeavyPunch and KQBlock: the core actions, refused while a Bites the
- * Dust victim is bound. The donor's finisher (KQFinisher) has no such check.
+ * 1.16 rotp_zkq8 KQNormalPunch, KQBarrage, KQHeavyPunch and KQBlock: the core actions. Their one condition of their
+ * own was the Bites the Dust victim, which Part 8's Killer Queen no longer has (R773 BTD-Q, owner G3), so they ask
+ * the core's alone; the barrage and the block still ask nothing on a held tick (no Stand part), as 1.16 did.
  *
  * <p>The Lion animation file keeps the core clip names (punch, barrage, heavy_punch). An action's default clip id
  * is its moveset name, and neither kq_punch, kq_barrage, kq_heavy_punch nor these types' registry paths have a
@@ -29,13 +30,6 @@ public final class KillerQueenStandCombat {
         public Punch(AbilityType<?> abilityType, AbilityId abilityId) {
             super(abilityType, abilityId);
             anim = ActionAnimIdentifier.getOrCreate("punch", false);
-        }
-
-        @Override
-        public ConditionCheck checkSpecificConditions(Power<?> context) {
-            return BitesTheDustLock.applies(context)
-                    ? ConditionCheck.NEGATIVE
-                    : super.checkSpecificConditions(context);
         }
     }
 
@@ -50,16 +44,9 @@ public final class KillerQueenStandCombat {
         }
 
         @Override
-        public ConditionCheck checkSpecificConditions(Power<?> context) {
-            return BitesTheDustLock.applies(context)
-                    ? ConditionCheck.NEGATIVE
-                    : super.checkSpecificConditions(context);
-        }
-
-        @Override
         protected ConditionCheck checkHeldSpecificConditions(
                 EntityActionInstance action, Power<?> context) {
-            return BitesTheDustLock.heldCheck(context);
+            return ConditionCheck.POSITIVE;
         }
 
         /** 1.16 StandEntityMeleeBarrage.clTtickSwingSound pitch. */
@@ -89,35 +76,12 @@ public final class KillerQueenStandCombat {
             super(abilityType, abilityId);
             anim = ActionAnimIdentifier.getOrCreate("heavy_punch", false);
         }
-
-        @Override
-        public ConditionCheck checkSpecificConditions(Power<?> context) {
-            return BitesTheDustLock.applies(context)
-                    ? ConditionCheck.NEGATIVE
-                    : super.checkSpecificConditions(context);
-        }
     }
 
     /** The port's hold form of kq_heavy_punch. */
     public static final class ChargedHeavy extends StandEntityHeavyPunchChargedAbility {
         public ChargedHeavy(AbilityType<?> abilityType, AbilityId abilityId) {
             super(abilityType, abilityId);
-        }
-
-        @Override
-        public ConditionCheck checkSpecificConditions(Power<?> context) {
-            return BitesTheDustLock.applies(context)
-                    ? ConditionCheck.NEGATIVE
-                    : super.checkSpecificConditions(context);
-        }
-
-        @Override
-        protected ConditionCheck checkHeldSpecificConditions(
-                EntityActionInstance action, Power<?> context) {
-            ConditionCheck check = BitesTheDustLock.heldCheck(context);
-            return check.isPositive()
-                    ? super.checkHeldSpecificConditions(action, context)
-                    : check;
         }
     }
 
@@ -129,16 +93,9 @@ public final class KillerQueenStandCombat {
         }
 
         @Override
-        public ConditionCheck checkSpecificConditions(Power<?> context) {
-            return BitesTheDustLock.applies(context)
-                    ? ConditionCheck.NEGATIVE
-                    : super.checkSpecificConditions(context);
-        }
-
-        @Override
         protected ConditionCheck checkHeldSpecificConditions(
                 EntityActionInstance action, Power<?> context) {
-            return BitesTheDustLock.heldCheck(context);
+            return ConditionCheck.POSITIVE;
         }
     }
 }

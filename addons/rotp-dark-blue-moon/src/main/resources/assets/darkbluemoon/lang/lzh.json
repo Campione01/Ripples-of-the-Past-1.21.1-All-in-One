@@ -141,5 +141,10 @@
   "darkbluemoon.configuration.darkbluemoon.whirlpoolRequiredWater.tooltip": "漩渦·所需水量",
   "darkbluemoon.configuration.darkbluemoon.barnacleMinCost.tooltip": "藤壺物·最小耗",
   "darkbluemoon.configuration.darkbluemoon.barnacleMaxCost.tooltip": "藤壺物·最大耗",
-  "darkbluemoon.configuration.darkbluemoon.barnacleNecklaceCostDivisor.tooltip": "藤壺物·瓔珞耗除數"
+  "darkbluemoon.configuration.darkbluemoon.barnacleNecklaceCostDivisor.tooltip": "藤壺物·瓔珞耗除數",
+  "darkbluemoon.subtitle.summon": "暗藍之月出聲",
+  "darkbluemoon.subtitle.chop_hit_water": "手刃中於水",
+  "darkbluemoon.subtitle.chop_hit_land": "手刃中",
+  "darkbluemoon.subtitle.chop_use_water": "暗藍之月於水揮手刃",
+  "darkbluemoon.subtitle.chop_use_land": "暗藍之月揮手刃"
 }

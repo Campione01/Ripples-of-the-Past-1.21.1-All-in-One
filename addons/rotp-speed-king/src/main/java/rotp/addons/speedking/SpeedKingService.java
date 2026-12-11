@@ -2,6 +2,7 @@ package rotp.addons.speedking;
 
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Predicate;
 
 import javax.annotation.Nullable;
 
@@ -20,16 +21,20 @@ import rotp.addons.speedking.state.HeatVisionTargetState.Lease;
 import rotp.addons.speedking.state.SpeedKingState;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.tags.TagKey;
 import net.minecraft.ChatFormatting;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.RecipeHolder;
@@ -46,6 +51,8 @@ import net.minecraft.world.scores.Scoreboard;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 public final class SpeedKingService {
+    private static final TagKey<Item> STAND_PROOF = TagKey.create(Registries.ITEM,
+            ResourceLocation.fromNamespaceAndPath("jojo_ripples", "stand_proof"));
     private static final int HEAT_VISION_DURATION = 200;
     private static final int HEAT_VISION_EFFECT_GRACE_TICKS = 2;
 
@@ -186,7 +193,7 @@ public final class SpeedKingService {
 
     public static void heatCook(ServerPlayer player) {
         ItemStack offhand = player.getOffhandItem();
-        if (offhand.isEmpty()) {
+        if (offhand.isEmpty() || isStandProof(offhand)) {
             return;
         }
         SingleRecipeInput input = new SingleRecipeInput(offhand);
@@ -200,7 +207,7 @@ public final class SpeedKingService {
                     ItemStack result = recipe.assemble(
                             input,
                             player.serverLevel().registryAccess());
-                    if (!result.isEmpty()) {
+                    if (!result.isEmpty() && !isStandProof(result)) {
                         result.setCount(offhand.getCount());
                         player.setItemInHand(
                                 InteractionHand.OFF_HAND, result);
@@ -221,6 +228,10 @@ public final class SpeedKingService {
                                 0.02D);
                     }
                 });
+    }
+
+    private static boolean isStandProof(ItemStack stack) {
+        return stack.is(STAND_PROOF);
     }
 
     public static void heatGrabTick(
@@ -603,6 +614,26 @@ public final class SpeedKingService {
             releaseHeatVisionLease(
                     target, state.leases().get(0).ownerUuid());
         }
+    }
+
+    // The Disabler lets go of the leases of the users it names as a lease that ran out is let go of: the glow and the
+    // team go back, and the leases of the users it keeps go on
+    public static boolean releaseHeatVisionLeases(
+            LivingEntity target, Predicate<UUID> owners) {
+        if (target.level().isClientSide()
+                || !target.hasData(
+                        SpeedKingAddon.HEAT_VISION_TARGET_STATE)) {
+            return false;
+        }
+        boolean released = false;
+        for (Lease lease : SpeedKingAddon.heatVisionTargetState(target)
+                .leases()) {
+            if (owners.test(lease.ownerUuid())) {
+                releaseHeatVisionLease(target, lease.ownerUuid());
+                released = true;
+            }
+        }
+        return released;
     }
 
     public static void sync(ServerPlayer player) {

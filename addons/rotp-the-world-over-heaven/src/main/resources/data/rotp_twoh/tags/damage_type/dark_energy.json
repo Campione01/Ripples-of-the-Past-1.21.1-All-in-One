@@ -1,0 +1,8 @@
+{
+  "replace": false,
+  "values": [
+    "rotp_twoh:erosion",
+    "rotp_twoh:black_hole",
+    "rotp_twoh:black_hole_burst"
+  ]
+}

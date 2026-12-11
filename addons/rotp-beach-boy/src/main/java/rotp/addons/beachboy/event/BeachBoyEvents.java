@@ -14,6 +14,7 @@ import rotp.addons.beachboy.util.BeachBoyStandUtil;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import net.minecraft.core.Holder;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.network.protocol.game.ClientboundSoundPacket;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
@@ -21,15 +22,18 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.tags.TagKey;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.Projectile;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.EntityHitResult;
@@ -46,7 +50,9 @@ import net.neoforged.neoforge.event.entity.ProjectileImpactEvent;
 import net.neoforged.neoforge.event.entity.item.ItemTossEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDropsEvent;
+import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
 import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
+import rotp.addons.beachboy.util.BeachBoyCasts;
 import net.neoforged.neoforge.event.entity.player.AttackEntityEvent;
 import net.neoforged.neoforge.event.entity.player.ItemEntityPickupEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
@@ -58,6 +64,8 @@ import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 /** 1.16 BeachBoyEvents, with the Resolve bonus and the sound sense range that 1.16 put in mixins. */
 @EventBusSubscriber(modid = BeachBoyAddon.MOD_ID)
 public final class BeachBoyEvents {
+    private static final TagKey<Item> STAND_PROOF = TagKey.create(Registries.ITEM,
+            ResourceLocation.fromNamespaceAndPath("jojo_ripples", "stand_proof"));
     private static final ResourceLocation HOOKED_SPEED_ID = BeachBoyAddon.id("hooked_slow");
     private static final double HOOKED_SPEED_PENALTY = -0.4;
     private static final double SOUND_SENSE_RANGE_SQ = BeachBoyStandUtil.SOUND_HEAR_RANGE * BeachBoyStandUtil.SOUND_HEAR_RANGE;
@@ -146,6 +154,13 @@ public final class BeachBoyEvents {
     }
 
     @SubscribeEvent
+    public static void onStartTracking(PlayerEvent.StartTracking event) {
+        if (event.getEntity() instanceof ServerPlayer observer && event.getTarget() instanceof LivingEntity target) {
+            BeachBoyPathSwim.syncTo(target, observer);
+        }
+    }
+
+    @SubscribeEvent
     public static void onBreakSpeed(PlayerEvent.BreakSpeed event) {
         if (BeachBoyStandUtil.findHookEmbeddedIn(event.getEntity()) != null) {
             event.setNewSpeed(event.getNewSpeed() * 0.4F);
@@ -182,10 +197,10 @@ public final class BeachBoyEvents {
         if (embedded != null) {
             embedded.markPendingDeathLoot(dead);
         }
-        BeachBoyPathSwim.forget(dead.getUUID());
+        BeachBoyPathSwim.clear(dead);
     }
 
-    // 1.16: what a hooked creature drops goes onto the hook and comes back with the reel
+    // 1.16 reels in loot from hooked creatures. Protected items use normal death drops.
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onHookedDrops(LivingDropsEvent event) {
         LivingEntity dead = event.getEntity();
@@ -203,13 +218,15 @@ public final class BeachBoyEvents {
             }
         }
         if (hook != null) {
-            for (ItemEntity drop : event.getDrops()) {
-                if (drop != null && !drop.getItem().isEmpty()) {
-                    hook.addDeathLoot(drop.getItem().copy());
+            for (var drops = event.getDrops().iterator(); drops.hasNext();) {
+                ItemEntity drop = drops.next();
+                ItemStack stack = drop != null ? drop.getItem() : ItemStack.EMPTY;
+                if (!stack.isEmpty() && !stack.is(STAND_PROOF)) {
+                    hook.addDeathLoot(stack);
                     drop.discard();
+                    drops.remove();
                 }
             }
-            event.getDrops().clear();
             hook.clearPendingDeathLoot();
         }
     }
@@ -262,6 +279,10 @@ public final class BeachBoyEvents {
         }
         DamageSource source = event.getSource();
         Entity attacker = source.getEntity();
+        if (source.is(BeachBoyAddon.HEART_CRUSH_DAMAGE_TYPE)
+                && (attacker instanceof StandEntity stand ? stand.getUser() : attacker) instanceof Mob) {
+            return;
+        }
         Entity direct = source.getDirectEntity();
         AABB box = victim.getBoundingBox().inflate(264.0);
         if (attacker != null) {
@@ -296,6 +317,13 @@ public final class BeachBoyEvents {
             }
         }
         BeachBoyCombatUtil.tryTriggerEntityTrap(victim, attacker);
+    }
+
+    @SubscribeEvent
+    public static void breakCreatureLineOnDamage(LivingDamageEvent.Post event) {
+        if (event.getNewDamage() > 0.0F && event.getEntity() instanceof Mob owner) {
+            BeachBoyCasts.breakAfterHit(owner, event.getSource().getEntity());
+        }
     }
 
     // 1.16 ResolveCounterSexPistolsMixin at resolveOnHurtEvent: counted from the hit as it lands, as the core counts

@@ -1,0 +1,22 @@
+{
+  "enabled": true,
+  "group": "negation",
+  "handler": "stand_awakening",
+  "kind": "state",
+  "wave": 4,
+  "targets": ["stand"],
+  "beneficial": false,
+  "base_cost": 400,
+  "magnitude": {
+    "min": 0,
+    "max": 2147483647,
+    "step": 1,
+    "default": 0,
+    "reference": 1,
+    "exponent": 1,
+    "unit": "resolve_level"
+  },
+  "realm_price": "bound",
+  "voice": "release",
+  "category": "living"
+}

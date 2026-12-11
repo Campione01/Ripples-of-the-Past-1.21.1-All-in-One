@@ -2,9 +2,9 @@
 
 ## Public release
 
-- Module: `rotp-planet-waves`, mod id `rotp_pw`, version `1.0.0-port.19`.
+- Module: `rotp-planet-waves`, mod id `rotp_pw`, version `1.0.0-port.20`.
 - Original 1.16.5 add-on: `RotP-行星波动 [BETA].jar` (RotP Planet Waves, mod id `rotp_pw`), by Hello There; declared license: GNU GPL v3.0; SHA-256 `8F37F0867A1DC05A33F9347271798A46990CB05A1851AE138F9527063EA03645`.
-- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-27 to 2026-11-15); it is a modified version of the original add-on, not the original.
+- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-27 to 2026-12-10); it is a modified version of the original add-on, not the original.
 - License of this module: GPL-3.0-only (see `LICENSE`).
 - The port record below is the one kept with the port; local file-system paths in it were reduced to file names, and links into the private port workspace to their titles.
 
@@ -49,3 +49,19 @@ records all archived hashes.
 
 The UTF-8 disposition, registry, input, state, visual, runtime, closure, and
 post-build result records are under `migration/`.
+
+<!-- R773 grab-series icons -->
+### Grab-series icons
+
+The release icon
+`assets/rotp_pw/stand_skins/pw/assets/rotp_pw/textures/ability/stand_grab_release.png` is pixel art
+drawn for this port on the Stand's own grab icon (the 1.16 author's `planet_waves_grab.png`): the
+red arms, pulled out, end in open hands, and the zombie drops below them under three fall lines; the
+shoulders the arms covered are filled with the zombie's sleeves. It replaces an earlier release icon
+made for this port that was not pixel art.
+
+`assets/rotp_pw/stand_skins/pw/assets/rotp_pw/textures/ability/grab_punch.png`,
+`assets/rotp_pw/stand_skins/pw/assets/rotp_pw/textures/ability/grab_barrage.png` are byte copies of
+the Stand's own `punch.png` and `barrage.png` (the 1.16 author's `planet_waves_punch.png` and
+`planet_waves_barrage.png`), as the add-ons' other grab variations are; before they were copies of
+the grab icon.

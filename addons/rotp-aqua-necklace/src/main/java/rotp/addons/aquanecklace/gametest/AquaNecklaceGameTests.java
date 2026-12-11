@@ -26,6 +26,7 @@ import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.ability.EntityActionAbility;
 import rotp.core.powersystem.ability.condition.AvailableAbilities.AbilityConditionCheck;
 import rotp.core.powersystem.ability.condition.ConditionCheck;
+import rotp.core.powersystem.ability.controls.InputKey;
 import rotp.core.powersystem.ability.controls.InputMethod;
 import rotp.core.powersystem.ability.input.AbilityInput;
 import rotp.core.powersystem.ability.input.ActionInputBuffer.BufferingState;
@@ -825,7 +826,9 @@ public final class AquaNecklaceGameTests {
         player.setGameMode(GameType.SURVIVAL);
         player.setNoGravity(true);
         player.getData(ModDataAttachmentTypes.PLAYER_BROADCASTED_SETTINGS.get()).standSide = HumanoidArm.RIGHT;
-        Vec3 pos = helper.absoluteVec(new Vec3(2.5D, 12.0D, 2.5D));
+        // In the middle of the cell's chunk, so that every idle place lies in the user's own chunk: the core stands a Stand
+        // on its user when its place is in a chunk that does not tick entities, and a cell can fall at a chunk's edge.
+        Vec3 pos = placementOrigin(helper);
         player.moveTo(pos.x, pos.y, pos.z, 0.0F, 0.0F);
         helper.getLevel().addNewPlayer(player);
         StandPower power = PowerClass.STAND.attachGet(player);
@@ -900,6 +903,173 @@ public final class AquaNecklaceGameTests {
             AquaNecklaceAddon.AQUA_NECKLACE.get().forceUnsummon(player, power);
             player.discard();
         }
+    }
+
+    /**
+     * R773 SLOTFIX, 1.16 AquaNecklaceGettingIntoTheEntity.replaceAction: while the Stand is inside a host the getting-into
+     * slot shows leave_the_entity, which has no slot of its own (InitStands put only getting_into_entity on the bar).
+     */
+    @GameTest(template = "empty", templateNamespace = AquaNecklaceAddon.MOD_ID, batch = BATCH,
+            timeoutTicks = FIXTURE_TIMEOUT_TICKS)
+    public static void gettingIntoAnEntityTurnsIntoLeaveInsideAHostAsIn116(GameTestHelper helper) {
+        runWhereEntitiesTick(helper, chunks -> {
+            FakePlayer player = staminaPlayer(helper, "aqua-leave-slot");
+            StandPower power = PowerClass.STAND.attachGet(player);
+            Cow host = helper.spawn(EntityType.COW, new BlockPos(3, 2, 2));
+            boolean scheduled = false;
+            try {
+                host.setNoAi(true);
+                host.setNoGravity(true);
+                AquaNecklaceEntity stand = summonForStamina(helper, player, power);
+                List<String> bar = new ArrayList<>();
+                for (var group : AquaNecklaceAddon.AQUA_NECKLACE.get().makeDefaultControlSchemeTemplate().groups.values()) {
+                    for (var hotbar : group.hotbars) {
+                        for (var slot : hotbar.slots) {
+                            bar.addAll(slot.get(null).values());
+                        }
+                    }
+                }
+                helper.assertTrue(bar.contains(AquaNecklaceAddon.ENTER_ENTITY_NAME)
+                                && !bar.contains(AquaNecklaceAddon.LEAVE_ENTITY_NAME),
+                        "1.16 had getting_into_entity on the bar and leave_the_entity in its slot only: " + bar);
+                helper.runAfterDelay(2, () -> {
+                    try {
+                        Ability enter = power.getAbility(AquaNecklaceAddon.ENTER_ENTITY_NAME);
+                        Ability leave = power.getAbility(AquaNecklaceAddon.LEAVE_ENTITY_NAME);
+                        helper.assertTrue(enter != null && leave != null && !stand.isPossessing(),
+                                "Setup: Aqua Necklace outside a host with both abilities");
+                        power.tick();
+                        AbilityConditionCheck outside = power.updateAvailableMoves().getContextVariationContainer(enter);
+                        helper.assertTrue(outside != null && outside.ability == enter
+                                        && power.updateAvailableMoves().getContextVariationContainer(leave) == null,
+                                "Outside a host the getting-into slot is getting_into_entity, it is "
+                                        + (outside != null ? outside.ability.name() : null));
+                        helper.assertTrue(stand.attachTo(host) && stand.isPossessing(),
+                                "Public possession preparation did not bind the live Cow");
+                        power.tick();
+                        AbilityConditionCheck inside = power.updateAvailableMoves().getContextVariationContainer(leave);
+                        helper.assertTrue(inside != null && inside.ability == leave
+                                        && power.updateAvailableMoves().getContextVariationContainer(enter) == null,
+                                "Inside a host the getting-into slot is leave_the_entity, it is "
+                                        + (inside != null ? inside.ability.name() : null));
+                        stand.clearPossession();
+                        power.tick();
+                        AbilityConditionCheck after = power.updateAvailableMoves().getContextVariationContainer(enter);
+                        helper.assertTrue(after != null && after.ability == enter
+                                        && power.updateAvailableMoves().getContextVariationContainer(leave) == null,
+                                "Out of the host again the slot is getting_into_entity, it is "
+                                        + (after != null ? after.ability.name() : null));
+                    } finally {
+                        try {
+                            cleanup(player, power, chunks);
+                        } finally {
+                            host.discard();
+                        }
+                    }
+                    helper.succeed();
+                });
+                scheduled = true;
+            } finally {
+                if (!scheduled) {
+                    try {
+                        cleanup(player, power, chunks);
+                    } finally {
+                        host.discard();
+                    }
+                }
+            }
+        });
+    }
+
+    @GameTest(template = "empty", templateNamespace = AquaNecklaceAddon.MOD_ID, batch = BATCH,
+            timeoutTicks = FIXTURE_TIMEOUT_TICKS)
+    public static void tappingLeaveDuringHostCrushLeavesAfterRecovery(GameTestHelper helper) {
+        runWhereEntitiesTick(helper, chunks -> {
+            FakePlayer player = staminaPlayer(helper, "aqua-queued-leave");
+            StandPower power = PowerClass.STAND.attachGet(player);
+            Cow host = helper.spawn(EntityType.COW, new BlockPos(3, 2, 2));
+            boolean scheduled = false;
+            try {
+                host.setNoAi(true);
+                host.setNoGravity(true);
+                host.getAttribute(Attributes.MAX_HEALTH).setBaseValue(100.0);
+                host.setHealth(host.getMaxHealth());
+                AquaNecklaceEntity stand = summonForStamina(helper, player, power);
+                helper.runAfterDelay(2, () -> {
+                    try {
+                        assertQueuedLeaveAfterHostCrush(helper, player, power, stand, host);
+                    } finally {
+                        try {
+                            cleanup(player, power, chunks);
+                        } finally {
+                            host.discard();
+                        }
+                    }
+                    helper.succeed();
+                });
+                scheduled = true;
+            } finally {
+                if (!scheduled) {
+                    try {
+                        cleanup(player, power, chunks);
+                    } finally {
+                        host.discard();
+                    }
+                }
+            }
+        });
+    }
+
+    private static void assertQueuedLeaveAfterHostCrush(GameTestHelper helper, FakePlayer player,
+            StandPower power, AquaNecklaceEntity stand, Cow host) {
+        helper.assertTrue(stand.attachTo(host) && stand.isPossessing(), "Setup: could not enter the live Cow");
+        power.setStamina(power.getMaxStamina());
+        Ability crush = power.getAbility(AquaNecklaceAddon.HOST_CRUSH_NAME);
+        BufferingState crushPress = BufferingState.clickCanBuffer();
+        AbilityInput.keyPress(HEAVY_KEY, crush, player, null, InputMethod.CLICK, 0, crushPress, crush.getAbilityId());
+        AbilityInput.keyRelease(HEAVY_KEY, player);
+        EntityActionInstance running = LivingComponentAction.getCurEntityAction(stand);
+        helper.assertTrue(crushPress.isActionSuccess && running != null && running.ability == crush && !running.isOver(),
+                "Setup: Host Crush did not start");
+
+        power._curAvailableMoves.update(power, power.getMoveset());
+        var slot = AquaNecklaceAddon.AQUA_NECKLACE.get().makeDefaultControlSchemeTemplate().groups.values().stream()
+                .flatMap(group -> group.hotbars.stream())
+                .flatMap(hotbar -> hotbar.slots.stream())
+                .filter(binds -> binds.get(null).containsValue(AquaNecklaceAddon.ENTER_ENTITY_NAME))
+                .findFirst().orElseThrow();
+        var moves = power.updateAvailableMoves();
+        var bindings = slot.get(null);
+        if (bindings.values().stream().noneMatch(name -> moves.getContextVariationContainer(name) != null)) {
+            bindings = slot.get(InputKey.Modifier.SHIFT);
+        }
+        var binding = bindings.entrySet().stream()
+                .filter(entry -> moves.getContextVariationContainer(entry.getValue()) != null)
+                .findFirst().orElseThrow();
+        AbilityConditionCheck leave = moves.getContextVariationContainer(binding.getValue());
+        InputMethod method = binding.getKey();
+        helper.assertTrue(leave.ability == power.getAbility(AquaNecklaceAddon.LEAVE_ENTITY_NAME)
+                        && AbilityInput.withConditionCheck(leave, player, method),
+                "Setup: the registered possession slot did not resolve to Leave");
+
+        BufferingState leavePress = BufferingState.clickCanBuffer();
+        AbilityInput.keyPress(STATE_KEY, leave.ability, player, null, method, 0, leavePress,
+                power.getAbility(binding.getValue()).getAbilityId());
+        helper.assertTrue(leavePress.shouldBuffer && !leavePress.isActionSuccess && stand.isPossessing(),
+                "Setup: Leave was not queued during Host Crush");
+        AbilityInput.keyRelease(STATE_KEY, player);
+        for (int tick = 0; tick < 80 && !running.isOver(); tick++) {
+            tickStand(stand);
+        }
+        helper.assertTrue(running.isOver() && host.isAlive() && stand.getPossessedTarget() == host,
+                "Setup: Host Crush must finish with its host alive and still possessed");
+        power._curAvailableMoves.update(power, power.getMoveset());
+        player.getData(ModDataAttachmentTypes.ENTITY_ABILITY_INPUT.get()).tick();
+        EntityActionInstance replayed = LivingComponentAction.getCurEntityAction(stand);
+        helper.assertTrue(replayed != null && replayed.ability == leave.ability,
+                "The queued Leave did not replay after X was released during Host Crush");
+        tickStand(stand);
+        helper.assertTrue(!stand.isPossessing(), "The replayed Leave did not release the host");
     }
 
     /**
@@ -1275,7 +1445,7 @@ public final class AquaNecklaceGameTests {
         player.setGameMode(GameType.SURVIVAL);
         player.setNoGravity(true);
         player.getData(ModDataAttachmentTypes.PLAYER_BROADCASTED_SETTINGS.get()).standSide = HumanoidArm.RIGHT;
-        Vec3 pos = helper.absoluteVec(new Vec3(0.5D, 12.0D, 0.5D));
+        Vec3 pos = placementOrigin(helper);
         player.moveTo(pos.x, pos.y, pos.z, 0.0F, 0.0F);
         helper.getLevel().addNewPlayer(player);
         StandPower power = PowerClass.STAND.attachGet(player);
@@ -1967,6 +2137,12 @@ public final class AquaNecklaceGameTests {
         player.yHeadRotO = viewYaw;
         player.yBodyRot = bodyYaw;
         player.yBodyRotO = bodyYaw;
+    }
+
+    private static Vec3 placementOrigin(GameTestHelper helper) {
+        BlockPos cell = helper.absolutePos(new BlockPos(0, 12, 0));
+        ChunkPos chunk = new ChunkPos(cell);
+        return new Vec3(chunk.getMiddleBlockX() + 0.5D, cell.getY(), chunk.getMiddleBlockZ() + 0.5D);
     }
 
     private static void assertIdleAt(GameTestHelper helper, FakePlayer player, AquaNecklaceEntity stand,

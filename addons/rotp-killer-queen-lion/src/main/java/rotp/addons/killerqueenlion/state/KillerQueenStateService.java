@@ -10,7 +10,6 @@ import rotp.core.powersystem.standpower.entity.StandEntity;
 
 import rotp.addons.killerqueenlion.KillerQueenLionAddon;
 import rotp.addons.killerqueenlion.KillerQueenPhase1Spec;
-import rotp.addons.killerqueenlion.btd.BitesTheDustService;
 import rotp.addons.killerqueenlion.entity.PrimaryBombMarkerEntity;
 import rotp.addons.killerqueenlion.entity.SheerHeartAttackEntity;
 import rotp.addons.killerqueenlion.entity.BubbleMarkEntity;
@@ -324,10 +323,6 @@ public final class KillerQueenStateService {
             // 1.16 SheerHearts outlive their owner's death; only the link goes
             discardMarkers(serverPlayer, null);
             discardProjectiles(serverPlayer);
-            BitesTheDustService.cancelForOwner(
-                    serverPlayer.getServer(),
-                    serverPlayer.getUUID());
-            BitesTheDustService.removeTimeMarker(serverPlayer);
         }
         boolean changed = KillerQueenLionAddon.state(owner).clearAll();
         if (changed && owner instanceof ServerPlayer serverPlayer) {
@@ -459,9 +454,7 @@ public final class KillerQueenStateService {
         }
         if (!KillerQueenLionAddon.isKillerQueenUser(owner)) {
             KillerQueenState state = KillerQueenLionAddon.state(owner);
-            boolean changed = BitesTheDustService
-                    .removeTimeMarker(owner)
-                    | state.clearOperationalState();
+            boolean changed = state.clearOperationalState();
             if (changed) {
                 KillerQueenLionAddon.syncState(owner);
             }
@@ -594,45 +587,5 @@ public final class KillerQueenStateService {
                         entity -> entity.isOwnedBy(owner.getUUID()))) {
             mark.discard();
         }
-    }
-
-    public static boolean armBitesTheDust(
-            ServerPlayer owner,
-            UUID victimUuid,
-            long markerGameTime,
-            ResourceLocation markerDimension) {
-        return BitesTheDustService.armBitesTheDust(
-                owner,
-                victimUuid,
-                markerGameTime,
-                markerDimension);
-    }
-
-    public static boolean clearBitesTheDust(ServerPlayer owner) {
-        return BitesTheDustService.removeTimeMarker(owner);
-    }
-
-    public static boolean linkTimeStop(
-            ServerPlayer owner, int instanceId) {
-        boolean changed = KillerQueenLionAddon.state(owner)
-                .linkTimeStop(instanceId);
-        if (changed) {
-            KillerQueenLionAddon.syncState(owner);
-        }
-        return changed;
-    }
-
-    public static boolean unlinkTimeStop(
-            ServerPlayer owner, int instanceId) {
-        if (!owner.hasData(
-                KillerQueenLionAddon.KILLER_QUEEN_STATE)) {
-            return false;
-        }
-        boolean changed = KillerQueenLionAddon.state(owner)
-                .unlinkTimeStop(instanceId);
-        if (changed) {
-            KillerQueenLionAddon.syncState(owner);
-        }
-        return changed;
     }
 }

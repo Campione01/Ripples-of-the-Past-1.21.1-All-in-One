@@ -1,0 +1,25 @@
+{
+  "required": true,
+  "package": "rotp.addons.twoh.realm.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "RealmCopyBlockCapabilityMixin",
+    "RealmCopyBlockDropsMixin",
+    "RealmCopyBlockEntityTickerMixin",
+    "RealmCopyComposterMixin",
+    "RealmCopyDragonEggMixin",
+    "RealmCopyFallingBlockMixin",
+    "RealmCopyHopperMixin",
+    "RealmCopyLevelMixin",
+    "RealmCopyPlacementMixin",
+    "RealmBoundArmorStandDropsMixin",
+    "RealmBoundContainerDropsMixin",
+    "RealmBoundEntityDropsMixin",
+    "RealmEntitySectionsMixin", "PlayerChunkSenderMixin", "RealmChunkMapMixin", "RealmTicketAccess", "ChunkMapUnloadAccess",
+    "RealmHomeReachMixin", "RealmHomeStepMixin", "RealmHomeTargetMixin", "RealmHomeChargedTargetMixin",
+    "RealmHomeCooldownMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

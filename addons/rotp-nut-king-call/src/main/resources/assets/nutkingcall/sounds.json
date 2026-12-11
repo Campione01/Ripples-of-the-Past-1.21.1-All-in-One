@@ -1,3 +1,26 @@
 {
-  
+  "nut_king_call_summon_voiceline": {
+    "sounds": []
+  },
+  "nut_king_call_ost_30": {
+    "sounds": []
+  },
+  "nut_king_call_ost_60": {
+    "sounds": []
+  },
+  "nut_king_call_ost_75": {
+    "sounds": []
+  },
+  "nut_king_call_ost_90": {
+    "sounds": []
+  },
+  "nut_king_call_ost_120": {
+    "sounds": []
+  },
+  "nut_king_call_ost_full": {
+    "sounds": []
+  },
+  "nut_king_call_ost_cassette": {
+    "sounds": []
+  }
 }

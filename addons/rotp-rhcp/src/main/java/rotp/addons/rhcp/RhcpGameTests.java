@@ -11,6 +11,8 @@ import java.util.OptionalInt;
 
 import rotp.core.api.client.render.AbilitySelectionSurface;
 import rotp.core.api.client.render.AbilitySelectionVisualQuery;
+import rotp.core.api.simulation.EntitySimulations;
+import rotp.core.api.stand.StandNullificationEvent;
 import rotp.core.impl.stands._entitybase.StandEntityManualControlToggle;
 import rotp.core.impl.stands._entitybase.StandEntityPunchAbility;
 import rotp.core.init.ModDamageTypes;
@@ -21,6 +23,7 @@ import net.minecraft.world.level.block.RedStoneWireBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.RedstoneSide;
 import rotp.core.init.power.ModStands;
+import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.ability.condition.AvailableAbilities;
 import rotp.core.powersystem.ability.condition.AvailableAbilities.AbilityConditionCheck;
@@ -53,6 +56,7 @@ import rotp.core.subsystems.target.ActionTarget;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.customobjects.DamageSourceModified;
 import rotp.addons.rhcp.entity.RhcpStandEntity;
+import rotp.addons.rhcp.network.RhcpStatePayload;
 import rotp.addons.rhcp.state.RhcpState;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.embedded.EmbeddedChannel;
@@ -68,10 +72,15 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.commands.arguments.EntityAnchorArgument;
+import net.minecraft.network.PacketSendListener;
+import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
+import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -89,6 +98,7 @@ import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.ModGamerules;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.GameType;
@@ -1284,6 +1294,98 @@ public final class RhcpGameTests {
                 .thenSucceed();
     }
 
+    // R773 SLOTFIX, the owner's choice of the Beta1 layout: Beta1 RHCPGettingIntoTheMechanism.replaceAction :120-123 showed
+    // rhcp_exit in the getting-into slot while RHCP could travel, and its InitStands had no slot for the exit.
+    @GameTest(template = "empty", batch = "rhcp_exit_slot", timeoutTicks = 80)
+    public static void gettingIntoTheMechanismTurnsIntoExitInsideAConductorAsInBeta1(GameTestHelper helper) {
+        List<String> bar = new ArrayList<>();
+        for (ControlSchemeTemplate.GroupTemplate group
+                : RhcpAddon.RHCP.get().makeDefaultControlSchemeTemplate().groups.values()) {
+            for (ControlSchemeTemplate.AbilitiesHotbar hotbar : group.hotbars) {
+                for (Map<InputKey.Modifier, Map<InputMethod, String>> slot : hotbar.slots) {
+                    bar.addAll(slot.get(null).values());
+                }
+            }
+        }
+        helper.assertTrue(bar.equals(List.of("rhcp_getting_into_the_mechanism", "rhcp_recharge", "rhcp_boost",
+                        "rhcp_self_destruct", "rhcp_dodge", "rhcp_electric_dash")),
+                "Beta1 put getting_into_the_mechanism on the bar and rhcp_exit in its slot only: " + bar);
+        ServerPlayer user = mockPlayer(helper, "rhcp-exit-slot", new BlockPos(1, 2, 1));
+        StandPower power = summonRhcp(helper, user);
+        Level level = helper.getLevel();
+        List<BlockPos> placed = new ArrayList<>();
+        Runnable leave = () -> {
+            RhcpAddon.state(user).leaveConductor();
+            for (BlockPos pos : placed) {
+                level.setBlockAndUpdate(pos, Blocks.AIR.defaultBlockState());
+            }
+            cleanup(user, power, "RHCP exit slot GameTest complete");
+        };
+        helper.startSequence()
+                .thenWaitUntil(() -> standTicking(helper, user))
+                .thenIdle(3)
+                .thenExecute(() -> {
+                    try {
+                        RhcpState state = RhcpAddon.state(user);
+                        Ability enter = power.getAbility("rhcp_getting_into_the_mechanism");
+                        Ability exit = power.getAbility("rhcp_exit");
+                        power.tick();
+                        var outside = power.updateAvailableMoves().getContextVariation("rhcp_getting_into_the_mechanism");
+                        helper.assertTrue(enter != null && exit != null && outside == enter && !state.inConductor(),
+                                "Outside a conductor the slot is getting_into_the_mechanism, it is "
+                                        + (outside != null ? outside.name() : null));
+                        BlockPos repeater = user.blockPosition().offset(0, 0, 2);
+                        for (BlockPos floor : List.of(repeater.below(), repeater.below().east())) {
+                            if (level.getBlockState(floor).isAir()) {
+                                level.setBlockAndUpdate(floor, Blocks.STONE.defaultBlockState());
+                                placed.add(floor);
+                            }
+                        }
+                        level.setBlockAndUpdate(repeater, Blocks.REPEATER.defaultBlockState());
+                        placed.add(0, repeater);
+                        user.lookAt(EntityAnchorArgument.Anchor.EYES, new Vec3(
+                                repeater.getX() + 0.5D, repeater.getY() + 0.06D, repeater.getZ() + 0.5D));
+                        helper.assertTrue(RhcpService.enterConductor(user) && state.inConductor(),
+                                "Setup: RHCP did not enter the repeater under the crosshair.");
+                    }
+                    catch (RuntimeException | Error failure) {
+                        leave.run();
+                        throw failure;
+                    }
+                })
+                .thenIdle(2)
+                .thenExecute(() -> {
+                    try {
+                        power.tick();
+                        var inside = power.updateAvailableMoves().getContextVariation("rhcp_getting_into_the_mechanism");
+                        helper.assertTrue(inside == power.getAbility("rhcp_exit")
+                                        && power.updateAvailableMoves().getContextVariation("rhcp_exit") != null,
+                                "Inside a conductor the slot is rhcp_exit, it is "
+                                        + (inside != null ? inside.name() : null));
+                        RhcpService.leaveConductor(user);
+                    }
+                    catch (RuntimeException | Error failure) {
+                        leave.run();
+                        throw failure;
+                    }
+                })
+                .thenIdle(2)
+                .thenExecute(() -> {
+                    try {
+                        power.tick();
+                        var after = power.updateAvailableMoves().getContextVariation("rhcp_getting_into_the_mechanism");
+                        helper.assertTrue(!RhcpAddon.state(user).inConductor()
+                                        && after == power.getAbility("rhcp_getting_into_the_mechanism"),
+                                "Out of the conductor the slot is getting_into_the_mechanism again, it is "
+                                        + (after != null ? after.name() : null));
+                    }
+                    finally {
+                        leave.run();
+                    }
+                })
+                .thenSucceed();
+    }
+
     // 1.16 RHCPGettingIntoTheMechanism.EnterTheBlock :270-271 put RHCP on the
     // conductor's bottom centre, 0.01 up; RHCPExit.standPerform :62-68 left
     // it where it was (only its pose and recent block changed), and its
@@ -2207,6 +2309,82 @@ public final class RhcpGameTests {
                     }
                 })
                 .thenSucceed();
+    }
+
+    private static final ResourceLocation DISABLER = ResourceLocation.fromNamespaceAndPath("geraddon", "disabler");
+
+    // R773 RH1: the creature another user carries through the conductor, when it is in range, is let go: its state and
+    // collision come back, it leaves the block it was carried into and lands through the core; the carrier's place does
+    // not matter, a creature out of range and the caster's own carried one stay carried.
+    @GameTest(template = "empty", batch = "rhcp_stand_nullification", timeoutTicks = 40)
+    public static void anotherUsersCarriedCreatureInRangeIsReleasedAndLeavesItsBlock(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos cell = helper.absolutePos(BlockPos.ZERO);
+        ChunkPos chunk = new ChunkPos(cell);
+        // high over the level, in the middle of the template's chunk, which ticks and holds what is 6 blocks off
+        Vec3 centre = new Vec3(chunk.getMiddleBlockX() + 0.5D, cell.getY() + 40, chunk.getMiddleBlockZ() + 0.5D);
+        BlockPos wall = BlockPos.containing(centre);
+        ServerPlayer carrier = mockPlayer(helper, "rhcp-nullify-carrier", new BlockPos(1, 2, 1));
+        ServerPlayer holder = mockPlayer(helper, "rhcp-nullify-holder", new BlockPos(1, 2, 1));
+        ServerPlayer caster = mockPlayer(helper, "rhcp-nullify-caster", new BlockPos(1, 2, 1));
+        StandPower carrierPower = summonRhcp(helper, carrier);
+        StandPower holderPower = summonRhcp(helper, holder);
+        StandPower casterPower = summonRhcp(helper, caster);
+        Cow inRange = carriedCow(level, centre, carrier);
+        Cow outOfRange = carriedCow(level, centre.add(6.0D, 0.0D, 0.0D), holder);
+        Cow casters = carriedCow(level, centre.add(0.0D, 0.0D, 1.0D), caster);
+        try {
+            carrier.setPos(centre.add(-6.0D, 0.0D, 0.0D));
+            holder.setPos(centre);
+            caster.setPos(centre);
+            level.setBlockAndUpdate(wall, Blocks.STONE.defaultBlockState());
+            helper.assertTrue(!level.noBlockCollision(inRange, inRange.getBoundingBox())
+                            && RhcpAddon.state(carrier).carriedTargetId() == inRange.getId(),
+                    "Fixture: the carried creature is not inside the wall");
+
+            StandNullificationEvent.post(caster, centre, 2.0D, DISABLER);
+
+            helper.assertTrue(RhcpAddon.state(carrier).carriedTargetId() < 0 && !inRange.noPhysics,
+                    "The creature carried in range was not let go: carried " + RhcpAddon.state(carrier).carriedTargetId()
+                            + ", noPhysics " + inRange.noPhysics);
+            helper.assertTrue(level.noBlockCollision(inRange, inRange.getBoundingBox()),
+                    "The creature let go is still inside a block at " + inRange.position());
+            helper.assertTrue(!inRange.hasEffect(ModStatusEffects.IMMOBILIZE)
+                            && !inRange.hasEffect(ModStatusEffects.FULL_INVISIBILITY),
+                    "The creature let go kept the effects of the carry");
+            helper.assertTrue(inRange.hasEffect(net.minecraft.world.effect.MobEffects.SLOW_FALLING),
+                    "A creature let go high in the air must be handed to the core to land");
+            helper.assertTrue(RhcpAddon.state(holder).carriedTargetId() == outOfRange.getId() && outOfRange.noPhysics
+                            && outOfRange.hasEffect(ModStatusEffects.IMMOBILIZE),
+                    "A carried creature out of range was let go, though its carrier stands in range");
+            helper.assertTrue(RhcpAddon.state(caster).carriedTargetId() == casters.getId() && casters.noPhysics
+                            && casters.hasEffect(ModStatusEffects.IMMOBILIZE),
+                    "The creature the caster carries was let go");
+        }
+        finally {
+            level.setBlockAndUpdate(wall, Blocks.AIR.defaultBlockState());
+            inRange.discard();
+            outOfRange.discard();
+            casters.discard();
+            cleanup(carrier, carrierPower, "RHCP nullification GameTest complete");
+            cleanup(holder, holderPower, "RHCP nullification GameTest complete");
+            cleanup(caster, casterPower, "RHCP nullification GameTest complete");
+        }
+        helper.succeed();
+    }
+
+    private static Cow carriedCow(ServerLevel level, Vec3 at, ServerPlayer carrier) {
+        Cow cow = EntityType.COW.create(level);
+        cow.moveTo(at.x, at.y, at.z, 0.0F, 0.0F);
+        cow.setNoAi(true);
+        cow.setNoGravity(true);
+        cow.setPersistenceRequired();
+        level.addFreshEntity(cow);
+        cow.noPhysics = true;
+        cow.addEffect(new MobEffectInstance(ModStatusEffects.IMMOBILIZE, 10, 0, false, false, true));
+        cow.addEffect(new MobEffectInstance(ModStatusEffects.FULL_INVISIBILITY, 10, 0, false, false, false));
+        RhcpAddon.state(carrier).setCarriedTarget(cow.getId(), false);
+        return cow;
     }
 
     private static void placeFor(Level level, List<Map.Entry<BlockPos, BlockState>> placed,
@@ -3700,6 +3878,8 @@ public final class RhcpGameTests {
             GameTestHelper helper) {
         ServerPlayer user = mockPlayer(
                 helper, "rhcp-idle", new BlockPos(1, 12, 1));
+        ChunkPos chunk = new ChunkPos(helper.absolutePos(BlockPos.ZERO));
+        user.setPos(chunk.getMiddleBlockX() + 0.5D, user.getY(), chunk.getMiddleBlockZ() + 0.5D);
         user.getData(ModDataAttachmentTypes.PLAYER_BROADCASTED_SETTINGS.get())
                 .standSide = HumanoidArm.RIGHT;
         StandPower power = summonRhcp(helper, user);
@@ -3749,6 +3929,109 @@ public final class RhcpGameTests {
                         + dy + ", " + dz + ") with " + when + ", got " + actual
                         + " (offset " + stand.offsetFromUser.getRelativeOffset()
                         + " " + stand.offsetFromUser.getRotations() + ").");
+    }
+
+    // King Crimson's Epitaph room summons again, for the copy of a player
+    // (EntitySimulations: a player under the body's id, never in the level),
+    // the RHCP its body has had out since long ago. Without SaveRHCPData a
+    // summon starts at 0 energy and syncs it to the entity of that id and its
+    // watchers: the body's client. The copy keeps its energy and sends
+    // nothing; a user that is no copy starts at 0 and is synced, as before.
+    @GameTest(template = "empty", batch = "rhcp_simulated_copy_summon",
+            timeoutTicks = 40)
+    public static void aSimulatedCopyOfAUserSummonsRhcpWithoutAResetOrASync(
+            GameTestHelper helper) {
+        helper.assertTrue(!RhcpConfig.saveRhcpData(false),
+                "Setup: SaveRHCPData is on.");
+        ServerPlayer body = mockPlayer(helper, "rhcp-copied-body",
+                new BlockPos(1, 2, 1));
+        StandPower bodyPower = summonRhcp(helper, body);
+        ResourceLocation rule = RhcpAddon.id("gametest_simulated_user");
+        try {
+            ServerPlayer copy = copyOf(helper, body, 700.0F);
+            ServerPlayer plain = copyOf(helper, body, 700.0F);
+            sentStates(body);
+            EntitySimulations.register(rule, entity -> entity == copy);
+            try {
+                helper.assertTrue(RhcpAddon.RHCP.get().summon(copy,
+                                StandPower.get(copy), stand -> {}, false),
+                        "Setup: the copy's RHCP could not be summoned.");
+            } finally {
+                EntitySimulations.unregister(rule);
+            }
+            List<RhcpStatePayload> copySyncs = sentStates(body);
+            helper.assertTrue(RhcpAddon.state(copy).energy() == 700.0F
+                            && copySyncs.isEmpty(),
+                    "A copy's summon reset its RHCP or synced it to the "
+                            + "body's client: energy "
+                            + RhcpAddon.state(copy).energy() + ", syncs "
+                            + copySyncs.size() + ".");
+            helper.assertTrue(RhcpAddon.RHCP.get().summon(plain,
+                            StandPower.get(plain), stand -> {}, false),
+                    "Setup: the control's RHCP could not be summoned.");
+            List<RhcpStatePayload> plainSyncs = sentStates(body);
+            helper.assertTrue(RhcpAddon.state(plain).energy() == 0.0F
+                            && plainSyncs.size() == 1
+                            && plainSyncs.get(0).entityId() == body.getId()
+                            && plainSyncs.get(0).energy() == 0.0F,
+                    "Control: a user that is no copy did not start at 0 "
+                            + "and sync it: energy "
+                            + RhcpAddon.state(plain).energy() + ", syncs "
+                            + plainSyncs.size() + ".");
+        } finally {
+            EntitySimulations.unregister(rule);
+            cleanup(body, bodyPower,
+                    "RHCP simulated copy summon GameTest complete");
+        }
+        helper.succeed();
+    }
+
+    // As the room makes a copy of a player: his powers, a connection of its
+    // own that sends nothing, and the body's id; never in the level.
+    private static ServerPlayer copyOf(
+            GameTestHelper helper, ServerPlayer body, float energy) {
+        GameProfile profile = new GameProfile(UUID.randomUUID(),
+                body.getGameProfile().getName());
+        CommonListenerCookie cookie =
+                CommonListenerCookie.createInitial(profile, false);
+        ServerPlayer copy = new ServerPlayer(helper.getLevel().getServer(),
+                helper.getLevel(), profile, cookie.clientInformation());
+        Connection connection = new Connection(PacketFlow.SERVERBOUND);
+        new EmbeddedChannel(connection);
+        new ServerGamePacketListenerImpl(helper.getLevel().getServer(),
+                connection, copy, cookie) {
+            @Override
+            public void send(Packet<?> packet) {}
+
+            @Override
+            public void send(Packet<?> packet,
+                    PacketSendListener listener) {}
+        };
+        copy.moveTo(body.getX(), body.getY(), body.getZ(), 0.0F, 0.0F);
+        StandPower power = PowerClass.STAND.attachGet(copy);
+        power.setStand(RhcpAddon.RHCP.get());
+        power.skipProgression();
+        power.setStamina(power.getMaxStamina());
+        RhcpAddon.state(copy).setEnergy(energy);
+        copy.setId(body.getId());
+        return copy;
+    }
+
+    // What the server has sent this mock player's connection since the
+    // last call: its RHCP state syncs.
+    private static List<RhcpStatePayload> sentStates(ServerPlayer player) {
+        EmbeddedChannel channel = (EmbeddedChannel) player.connection
+                .getConnection().channel();
+        channel.flushOutbound();
+        List<RhcpStatePayload> states = new ArrayList<>();
+        for (Object sent = channel.readOutbound(); sent != null;
+                sent = channel.readOutbound()) {
+            if (sent instanceof ClientboundCustomPayloadPacket packet
+                    && packet.payload() instanceof RhcpStatePayload state) {
+                states.add(state);
+            }
+        }
+        return states;
     }
 
     private static StandPower summonRhcp(

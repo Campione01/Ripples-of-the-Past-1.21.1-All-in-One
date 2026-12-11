@@ -26,14 +26,14 @@ import net.minecraft.world.phys.Vec3;
  * entities use, and waits until they tick entities before it relies on them. The server ticks as fast as it can, so
  * the wait is paced and budgeted in real time: a budget counted in ticks races the chunk workers.
  */
-final class GameTestChunkTickets {
+public final class GameTestChunkTickets {
     static final int MARGIN_BLOCKS = 3;
     /** How far from the template origin, in blocks, the entities of a fixture stand. */
     static final int FIXTURE_REACH = 8;
     static final long WAIT_BUDGET_MILLIS = 60_000L;
     static final long PAUSE_MILLIS = 5L;
     /** What a test adds to its timeoutTicks: a waiting tick lasts at least PAUSE_MILLIS, so the budget ends before it. */
-    static final int WAIT_TICKS = (int) (WAIT_BUDGET_MILLIS / PAUSE_MILLIS) + 200;
+    public static final int WAIT_TICKS = (int) (WAIT_BUDGET_MILLIS / PAUSE_MILLIS) + 200;
 
     private static final TicketType<UUID> TICKET = TicketType.create("rotp_tusk_gametest", Comparator.<UUID>naturalOrder());
     // Level 31 is the entity-ticking level, the one a forced chunk gets.
@@ -91,7 +91,7 @@ final class GameTestChunkTickets {
     }
 
     /** The tickets of the test, covering FIXTURE_REACH blocks around the template origin. */
-    static GameTestChunkTickets aroundOrigin(GameTestHelper helper) {
+    public static GameTestChunkTickets aroundOrigin(GameTestHelper helper) {
         return forTest(helper).coverAround(helper.absolutePos(BlockPos.ZERO), FIXTURE_REACH);
     }
 
@@ -143,7 +143,7 @@ final class GameTestChunkTickets {
     }
 
     /** Runs the body in this tick if the chunks tick entities, else in the first tick that finds them ticking. */
-    void whenTicking(Runnable onTimeout, Runnable body) {
+    public void whenTicking(Runnable onTimeout, Runnable body) {
         whenTicking(onTimeout, later -> body.run());
     }
 
@@ -151,7 +151,7 @@ final class GameTestChunkTickets {
      * As above; a body that had to wait gets a helper whose per-tick tasks start with the next tick, as the tick it
      * runs in is already past the framework's scheduled tasks (a task for the tick itself would run twice in the next).
      */
-    void whenTicking(Runnable onTimeout, Consumer<GameTestHelper> body) {
+    public void whenTicking(Runnable onTimeout, Consumer<GameTestHelper> body) {
         if (ready()) {
             OwnWork.of(helper).starts(helper.getTick());
             body.accept(helper);

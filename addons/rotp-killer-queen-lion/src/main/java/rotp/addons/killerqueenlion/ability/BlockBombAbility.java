@@ -51,9 +51,6 @@ public final class BlockBombAbility
     @Override
     public ConditionCheck checkSpecificConditions(
             Power<?> context) {
-        if (BitesTheDustLock.applies(context)) {
-            return ConditionCheck.NEGATIVE;
-        }
         return super.checkSpecificConditions(context);
     }
 

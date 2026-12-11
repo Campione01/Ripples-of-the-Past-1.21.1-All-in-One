@@ -3,6 +3,7 @@ package rotp.addons.emperor.entity;
 import java.util.Optional;
 import java.util.UUID;
 
+import rotp.core.api.simulation.EntitySimulations;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.entity.StandOffsetFromUser;
 import rotp.core.util.functions.JojoModUtil;
@@ -92,11 +93,15 @@ public final class EmperorStandEntity extends StandEntity {
     }
 
     // 1.3 EmperorEntity.onAddedToWorld: a mob user drops what its main
-    // hand held and takes the gun; onRemovedFromWorld takes it back
+    // hand held and takes the gun; onRemovedFromWorld takes it back. The
+    // copy King Crimson's Epitaph makes of a Stand (EntitySimulations)
+    // stands for one summoned long ago: its drop would land in the real
+    // level.
     @Override
     public void onAddedToLevel() {
         super.onAddedToLevel();
         if (!level().isClientSide()
+                && !EntitySimulations.isSimulated(this)
                 && getUser() instanceof Mob mob
                 && !EmperorMobShotAbility.holdsGun(mob)) {
             ItemStack held = mob.getMainHandItem();

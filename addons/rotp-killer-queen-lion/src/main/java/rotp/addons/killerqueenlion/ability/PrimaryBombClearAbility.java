@@ -34,17 +34,6 @@ public final class PrimaryBombClearAbility
         resolveLevelToUnlock(1);
     }
 
-    // 1.16 EntityQuitBomb.checkConditions asked only that Bites the Dust was
-    // not armed: no bomb needed, a press with none set the bomb to the user
-    @Override
-    public ConditionCheck checkSpecificConditions(
-            Power<?> context) {
-        if (BitesTheDustLock.applies(context)) {
-            return ConditionCheck.NEGATIVE;
-        }
-        return super.checkSpecificConditions(context);
-    }
-
     public static final class ClearAction
             extends EntityActionInstance {
         public ClearAction(EntityActionType ability) {

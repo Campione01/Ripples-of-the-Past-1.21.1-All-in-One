@@ -1,5 +1,7 @@
 package rotp.addons.wonderofu.entity;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 
 import rotp.core.powersystem.standpower.StandPower;
@@ -84,17 +86,29 @@ public final class CalamityHazardAuthority {
                 && power.isAbilityUnlocked("explosion");
     }
 
+    public static UUID ownerOf(Entity hazard) {
+        CompoundTag authority = authority(hazard);
+        return authority != null && authority.hasUUID(OWNER_TAG)
+                ? authority.getUUID(OWNER_TAG)
+                : null;
+    }
+
+    public static UUID standOf(Entity hazard) {
+        CompoundTag authority = authority(hazard);
+        return authority != null && authority.hasUUID(STAND_TAG)
+                ? authority.getUUID(STAND_TAG)
+                : null;
+    }
+
     public static void clearForStand(
             ServerLevel level, UUID standUuid) {
+        List<Entity> hazards = new ArrayList<>();
         for (Entity entity : level.getAllEntities()) {
-            CompoundTag authority = authority(entity);
-            if (authority != null
-                    && authority.hasUUID(STAND_TAG)
-                    && standUuid.equals(
-                            authority.getUUID(STAND_TAG))) {
-                entity.discard();
+            if (standUuid.equals(standOf(entity))) {
+                hazards.add(entity);
             }
         }
+        hazards.forEach(Entity::discard);
     }
 
     private static CompoundTag authority(Entity entity) {

@@ -1,0 +1,6 @@
+{
+  "replace": false,
+  "values": [
+    {"id": "burningdownthehouse:ghost_object", "required": false}
+  ]
+}

@@ -1,11 +1,16 @@
 package rotp.addons.waytoheaven;
 
+import java.util.Collections;
+import java.util.Set;
+import java.util.WeakHashMap;
 import java.util.function.Supplier;
 
 import rotp.core.api.RotpAddonApi;
+import rotp.core.api.sinner.SinnerVessels;
 import rotp.core.api.stand.StandArrowPoolOverrides;
 import rotp.core.api.stand.StandMovesetExtensions;
 import rotp.core.api.stand.StandMovesetExtensions.StandSkill;
+import rotp.core.api.stand.WorldEffects;
 import rotp.core.core.JojoRegistries;
 import rotp.core.init.ModItems;
 import rotp.core.powersystem.ability.AbilityType;
@@ -14,6 +19,7 @@ import rotp.core.powersystem.standpower.type.StandType;
 import com.mojang.serialization.Codec;
 
 import rotp.addons.waytoheaven.ability.CMoonHeavenRiteAbility;
+import rotp.addons.waytoheaven.ability.CMoonHeavenRiteAbility.CMoonRiteAction;
 import rotp.addons.waytoheaven.ability.WhitesnakeHeavenRiteAbility;
 import rotp.addons.waytoheaven.item.SinnerBoneItem;
 import rotp.addons.waytoheaven.state.HeavenEvolutionState;
@@ -54,13 +60,20 @@ public final class WayToHeavenAddon {
     public static final ResourceLocation MADE_IN_HEAVEN_ID =
             ResourceLocation.fromNamespaceAndPath(
                     "rotp_mih", "made_in_heaven");
+    public static final ResourceLocation CMOON_REIMAGINED_ID =
+            ResourceLocation.fromNamespaceAndPath(
+                    "cmoon_rm", "cmoon");
     public static final ResourceLocation ARROW_POOL_OVERRIDE_OWNER_ID =
             id("stand_arrow_pool");
     public static final ResourceLocation WHITESNAKE_EXTENSION_ID =
             id("whitesnake_heaven_rite");
     public static final ResourceLocation CMOON_EXTENSION_ID =
             id("cmoon_heaven_rite");
+    public static final ResourceLocation BONE_VESSEL_ID =
+            id("bone");
 
+    // The tag only references the core's #jojo_ripples:sinners, so datapacks that name it keep working. Which kill
+    // counts is decided by the core tags and quotas.
     public static final TagKey<EntityType<?>> CRIMINALS =
             TagKey.create(
                     Registries.ENTITY_TYPE,
@@ -83,13 +96,15 @@ public final class WayToHeavenAddon {
             SOUND_EVENTS = DeferredRegister.create(
                     Registries.SOUND_EVENT, MOD_ID);
 
+    // The bone's old plain count. Only read to move it into the core's sinner souls (SinnerBoneItem.migrateLegacy);
+    // nothing writes it any more.
     public static final Supplier<DataComponentType<Integer>>
-            SINNERS = DATA_COMPONENT_TYPES.registerComponentType(
+            LEGACY_SINNERS = DATA_COMPONENT_TYPES.registerComponentType(
                     "sinners",
                     builder -> builder
                             .persistent(Codec.intRange(
                                     0,
-                                    SinnerBoneItem.MAX_SINNERS))
+                                    SinnerBoneItem.LEGACY_MAX_SINNERS))
                             .networkSynchronized(
                                     ByteBufCodecs.VAR_INT));
 
@@ -127,6 +142,13 @@ public final class WayToHeavenAddon {
                                     HeavenEvolutionState::new)
                             .build());
 
+    public static final Supplier<AttachmentType<Set<CMoonRiteAction>>>
+            ACTIVE_GRAVITY_RITES = ATTACHMENT_TYPES.register(
+                    "active_gravity_rites",
+                    () -> AttachmentType.<Set<CMoonRiteAction>>builder(
+                                    () -> Collections.newSetFromMap(new WeakHashMap<>()))
+                            .build());
+
     public WayToHeavenAddon(IEventBus modEventBus) {
         requireCoreApi();
         ABILITY_TYPES.register(modEventBus);
@@ -151,8 +173,17 @@ public final class WayToHeavenAddon {
                 () -> {
                     registerMovesetExtensions();
                     registerArrowPoolExclusions();
+                    registerSinnerVessel();
+                    WorldEffects.register(MOD_ID, CMoonHeavenRiteAbility::worldEffects);
                     verifyEvolutionChainDependencies();
                 });
+    }
+
+    static void registerSinnerVessel() {
+        SinnerVessels.register(
+                BONE_VESSEL_ID,
+                SinnerBoneItem.VESSEL_PRIORITY,
+                SinnerBoneItem::findVessel);
     }
 
     static void registerMovesetExtensions() {
@@ -197,6 +228,9 @@ public final class WayToHeavenAddon {
                 ARROW_POOL_OVERRIDE_OWNER_ID, CMOON_ID);
         StandArrowPoolOverrides.exclude(
                 ARROW_POOL_OVERRIDE_OWNER_ID, MADE_IN_HEAVEN_ID);
+        // the other C-Moon add-on is Whitesnake's evolution too; by id, so it need not be installed
+        StandArrowPoolOverrides.exclude(
+                ARROW_POOL_OVERRIDE_OWNER_ID, CMOON_REIMAGINED_ID);
     }
 
     static void verifyEvolutionChainDependencies() {
@@ -249,7 +283,10 @@ public final class WayToHeavenAddon {
                                 .FEATURE_STAND_MOVESET_EXTENSIONS_V1)
                 || !RotpAddonApi.supportsFeature(
                         RotpAddonApi
-                                .FEATURE_STAND_ARROW_POOL_OVERRIDES_V1)) {
+                                .FEATURE_STAND_ARROW_POOL_OVERRIDES_V1)
+                || !RotpAddonApi.supportsFeature(
+                        RotpAddonApi
+                                .FEATURE_SINNER_SOULS_V1)) {
             throw new IllegalStateException(
                     "RotP Way to Heaven requires addon ABI 1 "
                             + "with namespaced ability resources, "
@@ -259,7 +296,7 @@ public final class WayToHeavenAddon {
                             + "post-effect lifecycle ownership, and "
                             + "ordered Stand moveset extensions, and "
                             + "owner-scoped Stand Arrow pool "
-                            + "overrides.");
+                            + "overrides, and shared sinner souls.");
         }
     }
 }

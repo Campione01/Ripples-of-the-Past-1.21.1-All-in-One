@@ -1,0 +1,13 @@
+{
+  "stand.rotp_justice.justice": "『正義』",
+  "action.rotp_justice.fog": "霧",
+  "action.rotp_justice.puppet": "傀儡",
+  "action.rotp_justice.illusion": "幻象",
+  "action.rotp_justice.disguise": "偽裝",
+  "rotp_justice.ability.fog": "霧",
+  "rotp_justice.ability.puppet": "傀儡",
+  "rotp_justice.ability.illusion": "幻象",
+  "rotp_justice.ability.disguise": "偽裝",
+  "rotp_justice.ability.manual_control": "手動控制",
+  "entity.rotp_justice.justice": "正義"
+}

@@ -1,0 +1,33 @@
+{
+  "replace": false,
+  "values": [
+    {
+      "id": "irons_spellbooks:frost_field",
+      "required": false
+    },
+    {
+      "id": "irons_spellbooks:ice_tomb",
+      "required": false
+    },
+    {
+      "id": "irons_spellbooks:ice_spike",
+      "required": false
+    },
+    {
+      "id": "irons_spellbooks:ray_of_frost",
+      "required": false
+    },
+    {
+      "id": "irons_spellbooks:blizzard_aoe",
+      "required": false
+    },
+    {
+      "id": "irons_spellbooks:ice_block_projectile",
+      "required": false
+    },
+    {
+      "id": "irons_spellbooks:cone_of_cold",
+      "required": false
+    }
+  ]
+}

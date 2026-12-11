@@ -5,6 +5,7 @@ import java.util.function.Consumer;
 
 import rotp.addons.nextalbum.client.render.AjaStoneNecklaceRenderer;
 import rotp.addons.nextalbum.compat.AjaNecklaceCurios;
+import rotp.core.client.input.controlscheme.VariationKeyName;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.network.chat.Component;
@@ -54,8 +55,8 @@ public final class AjaStoneNecklaceItem
             TooltipFlag flag) {
         tooltip.add(Component.translatable(
                         "item.nextalbum.aja_stone_necklace.tooltips",
-                        Component.translatable("key.sneak"),
-                        Component.translatable("key.mouse.right"))
+                        VariationKeyName.get(),
+                        Component.keybind("key.use"))
                 .withStyle(ChatFormatting.GRAY));
         tooltip.add(Component.translatable(
                         "item.rotp_nextalbum.aja_stone_necklace"

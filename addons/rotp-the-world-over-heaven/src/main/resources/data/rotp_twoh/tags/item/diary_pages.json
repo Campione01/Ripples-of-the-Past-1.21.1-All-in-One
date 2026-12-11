@@ -1,0 +1,7 @@
+{
+  "replace": false,
+  "values": [
+    "rotp_twoh:diary_page",
+    { "id": "rotp_shadowtheworld:dio_note_page", "required": false }
+  ]
+}

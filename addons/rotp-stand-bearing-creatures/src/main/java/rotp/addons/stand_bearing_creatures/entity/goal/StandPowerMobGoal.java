@@ -1,15 +1,26 @@
 package rotp.addons.stand_bearing_creatures.entity.goal;
 
+import java.util.List;
 import java.util.Map;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.creature.MobStandAI;
+import rotp.core.api.stand.StandSlots;
 import rotp.core.powersystem.ability.Ability;
+import rotp.core.powersystem.ability.controls.InputMethod;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
+import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.powersystem.standpower.entity.StandEntityAbility;
 
+import io.netty.buffer.Unpooled;
+import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
+import rotp.addons.stand_bearing_creatures.api.MobStandTactics;
+import rotp.addons.stand_bearing_creatures.entity.tactic.FriendlyStandSupport;
 import rotp.addons.stand_bearing_creatures.mechanics.combo.ComboManager;
 import rotp.addons.stand_bearing_creatures.mechanics.combo.PowerComboData;
 import rotp.addons.stand_bearing_creatures.util.MobPowerUtil;
@@ -18,16 +29,45 @@ public final class StandPowerMobGoal
         extends AbstractPowerMobGoal<StandPower> {
 
     final TimeEraseTactic timeErase;
+    private final FriendlyStandSupport friendlySupport;
+    private int outOfCombatTicks;
+    private int nextSlot;
+    private int slotPresses;
 
     public StandPowerMobGoal(Mob mob) {
         super(mob, MobPowerUtil.STAND_HELD_KEY_TAG);
         timeErase = new TimeEraseTactic(mob);
+        friendlySupport = new FriendlyStandSupport(mob);
     }
 
     // King Crimson's Time Erase is pressed by its own rule (the owner, 2026-11-11), before the goal picks a move.
+    // UF4-CG-D08: a mob that cannot use its Stand now (MobStandAI HELD: a stun, or a summon its user's key would have
+    // refused, as an unconscious Love Train vessel's) has nothing done with it: no summon, aim, press or putting away.
     @Override
     public void tick() {
-        timeErase.tick(power());
+        MobStandAI.Think think = MobStandAI.think(mob);
+        if (think == MobStandAI.Think.HELD) {
+            return;
+        }
+        if (think == MobStandAI.Think.DENIED) {
+            timeErase.stop();
+            StandPower power = power();
+            if (power != null) {
+                ManualHeldInput.releaseOnTargetLoss(mob, power.getPowerClass(), false);
+            }
+            StandSlots.unsummonAll(mob);
+            friendlySupport.onDenied();
+            super.stop();
+            return;
+        }
+        friendlySupport.advance();
+        StandPower power = power();
+        if (power != null && friendlySupport.blocksNativeSummon(power) && !power.isSummoned()) {
+            timeErase.stop();
+        }
+        else if (!friendlySupport.holdsCombatPick()) {
+            timeErase.tick(power);
+        }
         super.tick();
     }
 
@@ -40,7 +80,9 @@ public final class StandPowerMobGoal
     // While the creature waits for its Time Erase (TimeEraseTactic.holdsBackPicks), it picks no other move.
     @Override
     Map<String, Ability> pool(StandPower power) {
-        return timeErase.holdsBackPicks() ? Map.of() : super.pool(power);
+        return timeErase.holdsBackPicks() || friendlySupport.replacesNativeTactic(power)
+                        || !power.isSummoned() && friendlySupport.blocksNativeSummon(power)
+                ? Map.of() : super.pool(power);
     }
 
     @Override
@@ -84,8 +126,73 @@ public final class StandPowerMobGoal
 
     @Override
     protected void preparePower(StandPower power) {
-        if (!power.isSummoned()) {
-            power.getPowerType().summon(mob, power);
+        boolean supportOnly = friendlySupport.replacesNativeTactic(power);
+        if (!supportOnly) {
+            friendlySupport.prepareNative(power, () -> power.getPowerType().summon(mob, power));
+        }
+        if (power.isSummoned() || supportOnly) {
+            int extra = StandSlots.extraSlots(mob);
+            for (int slot = 1; slot <= extra; slot++) {
+                StandPower other = StandSlots.power(mob, slot);
+                // a slot Stand whose summon alone its user's key would have refused stays in
+                if (other != null && other.hasPower() && !friendlySupport.replacesNativeTactic(other)) {
+                    friendlySupport.prepareNative(other, () -> MobStandAI.maySummon(mob, other)
+                            && StandSlots.summon(mob, StandSlots.slotOf(other)));
+                }
+            }
+        }
+    }
+
+    @Override
+    @Nullable
+    protected LivingEntity fightTarget() {
+        return MobStandAI.target(mob);
+    }
+
+    @Override
+    protected boolean turnsToTarget() {
+        return !MobStandAI.standOnly(mob) && !friendlySupport.hasSupportPower(power());
+    }
+
+    @Override
+    protected boolean thinkHolds(StandPower power, LivingEntity target) {
+        return MobStandAI.use(mob) == MobStandAI.Use.DENY || timeErase.holdsBackPicks();
+    }
+
+    @Override
+    protected void afterPick(StandPower power, LivingEntity target) {
+        int extra = StandSlots.extraSlots(mob);
+        if (extra == 0) {
+            return;
+        }
+        int slot = nextSlot % extra + 1;
+        nextSlot = slot % extra;
+        StandPower other = StandSlots.power(mob, slot);
+        if (other == null || !other.hasPower() || !other.isSummoned()) {
+            return;
+        }
+        List<Ability> choices = StandSlots.inSlot(mob, slot, () -> {
+            aimAlong(mob, LivingComponentAction.getAim(mob).getTarget());
+            return pool(other).values().stream()
+                    .filter(ability -> ability instanceof StandEntityAbility && paysStaminaCost(other, ability)).toList();
+        });
+        if (!choices.isEmpty() && StandSlots.press(mob, slot, choices.get(mob.getRandom().nextInt(choices.size())),
+                new FriendlyByteBuf(Unpooled.EMPTY_BUFFER), InputMethod.CLICK) != null) {
+            slotPresses++;
+        }
+    }
+
+    int slotPresses() {
+        return slotPresses;
+    }
+
+    private void putAwaySlots(boolean mainOut) {
+        for (int slot = StandSlots.extraSlots(mob); slot > 0; slot--) {
+            StandPower other = StandSlots.power(mob, slot);
+            if (other != null && (!mainOut || friendlySupport.replacesNativeTactic(other))
+                    && !friendlySupport.keepsSummoned(other)) {
+                StandSlots.unsummon(mob, slot);
+            }
         }
     }
 
@@ -103,6 +210,35 @@ public final class StandPowerMobGoal
         return false;
     }
 
+    // R773 STANDPOOL: the Stand's own tactic (MobStandTactics) may claim the think; the press pick waits.
+    @Override
+    protected boolean tacticClaims(StandPower power, LivingEntity target) {
+        if (MobStandAI.think(mob) != MobStandAI.Think.PRESS || timeErase.holdsBackPicks()) {
+            return true;
+        }
+        if (friendlySupport.think(power, target)) {
+            return true;
+        }
+        friendlySupport.resumeCombatStand();
+        if (friendlySupport.hasSupportPower(power)) {
+            preparePower(power);
+        }
+        return !friendlySupport.replacesNativeTactic(power)
+                && (!friendlySupport.blocksNativeSummon(power) || power.isSummoned())
+                && MobStandTactics.think(mob, target, power, true);
+    }
+
+    // Out of combat, an installed tactic or a bonded support slot thinks every 20th tick.
+    @Override
+    protected void outOfCombatThink(StandPower power, @Nullable LivingEntity target) {
+        putAwaySlots(power.isSummoned());
+        if (!timeErase.holdsBackPicks() && (MobStandTactics.has(power) || friendlySupport.hasSupportPower(power))
+                && ++outOfCombatTicks % 20 == 0
+                && !friendlySupport.think(power, target) && !friendlySupport.replacesNativeTactic(power)) {
+            MobStandTactics.think(mob, target, power, false);
+        }
+    }
+
     // 1.16 StandAI unsummoned with toggleSummon: the Stand played its
     // unsummon once the task it could not cancel (a recovery, a click
     // action) was over. forceUnsummon removed it at once and silently.
@@ -110,7 +246,7 @@ public final class StandPowerMobGoal
     // its tick stopped the unsummon task every tick (060 PurpleHazeEntity).
     @Override
     protected void onTargetLost(StandPower power) {
-        if (!power.isSummoned()) {
+        if (!power.isSummoned() || friendlySupport.keepsSummoned(power) && MobStandAI.use(mob) != MobStandAI.Use.DENY) {
             return;
         }
         StandEntity stand = power.getSummonedStandEntity();

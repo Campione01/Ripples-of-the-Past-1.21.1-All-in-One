@@ -1,19 +1,24 @@
 package rotp.addons.spin.compat.tusk;
 
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
+import javax.annotation.Nullable;
 
 import com.mojang.logging.LogUtils;
 import net.minecraft.core.particles.ParticleTypes;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.effect.MobEffect;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.Projectile;
@@ -25,10 +30,14 @@ import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import org.slf4j.Logger;
 import rotp.addons.spin.SpinAddon;
+import rotp.addons.spin.breaker.BallBreakerAddon;
 import rotp.addons.spin.config.SpinConfig;
 import rotp.addons.spin.power.SpinData;
+import rotp.core.init.ModDamageTypes;
+import rotp.core.powersystem.standpower.entity.StandEntity;
 
 public final class SpinTuskCompat {
     private static final Logger LOGGER = LogUtils.getLogger();
@@ -36,7 +45,7 @@ public final class SpinTuskCompat {
     private static final String INFUSION = "rotp_spin_tusk_herb_ticks";
     private static final TagKey<Item> HERBS = TagKey.create(Registries.ITEM, SpinAddon.id("tusk_nail_herbs"));
     private static final ResourceKey<MobEffect> INFINITE = ResourceKey.create(Registries.MOB_EFFECT,
-            ResourceLocation.fromNamespaceAndPath(MOD_ID, "infinite_rotation"));
+            ResourceLocation.fromNamespaceAndPath(MOD_ID, "infinite_spin"));
     private static volatile Api api;
 
     private SpinTuskCompat() {}
@@ -52,6 +61,7 @@ public final class SpinTuskCompat {
                 NeoForge.EVENT_BUS.addListener(SpinTuskCompat::join);
                 NeoForge.EVENT_BUS.addListener(SpinTuskCompat::chew);
                 NeoForge.EVENT_BUS.addListener(SpinTuskCompat::tick);
+                NeoForge.EVENT_BUS.addListener(SpinTuskCompat::reportGoldenSpin);
             } catch (ReflectiveOperationException | LinkageError error) {
                 LOGGER.warn("Spin's optional Tusk compatibility is disabled: unsupported Tusk API", error);
             }
@@ -68,7 +78,7 @@ public final class SpinTuskCompat {
         int charge = (lesson >= 5 ? SpinConfig.COMPAT_TUSK_CHARGE_5 : SpinConfig.COMPAT_TUSK_CHARGE_4).get();
         if (charge <= 0) return;
         try {
-            bridge.setCharge().invoke(nail, (int) bridge.getCharge().invoke(nail) + charge);
+            bridge.addNailSpinCharge().invoke(null, nail, charge);
         } catch (ReflectiveOperationException error) {
             disable(bridge, error);
         }
@@ -106,44 +116,96 @@ public final class SpinTuskCompat {
             if (--remaining == 0) tag.remove(INFUSION);
             else tag.putInt(INFUSION, remaining);
         }
-        if (!SpinConfig.COMPAT_TUSK_ENABLED.get()) return;
+        if (!SpinConfig.COMPAT_TUSK_ENABLED.get() || !SpinConfig.COMPAT_TUSK_HERBS_ENABLED.get()) return;
         int interval = SpinConfig.COMPAT_TUSK_HERB_INTERVAL.get();
-        boolean herb = SpinConfig.COMPAT_TUSK_HERBS_ENABLED.get()
-                && TuskHerbRules.growsNailThisTick(remaining, interval, 0, TuskHerbRules.MAX_NAILS);
-        boolean canCharge = SpinConfig.COMPAT_TUSK_INFINITE_ENABLED.get()
-                && SpinData.lessonOf(player) >= SpinConfig.COMPAT_TUSK_INFINITE_LESSON.get() && hasSuperSpin(player);
-        if (!herb && !canCharge) return;
+        if (!TuskHerbRules.growsNailThisTick(remaining, interval, 0, TuskHerbRules.MAX_NAILS)) return;
         try {
-            if (!(boolean) bridge.isTuskUser().invoke(null, player)) return;
-            Object state = bridge.state().invoke(null, player);
-            boolean changed = false;
-            if (herb) {
-                int nails = (int) bridge.nails().invoke(state);
-                if (nails < TuskHerbRules.MAX_NAILS) {
-                    bridge.snapshot().invoke(state, nails + 1, bridge.regen().invoke(state), bridge.charged().invoke(state));
-                    changed = true;
-                }
+            if ((boolean) bridge.isTuskUser().invoke(null, player)) {
+                bridge.regrowOneNail().invoke(null, player);
             }
-            if (canCharge && (boolean) bridge.isAct4User().invoke(null, player)) {
-                changed |= (boolean) bridge.setCharged().invoke(state, true);
+        } catch (ReflectiveOperationException error) {
+            disable(bridge, error);
+        }
+    }
+
+    private static void reportGoldenSpin(ServerTickEvent.Post event) {
+        Api bridge = api;
+        if (bridge == null || !SpinConfig.COMPAT_TUSK_ENABLED.get()) return;
+        try {
+            // A frozen player skips PlayerTickEvent.Post but still needs the last sampled gallop reported.
+            for (ServerPlayer player : event.getServer().getPlayerList().getPlayers()) {
+                if (!(boolean) bridge.isTuskUser().invoke(null, player)) continue;
+                SpinData data = SpinData.of(player).orElse(null);
+                bridge.reportGoldenSpin().invoke(null, player, data != null && data.hasGallopSuperSpin(),
+                        data != null ? data.gallopProgress() : 0.0F);
             }
-            if (changed) bridge.sync().invoke(null, player);
         } catch (ReflectiveOperationException error) {
             disable(bridge, error);
         }
     }
 
     public static void beforeSpinningHit(LivingEntity victim, LivingEntity owner, boolean chipped) {
-        if (api == null || !(victim.level() instanceof ServerLevel level) || !SpinConfig.COMPAT_TUSK_ENABLED.get()) return;
-        var effect = BuiltInRegistries.MOB_EFFECT.getHolder(INFINITE).orElse(null);
-        if (effect == null || !TuskInfiniteRules.counterRotates(SpinConfig.COMPAT_TUSK_COUNTER_ENABLED.get(),
-                victim.hasEffect(effect), chipped, SpinData.lessonOf(owner), SpinConfig.COMPAT_TUSK_INFINITE_LESSON.get(),
-                SpinConfig.COMPAT_TUSK_COUNTER_NEEDS_SUPER_SPIN.get(), hasSuperSpin(owner))) return;
-        victim.removeEffect(effect);
-        if (victim.getVehicle() instanceof LivingEntity mount) mount.removeEffect(effect);
+        Api bridge = api;
+        if (bridge == null || !(victim.level() instanceof ServerLevel level) || !SpinConfig.COMPAT_TUSK_ENABLED.get()) return;
+        try {
+            if (!TuskInfiniteRules.counterRotates(SpinConfig.COMPAT_TUSK_COUNTER_ENABLED.get(),
+                    (boolean) bridge.isInfiniteSpinning().invoke(null, victim), chipped, SpinData.lessonOf(owner),
+                    SpinConfig.COMPAT_TUSK_INFINITE_LESSON.get(), SpinConfig.COMPAT_TUSK_COUNTER_NEEDS_SUPER_SPIN.get(),
+                    hasSuperSpin(owner))) return;
+            if (!(boolean) bridge.clearInfiniteSpin().invoke(null, victim)) return;
+            if (victim.getVehicle() instanceof LivingEntity mount) {
+                bridge.clearInfiniteSpin().invoke(null, mount);
+            }
+        } catch (ReflectiveOperationException error) {
+            disable(bridge, error);
+            return;
+        }
         level.sendParticles(ParticleTypes.CRIT, victim.getX(), victim.getY(0.5), victim.getZ(), 12,
                 victim.getBbWidth() * 0.5, victim.getBbHeight() * 0.3, victim.getBbWidth() * 0.5, 0.2);
         level.playSound(null, victim, SoundEvents.ANVIL_LAND, SoundSource.PLAYERS, 0.4F, 1.8F);
+    }
+
+    /**
+     * SBR ch. 86: Tusk ACT4 crosses D4C's Love Train only with the perfect Golden Spin. For ACT4 that is its user's
+     * horseback full-gallop Super Spin (BallBreakerAddon.isPerfectGoldenSpin); our Tusk has no perfect nail or ball,
+     * so the other half never applies to it.
+     */
+    public static boolean carriesPerfectGoldenSpin(@Nullable Entity owner) {
+        Api bridge = api;
+        if (bridge == null || !SpinConfig.COMPAT_TUSK_ENABLED.get() || !(owner instanceof LivingEntity user)
+                || user.level().isClientSide()) return false;
+        try {
+            return (boolean) bridge.isAct4User().invoke(null, user)
+                    && BallBreakerAddon.isPerfectGoldenSpin(
+                            SpinData.of(user).map(SpinData::hasGallopSuperSpin).orElse(false), false);
+        } catch (ReflectiveOperationException error) {
+            disable(bridge, error);
+            return false;
+        }
+    }
+
+    /** Every blow of the ACT4 Stand itself (punch, barrage, heavy, grab and charged variants) while its user has it. */
+    public static boolean act4StrikeCarriesPerfectGoldenSpin(DamageSource source) {
+        Api bridge = api;
+        return bridge != null && source.is(ModDamageTypes.STAND_ATTACK)
+                && bridge.standType().isInstance(source.getDirectEntity())
+                && source.getDirectEntity() instanceof StandEntity stand
+                && carriesPerfectGoldenSpin(stand.getUser());
+    }
+
+    public static boolean isInfiniteRotation(@Nullable MobEffectInstance effect) {
+        return effect != null && effect.getEffect().is(INFINITE);
+    }
+
+    public static boolean infiniteSpinAppliedWithPerfectGoldenSpin(LivingEntity victim) {
+        Api bridge = api;
+        if (bridge == null || !SpinConfig.COMPAT_TUSK_ENABLED.get() || victim.level().isClientSide()) return false;
+        try {
+            return (boolean) bridge.infiniteSpinAppliedWithPerfectGoldenSpin().invoke(null, victim);
+        } catch (ReflectiveOperationException error) {
+            disable(bridge, error);
+            return false;
+        }
     }
 
     private static boolean hasSuperSpin(LivingEntity owner) {
@@ -157,20 +219,35 @@ public final class SpinTuskCompat {
         }
     }
 
-    private record Api(Class<?> nailType, Method getCharge, Method setCharge, Method isTuskUser, Method isAct4User,
-            Method state, Method nails, Method regen, Method charged, Method snapshot, Method setCharged, Method sync) {
+    private record Api(Class<?> nailType, Class<?> standType, Method isTuskUser, Method isAct4User,
+            Method addNailSpinCharge, Method regrowOneNail, Method reportGoldenSpin, Method isInfiniteSpinning,
+            Method infiniteSpinAppliedWithPerfectGoldenSpin, Method clearInfiniteSpin) {
         static Api resolve() throws ReflectiveOperationException {
-            ClassLoader loader = SpinTuskCompat.class.getClassLoader();
-            var addon = Class.forName("rotp.addons.tusk.TuskAddon", false, loader);
-            var nail = Class.forName("rotp.addons.tusk.entity.NailEntity", false, loader);
-            var state = addon.getMethod("nailState", Player.class);
-            var data = state.getReturnType();
-            return new Api(nail, nail.getMethod("getSpinCharge"), nail.getMethod("setSpinCharge", int.class),
-                    addon.getMethod("isTuskUser", Player.class), addon.getMethod("isAct4User", LivingEntity.class),
-                    state, data.getMethod("nails"), data.getMethod("regenTicksRemaining"),
-                    data.getMethod("isInfiniteRotationCharged"),
-                    data.getMethod("applySnapshot", int.class, int.class, boolean.class),
-                    data.getMethod("setInfiniteRotationCharged", boolean.class), addon.getMethod("syncNailState", Player.class));
+            Class<?> type = Class.forName("rotp.addons.tusk.compat.TuskSpinApi", false, SpinTuskCompat.class.getClassLoader());
+            Class<?> nail = (Class<?>) requireMethod(type, "nailEntityClass", Class.class).invoke(null);
+            Class<?> stand = (Class<?>) requireMethod(type, "standEntityClass", Class.class).invoke(null);
+            if (nail == null || stand == null || !Projectile.class.isAssignableFrom(nail)
+                    || !StandEntity.class.isAssignableFrom(stand)) {
+                throw new ReflectiveOperationException("Unsupported Tusk entity classes");
+            }
+            return new Api(nail, stand,
+                    requireMethod(type, "isTuskUser", boolean.class, LivingEntity.class),
+                    requireMethod(type, "isAct4User", boolean.class, LivingEntity.class),
+                    requireMethod(type, "addNailSpinCharge", void.class, Entity.class, int.class),
+                    requireMethod(type, "regrowOneNail", boolean.class, Player.class),
+                    requireMethod(type, "reportGoldenSpin", void.class, LivingEntity.class, boolean.class, float.class),
+                    requireMethod(type, "isInfiniteSpinning", boolean.class, LivingEntity.class),
+                    requireMethod(type, "infiniteSpinAppliedWithPerfectGoldenSpin", boolean.class, LivingEntity.class),
+                    requireMethod(type, "clearInfiniteSpin", boolean.class, LivingEntity.class));
+        }
+
+        private static Method requireMethod(Class<?> type, String name, Class<?> returnType, Class<?>... parameters)
+                throws NoSuchMethodException {
+            Method method = type.getMethod(name, parameters);
+            if (!Modifier.isStatic(method.getModifiers()) || method.getReturnType() != returnType) {
+                throw new NoSuchMethodException(type.getName() + "." + name);
+            }
+            return method;
         }
     }
 }

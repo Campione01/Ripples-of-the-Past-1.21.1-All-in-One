@@ -7,12 +7,14 @@ import rotp.addons.khnum.disguise.KhnumDisguiseState;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.entity.Mob;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.RenderArmEvent;
+import net.neoforged.neoforge.client.event.RenderLivingEvent;
 import net.neoforged.neoforge.client.event.RenderNameTagEvent;
 import net.neoforged.neoforge.client.event.RenderPlayerEvent;
 import net.neoforged.neoforge.common.util.TriState;
@@ -84,6 +86,15 @@ public final class KhnumClientGameEvents {
         }
         ScopedPlayerModelVisibility.hideForCurrentRender(
                 player, event.getRenderer().getModel());
+    }
+
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public static void renderCreature(RenderLivingEvent.Pre<?, ?> event) {
+        if (event.getEntity() instanceof Mob mob
+                && KhnumDisguiseLayer.renderEntityReplacement(mob, event.getPoseStack(),
+                        event.getMultiBufferSource(), event.getPackedLight(), event.getPartialTick())) {
+            event.setCanceled(true);
+        }
     }
 
     @SubscribeEvent

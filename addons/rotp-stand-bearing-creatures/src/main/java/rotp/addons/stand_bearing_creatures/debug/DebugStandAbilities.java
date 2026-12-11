@@ -6,6 +6,7 @@ import java.util.List;
 import javax.annotation.Nullable;
 
 import rotp.core.api.stand.StandPowerTransitions;
+import rotp.core.api.stand.StandUniquenessApi.MobStandSource;
 import rotp.core.client.standskin.StandSkin;
 import rotp.core.client.standskin.StandSkinsLoader;
 import rotp.core.core.JojoRegistries;
@@ -155,7 +156,7 @@ public final class DebugStandAbilities {
                             false)
                     : MobPowerUtil.grantStand(
                             target,
-                            MobPowerUtil.randomStand(target),
+                            MobPowerUtil.randomStand(target, MobStandSource.STAND_ABILITY),
                             false);
             if (granted) {
                 StandPower power = StandPower.get(target);

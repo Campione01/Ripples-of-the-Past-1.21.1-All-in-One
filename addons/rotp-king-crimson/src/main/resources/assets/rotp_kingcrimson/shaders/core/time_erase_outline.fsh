@@ -1,8 +1,9 @@
 #version 330 core
 
 // What a player needs from these: can I walk there, and how far is that wall. So a nearer solid hides what is behind it, near lines lead,
-// what stands in the way leads what lies underfoot, and a wall's top reads stronger than a step's. All of it by dimming: the strongest line
-// is as faint as it ever was.
+// what stands in the way leads what lies underfoot, and a wall's top reads stronger than a step's. Light colours over the dark red cosmos
+// (PF6, 2026-11-20: the old dark red lines were lost on the universe's cloud): crimson-rose for what stands in the way, pale rose for the
+// ground, and a faint surface for the road near the feet.
 uniform sampler2D Sampler0;
 uniform sampler2D Sampler1;
 uniform vec2 ViewSize;
@@ -39,16 +40,21 @@ const float STEP_LEVEL = 0.8;
 const float FLOOR_LINE_LOWEST = 9.0;
 const float FLOOR_LINE_STEP = 0.62;
 const float FLOOR_LINE_DIMS = 0.84;
-const float FLOOR_LINE_FULL_ACROSS = 6.0;
-const float FLOOR_LINE_GONE_ACROSS = 24.0;
-const float FLOOR_LINE_UNDER_EDGE = 0.8;
-const float FLOOR_LINE_LEVEL = 0.8;
-const vec3 DEEP_RGB = vec3(110.0 / 255.0, 18.0 / 255.0, 24.0 / 255.0);
+const float FLOOR_LINE_FULL_ACROSS = 8.0;
+const float FLOOR_LINE_GONE_ACROSS = 12.0;
+const float FLOOR_LINE_UNDER_EDGE = 0.9;
+const float FLOOR_LINE_LEVEL = 1.0;
+const vec3 DEEP_RGB = vec3(200.0 / 255.0, 70.0 / 255.0, 76.0 / 255.0);
 const float FILL = 0.035;
-const vec3 UPPER_RGB = vec3(165.0 / 255.0, 22.0 / 255.0, 30.0 / 255.0);
-const float UPPER_ALPHA = 0.50;
-const vec3 UNDER_RGB = vec3(190.0 / 255.0, 45.0 / 255.0, 45.0 / 255.0);
-const float UNDER_ALPHA = 0.3;
+const vec3 UPPER_RGB = vec3(255.0 / 255.0, 90.0 / 255.0, 90.0 / 255.0);
+const float UPPER_ALPHA = 0.85;
+const vec3 UNDER_RGB = vec3(255.0 / 255.0, 175.0 / 255.0, 175.0 / 255.0);
+const float UNDER_ALPHA = 0.55;
+// The road: the open tops at the feet and a step below, as a faint surface, full to ROAD_FULL_ACROSS and gone by ROAD_GONE_ACROSS.
+const float ROAD_FILL = 0.06;
+const float ROAD_DEPTH = 1.01;
+const float ROAD_FULL_ACROSS = 6.0;
+const float ROAD_GONE_ACROSS = 10.0;
 
 float viewDistance(float depth) {
     return ProjZ.y / (depth * 2.0 - 1.0 + ProjZ.x);
@@ -72,8 +78,15 @@ void main() {
     float level = mix(1.0, MID_LEVEL, smoothstep(LEAD_FROM, LEAD_TO, reach)) * (1.0 - rim * rim * (3.0 - 2.0 * rim));
     float rise = smoothstep(0.0, 2.0, world.y - FeetLevel);
     if (Mode == 2) {
+        if (kind > 2.5) discard;
+        if (kind > 1.5 && world.y <= FeetLevel + 0.01) {
+            float road = ROAD_FILL * (1.0 - smoothstep(ROAD_FULL_ACROSS, ROAD_GONE_ACROSS, length(world.xz - Feet.xz))) * Fade;
+            if (FeetLevel - world.y > ROAD_DEPTH || road <= 0.003) discard;
+            fragColor = vec4(UNDER_RGB, road);
+            return;
+        }
         // A trace of a body on what stands in the way, its sides told apart.
-        if (kind > 2.5 || (kind > 1.5 ? world.y <= FeetLevel + 0.01 : world.y < FeetLevel)) discard;
+        if (kind <= 1.5 && world.y < FeetLevel) discard;
         float shade = kind > 1.5 ? 1.3 : kind > 0.5 ? 1.0 : 0.7;
         float alpha = FILL * shade * level * mix(STEP_LEVEL, 1.0, rise) * Fade;
         if (alpha <= 0.003) discard;

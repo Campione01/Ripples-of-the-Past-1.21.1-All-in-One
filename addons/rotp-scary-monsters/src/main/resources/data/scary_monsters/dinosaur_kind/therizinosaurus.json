@@ -1,0 +1,28 @@
+{
+  "list": "living",
+  "body": "ground",
+  "sizes": [
+    "large"
+  ],
+  "model": "scary_monsters:dinosaur_therizinosaurus",
+  "health": 1.1,
+  "attack": 1.2,
+  "speed": 0.8,
+  "armor": 2.0,
+  "rarity": "rare",
+  "habitat": "land",
+  "family": "biped_heavy",
+  "rideable": false,
+  "instinct": {
+    "hunts": [],
+    "targets": [],
+    "pack": false
+  },
+  "backpack": {
+    "large": 9
+  },
+  "dimensions": [
+    1.7188,
+    3.9556
+  ]
+}

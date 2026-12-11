@@ -1,16 +1,22 @@
 package rotp.addons.kingcrimson.state;
 
+import java.util.function.Supplier;
+
 import javax.annotation.Nullable;
 
 import rotp.core.api.damage.DefencePiercing;
+import rotp.core.api.time.TimeEraseWitnesses;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
 import rotp.addons.kingcrimson.KingCrimsonAddon;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.damagesource.DamageTypes;
 import net.minecraft.world.effect.MobEffectCategory;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.phys.EntityHitResult;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -35,6 +41,8 @@ import net.neoforged.neoforge.event.entity.player.PlayerXpEvent;
  */
 @EventBusSubscriber(modid = KingCrimsonAddon.MOD_ID)
 public final class KingCrimsonEraseReach {
+    private static final ThreadLocal<Player> TARGETING_WITNESS = new ThreadLocal<>();
+
     private KingCrimsonEraseReach() {}
 
     /**
@@ -65,10 +73,54 @@ public final class KingCrimsonEraseReach {
         return source.is(DamageTypes.GENERIC_KILL) || DefencePiercing.piercesInvulnerability(source);
     }
 
+    /** Whether this hit can reach the player erasing time or that player's Stand. */
+    public static boolean allowsDamage(Entity target, DamageSource source) {
+        Entity attacker = source.getEntity();
+        return pierces(source) || actsFreely(attacker != null ? attacker : source.getDirectEntity(), target);
+    }
+
+    public static boolean actsFreely(@Nullable Entity source, Entity target) {
+        return standUser(target) instanceof Player eraser && TimeEraseWitnesses.actsFreely(playerBehind(source), eraser);
+    }
+
+    @Nullable
+    private static LivingEntity standUser(@Nullable Entity entity) {
+        return entity instanceof StandEntity stand ? stand.getUser()
+                : entity instanceof LivingEntity living ? living : null;
+    }
+
+    @Nullable
+    private static Player playerBehind(@Nullable Entity source) {
+        Entity owner = source instanceof Projectile projectile ? projectile.getOwner() : source;
+        return standUser(owner) instanceof Player player ? player : null;
+    }
+
+    // Vanilla pickability has no viewer argument. Carry the viewer only while its actual target check runs.
+    public static <T> T withTargetingSource(@Nullable Entity source, Supplier<T> test) {
+        if (!KingCrimsonTemporalState.anyErase()) {
+            return test.get();
+        }
+        Player preceding = TARGETING_WITNESS.get();
+        TARGETING_WITNESS.set(playerBehind(source));
+        try {
+            return test.get();
+        } finally {
+            if (preceding == null) {
+                TARGETING_WITNESS.remove();
+            } else {
+                TARGETING_WITNESS.set(preceding);
+            }
+        }
+    }
+
+    public static boolean isOutOfReachForTargeting(Entity target) {
+        return isOutOfReach(target) && !actsFreely(TARGETING_WITNESS.get(), target);
+    }
+
     // Before the damage events: no hurt sound, no flash, no knockback, no armour wear, and the void does not kill him.
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onInvulnerabilityCheck(EntityInvulnerabilityCheckEvent event) {
-        if (isOutOfReach(event.getEntity()) && !pierces(event.getSource())) {
+        if (isOutOfReach(event.getEntity()) && !allowsDamage(event.getEntity(), event.getSource())) {
             event.setInvulnerable(true);
         }
     }
@@ -87,6 +139,16 @@ public final class KingCrimsonEraseReach {
                 && event.getEffectInstance().getEffect().value().getCategory() == MobEffectCategory.HARMFUL
                 && isOutOfReach(event.getEntity())) {
             event.setResult(MobEffectEvent.Applicable.Result.DO_NOT_APPLY);
+        }
+    }
+
+    // One that passed the check above before his erase began: a stun that broke the charge began the erase.
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public static void onEffectAdded(MobEffectEvent.Added event) {
+        if (event.getEffectInstance() != null
+                && event.getEffectInstance().getEffect().value().getCategory() == MobEffectCategory.HARMFUL
+                && event.getEntity() instanceof ServerPlayer player && isOutOfReach(player)) {
+            KingCrimsonTemporalStateService.noteHarmfulEffectLanded(player);
         }
     }
 
@@ -109,7 +171,8 @@ public final class KingCrimsonEraseReach {
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onProjectileImpact(ProjectileImpactEvent event) {
-        if (event.getRayTraceResult() instanceof EntityHitResult hit && isOutOfReach(hit.getEntity())) {
+        if (event.getRayTraceResult() instanceof EntityHitResult hit && isOutOfReach(hit.getEntity())
+                && !actsFreely(event.getProjectile(), hit.getEntity())) {
             event.setCanceled(true);
         }
     }
@@ -154,7 +217,7 @@ public final class KingCrimsonEraseReach {
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onAttackEntity(AttackEntityEvent event) {
-        if (isOutOfReach(event.getTarget())) {
+        if (isOutOfReach(event.getTarget()) && !actsFreely(event.getEntity(), event.getTarget())) {
             event.setCanceled(true);
         }
     }

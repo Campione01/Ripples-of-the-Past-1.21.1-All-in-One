@@ -12,7 +12,7 @@
   "rotp_sp.ability.attack2": "Hammer Strike",
   "rotp_sp.ability.skill1": "Summon Henchmen",
   "rotp_sp.ability.skill2": "Run",
-  "rotp_sp.ability.skill3": "Hot Abs",
+  "rotp_sp.ability.skill3": "Thaw",
 
   "jojo_ripples.skill.rotp_sp_attack1": "Throw Hat",
   "jojo_ripples.skill.rotp_sp_attack1.desc": "Throw a blade hat from your head or either hand.",
@@ -26,7 +26,7 @@
   "jojo_ripples.skill.rotp_sp_skill2": "Run",
   "jojo_ripples.skill.rotp_sp_skill2.desc": "Spend energy continuously to gain Speed.",
   "jojo_ripples.skill.rotp_sp_skill2.controls": "Hold the selected ability",
-  "jojo_ripples.skill.rotp_sp_skill3": "Hot Abs",
+  "jojo_ripples.skill.rotp_sp_skill3": "Thaw",
   "jojo_ripples.skill.rotp_sp_skill3.desc": "Charge for three seconds to remove Freeze from a target.",
   "jojo_ripples.skill.rotp_sp_skill3.controls": "Hold the selected ability",
 
@@ -50,14 +50,14 @@
   "rotp_sp.configuration.Keep Powers After Death": "Keep Powers After Death",
   "rotp_sp.configuration.Structures Spawn": "Structures Spawn",
 
-  "advancements.rotp_sp.instructors_house.title": "It's Speedwagon, It's Real",
+  "advancements.rotp_sp.instructors_house.title": "The Instructor's House",
   "advancements.rotp_sp.instructors_house.description": "Find the instructor's house.",
-  "advancements.rotp_sp.get_speedwagon.title": "This Is Going to Be Epic",
+  "advancements.rotp_sp.get_speedwagon.title": "Speedwagon's Power",
   "advancements.rotp_sp.get_speedwagon.description": "Learn the Speedwagon power.",
-  "advancements.rotp_sp.sp_kill_hamon.title": "Turn On Your Microphone",
+  "advancements.rotp_sp.sp_kill_hamon.title": "Hamon User Defeated",
   "advancements.rotp_sp.sp_kill_hamon.description": "Defeat a Hamon user with Speedwagon.",
-  "advancements.rotp_sp.sp_kill_vampire.title": "Kid, Get Up",
+  "advancements.rotp_sp.sp_kill_vampire.title": "Vampire Defeated",
   "advancements.rotp_sp.sp_kill_vampire.description": "Defeat a vampire with Speedwagon.",
-  "advancements.rotp_sp.sp_kill_stand.title": "You Don't Have a Level",
+  "advancements.rotp_sp.sp_kill_stand.title": "Stand User Defeated",
   "advancements.rotp_sp.sp_kill_stand.description": "Defeat a Stand user with Speedwagon."
 }

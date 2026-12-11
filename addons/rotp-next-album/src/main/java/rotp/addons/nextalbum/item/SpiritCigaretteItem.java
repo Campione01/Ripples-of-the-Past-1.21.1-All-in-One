@@ -7,6 +7,8 @@ import rotp.addons.nextalbum.NextAlbumIds;
 import rotp.addons.nextalbum.client.ClientCigaretteState;
 import rotp.addons.nextalbum.network.CigaretteSmokePayload;
 import rotp.addons.nextalbum.state.CigaretteFocus;
+import rotp.core.client.input.controlscheme.VariationKeyName;
+import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
 import net.minecraft.ChatFormatting;
 import net.minecraft.advancements.AdvancementHolder;
 import net.minecraft.core.component.DataComponents;
@@ -31,7 +33,7 @@ import net.minecraft.world.level.Level;
 /**
  * Next Album 0.1.13 spirit cigarette: use lights it; held use inhales
  * (burns four times as fast) and the exhale gives 15 Focus ticks per
- * inhaled tick; Sneak+use puts a lit one in the mouth (CigaretteMouth).
+ * inhaled tick; Variation+use puts a lit one in the mouth (CigaretteMouth).
  * A lit cigarette burns out in 2400 ticks anywhere in the inventory.
  */
 public class SpiritCigaretteItem extends Item {
@@ -146,7 +148,7 @@ public class SpiritCigaretteItem extends Item {
     public InteractionResultHolder<ItemStack> use(
             Level level, Player player, InteractionHand hand) {
         ItemStack stack = player.getItemInHand(hand);
-        if (player.isShiftKeyDown()) {
+        if (StandManualInput.isShiftHeld(player)) {
             if (CigaretteMouth.getCount(player) >= CigaretteMouth.MAX_MOUTH) {
                 return InteractionResultHolder.fail(stack);
             }
@@ -277,7 +279,9 @@ public class SpiritCigaretteItem extends Item {
                         "item.nextalbum.spirit_cigarette.tooltip")
                 .withStyle(ChatFormatting.GRAY));
         tooltip.add(Component.translatable(
-                        "item.nextalbum.spirit_cigarette.tooltip.mouth")
+                        "item.nextalbum.spirit_cigarette.tooltip.mouth",
+                        VariationKeyName.get(),
+                        Component.keybind("key.use"))
                 .withStyle(ChatFormatting.GRAY));
     }
 

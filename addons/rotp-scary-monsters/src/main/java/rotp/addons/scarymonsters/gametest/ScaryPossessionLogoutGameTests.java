@@ -15,6 +15,8 @@ import rotp.addons.scarymonsters.ScaryMonstersService;
 import rotp.addons.scarymonsters.entity.ScaryDinosaurEntity;
 import rotp.addons.scarymonsters.entity.ScaryMonstersStandEntity;
 import rotp.addons.scarymonsters.state.ScaryMonstersState;
+import rotp.addons.scarymonsters.state.ScaryPossessionData;
+import rotp.core.api.entity.PlayerVessels;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandInstance;
@@ -82,7 +84,7 @@ public final class ScaryPossessionLogoutGameTests {
                             && level.getEntity(stand.getUUID()) == stand,
                     "Production summon did not create the linked, live Stand");
 
-            ScaryMonstersService.dinosaurifyNearest(owner);
+            ScaryMonstersService.convert(owner.getUUID(), target);
             List<ScaryDinosaurEntity> linked = linkedDinosaurs(level, owner, target);
             helper.assertTrue(linked.size() == 1,
                     "Production conversion did not create exactly one linked dinosaur");
@@ -93,15 +95,15 @@ public final class ScaryPossessionLogoutGameTests {
                             && target.hasEffect(MobEffects.INVISIBILITY)
                             && ScaryMonstersAddon.state(target).ownsFacet(POSSESSION),
                     "Conversion did not establish the actual player possession");
-            helper.assertTrue(dinosaur.getPersistentData().getInt("PlayerGameMode")
-                            == GameType.SURVIVAL.getId(),
-                    "Conversion did not preserve the original game mode");
+            ScaryOwnerDeathGameTests.assertVesselBinding(helper, target, dinosaur, GameType.SURVIVAL);
+            helper.assertTrue(ScaryPossessionData.get(level).get(target.getUUID()) == null,
+                    "A new possession wrote to the legacy recovery data");
 
             Observation before = observe(helper, target, dinosaur);
             Observation controlBefore = observe(helper, control, null);
             helper.assertTrue(before.savedInvisible() && before.invisibilityTicks() == 6000,
                     "Initial production invisibility was absent from player save data");
-            helper.assertTrue(!controlBefore.possessionFacet() && !controlBefore.riding()
+            helper.assertTrue(controlBefore.binding() == null && !controlBefore.possessionFacet() && !controlBefore.riding()
                             && controlBefore.savedInvisible(),
                     "The nonpossessed control was not prepared independently");
 
@@ -128,20 +130,20 @@ public final class ScaryPossessionLogoutGameTests {
                     "Saved possession ownership did not survive the production state codec");
             LOGGER.info("R521_PROBE possessionState={}", persistedState);
 
-            ScaryMonstersService.releasePossessedPlayer(target, dinosaur, false);
+            ScaryMonstersService.releasePossessedPlayer(target, dinosaur);
             Observation released = observe(helper, target, dinosaur);
             LOGGER.info("R521_PROBE released={}", released);
             helper.assertTrue(released.mode() == GameType.SURVIVAL
                             && target.getVehicle() == null && !released.riding()
                             && !released.invisible() && !released.savedInvisible()
-                            && !released.possessionFacet(),
+                            && !released.possessionFacet() && released.binding() == null,
                     "Explicit production release did not restore the original player state");
             dinosaur.discard();
             helper.succeed();
         } finally {
             if (owner != null && target != null) {
                 for (ScaryDinosaurEntity dinosaur : linkedDinosaurs(level, owner, target)) {
-                    ScaryMonstersService.releasePossessedPlayer(target, dinosaur, false);
+                    ScaryMonstersService.releasePossessedPlayer(target, dinosaur);
                     dinosaur.discard();
                 }
             }
@@ -207,6 +209,7 @@ public final class ScaryPossessionLogoutGameTests {
                 dinosaur != null && !dinosaur.isRemoved()
                         && helper.getLevel().getEntity(dinosaur.getUUID()) == dinosaur,
                 dinosaur != null ? dinosaur.getUUID() : null,
+                PlayerVessels.binding(helper.getLevel().getServer(), player.getUUID()).orElse(null),
                 (CompoundTag) ScaryOwnerDeathGameTests.curesSorted(savedState));
     }
 
@@ -225,7 +228,7 @@ public final class ScaryPossessionLogoutGameTests {
     private record Observation(
             GameType mode, boolean invisible, int invisibilityTicks, boolean savedInvisible,
             boolean possessionFacet, boolean riding, boolean dinosaurPresent,
-            @Nullable UUID dinosaurUuid, CompoundTag savedState) {}
+            @Nullable UUID dinosaurUuid, @Nullable PlayerVessels.Binding binding, CompoundTag savedState) {}
 
     // FakePlayer refuses startRiding; use the core's existing silent ServerPlayer fixture.
     private static final class TestPlayer extends ServerPlayer {

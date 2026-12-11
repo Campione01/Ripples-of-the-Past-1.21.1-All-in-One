@@ -3,6 +3,7 @@ package rotp.addons.d4c.client;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 
 import rotp.addons.d4c.D4CAddon;
+import rotp.addons.d4c.D4CLoveTrainVisualHooks;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -162,6 +163,41 @@ public abstract class D4CParticle extends TextureSheetParticle {
                 .setLight(light);
     }
 
+    /**
+     * Turns a light ball this client just made ({@code rotp_d4c:light_ball}) into one that flies outward from
+     * {@code from} to {@code to} over {@code ticks}: an add-on's Love Train scene running D4C's gathering backwards.
+     * False, and nothing changed, for any other particle.
+     */
+    public static boolean reverseLightBall(
+            Particle particle, Vec3 from, Vec3 to, int ticks) {
+        if (!(particle instanceof LightBallParticle ball) || ticks <= 0) {
+            return false;
+        }
+        ball.start = from;
+        ball.target = to;
+        ball.outward = true;
+        ball.lifetime = ticks;
+        ball.setPos(from.x, from.y, from.z);
+        ball.xo = from.x;
+        ball.yo = from.y;
+        ball.zo = from.z;
+        return true;
+    }
+
+    /**
+     * Makes a gold light this client just made ({@code rotp_d4c:gold_light}) fade in quarter steps, for an add-on's
+     * scene on a pixel grid, from its first frame (which can come before its first tick). False, and nothing changed,
+     * for any other particle; D4C's own gold lights keep their fade.
+     */
+    public static boolean stepGoldLight(Particle particle) {
+        if (!(particle instanceof GoldLightParticle light)) {
+            return false;
+        }
+        light.stepped = true;
+        light.alpha = Math.round(light.alpha * 4.0F) / 4.0F;
+        return true;
+    }
+
     private static Player nearestPlayer(
             ClientLevel level,
             double x,
@@ -186,6 +222,7 @@ public abstract class D4CParticle extends TextureSheetParticle {
         private static final float HALF_WIDTH = 0.02F;
         private static final float LENGTH = 8.0F;
         private final int ownerId;
+        private final int emitterId;
         private final double offsetX;
         private final double offsetY;
         private final double offsetZ;
@@ -199,6 +236,7 @@ public abstract class D4CParticle extends TextureSheetParticle {
                 double z,
                 SpriteSet sprites) {
             super(level, x, y, z, sprites);
+            emitterId = LightWallEmitter.current();
             lifetime = 30;
             gravity = 0.0F;
             hasPhysics = false;
@@ -228,6 +266,16 @@ public abstract class D4CParticle extends TextureSheetParticle {
                 return;
             }
             rise += riseSpeed;
+            // held by the wall's own user, never by whoever the pillar happens to follow
+            Entity emitter = emitterId != LightWallEmitter.NONE
+                    ? level.getEntity(emitterId)
+                    : null;
+            if (emitter instanceof Player wallUser
+                    && D4CLoveTrainVisualHooks.held(
+                            D4CLoveTrainVisualHooks.LIGHT_WALL, wallUser)) {
+                remove();
+                return;
+            }
             Entity owner = ownerId != -1
                     ? level.getEntity(ownerId)
                     : null;
@@ -467,6 +515,7 @@ public abstract class D4CParticle extends TextureSheetParticle {
         private final double sourceXSpeed;
         private final double sourceYSpeed;
         private final double sourceZSpeed;
+        private boolean stepped;
 
         private GoldLightParticle(
                 ClientLevel level,
@@ -513,6 +562,9 @@ public abstract class D4CParticle extends TextureSheetParticle {
             }
             if (Math.random() < 0.1D) {
                 alpha *= 0.7F;
+            }
+            if (stepped) {
+                alpha = Math.round(alpha * 4.0F) / 4.0F;
             }
             refreshSprite();
         }
@@ -565,9 +617,10 @@ public abstract class D4CParticle extends TextureSheetParticle {
 
     private static final class LightBallParticle
             extends D4CParticle {
-        private final Vec3 start;
-        private final Vec3 target;
+        private Vec3 start;
+        private Vec3 target;
         private final float initialSize;
+        private boolean outward;
 
         private LightBallParticle(
                 ClientLevel level,
@@ -599,6 +652,10 @@ public abstract class D4CParticle extends TextureSheetParticle {
             if (!beginManualTick()) {
                 return;
             }
+            if (outward) {
+                tickOutward();
+                return;
+            }
             float progress = (float) age / lifetime;
             float eased = progress * progress
                     * progress * progress;
@@ -609,6 +666,22 @@ public abstract class D4CParticle extends TextureSheetParticle {
             quadSize = initialSize
                     * (1.0F - progress * 0.3F);
             alpha = 1.0F - progress * 0.2F;
+            refreshSprite();
+        }
+
+        // flies out of the centre and slows down; fades in hard steps over its last three tenths
+        private void tickOutward() {
+            float progress = Math.min(1.0F, (float) age / lifetime);
+            float left = 1.0F - progress;
+            float eased = 1.0F - left * left * left * left;
+            setPos(
+                    Mth.lerp((double) eased, start.x, target.x),
+                    Mth.lerp((double) eased, start.y, target.y),
+                    Mth.lerp((double) eased, start.z, target.z));
+            quadSize = initialSize * (0.7F + 0.3F * progress);
+            alpha = progress < 0.7F
+                    ? 1.0F
+                    : Mth.ceil(left / 0.3F * 4.0F) / 4.0F;
             refreshSprite();
         }
 

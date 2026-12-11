@@ -1,5 +1,7 @@
 package rotp.addons.heavensdoor;
 
+import rotp.core.api.time.EntityTimeRates;
+import rotp.core.api.time.EntityTimeRates.Channel;
 import rotp.core.event.RipplesAbilityKeyPressEvent;
 import rotp.core.impl.stands._entitybase.StandMeleeReach;
 import rotp.core.init.ModStatusEffects;
@@ -311,7 +313,8 @@ public final class HeavensDoorEvents {
                     movement.x,
                     book.getAmplifier() >= 1
                             ? 0.0D
-                            : Math.min(movement.y, 0.1D),
+                            : Math.min(movement.y, 0.1D * EntityTimeRates.rate(
+                                    Channel.MOTION, living)),
                     movement.z);
         }
     }

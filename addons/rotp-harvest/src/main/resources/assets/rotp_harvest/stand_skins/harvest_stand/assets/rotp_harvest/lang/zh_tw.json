@@ -1,0 +1,6 @@
+{
+  "message.rotp_harvest.harvesting": "按 %s 鍵退出",
+  "stand.rotp_harvest.harvest_stand": "『收成者』",
+  "entity.rotp_harvest.harvest_stand": "收成者",
+  "entity.rotp_harvest.harvest": "收成者"
+}

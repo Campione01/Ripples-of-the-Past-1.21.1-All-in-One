@@ -1,0 +1,33 @@
+{
+  "list": "living",
+  "body": "aquatic",
+  "sizes": [
+    "medium"
+  ],
+  "model": "scary_monsters:dinosaur_baryonyx",
+  "health": 1.0,
+  "attack": 1.0,
+  "speed": 1.0,
+  "armor": 1.0,
+  "rarity": "common",
+  "habitat": "amphibious",
+  "family": "biped_raptor",
+  "rideable": false,
+  "instinct": {
+    "hunts": [
+      "small",
+      "medium"
+    ],
+    "targets": [
+      "aquatic"
+    ],
+    "pack": false
+  },
+  "backpack": {
+    "medium": 3
+  },
+  "dimensions": [
+    1.25,
+    2.9704
+  ]
+}

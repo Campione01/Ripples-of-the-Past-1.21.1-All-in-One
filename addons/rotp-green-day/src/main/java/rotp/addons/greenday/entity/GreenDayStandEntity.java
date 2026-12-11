@@ -1,5 +1,7 @@
 package rotp.addons.greenday.entity;
 
+import java.util.UUID;
+
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.entity.StandOffsetFromUser;
@@ -56,6 +58,7 @@ public final class GreenDayStandEntity extends StandEntity {
         // 1.16 MCUtil.entitiesAround(..., includeSelf = false, ...): the user
         // is not its own mold source.
         long gameTime = level.getGameTime();
+        UUID fieldId = state.moldFieldId();
         for (LivingEntity target :
                 level.getEntitiesOfClass(
                         LivingEntity.class,
@@ -71,6 +74,7 @@ public final class GreenDayStandEntity extends StandEntity {
                     .markExposed(
                             target,
                             owner.getUUID(),
+                            fieldId,
                             gameTime);
         }
         // 1.16 GreenDayStandEntity spread the mold, paid a non-ticking 1 with

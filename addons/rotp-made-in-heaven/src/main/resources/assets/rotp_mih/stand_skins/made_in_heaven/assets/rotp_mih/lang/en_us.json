@@ -26,7 +26,7 @@
   "rotp_mih.configuration.section.rotp.mih.client.toml": "Client Settings",
   "rotp_mih.configuration.section.rotp.mih.client.toml.title": "Made in Heaven Client Configuration",
   "rotp_mih.configuration.Client config": "Client Settings",
-  "rotp_mih.configuration.Client config.tooltip": "Settings that only change what this game client shows.",
+  "rotp_mih.configuration.Client config.tooltip": "Settings that change only what this client shows.",
   "rotp_mih.config.client.enableNewTSIcons": "New Time System Icons",
   "rotp_mih.config.client.enableNewTSIcons.tooltip": "Use the new clock icons for the Time System's Acceleration and Clear.",
   "rotp_mih.configuration.timeAcceleration": "Time Acceleration",

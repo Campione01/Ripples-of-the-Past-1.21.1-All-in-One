@@ -2,9 +2,9 @@
 
 ## Public release
 
-- Module: `rotp-purple-haze`, mod id `rotp_ph`, version `1.0.4-port.19`.
+- Module: `rotp-purple-haze`, mod id `rotp_ph`, version `1.0.4-port.20`.
 - Original 1.16.5 add-on: `RotP-紫烟-1.0.4.jar` (RotP 紫烟, mod id `rotp_ph`), by Parmezannchik; declared license: GNU GPL v3.0; SHA-256 `2972A968A484F0F785EC78D8C9C6D7E15EE7FC23578E8F4043FD758DA2D3BE11`.
-- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-26 to 2026-11-14); it is a modified version of the original add-on, not the original.
+- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-26 to 2026-12-03); it is a modified version of the original add-on, not the original.
 - License of this module: GPL-3.0-only (see `LICENSE`).
 - The port record below is the one kept with the port; local file-system paths in it were reduced to file names, and links into the private port workspace to their titles.
 
@@ -56,3 +56,15 @@ The donor `rotp_ph:purple_haze_ost` `OstSoundList` is registered and attached
 to `rotp_ph:purple_haze`. Its seven generated SoundEvents are intentionally
 silent: the canonical JAR supplies neither OST definitions nor OST OGG files,
 so this migration restores the runtime relationship without inventing media.
+
+<!-- R773 grab-series icons -->
+### Grab-series icons
+
+The release icon
+`assets/rotp_ph/stand_skins/purple_haze/assets/rotp_ph/textures/ability/stand_grab_release.png` is
+pixel art drawn for this port on the skin's own grab icon (`grab.png`): the same sleeve, pulled
+back, ends in an open hand in the grab hand's own colours, and the zombie drops below it under three
+fall lines; the zombie is the one of the grab icon, which comes from the grab icon of the GPLv3 RotP
+Echoes add-on by Day_GeE; the parts of it that the gripping hand hides there (its collar and hanging
+arm) are taken from the release icon of the same add-on. It replaces an earlier release icon made
+for this port that was not pixel art.

@@ -24,5 +24,26 @@
     "sounds": [
       "rotp_hd:stand/heavens_door_write_command"
     ]
+  },
+  "heavens_door_ost_30": {
+    "sounds": []
+  },
+  "heavens_door_ost_60": {
+    "sounds": []
+  },
+  "heavens_door_ost_75": {
+    "sounds": []
+  },
+  "heavens_door_ost_90": {
+    "sounds": []
+  },
+  "heavens_door_ost_120": {
+    "sounds": []
+  },
+  "heavens_door_ost_full": {
+    "sounds": []
+  },
+  "heavens_door_ost_cassette": {
+    "sounds": []
   }
 }

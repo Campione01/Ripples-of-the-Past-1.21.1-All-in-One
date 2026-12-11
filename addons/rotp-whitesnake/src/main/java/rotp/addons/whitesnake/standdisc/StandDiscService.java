@@ -5,6 +5,7 @@ import java.util.UUID;
 import javax.annotation.Nullable;
 
 import rotp.core.api.stand.StandPowerTransitions;
+import rotp.core.api.stand.StandUniquenessApi;
 import rotp.core.mechanics.standdisc.StandDiscItem;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandInstance;
@@ -17,6 +18,7 @@ import rotp.addons.whitesnake.WhitesnakeAddon;
 import rotp.addons.whitesnake.disc.StandDiscAuthorityData;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemStack;
 
@@ -67,7 +69,7 @@ public final class StandDiscService {
                         owner.getUUID(),
                         extractionId,
                         standId,
-                        owner.getName().getString()));
+                        owner.getName()));
 
         if (!state.beginExtraction(
                 extractionId,
@@ -87,6 +89,11 @@ public final class StandDiscService {
 
         // 1.16 putOutStand: the Stand on the disc stays taken
         StandDiscItem.markPutOut(owner, disc);
+        // the disc's Stand stays his: no other player gets it meanwhile
+        if (owner instanceof ServerPlayer player) {
+            StandUniquenessApi.reserve(
+                    player, standId, reservationKey(extractionId));
+        }
         ItemUtil.giveItemTo(recipient, disc, true);
         return Result.of(Status.APPLIED);
     }
@@ -143,8 +150,10 @@ public final class StandDiscService {
                 StandPowerTransitions.insert(
                         ownerPower, replacement);
         if (!transition.applied()) {
-            return Result.of(
-                    fromTransition(transition.status()));
+            return Result.of(heldByAnotherPlayer(transition.status(),
+                            owner, replacement.getStandId())
+                    ? Status.STAND_HELD
+                    : fromTransition(transition.status()));
         }
 
         StandTypePersistentData restoredData =
@@ -176,6 +185,8 @@ public final class StandDiscService {
             rollbackInsert(ownerPower, authority.standId());
             return Result.of(Status.TOKEN_MISMATCH);
         }
+        StandUniquenessApi.release(owner.getServer(), owner.getUUID(),
+                reservationKey(authority.extractionId()));
         // 1.16 giveStandFromInstance(standExistedInWorld): not counted twice
         StandDiscItem.takePutOut(owner, disc);
         return Result.of(Status.APPLIED);
@@ -217,6 +228,20 @@ public final class StandDiscService {
         return Status.CORE_TRANSITION_FAILED;
     }
 
+    /** The core's uniqueness rule refused the target this Stand: another player holds it. */
+    public static boolean heldByAnotherPlayer(
+            StandPowerTransitions.Status status,
+            LivingEntity target,
+            ResourceLocation standId) {
+        return status == StandPowerTransitions.Status.VETOED
+                && target instanceof ServerPlayer player
+                && !StandUniquenessApi.canPlayerGain(player, standId);
+    }
+
+    private static String reservationKey(UUID extractionId) {
+        return WhitesnakeAddon.MOD_ID + ":disc/" + extractionId;
+    }
+
     public enum Status {
         APPLIED,
         NOT_SERVER_SIDE,
@@ -231,7 +256,8 @@ public final class StandDiscService {
         STAND_MISMATCH,
         STAND_ALREADY_PRESENT,
         PROGRESSION_RESTORE_FAILED,
-        CORE_TRANSITION_FAILED
+        CORE_TRANSITION_FAILED,
+        STAND_HELD
     }
 
     public record Result(Status status) {

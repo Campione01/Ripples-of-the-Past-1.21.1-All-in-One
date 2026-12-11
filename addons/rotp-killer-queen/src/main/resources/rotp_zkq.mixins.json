@@ -1,0 +1,17 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "rotp.addons.killerqueen.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "StandHudSummonKeyMixin",
+    "KnockbackImpactAccessor",
+    "BtdMovementPacketMixin"
+  ],
+  "client": [
+    "BubbleParticleEngineMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

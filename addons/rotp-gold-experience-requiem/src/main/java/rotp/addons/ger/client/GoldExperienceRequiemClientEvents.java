@@ -6,10 +6,13 @@ import rotp.core.api.client.render.AbilitySelectionVisualPolicies;
 import rotp.core.api.client.render.ClientSkyRenderers;
 import rotp.core.api.client.render.ObserverWorldRenderPolicies;
 import rotp.core.api.client.render.ObserverWorldRenderPolicyProvider.Pass;
+import rotp.core.api.client.render.TimeStopBackgroundOverrides;
 import rotp.core.init.ModEntityTypes;
 
 import rotp.addons.ger.GoldExperienceRequiemAddon;
 import rotp.addons.ger.client.GerRtzVfxSettings.Mode;
+import rotp.addons.ger.client.evolution.GerEvolutionClientSetup;
+import rotp.addons.ger.client.evolution.GerEvolutionCrackLayer;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.LivingEntityRenderer;
 import net.neoforged.api.distmarker.Dist;
@@ -45,7 +48,10 @@ public final class GoldExperienceRequiemClientEvents {
                 GerFieldRenderer::new);
     }
 
-    /** The 1.16 addon attached its beetle-arrow layer to the core Gold Experience renderer. */
+    /**
+     * The evolution's cracks and the poses its effects read, on the core Gold Experience renderer (the arrow GE stabs
+     * itself with is the real item in its hand, drawn by the core).
+     */
     @SubscribeEvent
     @SuppressWarnings({"rawtypes", "unchecked"})
     public static void addLayers(
@@ -54,7 +60,7 @@ public final class GoldExperienceRequiemClientEvents {
                 ModEntityTypes.GOLD_EXPERIENCE_STAND.get());
         if (renderer instanceof LivingEntityRenderer livingRenderer) {
             livingRenderer.addLayer(
-                    new GerBeetleArrowLayer(livingRenderer));
+                    new GerEvolutionCrackLayer(livingRenderer));
         }
     }
 
@@ -72,6 +78,7 @@ public final class GoldExperienceRequiemClientEvents {
                 GoldExperienceRequiemAddon.id(
                         "rtz_golden_fog_shader_pack"),
                 new GerRtzGoldenFogShaderPackLayer());
+        GerEvolutionClientSetup.registerGuiLayers(event);
     }
 
     private static void registerClientPolicies() {
@@ -79,6 +86,7 @@ public final class GoldExperienceRequiemClientEvents {
             return;
         }
         policiesRegistered = true;
+        GerEvolutionClientSetup.registerClientPolicies();
         AbilitySelectionVisualPolicies.register(
                 GoldExperienceRequiemAddon.id("life_shot_selection"),
                 GoldExperienceRequiemAddon::lifeShotSelectionTint);
@@ -94,9 +102,13 @@ public final class GoldExperienceRequiemClientEvents {
         ObserverWorldRenderPolicies.register(
                 GoldExperienceRequiemAddon.id(
                         "rtz_cosmic_sky_terrain"),
-                context -> GerRtzClientState.activeMode()
-                                == Mode.TIME_ERASE
+                context -> GerRtzClientState.hidesTerrain()
                         ? Set.of(Pass.TERRAIN)
                         : Set.of());
+        // The owner, R773: an invasion's cosmos is the stop's background in place of its own, never an absolute stop's.
+        TimeStopBackgroundOverrides.register(
+                GoldExperienceRequiemAddon.id(
+                        "invasion_cosmos"),
+                GerInvasionClientState::replacesStopBackground);
     }
 }

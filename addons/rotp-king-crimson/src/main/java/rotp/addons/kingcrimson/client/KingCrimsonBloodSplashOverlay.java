@@ -33,26 +33,43 @@ public final class KingCrimsonBloodSplashOverlay implements LayeredDraw.Layer {
     private static final ResourceLocation TEXTURE = JojoMod.resLoc("textures/hud/screen_splash.png");
     private static final ScreenSplash.Stack SPLASHES = new ScreenSplash.Stack();
     private static final Random SEEDS = new Random();
+    private static ScreenSplash briefSplash;
+    private static int briefAge;
+    private static int briefDuration;
 
-    public static void splash() {
-        SPLASHES.add(true, () -> new ScreenSplash(ScreenSplash.Kind.BLOOD, 1.0F, ScreenSplash.BLOOD_TINT,
-                SEEDS.nextLong()));
+    public static void splash(int durationTicks) {
+        if (durationTicks <= 0) {
+            SPLASHES.add(true, KingCrimsonBloodSplashOverlay::bloodSplash);
+        } else {
+            briefSplash = bloodSplash();
+            briefAge = 0;
+            briefDuration = durationTicks;
+        }
+    }
+
+    private static ScreenSplash bloodSplash() {
+        return new ScreenSplash(ScreenSplash.Kind.BLOOD, 1.0F, ScreenSplash.BLOOD_TINT, SEEDS.nextLong());
     }
 
     public static void tick() {
-        if (SPLASHES.isEmpty()) {
+        if (SPLASHES.isEmpty() && briefSplash == null) {
             return;
         }
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.player == null || minecraft.level == null || !minecraft.player.isAlive()) {
-            SPLASHES.clear();
+            clear();
             return;
         }
-        SPLASHES.tick(true, isFrozen(minecraft));
+        boolean frozen = isFrozen(minecraft);
+        SPLASHES.tick(true, frozen);
+        if (briefSplash != null && !frozen && ++briefAge >= briefDuration) {
+            briefSplash = null;
+        }
     }
 
     public static void clear() {
         SPLASHES.clear();
+        briefSplash = null;
     }
 
     // As the core's: a splash neither ages nor lands while its viewer's own time is stopped or the game is paused.
@@ -63,11 +80,15 @@ public final class KingCrimsonBloodSplashOverlay implements LayeredDraw.Layer {
     @Override
     public void render(GuiGraphics graphics, DeltaTracker deltaTracker) {
         Minecraft minecraft = Minecraft.getInstance();
-        if (SPLASHES.isEmpty() || minecraft.options.hideGui || minecraft.player == null) {
+        if ((SPLASHES.isEmpty() && briefSplash == null) || minecraft.options.hideGui || minecraft.player == null) {
             return;
         }
         float partialTick = isFrozen(minecraft) ? 0.0F : deltaTracker.getGameTimeDeltaPartialTick(true);
         List<ScreenSplash.Quad> quads = SPLASHES.frame(partialTick, graphics.guiWidth(), graphics.guiHeight());
+        if (briefSplash != null) {
+            float age = (briefAge + partialTick) * briefSplash.lifetimeTicks() / briefDuration;
+            quads.addAll(briefSplash.frame(age, graphics.guiWidth(), graphics.guiHeight()));
+        }
         if (quads.isEmpty()) {
             return;
         }

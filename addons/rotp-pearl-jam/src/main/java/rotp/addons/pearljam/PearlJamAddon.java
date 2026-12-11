@@ -3,7 +3,11 @@ package rotp.addons.pearljam;
 import static rotp.core.init.power.ModStands.SWITCH_SPECIAL;
 import static rotp.core.init.power.ModStands.USE_SPECIAL;
 
+import java.util.function.BooleanSupplier;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
+
+import com.mojang.datafixers.util.Function3;
 
 import rotp.core.api.RotpAddonApi;
 import rotp.core.core.JojoRegistries;
@@ -24,6 +28,7 @@ import rotp.addons.pearljam.ability.PearlJamToggleAbility.Setting;
 import rotp.addons.pearljam.ability.PearlJamUnjectAbility;
 import rotp.addons.pearljam.entity.PearlJamEntity;
 import rotp.addons.pearljam.food.PearlJamDishData;
+import rotp.addons.pearljam.food.PearlJamMobCooking;
 import rotp.addons.pearljam.stand.PearlJamStandType;
 import rotp.addons.pearljam.state.PearlJamPlayerState;
 import net.minecraft.core.component.DataComponentType;
@@ -33,11 +38,15 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.entity.player.Player;
 import net.neoforged.bus.api.IEventBus;
+import net.neoforged.fml.InterModComms;
 import net.neoforged.fml.common.Mod;
+import net.neoforged.fml.event.lifecycle.InterModEnqueueEvent;
 import net.neoforged.neoforge.attachment.AttachmentType;
+import net.neoforged.neoforge.items.IItemHandler;
 import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredRegister;
 import net.neoforged.neoforge.registries.NeoForgeRegistries;
@@ -208,6 +217,11 @@ public final class PearlJamAddon {
                             + "visual contexts and Stand random weights "
                             + "and Stand action port slots.");
         }
+        if (!RotpAddonApi.supportsFeature(
+                RotpAddonApi.FEATURE_STAND_NULLIFICATION_V1)) {
+            throw new IllegalStateException(
+                    "RotP Pearl Jam requires the core's Stand nullification event (stand_nullification_v1).");
+        }
 
         ABILITY_TYPES.register(modEventBus);
         ENTITY_TYPES.register(modEventBus);
@@ -216,6 +230,17 @@ public final class PearlJamAddon {
         DATA_COMPONENT_TYPES.register(modEventBus);
         ATTACHMENT_TYPES.register(modEventBus);
         modEventBus.addListener(PearlJamEvents::registerAttributes);
+        modEventBus.addListener(PearlJamAddon::registerMobCooking);
+    }
+
+    private static void registerMobCooking(InterModEnqueueEvent event) {
+        Predicate<ServerPlayer> hasDish = PearlJamMobCooking::hasDish;
+        Function3<Mob, IItemHandler, ServerPlayer, BooleanSupplier> cook = (chef, inventory, owner) -> {
+            int slot = PearlJamMobCooking.ingredientSlot(inventory);
+            return slot < 0 ? null : () -> PearlJamMobCooking.serve(chef, inventory, slot, owner);
+        };
+        InterModComms.sendTo("rotp_mwp", "friendly_support_has_dish", () -> hasDish);
+        InterModComms.sendTo("rotp_mwp", "friendly_support_cook", () -> cook);
     }
 
     public static ResourceLocation id(String path) {

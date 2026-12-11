@@ -218,7 +218,7 @@ public class SpinConfig {
         ENERGY_REGEN_PER_TICK = b.comment("Spin energy restored per tick (20 ticks = 1 second).").defineInRange("regenPerTick", 0.25, 0.0, 1000.0);
         b.pop();
         b.push("spin_leap");
-        LEAP_STRENGTH = b.comment("Lesson 1 \"If there is a will, do it\": strength of the Spin leap (Shift + Jump on the ground). RotP's Hamon leap is 1.4.")
+        LEAP_STRENGTH = b.comment("Lesson 1 \"If there is a will, do it\": strength of the Spin leap (Sneak + Jump on the ground). RotP's Hamon leap is 1.4.")
             .defineInRange("strength", 1.3, 0.0, 10.0);
         LEAP_COOLDOWN_TICKS = b.comment("Cooldown between Spin leaps, in ticks.").defineInRange("cooldownTicks", 30, 0, 1200);
         LEAP_ENERGY_COST = b.comment("Spin energy consumed by a leap.").defineInRange("energyCost", 25.0, 0.0, 10000.0);
@@ -412,7 +412,7 @@ public class SpinConfig {
             .defineInRange("energyPerTick", 0.4, 0.0, 1000.0);
         HEALING_INTERVAL_TICKS = b.comment("Health is restored once per this many ticks of holding.").defineInRange("intervalTicks", 20, 1, 1200);
         HEALING_AMOUNT = b.comment("Health restored per interval (2 = one heart).").defineInRange("amount", 1.0, 0.0, 100.0);
-        HEALING_TARGET_REACH = b.comment("With Sneak held, the entity under the crosshair within this distance is treated instead of the user.")
+        HEALING_TARGET_REACH = b.comment("While the Skill variation key is held, the entity under the crosshair within this distance is treated instead of the user.")
             .defineInRange("targetReach", 3.0, 0.5, 16.0);
         HEALING_CURES_HARMFUL = b.comment("Each interval also removes poison, wither and RotP bleeding.").define("curesHarmfulEffects", true);
         HEALING_XRAY_WATER_RADIUS = b.comment(
@@ -470,7 +470,7 @@ public class SpinConfig {
             .defineInRange("bulletSpeedRetention", 0.5, 0.0, 1.0);
         b.pop();
         b.push("rope");
-        ROPE_ENABLED = b.comment("Sneak + throw a spinning ball: it weaves a rope (SBR ch. 55), anchors in the first block it hits and pulls the thrower to it.")
+        ROPE_ENABLED = b.comment("Hold the Skill variation key and throw a spinning ball: it weaves a rope (SBR ch. 55), anchors in the first block it hits and pulls the thrower to it.")
             .define("enabled", true);
         ROPE_MAX_TICKS = b.comment("Longest pull in ticks, then the rope lets go and the ball returns.").defineInRange("maxTicks", 60, 1, 1200);
         ROPE_PULL_STRENGTH = b.comment("Velocity added to the thrower towards the anchor each tick (blocks per tick).")
@@ -520,7 +520,7 @@ public class SpinConfig {
         b.pop();
         b.push("manifestation");
         BALL_BREAKER_MANIFEST_ENABLED = b.comment(
-                "Ball Breaker manifests (it never comes from a Stand Arrow) when a master throws a perfect steel ball with Super Spin from a galloping horse (SBR ch. 83). A chipped ball cannot take Super Spin (ch. 84). Users who already have a Stand are not affected."
+                "Ball Breaker manifests (it never comes from a Stand Arrow) when a master throws with the perfect Golden Spin: Super Spin from a galloping horse (SBR ch. 83) or a perfect, unchipped steel ball, either one alone (the gallop counts with any ball). Users who already have a Stand are not affected."
             )
             .define("enabled", true);
         BALL_BREAKER_MANIFEST_MIN_LESSON = b.comment("Lesson the master must have reached for the manifestation.").defineInRange("minLesson", 5, 1, 5);

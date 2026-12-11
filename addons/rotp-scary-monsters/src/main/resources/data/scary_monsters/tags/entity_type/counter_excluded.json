@@ -1,0 +1,9 @@
+{
+  "replace": false,
+  "values": [
+    "minecraft:ender_pearl",
+    "minecraft:fishing_bobber",
+    "minecraft:eye_of_ender",
+    "minecraft:experience_bottle"
+  ]
+}

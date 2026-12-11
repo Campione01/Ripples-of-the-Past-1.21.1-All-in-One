@@ -1,4 +1,4 @@
-// Public build of RotP: Guanggun (guanggun). The module identity is in gradle.properties;
+// Public build of RotP: Light Rod (guanggun). The module identity is in gradle.properties;
 // the shared logic is in ../gradle/addon-module.gradle.
 plugins {
     id 'java-library'

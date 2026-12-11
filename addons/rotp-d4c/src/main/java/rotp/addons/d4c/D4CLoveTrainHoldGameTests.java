@@ -11,6 +11,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.server.level.ChunkMap;
+import net.minecraft.server.level.ChunkTrackingView;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ChunkPos;
@@ -18,6 +19,7 @@ import net.minecraft.world.level.GameType;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import rotp.addons.d4c.network.LoveTrainChargeSnapshotPayload;
 import rotp.addons.d4c.network.LoveTrainPresentationPayload;
 import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.ability.controls.InputMethod;
@@ -46,14 +48,20 @@ public final class D4CLoveTrainHoldGameTests {
             timeoutTicks = 600 + GameTestChunkTickets.WAIT_TICKS)
     public static void loveTrainFiresAfterItsFullChargeAsHeldInGame(GameTestHelper helper) {
         GameTestChunkTickets.aroundOrigin(helper)
-                .whenTicking(() -> {}, h -> holdBody(h, false));
+                .whenTicking(() -> {}, h -> holdBody(h, 0, false));
     }
 
     @GameTest(template = "empty", batch = "d4cLoveTrainEarlyRelease",
             timeoutTicks = 120 + GameTestChunkTickets.WAIT_TICKS)
     public static void loveTrainLetGoEarlyEndsOnTheClientToo(GameTestHelper helper) {
         GameTestChunkTickets.aroundOrigin(helper)
-                .whenTicking(() -> {}, h -> holdBody(h, true));
+                .whenTicking(() -> {}, h -> holdBody(h, 40, false));
+    }
+
+    @GameTest(template = "empty", batch = "d4cLoveTrainLateCharge", timeoutTicks = 500 + GameTestChunkTickets.WAIT_TICKS)
+    public static void lateObserversReceiveTheActiveChargePhase(GameTestHelper helper) {
+        GameTestChunkTickets.aroundOrigin(helper)
+                .whenTicking(() -> {}, h -> holdBody(h, 420, true));
     }
 
     // a copy of the core's GameTestChunkSending.markSentAround, which is package-private
@@ -66,7 +74,8 @@ public final class D4CLoveTrainHoldGameTests {
         }
     }
 
-    private static void holdBody(GameTestHelper helper, boolean releaseEarly) {
+    private static void holdBody(GameTestHelper helper, int releaseTick, boolean lateTracking) {
+        boolean releaseEarly = releaseTick > 0;
         D4CRecordingServerPlayer recording = new D4CRecordingServerPlayer(helper,
                 releaseEarly ? "d4c-lt-release" : "d4c-lt-hold",
                 helper.absoluteVec(new Vec3(4.5D, 4.0D, 1.5D)));
@@ -122,17 +131,23 @@ public final class D4CLoveTrainHoldGameTests {
                     endedAt[0] = tick[0];
                     trace.add("action ended at tick " + tick[0]);
                 }
-                if (releaseEarly && tick[0] == 40) {
+                if (lateTracking && (tick[0] == 300 || tick[0] == 400)) {
+                    verifyLateTracking(helper, player, (int) action.getPhaseTick());
+                }
+                if (releaseEarly && tick[0] == releaseTick) {
                     AbilityInput.keyRelease(key, player);
                 }
             });
             if (releaseEarly) {
-                helper.runAfterDelay(60, () -> {
+                helper.runAfterDelay(releaseTick + 20, () -> {
                     try {
                         helper.assertTrue(!player.hasEffect(D4CAddon.LOVE_TRAIN)
                                         && player.getInventory().getItem(0).is(D4CAddon.COMPLETE_SAINT_CORPSE.get()),
-                                "a charge let go after 40 ticks fired Love Train");
-                        helper.assertTrue(endedAt[0] > 0 && endedAt[0] <= 41,
+                                "A released charge fired Love Train");
+                        if (lateTracking) {
+                            verifyLateTracking(helper, player, -1);
+                        }
+                        helper.assertTrue(endedAt[0] > 0 && endedAt[0] <= releaseTick + 1,
                                 "the released charge did not end on the server at once: " + trace);
                         helper.assertTrue(heardPress[0], "fixture: the player's client did not hear its Stand's "
                                 + "Love Train start, so it cannot hear its end either");
@@ -167,6 +182,32 @@ public final class D4CLoveTrainHoldGameTests {
         catch (RuntimeException failure) {
             recording.close();
             throw failure;
+        }
+    }
+
+    private static void verifyLateTracking(GameTestHelper helper, ServerPlayer owner, int expected) {
+        try (var late = new D4CRecordingServerPlayer(helper, "d4c-late-charge", owner.position().add(512, 0, 0))) {
+            ServerPlayer viewer = late.player;
+            viewer.setPos(owner.position().add(0, 0, 2));
+            viewer.setChunkTrackingView(ChunkTrackingView.of(owner.chunkPosition(), 2));
+            viewer.connection.chunkSender.dropChunk(viewer, owner.chunkPosition());
+            var tracker = helper.getLevel().getChunkSource().chunkMap.entityMap.get(owner.getId());
+            helper.assertTrue(tracker != null && !tracker.seenBy.contains(viewer.connection),
+                    "Fixture: player was already a tracker");
+            late.clear();
+            tracker.updatePlayer(viewer);
+            helper.assertTrue(tracker.seenBy.contains(viewer.connection), "Fixture: late observer did not pair");
+            var snapshots = late.payloads(LoveTrainChargeSnapshotPayload.class);
+            if (expected >= 0) {
+                helper.assertTrue(snapshots.equals(List.of(new LoveTrainChargeSnapshotPayload(owner.getUUID(), expected)))
+                                && expected > 0,
+                        "The late observer did not get the current charge at " + expected + ": " + snapshots);
+            }
+            else {
+                helper.assertTrue(snapshots.isEmpty(), "A canceled charge was reconstructed");
+            }
+            helper.assertTrue(!signals(late).contains(LoveTrainPresentationPayload.Signal.START),
+                    "The late observer was told to replay START");
         }
     }
 

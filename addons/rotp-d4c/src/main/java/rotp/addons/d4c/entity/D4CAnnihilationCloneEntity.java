@@ -173,6 +173,20 @@ public final class D4CAnnihilationCloneEntity extends PathfinderMob {
         }
     }
 
+    /** Who sent the clone; null for one that keeps no owner. */
+    @Nullable
+    public UUID ownerId() {
+        return entityData.get(OWNER).orElse(null);
+    }
+
+    /** The clone leaves as it does when its target is gone: with the poof, dealing nothing. */
+    public void endByNullification() {
+        if (level() instanceof ServerLevel serverLevel) {
+            vanishEffect(serverLevel);
+        }
+        discard();
+    }
+
     public boolean targets(UUID target) {
         return entityData.get(TARGET).filter(target::equals).isPresent();
     }

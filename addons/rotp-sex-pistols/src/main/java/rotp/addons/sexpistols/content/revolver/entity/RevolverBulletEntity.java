@@ -18,6 +18,7 @@ import javax.annotation.Nullable;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.init.ModEntityDataSerializers;
 import rotp.core.init.ModDataAttachmentTypes;
+import rotp.core.api.simulation.EntitySimulations;
 import rotp.core.customobjects.EntityWithStandSkin;
 import rotp.core.customobjects.entity_projectile.ModdedProjectileEntity;
 import rotp.core.mechanics.KnockbackCollisionImpact;
@@ -316,12 +317,15 @@ public final class RevolverBulletEntity
         }
         if (!level().isClientSide()
                 && level() instanceof ServerLevel serverLevel) {
+            // King Crimson's Epitaph room ticks a copy (EntitySimulations) whose owner is a copy under a UUID of its own,
+            // with no epoch: the epoch the bullet carries is its real owner's, and its removal would be replayed.
             if (sexPistolsOwnerUuid == null
                     || !RevolverBulletOwnerEpochs
                             .get(serverLevel.getServer())
                             .isCurrent(
                                     sexPistolsOwnerUuid,
-                                    ownerLifecycleEpoch)) {
+                                    ownerLifecycleEpoch)
+                            && !EntitySimulations.isSimulated(this)) {
                 suppressOwnerLifecycleRelease = true;
                 discard();
                 return;
@@ -1462,6 +1466,11 @@ public final class RevolverBulletEntity
 
         LivingEntity owner = getOwner();
         Vec3 motion = getDeltaMovement();
+        // A copy King Crimson's Epitaph room ticks (EntitySimulations) whose owner is not in the room does nothing for
+        // him: its removal would be replayed on the real bullet.
+        if (owner == null && EntitySimulations.isSimulated(this)) {
+            return;
+        }
         if (owner == null
                 || motion.lengthSqr() <= 1.0E-7D
                 || !owner.hasData(
@@ -1795,6 +1804,10 @@ public final class RevolverBulletEntity
     private void startEncirclement(
             ServerLevel level, Vec3 center) {
         LivingEntity owner = getOwner();
+        // as at the start of a piercing shot: a copy whose owner is not in the room stays
+        if (owner == null && EntitySimulations.isSimulated(this)) {
+            return;
+        }
         if (owner == null
                 || !owner.hasData(
                         SexPistolsAttachments
@@ -1868,6 +1881,10 @@ public final class RevolverBulletEntity
     private void tickEncirclement(
             ServerLevel level, Vec3 travelStart) {
         LivingEntity owner = getOwner();
+        // as at the start of a piercing shot: a copy whose owner is not in the room stays, its members as they are
+        if (owner == null && EntitySimulations.isSimulated(this)) {
+            return;
+        }
         if (owner == null
                 || !owner.isAlive()
                 || !owner.hasData(

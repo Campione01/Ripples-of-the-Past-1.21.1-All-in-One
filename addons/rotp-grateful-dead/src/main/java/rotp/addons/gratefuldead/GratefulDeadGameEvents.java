@@ -338,9 +338,11 @@ public final class GratefulDeadGameEvents {
         if (entry == null) {
             return;
         }
+        var drops = event.getDrops();
         if (event.getState().getBlock()
                         instanceof CropBlock crop
-                && crop.isMaxAge(event.getState())) {
+                && crop.isMaxAge(event.getState())
+                && drops.stream().noneMatch(drop -> AgingService.isStandProof(drop.getItem()))) {
             var youngDrops = Block.getDrops(
                     crop.getStateForAge(0),
                     event.getLevel(),
@@ -348,26 +350,30 @@ public final class GratefulDeadGameEvents {
                     event.getBlockEntity(),
                     event.getBreaker(),
                     event.getTool());
-            event.getDrops().clear();
-            for (ItemStack stack : youngDrops) {
-                ItemEntity drop = new ItemEntity(
-                        event.getLevel(),
-                        event.getPos().getX() + 0.5D,
-                        event.getPos().getY() + 0.5D,
-                        event.getPos().getZ() + 0.5D,
-                        stack);
-                drop.setDefaultPickUpDelay();
-                event.getDrops().add(drop);
+            if (youngDrops.stream().noneMatch(AgingService::isStandProof)) {
+                drops.clear();
+                for (ItemStack stack : youngDrops) {
+                    ItemEntity drop = new ItemEntity(
+                            event.getLevel(),
+                            event.getPos().getX() + 0.5D,
+                            event.getPos().getY() + 0.5D,
+                            event.getPos().getZ() + 0.5D,
+                            stack);
+                    drop.setDefaultPickUpDelay();
+                    drops.add(drop);
+                }
             }
         }
-        for (ItemEntity drop : event.getDrops()) {
-            if (!(drop.getItem().getItem()
+        for (ItemEntity drop : drops) {
+            ItemStack stack = drop.getItem();
+            if (AgingService.isStandProof(stack)
+                    || !(stack.getItem()
                             instanceof BlockItem blockItem)
                     || blockItem.getBlock()
                             != event.getState().getBlock()) {
                 continue;
             }
-            drop.getItem().set(
+            stack.set(
                     GratefulDeadAddon.ITEM_AGING,
                     new ItemAgingState(
                             entry.progress(),

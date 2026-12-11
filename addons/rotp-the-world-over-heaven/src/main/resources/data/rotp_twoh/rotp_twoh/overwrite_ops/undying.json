@@ -1,0 +1,18 @@
+{
+  "enabled": true,
+  "group": "vital",
+  "handler": "undying",
+  "kind": "state",
+  "wave": 1,
+  "targets": [
+    "self",
+    "living"
+  ],
+  "beneficial": true,
+  "base_cost": 600,
+  "options": [],
+  "shapes": [],
+  "params": {},
+  "voice": "release",
+  "category": "living"
+}

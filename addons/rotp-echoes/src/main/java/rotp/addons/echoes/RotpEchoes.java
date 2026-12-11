@@ -2,6 +2,7 @@ package rotp.addons.echoes;
 
 import rotp.core.api.RotpAddonApi;
 import rotp.core.api.leap.LeapAccessPolicies;
+import rotp.core.api.timestop.TimeStopViewProviders;
 import rotp.core.powersystem.standpower.StandPower;
 
 import rotp.addons.echoes.init.EchoesAbilities;
@@ -44,6 +45,10 @@ public final class RotpEchoes {
                             + "ability resources, stand visual contexts, "
                             + "and random weights.");
         }
+        if (!RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_STAND_NULLIFICATION_V1)) {
+            throw new IllegalStateException(
+                    "RotP Echoes requires the core's Stand nullification event (stand_nullification_v1).");
+        }
 
         LeapAccessPolicies.register(id("gravity_leap_access"), query -> query.user() != null
                 && EchoesGravityService.keptFromLeaping(query.user()));
@@ -56,6 +61,7 @@ public final class RotpEchoes {
         EchoesMobEffects.MOB_EFFECTS.register(modEventBus);
         EchoesSounds.SOUNDS.register(modEventBus);
         EchoesStands.STANDS.register(modEventBus);
+        TimeStopViewProviders.register(EchoesStands.ECHOES_ACT3.getId(), player -> true);
         modEventBus.addListener(RotpEchoes::registerAttributes);
         modEventBus.addListener(EchoesSelectActPayload::register);
         modEventBus.addListener(EchoesOnomatopoeiaPayloads::register);

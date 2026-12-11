@@ -1,0 +1,35 @@
+{
+    "entities":  [
+                     "minecraft:witch"
+                 ],
+    "traits":  [
+                   {
+                       "type":  "damage_modifier",
+                       "damage_tag":  "#minecraft:witch_resistant_to",
+                       "multiplier":  0.15
+                   }
+               ],
+    "weaknesses":  [
+
+                   ],
+    "relations":  {
+                      "allies":  [
+                                     "#minecraft:raiders"
+                                 ],
+                      "hostile_to_him":  [
+                                             "minecraft:iron_golem",
+                                             "minecraft:snow_golem"
+                                         ],
+                      "flee_from_him":  [
+
+                                        ]
+                  },
+    "abilities":  [
+                      {
+                          "slot":  "primary",
+                          "type":  "shoot_projectile",
+                          "cooldown":  40,
+                          "projectile":  "minecraft:potion"
+                      }
+                  ]
+}

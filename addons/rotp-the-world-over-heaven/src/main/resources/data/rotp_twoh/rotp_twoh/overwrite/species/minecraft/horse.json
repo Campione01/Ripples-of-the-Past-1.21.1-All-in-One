@@ -1,0 +1,33 @@
+{
+    "entities":  [
+                     "minecraft:horse"
+                 ],
+    "traits":  [
+                   {
+                       "type":  "fall_reduce",
+                       "amount":  3
+                   }
+               ],
+    "weaknesses":  [
+
+                   ],
+    "relations":  {
+                      "allies":  [
+
+                                 ],
+                      "hostile_to_him":  [
+
+                                         ],
+                      "flee_from_him":  [
+
+                                        ]
+                  },
+    "abilities":  [
+                      {
+                          "slot":  "primary",
+                          "type":  "leap",
+                          "cooldown":  40,
+                          "up":  0.7
+                      }
+                  ]
+}

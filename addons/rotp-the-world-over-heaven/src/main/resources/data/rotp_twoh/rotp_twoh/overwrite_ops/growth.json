@@ -1,0 +1,14 @@
+{
+  "enabled": true,
+  "batch": false,
+  "group": "vital",
+  "handler": "growth",
+  "kind": "event",
+  "wave": 1,
+  "targets": ["mob"],
+  "beneficial": false,
+  "base_cost": 60,
+  "options": ["adult", "baby"],
+  "voice": "release",
+  "category": "living"
+}

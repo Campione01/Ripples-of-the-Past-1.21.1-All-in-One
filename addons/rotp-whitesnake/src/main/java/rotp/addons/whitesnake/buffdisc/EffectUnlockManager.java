@@ -8,6 +8,7 @@ import org.slf4j.Logger;
 import com.mojang.logging.LogUtils;
 
 import rotp.addons.whitesnake.WhitesnakeAddon;
+import rotp.core.api.simulation.EntitySimulations;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.player.Player;
@@ -46,7 +47,7 @@ public final class EffectUnlockManager {
     }
 
     public static void unlockEffect(ServerPlayer player, String effectId) {
-        if (player == null || isEffectUnlocked(player, effectId)) {
+        if (player == null || EntitySimulations.isSimulated(player) || isEffectUnlocked(player, effectId)) {
             return;
         }
         WhitesnakeAddon.buffDiscState(player).unlockedEffects()

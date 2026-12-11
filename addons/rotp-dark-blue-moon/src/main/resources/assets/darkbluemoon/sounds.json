@@ -1,24 +1,12 @@
 {
   "dark_blue_moon_summon_voiceline": {
     "category": "player",
-    "sounds": [
-      {
-        "name": "darkbluemoon:dark_blue_moon_summon_voiceline",
-        "stream": false
-      }
-    ]
-  },
-  "dark_blue_moon_ost": {
-    "category": "music",
-    "sounds": [
-      {
-        "name": "darkbluemoon:dark_blue_moon_ost",
-        "stream": true
-      }
-    ]
+    "subtitle": "darkbluemoon.subtitle.summon",
+    "sounds": []
   },
   "dark_blue_moon_chop_hit_water": {
     "category": "player",
+    "subtitle": "darkbluemoon.subtitle.chop_hit_water",
     "sounds": [
       {
         "name": "darkbluemoon:dark_blue_moon_chop_hit_water",
@@ -28,6 +16,7 @@
   },
   "dark_blue_moon_chop_hit_land": {
     "category": "player",
+    "subtitle": "darkbluemoon.subtitle.chop_hit_land",
     "sounds": [
       {
         "name": "darkbluemoon:dark_blue_moon_chop_hit_land",
@@ -37,6 +26,7 @@
   },
   "dark_blue_moon_chop_use_water_1": {
     "category": "player",
+    "subtitle": "darkbluemoon.subtitle.chop_use_water",
     "sounds": [
       {
         "name": "darkbluemoon:dark_blue_moon_chop_use_water_1",
@@ -46,6 +36,7 @@
   },
   "dark_blue_moon_chop_use_water_2": {
     "category": "player",
+    "subtitle": "darkbluemoon.subtitle.chop_use_water",
     "sounds": [
       {
         "name": "darkbluemoon:dark_blue_moon_chop_use_water_2",
@@ -55,6 +46,7 @@
   },
   "dark_blue_moon_chop_use_water_3": {
     "category": "player",
+    "subtitle": "darkbluemoon.subtitle.chop_use_water",
     "sounds": [
       {
         "name": "darkbluemoon:dark_blue_moon_chop_use_water_3",
@@ -64,6 +56,7 @@
   },
   "dark_blue_moon_chop_use_land_1": {
     "category": "player",
+    "subtitle": "darkbluemoon.subtitle.chop_use_land",
     "sounds": [
       {
         "name": "darkbluemoon:dark_blue_moon_chop_use_land_1",
@@ -73,6 +66,7 @@
   },
   "dark_blue_moon_chop_use_land_2": {
     "category": "player",
+    "subtitle": "darkbluemoon.subtitle.chop_use_land",
     "sounds": [
       {
         "name": "darkbluemoon:dark_blue_moon_chop_use_land_2",
@@ -82,11 +76,33 @@
   },
   "dark_blue_moon_chop_use_land_3": {
     "category": "player",
+    "subtitle": "darkbluemoon.subtitle.chop_use_land",
     "sounds": [
       {
         "name": "darkbluemoon:dark_blue_moon_chop_use_land_3",
         "stream": false
       }
     ]
+  },
+  "dark_blue_moon_ost_30": {
+    "sounds": []
+  },
+  "dark_blue_moon_ost_60": {
+    "sounds": []
+  },
+  "dark_blue_moon_ost_75": {
+    "sounds": []
+  },
+  "dark_blue_moon_ost_90": {
+    "sounds": []
+  },
+  "dark_blue_moon_ost_120": {
+    "sounds": []
+  },
+  "dark_blue_moon_ost_full": {
+    "sounds": []
+  },
+  "dark_blue_moon_ost_cassette": {
+    "sounds": []
   }
 }

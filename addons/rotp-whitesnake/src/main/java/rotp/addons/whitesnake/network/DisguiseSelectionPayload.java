@@ -54,7 +54,8 @@ public record DisguiseSelectionPayload(
     }
 
     public static void register(RegisterPayloadHandlersEvent event) {
-        PayloadRegistrar registrar = event.registrar("3");
+        // Synchronized Whitesnake disc components now carry typed names.
+        PayloadRegistrar registrar = event.registrar("4");
         registrar.playToClient(
                 OpenDisguiseSelectionPayload.TYPE,
                 OpenDisguiseSelectionPayload.STREAM_CODEC,

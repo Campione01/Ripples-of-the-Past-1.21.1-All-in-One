@@ -1,0 +1,39 @@
+{
+    "entities":  [
+                     "minecraft:goat"
+                 ],
+    "traits":  [
+                   {
+                       "type":  "jump_boost",
+                       "amplifier":  1
+                   },
+                   {
+                       "type":  "fall_reduce",
+                       "amount":  10
+                   }
+               ],
+    "weaknesses":  [
+
+                   ],
+    "relations":  {
+                      "allies":  [
+
+                                 ],
+                      "hostile_to_him":  [
+
+                                         ],
+                      "flee_from_him":  [
+
+                                        ]
+                  },
+    "abilities":  [
+                      {
+                          "slot":  "primary",
+                          "type":  "ram",
+                          "cooldown":  40,
+                          "damage":  2,
+                          "runup":  20,
+                          "knockback":  2.5
+                      }
+                  ]
+}

@@ -1,6 +1,11 @@
 package rotp.addons.spawn_with_stand.init;
 
+import java.util.List;
+
+import javax.annotation.Nullable;
+
 import rotp.core.api.stand.StandPowerTransitions;
+import rotp.core.api.stand.StandUniquenessApi;
 import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.StandUtil;
@@ -129,8 +134,10 @@ public final class ModEvents {
         AssignmentOutcome outcome =
                 selection.kind() == SelectionKind.CONFIGURED
                         ? giveConfiguredStand(
+                                player,
                                 standPower,
-                                selection.configuredId())
+                                config.standOrder(),
+                                selection.orderedIndex())
                         : giveRandomStand(
                                 player, standPower);
         if (outcome.granted()) {
@@ -142,23 +149,43 @@ public final class ModEvents {
     }
 
     private static AssignmentOutcome giveConfiguredStand(
+            ServerPlayer player,
             StandPower standPower,
-            String configuredId) {
-        ResourceLocation standId =
-                ResourceLocation.tryParse(configuredId);
-        if (standId == null) {
-            return AssignmentOutcome
-                    .CONFIGURED_STAND_UNAVAILABLE;
-        }
-        StandType standType = StandType.fromId(standId);
+            List<? extends String> standOrder,
+            int orderedIndex) {
+        StandType standType =
+                configuredStand(standOrder.get(orderedIndex));
         if (standType == null) {
             return AssignmentOutcome
                     .CONFIGURED_STAND_UNAVAILABLE;
+        }
+        // the core's uniqueness rule: a Stand of the order another player
+        // holds gives way to the next allowed one, then to a random one
+        int index = orderedIndex;
+        while (!StandUniquenessApi.canPlayerGain(
+                player, standType.getId())) {
+            StandType next = null;
+            while (next == null && ++index < standOrder.size()) {
+                next = configuredStand(standOrder.get(index));
+            }
+            if (next == null) {
+                return giveRandomStand(player, standPower);
+            }
+            standType = next;
         }
         return insertStand(
                 standPower,
                 standType,
                 AssignmentOutcome.GRANTED_CONFIGURED);
+    }
+
+    @Nullable
+    private static StandType configuredStand(String configuredId) {
+        ResourceLocation standId =
+                ResourceLocation.tryParse(configuredId);
+        return standId != null
+                ? StandType.fromId(standId)
+                : null;
     }
 
     private static AssignmentOutcome giveRandomStand(

@@ -1,0 +1,13 @@
+{
+  "replace": false,
+  "values": [
+    {
+      "id": "irons_spellbooks:blood_needle",
+      "required": false
+    },
+    {
+      "id": "irons_spellbooks:blood_slash",
+      "required": false
+    }
+  ]
+}

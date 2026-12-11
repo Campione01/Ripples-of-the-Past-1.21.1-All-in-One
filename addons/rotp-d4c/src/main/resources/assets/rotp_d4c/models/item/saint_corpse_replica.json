@@ -1,0 +1,83 @@
+{
+  "parent": "rotp_d4c:item/saint_corpse_heart",
+  "overrides": [
+    {
+      "predicate": {
+        "rotp_d4c:replica_part": 0.05
+      },
+      "model": "rotp_d4c:item/saint_corpse_ears"
+    },
+    {
+      "predicate": {
+        "rotp_d4c:replica_part": 0.15
+      },
+      "model": "rotp_d4c:item/saint_corpse_eyes"
+    },
+    {
+      "predicate": {
+        "rotp_d4c:replica_part": 0.205
+      },
+      "model": "rotp_d4c:item/saint_corpse_left_eye"
+    },
+    {
+      "predicate": {
+        "rotp_d4c:replica_part": 0.215
+      },
+      "model": "rotp_d4c:item/saint_corpse_right_eye"
+    },
+    {
+      "predicate": {
+        "rotp_d4c:replica_part": 0.225
+      },
+      "model": "rotp_d4c:item/saint_corpse_eye_bundle"
+    },
+    {
+      "predicate": {
+        "rotp_d4c:replica_part": 0.25
+      },
+      "model": "rotp_d4c:item/saint_corpse_head"
+    },
+    {
+      "predicate": {
+        "rotp_d4c:replica_part": 0.35
+      },
+      "model": "rotp_d4c:item/saint_corpse_heart"
+    },
+    {
+      "predicate": {
+        "rotp_d4c:replica_part": 0.45
+      },
+      "model": "rotp_d4c:item/saint_corpse_left_arm"
+    },
+    {
+      "predicate": {
+        "rotp_d4c:replica_part": 0.55
+      },
+      "model": "rotp_d4c:item/saint_corpse_right_arm"
+    },
+    {
+      "predicate": {
+        "rotp_d4c:replica_part": 0.65
+      },
+      "model": "rotp_d4c:item/saint_corpse_legs"
+    },
+    {
+      "predicate": {
+        "rotp_d4c:replica_part": 0.75
+      },
+      "model": "rotp_d4c:item/saint_corpse_thorax"
+    },
+    {
+      "predicate": {
+        "rotp_d4c:replica_part": 0.85
+      },
+      "model": "rotp_d4c:item/saint_corpse_spine"
+    },
+    {
+      "predicate": {
+        "rotp_d4c:replica_part": 0.95
+      },
+      "model": "rotp_d4c:item/complete_saint_corpse"
+    }
+  ]
+}

@@ -26,9 +26,10 @@ public final class KingCrimsonTerrainOutlineField {
     public static final int MOST_SEGMENTS = 60_000;
     private static final int SIDE = SectionPos.SECTION_SIZE;
 
-    // The faint lines of a floor (owner, 2026-11-11: kept, wider, and graded so that a player can read the depth). Every floor the scan
+    // The lines of a floor (owner, 2026-11-11: kept, wider, and graded so that a player can read the depth). Every floor the scan
     // holds under the feet has them; the one stood on is clearly the brightest, one a block or two down plainly dimmer, the bottom of a
-    // pit 6 to 8 down faint, and the colour goes a deeper red with depth. Across, full near the feet and gone well inside the reach.
+    // pit 6 to 8 down faint, and the colour goes a deeper red with depth. Across, full near the feet and gone well inside the reach:
+    // since PF6 (2026-11-20) a 2-block grid within 12 blocks, the road under the feet rather than the ground far off.
     // time_erase_outline.fsh holds the same numbers (a test compares them).
     /** The lowest floor with lines, counted from 1 for the floor stood on: its top lies REACH_DOWN under the feet. */
     public static final int FLOOR_LINE_LOWEST = REACH_DOWN + 1;
@@ -36,10 +37,10 @@ public final class KingCrimsonTerrainOutlineField {
     public static final float FLOOR_LINE_STEP = 0.62F;
     /** And each floor further down this much of the one above it. */
     public static final float FLOOR_LINE_DIMS = 0.84F;
-    public static final float FLOOR_LINE_FULL_ACROSS = 6.0F;
-    public static final float FLOOR_LINE_GONE_ACROSS = 24.0F;
+    public static final float FLOOR_LINE_FULL_ACROSS = 8.0F;
+    public static final float FLOOR_LINE_GONE_ACROSS = 12.0F;
     /** A floor line is never brighter than this share of an edge's line at the same place: an edge always wins over it. */
-    public static final float FLOOR_LINE_UNDER_EDGE = 0.8F;
+    public static final float FLOOR_LINE_UNDER_EDGE = 0.9F;
 
     /** Segments of six floats, x0 y0 z0 x1 y1 z1, relative to the feet. What the shader shows, in the same words. */
     public record Result(float[] upper, float[] under) {

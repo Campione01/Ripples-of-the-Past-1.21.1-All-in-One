@@ -40,8 +40,10 @@ import rotp.addons.kingcrimson.KingCrimsonAddon;
 import rotp.addons.kingcrimson.epitaph.EpitaphSession;
 import rotp.addons.kingcrimson.epitaph.EpitaphSessions;
 import rotp.addons.kingcrimson.epitaph.record.EntityTrack;
+import rotp.addons.kingcrimson.epitaph.record.ActorKey;
 import rotp.addons.kingcrimson.epitaph.record.RecordedOp;
 import rotp.addons.kingcrimson.epitaph.replay.PuppetBinder;
+import rotp.addons.kingcrimson.state.KingCrimsonReflexErase;
 
 /**
  * Epitaph, the bodies (EPITAPH-ARCH 2.3 and 2.5): what was foreseen is carried out. A body that is predicted does not
@@ -106,6 +108,8 @@ public final class KingCrimsonEpitaphPuppetGameTests {
     public static void aMountAndItsRiderWalkTheirTracks(GameTestHelper helper) {
         KingCrimsonEpitaphFixture fixture = new KingCrimsonEpitaphFixture(helper, "kc-ep-ride", 2, 16, 6);
         fixture.budget(0);
+        fixture.power.setAbilityCooldown(KingCrimsonReflexErase.REFLEX, 240);
+        fixture.power.setAbilityCooldown(KingCrimsonReflexErase.LAST_CHANCE, 240);
         Chicken mount = fixture.mob(EntityType.CHICKEN, 12.5D, 2.5D);
         Zombie rider = fixture.hunter(EntityType.ZOMBIE, 12.5D, 2.5D);
         rider.setBaby(true);
@@ -339,6 +343,8 @@ public final class KingCrimsonEpitaphPuppetGameTests {
     public static void foreseenExplosionBreaksTheRecordedBlocks(GameTestHelper helper) {
         KingCrimsonEpitaphFixture fixture = new KingCrimsonEpitaphFixture(helper, "kc-ep-blast", 2, 16, 10);
         fixture.budget(0);
+        // The blast is the subject: whether its push reaches the user on his way out is a matter of the seed.
+        fixture.noReflexErase();
         ServerLevel level = fixture.level;
         EpitaphSession[] running = new EpitaphSession[1];
         RecordedOp.Explode[] foreseen = new RecordedOp.Explode[1];
@@ -468,7 +474,7 @@ public final class KingCrimsonEpitaphPuppetGameTests {
 
     // A9
     @GameTest(template = "empty", timeoutTicks = 300, batch = "kc_epitaph_fate")
-    public static void outsideDamageCannotKillBeforeTheTrackEnds(GameTestHelper helper) {
+    public static void outsideLethalDamageKillsACreatureOnItsTrack(GameTestHelper helper) {
         KingCrimsonEpitaphFixture fixture = new KingCrimsonEpitaphFixture(helper, "kc-ep-fate", 2, 16, 6);
         fixture.budget(0);
         Zombie zombie = fixture.hunter(EntityType.ZOMBIE, 12.5D, 2.5D);
@@ -494,26 +500,32 @@ public final class KingCrimsonEpitaphPuppetGameTests {
             if (!session.ended()) {
                 ticks[0]++;
                 if (ticks[0] == 5) {
-                    // An outsider: a hit that is no op of the record, for a thousand.
+                    // NH-07: an outsider (an ally, his wolf, lava) kills it as it would: its track ends there
                     zombie.invulnerableTime = 0;
                     boolean landed = zombie.hurt(fixture.level.damageSources().playerAttack(fixture.user), 1000.0F);
-                    PuppetBinder.Binding binding = EpitaphSessions.bindingOf(zombie);
-                    fixture.rule(landed && binding != null && binding.debt() > 900.0F, "a hit for a thousand on a zombie on its track landed: "
-                            + landed + ", and is owed " + (binding == null ? "to nobody" : String.valueOf(binding.debt())));
-                }
-                if (ticks[0] >= 5) {
-                    fixture.rule(zombie.isAlive() && zombie.getHealth() == 1.0F, "hit for a thousand before its track ended, the zombie has "
-                            + zombie.getHealth() + " health at tick " + session.clock().body() + " and lives: " + zombie.isAlive());
-                    fixture.rule(EpitaphSessions.isOnTrack(zombie), "the zombie that was hit left its track at tick " + session.clock().body());
+                    fixture.rule(landed && zombie.isDeadOrDying() && !EpitaphSessions.isOnTrack(zombie) && deaths[0] == 1
+                            && !diedOnTrack[0], "a hit for a thousand on a zombie on its track landed: " + landed + "; it has "
+                                    + zombie.getHealth() + " health, " + (EpitaphSessions.isOnTrack(zombie) ? "on" : "off") + " its track, died "
+                                    + deaths[0] + " times, on its track: " + diedOnTrack[0]);
                 }
                 return;
             }
             running[0] = null;
-            fixture.rule(ticks[0] > 20, "the prediction ran for " + ticks[0] + " server ticks only");
-            fixture.rule(!zombie.isAlive(), "after its track ended, the zombie that was hit for a thousand lives on with "
-                    + zombie.getHealth() + " health");
-            fixture.rule(deaths[0] == 1 && !diedOnTrack[0], "the zombie died " + deaths[0] + " times, on its track: " + diedOnTrack[0]);
-            fixture.finish("Outside damage cannot kill before the track ends");
+            fixture.rule(ticks[0] > 5, "the prediction ran for " + ticks[0] + " server ticks only");
+            fixture.rule(deaths[0] == 1, "the zombie died " + deaths[0] + " times");
+            // R4-01: nothing more foreseen of it happens: every later op of its own is left out
+            ActorKey key = ActorKey.of(zombie);
+            int later = 0;
+            for (int tick = 0; tick <= session.record().foresight(); tick++) {
+                for (RecordedOp op : session.record().ops(tick)) {
+                    if (key.equals(session.record().ownerOf(op))) {
+                        later++;
+                        fixture.rule(session.skips(op), "an op of the dead zombie at tick " + tick + " is still carried out: " + op);
+                    }
+                }
+            }
+            fixture.rule(later > 0, "Setup: the zombie has no op of its own in the record");
+            fixture.finish("Outside lethal damage kills a creature on its track");
         }));
     }
 

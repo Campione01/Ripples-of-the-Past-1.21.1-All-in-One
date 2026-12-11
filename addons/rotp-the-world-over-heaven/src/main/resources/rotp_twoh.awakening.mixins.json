@@ -1,0 +1,9 @@
+{
+  "required": false,
+  "minVersion": "0.8",
+  "package": "rotp.addons.twoh.mixin",
+  "plugin": "rotp.addons.twoh.compat.TwohOptionalMixinGuard",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": ["MobStandRollMixin"],
+  "injectors": {"defaultRequire": 1}
+}

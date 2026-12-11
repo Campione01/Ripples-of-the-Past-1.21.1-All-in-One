@@ -1,0 +1,38 @@
+{
+  "list": "living",
+  "body": "ground",
+  "sizes": [
+    "medium"
+  ],
+  "model": "scary_monsters:dinosaur_deinonychus",
+  "health": 0.9,
+  "attack": 1.1,
+  "speed": 1.1,
+  "armor": 0.0,
+  "rarity": "common",
+  "habitat": "land",
+  "family": "biped_raptor",
+  "rideable": false,
+  "instinct": {
+    "hunts": [
+      "small",
+      "medium"
+    ],
+    "targets": [
+      "animals",
+      "monsters",
+      "players"
+    ],
+    "pack": true
+  },
+  "backpack": {
+    "medium": 3
+  },
+  "morphs": [
+    "alpha"
+  ],
+  "dimensions": [
+    0.9062,
+    2.8931
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "rotp.addons.lonesomeme.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "client": ["LivingEntityRendererTravelNameTagMixin", "PlayerItemInHandLayerMixin"],
+  "injectors": { "defaultRequire": 1 }
+}

@@ -6,5 +6,26 @@
   "guanggun_ost": {
     "category": "music",
     "subtitle": "stand.guanggun.guanggun_ost"
+  },
+  "guanggun_ost_30": {
+    "sounds": []
+  },
+  "guanggun_ost_60": {
+    "sounds": []
+  },
+  "guanggun_ost_75": {
+    "sounds": []
+  },
+  "guanggun_ost_90": {
+    "sounds": []
+  },
+  "guanggun_ost_120": {
+    "sounds": []
+  },
+  "guanggun_ost_full": {
+    "sounds": []
+  },
+  "guanggun_ost_cassette": {
+    "sounds": []
   }
 }

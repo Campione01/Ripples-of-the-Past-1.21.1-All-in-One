@@ -2,6 +2,7 @@ package rotp.addons.spicegirl.state;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 
 import javax.annotation.Nullable;
 
@@ -14,6 +15,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.phys.AABB;
 
 public final class SpiceGirlSoftAreaService {
     public static final int DURATION_TICKS = 450;
@@ -116,6 +118,15 @@ public final class SpiceGirlSoftAreaService {
             return;
         }
         SpiceGirlAddon.softAreaIndex(level).removePosition(position);
+    }
+
+    public static int removeAreasOfOthers(
+            ServerLevel level, AABB region, UUID keepOwner) {
+        if (!level.hasData(SpiceGirlAddon.SOFT_AREA_INDEX)) {
+            return 0;
+        }
+        return SpiceGirlAddon.softAreaIndex(level)
+                .removeOthersIn(region, keepOwner);
     }
 
     // Owner state is bookkeeping; world entries expire independently.

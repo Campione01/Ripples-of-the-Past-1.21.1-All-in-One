@@ -1,0 +1,29 @@
+{
+    "entities":  [
+                     "minecraft:wolf"
+                 ],
+    "traits":  [
+
+               ],
+    "weaknesses":  [
+
+                   ],
+    "relations":  {
+                      "allies":  [
+                                     "minecraft:wolf"
+                                 ],
+                      "hostile_to_him":  [
+                                             "minecraft:llama",
+                                             "minecraft:trader_llama"
+                                         ],
+                      "flee_from_him":  [
+                                            "#minecraft:skeletons",
+                                            "minecraft:rabbit",
+                                            "minecraft:sheep",
+                                            "minecraft:fox"
+                                        ]
+                  },
+    "abilities":  [
+
+                  ]
+}

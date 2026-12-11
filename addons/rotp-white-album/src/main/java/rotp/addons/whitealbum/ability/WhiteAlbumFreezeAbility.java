@@ -1,6 +1,5 @@
 package rotp.addons.whitealbum.ability;
 
-import rotp.core.init.ModStatusEffects;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
@@ -16,11 +15,11 @@ import rotp.core.util.functions.DamageUtil;
 import rotp.core.impl.stands._entitybase.StandAbilityStamina;
 
 import rotp.addons.whitealbum.WhiteAlbumAddon;
+import rotp.addons.whitealbum.WhiteAlbumEffects;
 import rotp.addons.whitealbum.WhiteAlbumIce;
 import rotp.addons.whitealbum.WhiteAlbumSpec;
 import rotp.addons.whitealbum.entity.WhiteAlbumControllerEntity;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.LivingEntity;
 
 public final class WhiteAlbumFreezeAbility
@@ -191,10 +190,7 @@ public final class WhiteAlbumFreezeAbility
                                 damage,
                                 user,
                                 null);
-                        targetUser.addEffect(
-                                new MobEffectInstance(
-                                        ModStatusEffects.FREEZE,
-                                        100));
+                        WhiteAlbumEffects.freeze(user, targetUser, 100, 0);
                     }
                 }
                 else if (!target.isOnFire()) {

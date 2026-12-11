@@ -91,6 +91,16 @@ public final class KissTokenService {
         }
     }
 
+    public static void removeEntityTokens(ServerPlayer owner, UUID entityUuid) {
+        for (int slot = 0; slot < owner.getInventory().getContainerSize(); slot++) {
+            ItemStack stack = owner.getInventory().getItem(slot);
+            Token token = parse(stack);
+            if (token != null && entityUuid.equals(token.entityUuid())) {
+                stack.shrink(1);
+            }
+        }
+    }
+
     public static void clearTokens(ServerPlayer owner) {
         for (int slot = 0; slot < owner.getInventory().getContainerSize(); slot++) {
             ItemStack stack = owner.getInventory().getItem(slot);
@@ -139,7 +149,7 @@ public final class KissTokenService {
         if (!(target instanceof Player)) {
             stack.set(
                     DataComponents.CUSTOM_NAME,
-                    Component.translatable(MOB_HEAD_NAME, target.getName().getString()));
+                    Component.translatable(MOB_HEAD_NAME, target.getName()));
         } else {
             stack.set(
                     DataComponents.PROFILE,

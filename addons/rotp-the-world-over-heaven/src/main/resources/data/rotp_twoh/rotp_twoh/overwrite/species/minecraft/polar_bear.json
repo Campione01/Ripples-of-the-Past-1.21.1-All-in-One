@@ -1,0 +1,33 @@
+{
+    "entities":  [
+                     "minecraft:polar_bear"
+                 ],
+    "traits":  [
+                   {
+                       "type":  "freeze_immunity"
+                   },
+                   {
+                       "type":  "immune_to",
+                       "blocks":  [
+                                      "minecraft:powder_snow"
+                                  ]
+                   }
+               ],
+    "weaknesses":  [
+
+                   ],
+    "relations":  {
+                      "allies":  [
+                                     "minecraft:polar_bear"
+                                 ],
+                      "hostile_to_him":  [
+
+                                         ],
+                      "flee_from_him":  [
+                                            "minecraft:fox"
+                                        ]
+                  },
+    "abilities":  [
+
+                  ]
+}

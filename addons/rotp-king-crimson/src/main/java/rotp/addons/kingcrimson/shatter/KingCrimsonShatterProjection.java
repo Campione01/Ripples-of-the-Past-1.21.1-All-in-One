@@ -3,23 +3,22 @@ package rotp.addons.kingcrimson.shatter;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
 
+import rotp.core.client.cosmos.CosmosShellDepth;
+
 public final class KingCrimsonShatterProjection {
     // Reserved for the shell; depth exactly 1 is the pack's sky.
-    public static final float VOID_DEPTH = Math.nextDown(1.0F);
+    public static final float VOID_DEPTH = CosmosShellDepth.FARTHEST;
     // Leave room for float matrix evaluation and depth quantization below the reserved D24 value.
     private static final float PLATE_DEPTH_LIMIT = VOID_DEPTH - 4.0F * Math.ulp(VOID_DEPTH);
 
     private KingCrimsonShatterProjection() {}
 
     public static float farPlane(Matrix4fc projection) {
-        // At the far plane, clip-space Z equals W for a view-space point at Z = -far.
-        return (projection.m32() - projection.m33()) / (projection.m22() - projection.m23());
+        return CosmosShellDepth.farPlane(projection);
     }
 
     public static float depthAtDistance(Matrix4fc projection, float distance) {
-        float clipZ = projection.m32() - distance * projection.m22();
-        float clipW = projection.m33() - distance * projection.m23();
-        return (clipZ / clipW + 1.0F) * 0.5F;
+        return CosmosShellDepth.depthAtDistance(projection, distance);
     }
 
     /**

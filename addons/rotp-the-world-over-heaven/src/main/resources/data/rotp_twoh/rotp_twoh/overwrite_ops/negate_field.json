@@ -1,0 +1,32 @@
+{
+  "enabled": true,
+  "group": "negation",
+  "handler": "negate_field",
+  "kind": "event",
+  "wave": 1,
+  "targets": [
+    "area"
+  ],
+  "beneficial": false,
+  "base_cost": 300,
+  "magnitude": {
+    "min": 4,
+    "max": 16,
+    "step": 4,
+    "default": 8,
+    "reference": 8,
+    "exponent": 2,
+    "unit": "blocks"
+  },
+  "options": [],
+  "shapes": [],
+  "params": {
+    "magnitudes": [
+      4,
+      8,
+      16
+    ]
+  },
+  "voice": "negate",
+  "category": "living"
+}

@@ -1,5 +1,7 @@
 package rotp.addons.kingcrimson.gametest;
 
+import rotp.core.subsystems.timestop.TimeStopLearning;
+import rotp.addons.kingcrimson.ability.KingCrimsonTimeEraseAbility;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
@@ -55,6 +57,7 @@ import rotp.core.gametest.GameTestChunkSending;
 import rotp.core.network.s2c.TrDirectEntityPosPacket;
 import rotp.core.gametest.GameTestTimeStops;
 import rotp.core.impl.stands._entitybase.StandAbilityStamina;
+import rotp.core.api.stand.StandAbilityFatigue;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.Ability;
@@ -77,6 +80,9 @@ import rotp.core.subsystems.timestop.TimeStopState;
 @GameTestHolder(KingCrimsonAddon.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class KingCrimsonCreatureEraseGameTests {
+    // the shortest erase's share of a 100-tick erase: its start is never given back
+    private static final float SHORTEST_SHARE =
+            TimeStopLearning.getReleasedTimeStopTicks(100, 1, KingCrimsonTimeEraseAbility.CHARGE_TICKS) / 100.0F;
     private static final String ERASE = "kingcrimson_timeerase";
     // The owner: "非玩家生物發動時刪最少在裏面等三秒才能結束". And the fuse of a creeper.
     private static final int THREE_SECONDS = 60;
@@ -109,7 +115,7 @@ public final class KingCrimsonCreatureEraseGameTests {
             // What its bar is set against: one that paid the start as a player pays it, and erases nothing.
             StandAbilityStamina.consume((Ability) null, twins, KingCrimsonPhase5Spec.TIME_ERASE_ACTIVATION_STAMINA, false);
             scene.rule(scene.press(creature), "the key of a creature that carries King Crimson is refused");
-            helper.assertTrue(scene.fixture.holdErase(player).isActionSuccess, "Setup: the erase of the player did not start");
+            helper.assertTrue(scene.fixture.startFullErase(player).isActionSuccess, "Setup: the erase of the player did not start");
         }));
         // The bars of the creature and of its twin, and how long the creature had erased by then.
         float[] bar = new float[2];
@@ -253,6 +259,46 @@ public final class KingCrimsonCreatureEraseGameTests {
                     + KingCrimsonEraseShiftGameTests.endSounds(player, sent[0]) + " times");
             scene.rule(fake.isRemoved() && (body == null || body.isRemoved()) && !KingCrimsonEraseReach.isOutOfReach(fake),
                     "after the erase its fake body or the body on the image is still in the world");
+            scene.finish();
+        }));
+    }
+
+    // Stop 35: a world saved or stopped in the erase of a creature. Its fake body is a plain creature of its kind, written
+    // with its chunk; as the chunk loads it is dropped. The creature itself loads, and a body kept on an image is never written.
+    @GameTest(template = "empty", timeoutTicks = 200, batch = "kc_creature_erase_saved")
+    public static void aFakeBodyWrittenWithItsChunkIsDroppedAsItLoadsAndTheCreatureIsNot(GameTestHelper helper) {
+        Scene scene = new Scene(helper, 30, 16, "What the erase of a creature leaves in a saved chunk");
+        ServerPlayer player = scene.player("kc-ce-saved-him", 20.5D, 8.5D);
+        Zombie creature = scene.sturdy(scene.bearer(EntityType.ZOMBIE, 6.5D, 8.5D, true));
+        creature.setTarget(player);
+        helper.runAfterDelay(5, () -> scene.fixture.guarded(() ->
+                helper.assertTrue(scene.press(creature), "Setup: the key of the creature is refused")));
+        helper.runAfterDelay(36, () -> scene.fixture.guarded(() -> {
+            Mob fake = KingCrimsonCreatureErase.fakeBodyOf(creature);
+            KingCrimsonDriftBodyEntity body = KingCrimsonCreatureErase.driftBodyOf(creature, player);
+            helper.assertTrue(fake != null && body != null,
+                    "Setup: thirty ticks after its key was pressed the creature has no fake body or no body on the image");
+            ServerLevel level = helper.getLevel();
+            net.minecraft.nbt.CompoundTag fakeTag = new net.minecraft.nbt.CompoundTag();
+            net.minecraft.nbt.CompoundTag creatureTag = new net.minecraft.nbt.CompoundTag();
+            boolean fakeWritten = fake.save(fakeTag);
+            boolean creatureWritten = creature.save(creatureTag);
+            scene.rule(!body.save(new net.minecraft.nbt.CompoundTag()), "the body on the image is written with its chunk");
+            // As the chunk loads: each is made again from what was written and joins the level as one loaded from disk.
+            Entity fakeRead = EntityType.create(fakeTag, level).orElse(null);
+            Entity creatureRead = EntityType.create(creatureTag, level).orElse(null);
+            scene.rule(fakeWritten && fakeRead != null && creatureWritten && creatureRead != null,
+                    "the chunk wrote the fake body " + fakeWritten + " and the creature " + creatureWritten + ", and read back "
+                            + fakeRead + " and " + creatureRead);
+            if (fakeRead != null && creatureRead != null) {
+                EntityJoinLevelEvent fakeJoins = new EntityJoinLevelEvent(fakeRead, level, true);
+                EntityJoinLevelEvent creatureJoins = new EntityJoinLevelEvent(creatureRead, level, true);
+                KingCrimsonCreatureErase.onEntityJoin(fakeJoins);
+                KingCrimsonCreatureErase.onEntityJoin(creatureJoins);
+                scene.rule(fakeJoins.isCanceled(), "the fake body read back from its chunk joins the level");
+                scene.rule(!creatureJoins.isCanceled(), "the creature read back from its chunk is dropped");
+            }
+            KingCrimsonCreatureErase.end(creature);
             scene.finish();
         }));
     }
@@ -822,7 +868,7 @@ public final class KingCrimsonCreatureEraseGameTests {
                 helper.assertTrue(KingCrimsonTemporalStateService.beginTimeErase(player), "Setup: an erase did not begin");
             }
             for (ServerPlayer player : List.of(plain, free, thrown, whole)) {
-                helper.assertTrue(scene.fixture.holdErase(player).isActionSuccess, "Setup: an erase of a player did not start");
+                helper.assertTrue(scene.fixture.startFullErase(player).isActionSuccess, "Setup: an erase of a player did not start");
             }
             helper.assertTrue(scene.press(creature) && scene.press(outcast), "Setup: the key of a creature is refused");
         }));
@@ -832,16 +878,15 @@ public final class KingCrimsonCreatureEraseGameTests {
             // Owner 2026-11-11: no flat multiplier in the mode with no cooldowns; its repeats are the core's to price.
             float took = plainPower.getMaxStamina() - plainPower.getStamina();
             float tookFree = freePower.getMaxStamina() - freePower.getStamina();
-            // The start costs the same in both modes. What differs is the fifth of his regeneration that the core leaves
-            // a player in the mode with no cooldowns while his Stand acts: the erase takes nothing more of it.
+            // The start costs the same in both modes, and the cooldown-free erase retains the core's share of regen.
             float upkeep = plainPower.getStaminaCostShare(
                     StandAbilityStamina.effectiveCost(plainPower, KingCrimsonConfig.timeEraseStaminaPerTick()));
             float ticks = (took - start) / upkeep;
-            float kept = freePower.getStaminaTickGain();
+            float kept = freePower.getStaminaTickGain() * StandAbilityFatigue.regenKeptDuringUse(freePower);
             scene.rule(took > 200.0F && ticks > 0.5F && kept > 0.0F && Math.abs(took - tookFree - ticks * kept) < 0.01F,
                     "the start and the first " + ticks + " ticks of an erase took " + took + " of the bar with cooldowns and "
                             + tookFree + " in the mode with none, where the core leaves " + kept + " a tick of his"
-                            + " regeneration to a player whose Stand acts: the start costs the same, and nothing more is taken");
+                            + " regeneration: the start costs the same, and nothing more is taken");
         });
         helper.runAfterDelay(26, () -> scene.fixture.guarded(() -> {
             helper.assertTrue(KingCrimsonEraseFixture.erasing(idle) && KingCrimsonEraseFixture.erasing(freeIdle)
@@ -863,27 +908,26 @@ public final class KingCrimsonCreatureEraseGameTests {
             // The mode with cooldowns.
             int elapsed = KingCrimsonEraseFixture.state(plain).elapsedWorldTicks(now);
             float before = plainPower.getStamina();
-            scene.fixture.release(plain, KingCrimsonEraseFixture.ERASE_KEY);
+            scene.fixture.endErase(plain);
             float back = plainPower.getStamina() - before;
             shortWait[0] = plainPower.getAbilityCooldown(ERASE);
-            float due = KingCrimsonEraseStamina.unusedStart(start, 100, elapsed);
-            // 250 x 99/100 x (100 - 25)/100 = 185.6 for an erase let go after 25 of its 100 ticks.
-            scene.rule(elapsed >= 20 && elapsed <= 30 && Math.abs(due - start * 0.99F * (100 - elapsed) / 100.0F) < 0.01F
+            float due = start * (1.0F - SHORTEST_SHARE) * (100 - elapsed) / 100.0F;
+            // The shortest erase's share of a full 100-tick erase is never given back.
+            scene.rule(elapsed >= 20 && elapsed <= 30
                             && Math.abs(back - due) < 0.01F,
                     "with cooldowns, an erase let go " + elapsed + " ticks into its 100 gave back " + back + " of its start of "
-                            + start + ": not (start - a hundredth) x " + (100 - elapsed) + "/100 = "
-                            + start * 0.99F * (100 - elapsed) / 100.0F);
+                            + start + ": not (start - the shortest erase's share) x " + (100 - elapsed) + "/100 = " + due);
             // The mode without: the same share.
             elapsed = KingCrimsonEraseFixture.state(free).elapsedWorldTicks(now);
             before = freePower.getStamina();
-            scene.fixture.release(free, KingCrimsonEraseFixture.ERASE_KEY);
+            scene.fixture.endErase(free);
             back = freePower.getStamina() - before;
             helper.assertTrue(freePower.getAbilityCooldown(ERASE) == 0 && plainPower.getAbilityCooldown(ERASE) > 0,
                     "Setup: the player in the mode with no cooldowns waits " + freePower.getAbilityCooldown(ERASE)
                             + " ticks, the other " + plainPower.getAbilityCooldown(ERASE));
-            scene.rule(Math.abs(back - KingCrimsonEraseStamina.unusedStart(start, 100, elapsed)) < 0.01F,
+            scene.rule(Math.abs(back - start * (1.0F - SHORTEST_SHARE) * (100 - elapsed) / 100.0F) < 0.01F,
                     "with no cooldowns, an erase let go " + elapsed + " ticks into its 100 gave back " + back
-                            + ": not the " + KingCrimsonEraseStamina.unusedStart(start, 100, elapsed) + " it gives back with cooldowns");
+                            + ": not the " + start * (1.0F - SHORTEST_SHARE) * (100 - elapsed) / 100.0F + " it gives back with cooldowns");
             // A creature's erase.
             elapsed = KingCrimsonCreatureErase.ticksInside(creature);
             before = power.getStamina();
@@ -891,7 +935,7 @@ public final class KingCrimsonCreatureEraseGameTests {
             back = power.getStamina() - before;
             scene.rule(elapsed >= 20 && Math.abs(back - KingCrimsonEraseStamina.unusedStart(start, 100, elapsed)) < 0.01F,
                     "the erase of a creature that ended " + elapsed + " ticks into its 100 gave back " + back + ": not the "
-                            + KingCrimsonEraseStamina.unusedStart(start, 100, elapsed) + " that a player's gives back");
+                            + KingCrimsonEraseStamina.unusedStart(start, 100, elapsed) + " its one-tick floor gives back");
         }));
         // Those that are not let go: what the bar of each gains in the tick his erase ends.
         float[] last = new float[3];
@@ -916,7 +960,7 @@ public final class KingCrimsonCreatureEraseGameTests {
                 float gained = thrownPower.getStamina() - last[0];
                 scene.rule(gained < 5.0F, "one who was thrown out of his erase got " + gained + " of its start back");
             }
-            if (!seen[1] && KingCrimsonEraseFixture.erasing(whole)) {
+            if (!seen[1] && !KingCrimsonEraseFixture.state(whole).isIdle()) {
                 last[1] = wholePower.getStamina();
                 seen[3] = true;
             } else if (!seen[1] && seen[3]) {
@@ -926,9 +970,9 @@ public final class KingCrimsonCreatureEraseGameTests {
                 // Owner 2026-11-11 and 12: the cooldown goes by the ticks the erase ran, at least 120: its 100 and one of 24
                 // both wait the
                 // shortest 120.
-                scene.rule(wholePower.getAbilityCooldown(ERASE) == wholePower.getAbilityCooldownShare(120)
+                scene.rule(wholePower.getAbilityCooldownTotal(ERASE) == wholePower.getAbilityCooldownShare(120)
                                 && shortWait[0] == plainPower.getAbilityCooldownShare(120),
-                        "after an erase of 100 ticks a player waits " + wholePower.getAbilityCooldown(ERASE) + " ticks (the"
+                        "after an erase of 100 ticks the assigned cooldown is " + wholePower.getAbilityCooldownTotal(ERASE) + " ticks (the"
                                 + " shortest is " + wholePower.getAbilityCooldownShare(120) + "), and after one of 24 ticks "
                                 + shortWait[0] + " (the shortest is " + plainPower.getAbilityCooldownShare(120) + ")");
                 scene.rule(Math.abs(idleFell[0] - 16 * idleFell[1]) < 0.01F && idleFell[2] > 1.0F, "in 16 ticks of an erase the bar of a player"
@@ -963,13 +1007,13 @@ public final class KingCrimsonCreatureEraseGameTests {
                     "the erase tells the core a cooldown of " + key.getCooldown(power, -1) + " ticks for a creature (the setting"
                             + " is " + KingCrimsonConfig.timeEraseCooldownTicks() + ") and " + key.getCooldown(his, -1)
                             + " for a player in the mode with no cooldowns");
-            helper.assertTrue(scene.fixture.holdErase(player).isActionSuccess, "Setup: the erase of the player did not start");
+            helper.assertTrue(scene.fixture.startFullErase(player).isActionSuccess, "Setup: the erase of the player did not start");
             helper.assertTrue(scene.press(creature), "Setup: the key of the creature is refused");
         }));
         helper.runAfterDelay(20, () -> scene.fixture.guarded(() -> {
             helper.assertTrue(KingCrimsonEraseFixture.erasing(player) && KingCrimsonCreatureErase.isErasing(creature),
                     "Setup: an erase is over before its end was asked");
-            scene.fixture.release(player, KingCrimsonEraseFixture.ERASE_KEY);
+            scene.fixture.endErase(player);
             KingCrimsonCreatureErase.end(creature);
             helper.assertTrue(his.getAbilityCooldown(ERASE) == 0,
                     "Setup: the player in the mode with no cooldowns waits " + his.getAbilityCooldown(ERASE) + " ticks");

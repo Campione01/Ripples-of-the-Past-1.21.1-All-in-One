@@ -88,5 +88,98 @@
       "rotp_sw:stand/soft_and_wet_ora",
       "rotp_sw:stand/soft_and_wet_ora_2"
     ]
+  },
+  "bubble_pop": {
+    "subtitle": "rotp_sw.subtitle.bubble_pop",
+    "sounds": [
+      { "name": "minecraft:block.bubble_column.bubble_pop", "type": "event" }
+    ]
+  },
+  "plunder_take": {
+    "subtitle": "rotp_sw.subtitle.plunder_take",
+    "sounds": [
+      { "name": "minecraft:block.bubble_column.upwards_inside", "type": "event", "pitch": 1.3 }
+    ]
+  },
+  "plunder_release": {
+    "subtitle": "rotp_sw.subtitle.plunder_release",
+    "sounds": [
+      { "name": "minecraft:block.bubble_column.bubble_pop", "type": "event", "pitch": 0.7 }
+    ]
+  },
+  "explosive_shot": {
+    "subtitle": "rotp_sw.subtitle.explosive_shot",
+    "sounds": [
+      { "name": "minecraft:entity.snowball.throw", "type": "event" }
+    ]
+  },
+  "explosive_pop": {
+    "subtitle": "rotp_sw.subtitle.explosive_pop",
+    "sounds": [
+      { "name": "minecraft:entity.firework_rocket.blast", "type": "event" }
+    ]
+  },
+  "overheat": {
+    "subtitle": "rotp_sw.subtitle.overheat",
+    "sounds": [
+      { "name": "minecraft:block.fire.extinguish", "type": "event" }
+    ]
+  },
+  "explosive_spin": {
+    "subtitle": "rotp_sw.subtitle.explosive_spin",
+    "sounds": [
+      { "name": "minecraft:item.trident.riptide_1", "type": "event", "volume": 0.4 }
+    ]
+  },
+  "go_beyond_launch": {
+    "subtitle": "rotp_sw.subtitle.go_beyond_launch",
+    "sounds": [
+      { "name": "minecraft:item.trident.throw", "type": "event" }
+    ]
+  },
+  "go_beyond_hit": {
+    "subtitle": "rotp_sw.subtitle.go_beyond_hit",
+    "sounds": [
+      { "name": "minecraft:item.trident.hit", "type": "event" }
+    ]
+  },
+  "water_shield": {
+    "subtitle": "rotp_sw.subtitle.water_shield",
+    "sounds": [
+      { "name": "minecraft:block.bubble_column.whirlpool_inside", "type": "event" }
+    ]
+  },
+  "encase": {
+    "subtitle": "rotp_sw.subtitle.encase",
+    "sounds": [
+      { "name": "minecraft:block.bubble_column.upwards_ambient", "type": "event" }
+    ]
+  },
+  "bubble_ladder": {
+    "subtitle": "rotp_sw.subtitle.bubble_ladder",
+    "sounds": [
+      { "name": "minecraft:block.bubble_column.upwards_ambient", "type": "event", "volume": 0.5 }
+    ]
+  },
+  "soft_and_wet_ost_30": {
+    "sounds": []
+  },
+  "soft_and_wet_ost_60": {
+    "sounds": []
+  },
+  "soft_and_wet_ost_75": {
+    "sounds": []
+  },
+  "soft_and_wet_ost_90": {
+    "sounds": []
+  },
+  "soft_and_wet_ost_120": {
+    "sounds": []
+  },
+  "soft_and_wet_ost_full": {
+    "sounds": []
+  },
+  "soft_and_wet_ost_cassette": {
+    "sounds": []
   }
 }

@@ -1,0 +1,40 @@
+{
+    "entities":  [
+                     "minecraft:pufferfish"
+                 ],
+    "traits":  [
+                   {
+                       "type":  "water_breathing"
+                   },
+                   {
+                       "type":  "aquatic",
+                       "swim":  1.5
+                   }
+               ],
+    "weaknesses":  [
+                       {
+                           "type":  "dries_out",
+                           "ticks":  300
+                       }
+                   ],
+    "relations":  {
+                      "allies":  [
+
+                                 ],
+                      "hostile_to_him":  [
+                                             "minecraft:axolotl"
+                                         ],
+                      "flee_from_him":  [
+
+                                        ]
+                  },
+    "abilities":  [
+                      {
+                          "slot":  "primary",
+                          "type":  "puff",
+                          "cooldown":  100,
+                          "duration":  60,
+                          "effect":  "minecraft:poison"
+                      }
+                  ]
+}

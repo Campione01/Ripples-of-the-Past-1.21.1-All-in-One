@@ -13,7 +13,6 @@ import java.util.UUID;
 import javax.annotation.Nullable;
 
 import rotp.addons.killerqueen.KillerQueenAddon;
-import rotp.addons.killerqueen.btd.BitesTheDustActivationReceipt;
 import rotp.addons.killerqueen.btd.BitesTheDustService;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
@@ -29,7 +28,6 @@ public final class KillerQueenState
         implements INBTSerializable<CompoundTag> {
     public static final int SERIALIZATION_VERSION = 4;
     public static final int MAX_BTD_PLAYER_SNAPSHOTS = 256;
-    private static final int MAX_CONSUMED_RECEIPT_IDS = 32;
 
     private static final String VERSION_TAG = "Version";
     private static final String PRIMARY_TARGET_TAG = "PrimaryTarget";
@@ -84,11 +82,6 @@ public final class KillerQueenState
     private int linkedTimeStopId = -1;
     private boolean bitesTheDustAwakened;
     private boolean legacyAwakeningMigrationPending;
-    @Nullable
-    private BitesTheDustActivationReceipt
-            latestBitesTheDustActivationReceipt;
-    private final Set<UUID> consumedReceiptIds =
-            new LinkedHashSet<>();
 
     @Nullable
     private UUID bitesTheDustTriggerOwnerUuid;
@@ -219,12 +212,6 @@ public final class KillerQueenState
         return linkedTimeStopId;
     }
 
-    @Nullable
-    public BitesTheDustActivationReceipt
-            latestBitesTheDustActivationReceipt() {
-        return latestBitesTheDustActivationReceipt;
-    }
-
     public boolean hasBitesTheDustTrigger() {
         return bitesTheDustTriggerOwnerUuid != null
                 && bitesTheDustTriggerVictimUuid != null
@@ -342,7 +329,6 @@ public final class KillerQueenState
                 || bitesTheDustVictimUuid != null
                 || bitesTheDustVictimDimension != null
                 || linkedTimeStopId != -1
-                || latestBitesTheDustActivationReceipt != null
                 || !bitesTheDustPlayerSnapshots.isEmpty();
         bitesTheDustMarkerTime = markerTime;
         bitesTheDustMarkerGameTime = markerGameTime;
@@ -351,7 +337,6 @@ public final class KillerQueenState
         bitesTheDustVictimUuid = null;
         bitesTheDustVictimDimension = null;
         linkedTimeStopId = -1;
-        latestBitesTheDustActivationReceipt = null;
         bitesTheDustPlayerSnapshots.clear();
         if (playerSnapshots != null) {
             playerSnapshots.stream()
@@ -471,66 +456,6 @@ public final class KillerQueenState
         return true;
     }
 
-    public boolean installBitesTheDustActivationReceipt(
-            Object authority,
-            UUID ownerUuid,
-            BitesTheDustActivationReceipt receipt) {
-        if (!BitesTheDustService
-                        .authorizesReceiptStateMutation(authority)
-                || !receiptMatchesCurrentBinding(ownerUuid, receipt)
-                || consumedReceiptIds.contains(receipt.receiptId())) {
-            return false;
-        }
-        boolean changed = latestBitesTheDustActivationReceipt == null
-                || !latestBitesTheDustActivationReceipt.receiptId()
-                        .equals(receipt.receiptId());
-        latestBitesTheDustActivationReceipt = receipt;
-        return changed;
-    }
-
-    @Nullable
-    public BitesTheDustActivationReceipt
-            consumeBitesTheDustActivationReceipt(
-                    Object authority,
-                    UUID ownerUuid,
-                    UUID expectedVictimUuid,
-                    UUID expectedAttackerUuid) {
-        BitesTheDustActivationReceipt receipt =
-                latestBitesTheDustActivationReceipt;
-        if (!BitesTheDustService
-                        .authorizesReceiptStateMutation(authority)
-                || !receiptMatchesCurrentBinding(ownerUuid, receipt)
-                || expectedVictimUuid == null
-                || expectedAttackerUuid == null
-                || !expectedVictimUuid.equals(
-                        receipt.victimUuid())
-                || !expectedAttackerUuid.equals(
-                        receipt.attackerUuid())
-                || consumedReceiptIds.contains(
-                        receipt.receiptId())) {
-            return null;
-        }
-        latestBitesTheDustActivationReceipt = null;
-        consumedReceiptIds.add(receipt.receiptId());
-        while (consumedReceiptIds.size()
-                > MAX_CONSUMED_RECEIPT_IDS) {
-            UUID oldest = consumedReceiptIds.iterator().next();
-            consumedReceiptIds.remove(oldest);
-        }
-        return receipt;
-    }
-
-    public boolean clearLatestBitesTheDustActivationReceipt(
-            Object authority) {
-        if (!BitesTheDustService
-                .authorizesReceiptStateMutation(authority)) {
-            return false;
-        }
-        boolean changed = latestBitesTheDustActivationReceipt != null;
-        latestBitesTheDustActivationReceipt = null;
-        return changed;
-    }
-
     public boolean clearBitesTheDust() {
         boolean changed = bitesTheDustVictimUuid != null
                 || bitesTheDustVictimDimension != null
@@ -539,8 +464,7 @@ public final class KillerQueenState
                 || bitesTheDustMarkerDimension != null
                 || bitesTheDustMarkerEpoch != null
                 || !bitesTheDustPlayerSnapshots.isEmpty()
-                || linkedTimeStopId != -1
-                || latestBitesTheDustActivationReceipt != null;
+                || linkedTimeStopId != -1;
         bitesTheDustVictimUuid = null;
         bitesTheDustVictimDimension = null;
         bitesTheDustMarkerTime = -1L;
@@ -549,28 +473,7 @@ public final class KillerQueenState
         bitesTheDustMarkerEpoch = null;
         bitesTheDustPlayerSnapshots.clear();
         linkedTimeStopId = -1;
-        latestBitesTheDustActivationReceipt = null;
         return changed;
-    }
-
-    private boolean receiptMatchesCurrentBinding(
-            UUID ownerUuid,
-            @Nullable BitesTheDustActivationReceipt receipt) {
-        return ownerUuid != null
-                && receipt != null
-                && receipt.verified()
-                && hasBitesTheDustVictim()
-                && ownerUuid.equals(receipt.ownerUuid())
-                && bitesTheDustVictimUuid.equals(
-                        receipt.victimUuid())
-                && bitesTheDustMarkerEpoch.equals(
-                        receipt.markerEpoch())
-                && bitesTheDustMarkerDimension.equals(
-                        receipt.markerDimension())
-                && bitesTheDustMarkerTime
-                        == receipt.markerDayTime()
-                && bitesTheDustMarkerGameTime
-                        == receipt.markerGameTime();
     }
 
     public boolean setBitesTheDustTrigger(
@@ -748,7 +651,6 @@ public final class KillerQueenState
         clearAll();
         bitesTheDustAwakened = false;
         legacyAwakeningMigrationPending = false;
-        consumedReceiptIds.clear();
         int version = tag.getInt(VERSION_TAG);
         if (version < 1 || version > SERIALIZATION_VERSION) {
             return;

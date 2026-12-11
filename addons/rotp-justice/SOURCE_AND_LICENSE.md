@@ -2,9 +2,9 @@
 
 ## Public release
 
-- Module: `rotp-justice`, mod id `rotp_justice`, version `1.0.0-port.1`.
+- Module: `rotp-justice`, mod id `rotp_justice`, version `1.0.0-port.2`.
 - Original 1.16.5 add-on: `RotP-Justice-1.0.0.jar` (Example RotP Stand Addon, mod id `rotp_justice`), by where; declared license: GNU GPL v3.0; SHA-256 `B3397D4FB56E2B8437E710AD29420E9144D6F073070F3203421ADED6BE1ED493`.
-- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-11-07 to 2026-11-07); it is a modified version of the original add-on, not the original.
+- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-11-07 to 2026-11-27); it is a modified version of the original add-on, not the original.
 - License of this module: GPL-3.0-only (see `LICENSE`).
 - The port record below is the one kept with the port; local file-system paths in it were reduced to file names, and links into the private port workspace to their titles.
 

@@ -8,7 +8,7 @@
   "entity.rotp_zbc.bad_bullet": "极恶中队子弹",
   "entity.rotp_zbc.bad_missile": "极恶中队导弹",
   "entity.rotp_zbc.bad_mine": "极恶中队地雷",
-  "stand.rotp_zbc.bad_company": "极恶中队",
+  "stand.rotp_zbc.bad_company": "『极恶中队』",
   "item.rotp_zbc.bad_gun": "极恶步枪",
   "effect.rotp_zbc.sat": "极恶中队待命",
   "rotp_zbc.ability.units": "选择兵种",

@@ -11,6 +11,8 @@ import java.util.UUID;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.power.PowerEffectImmunity;
+import rotp.core.api.stand.StandNullificationEvent;
 import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.init.power.ModStands;
 import rotp.core.powersystem.playerpower.PlayerPower;
@@ -61,6 +63,8 @@ public final class EchoesSoundService {
 
     // master SoundGiveEffectHandler.ENTRIES, by caster
     private static final Map<UUID, List<Give>> GIVES = new HashMap<>();
+    // The client plays one loop; remember which grant last claimed it so another grant cannot stop it.
+    private static final Map<UUID, Give> GIVE_LOOPS = new HashMap<>();
     // master SoundMarkEffectHandler.MINING and PLAYING
     private static final Map<UUID, BlockPos> MINING = new HashMap<>();
     private static final Map<UUID, ResourceLocation> MARK_LOOPS = new HashMap<>();
@@ -205,7 +209,7 @@ public final class EchoesSoundService {
         return mark != null && player.getUUID().equals(mark.owner());
     }
 
-    private static void takeOff(EchoesSoundMarkBlockEntity mark) {
+    public static void takeOff(EchoesSoundMarkBlockEntity mark) {
         if (mark.getLevel() != null) {
             mark.getLevel().removeBlock(mark.getBlockPos(), false);
         }
@@ -218,7 +222,11 @@ public final class EchoesSoundService {
         if (sound == null || target == caster) {
             return false;
         }
-        haunt(target);
+        // The core's guard refuses, and logs, an effect on a protected target that nobody asked it about.
+        if (PowerEffectImmunity.isImmune(target, caster, PowerEffectImmunity.Kind.STATE)) {
+            return false;
+        }
+        PowerEffectImmunity.runAfterPass(target, PowerEffectImmunity.Kind.STATE, () -> haunt(target));
         List<Give> gives = GIVES.computeIfAbsent(caster.getUUID(), id -> new ArrayList<>());
         for (Give give : gives) {
             if (give.target.equals(target.getUUID()) && give.sound.equals(sound)) {
@@ -275,11 +283,66 @@ public final class EchoesSoundService {
         syncGives(caster);
     }
 
+    public static void nullifyGives(StandNullificationEvent event) {
+        ServerLevel level = event.getLevel();
+        Set<ServerPlayer> interrupted = new HashSet<>();
+        Iterator<Map.Entry<UUID, List<Give>>> casters = GIVES.entrySet().iterator();
+        while (casters.hasNext()) {
+            Map.Entry<UUID, List<Give>> entry = casters.next();
+            if (event.isCaster(entry.getKey())) {
+                continue;
+            }
+            boolean changed = entry.getValue().removeIf(give -> {
+                if (!(level.getEntity(give.target) instanceof LivingEntity target) || !target.isAlive()
+                        || !event.isInRange(target)
+                        || event.isContact() && !event.getContactBodies().contains(target)) {
+                    return false;
+                }
+                if (target instanceof ServerPlayer player && GIVE_LOOPS.remove(give.target, give)) {
+                    interrupted.add(player);
+                }
+                return true;
+            });
+            if (changed) {
+                if (entry.getValue().isEmpty()) {
+                    casters.remove();
+                }
+                ServerPlayer caster = level.getServer().getPlayerList().getPlayer(entry.getKey());
+                if (caster != null) {
+                    syncGives(caster);
+                }
+            }
+        }
+        interrupted.forEach(EchoesSoundService::restoreLoop);
+        // Nausea and the haunt can also come from a block or another source. Their remaining time is untouched.
+    }
+
+    private static void restoreLoop(ServerPlayer player) {
+        UUID target = player.getUUID();
+        Give remaining = GIVES.values().stream().flatMap(List::stream)
+                .filter(give -> give.soundStarted && give.target.equals(target)).findFirst().orElse(null);
+        if (remaining != null) {
+            GIVE_LOOPS.put(target, remaining);
+            EchoesSoundPayloads.sendLoop(player, remaining.sound);
+        }
+        else if (MARK_LOOPS.containsKey(target)) {
+            EchoesSoundPayloads.sendLoop(player, MARK_LOOPS.get(target));
+        }
+        else {
+            stopGiveLoop(player);
+        }
+    }
+
     private static void endGive(LivingEntity target) {
         target.removeEffect(MobEffects.CONFUSION);
         if (target instanceof ServerPlayer player) {
-            EchoesSoundPayloads.sendLoop(player, null);
+            stopGiveLoop(player);
         }
+    }
+
+    private static void stopGiveLoop(ServerPlayer player) {
+        GIVE_LOOPS.remove(player.getUUID());
+        EchoesSoundPayloads.sendLoop(player, null);
     }
 
     private static void syncGives(ServerPlayer caster) {
@@ -319,6 +382,7 @@ public final class EchoesSoundService {
         cancelAllGives(player);
         MINING.remove(player.getUUID());
         MARK_LOOPS.remove(player.getUUID());
+        GIVE_LOOPS.remove(player.getUUID());
     }
 
     // the ticks (master SoundMarkEffectHandler.tickWorld, SoundAttachmentHandler.tickSelfSounds,
@@ -362,13 +426,14 @@ public final class EchoesSoundService {
             haunt(player);
             if (!mark.sound().equals(MARK_LOOPS.get(id))) {
                 MARK_LOOPS.put(id, mark.sound());
+                GIVE_LOOPS.remove(id);
                 EchoesSoundPayloads.sendLoop(player, mark.sound());
             }
             if (!immune) {
                 hurt(player);
             }
         }
-        else if (MARK_LOOPS.remove(id) != null) {
+        else if (MARK_LOOPS.remove(id) != null && !GIVE_LOOPS.containsKey(id)) {
             EchoesSoundPayloads.sendLoop(player, null);
         }
     }
@@ -417,15 +482,17 @@ public final class EchoesSoundService {
                 Give give = gives.next();
                 Entity entity = level.getEntity(give.target);
                 if (--give.remainingTicks <= 0) {
+                    GIVE_LOOPS.remove(give.target, give);
                     ServerPlayer targetPlayer = server.getPlayerList().getPlayer(give.target);
                     if (targetPlayer != null) {
-                        EchoesSoundPayloads.sendLoop(targetPlayer, null);
+                        stopGiveLoop(targetPlayer);
                     }
                     gives.remove();
                     changed = true;
                     continue;
                 }
                 if (!(entity instanceof LivingEntity target) || !target.isAlive()) {
+                    GIVE_LOOPS.remove(give.target, give);
                     gives.remove();
                     changed = true;
                     continue;
@@ -437,6 +504,7 @@ public final class EchoesSoundService {
                 }
                 if (target instanceof ServerPlayer targetPlayer) {
                     if (!give.soundStarted) {
+                        GIVE_LOOPS.put(give.target, give);
                         EchoesSoundPayloads.sendLoop(targetPlayer, give.sound);
                         give.soundStarted = true;
                     }

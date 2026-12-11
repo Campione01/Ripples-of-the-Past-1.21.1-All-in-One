@@ -1,11 +1,16 @@
 package rotp.addons.d4c;
 
+import rotp.addons.d4c.api.D4CLoveTrainVessel;
 import rotp.core.api.stand.StandPowerTransitions;
+import rotp.core.api.stand.StandPowerTransitions.MutationOperation;
 import rotp.core.api.stand.StandPowerTransitions.MutationQuery;
+import rotp.core.api.stand.StandPowerTransitions.TransitionContext;
 import rotp.core.api.stand.StandPowerTransitions.TransitionQuery;
 
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.OwnableEntity;
 
 /**
  * Love Train protection for server-authoritative Stand ownership changes.
@@ -13,6 +18,8 @@ import net.minecraft.world.entity.LivingEntity;
 public final class D4CStandTransitionVetoes {
     public static final ResourceLocation OWNER =
             D4CAddon.id("love_train_transition_veto");
+
+    private static final String MAID_IN_HEAVEN_MOD = "rotp_maid_in_heaven";
 
     private D4CStandTransitionVetoes() {}
 
@@ -31,7 +38,9 @@ public final class D4CStandTransitionVetoes {
             "message.rotp_d4c.stand_change_protected_by_love_train";
 
     static boolean vetoes(TransitionQuery query) {
-        if (!isProtected(query.target())) {
+        boolean vesselRemoval = isVesselInitiated(query.target(), query.context())
+                && D4CLoveTrainManga.vesselStand().equals(query.current().getStandId());
+        if (!isProtected(query.target()) && !vesselRemoval) {
             return false;
         }
         boolean vetoed = switch (query.operation()) {
@@ -45,7 +54,7 @@ public final class D4CStandTransitionVetoes {
     }
 
     static boolean vetoesMutation(MutationQuery query) {
-        if (!isProtected(query.target())) {
+        if (!isProtected(query.target()) && !vetoesVesselReplacement(query)) {
             return false;
         }
         boolean vetoed = switch (query.operation()) {
@@ -57,6 +66,26 @@ public final class D4CStandTransitionVetoes {
                     query.target(), MSG_STAND_CHANGE_PROTECTED);
         }
         return vetoed;
+    }
+
+    private static boolean vetoesVesselReplacement(MutationQuery query) {
+        ResourceLocation vesselStand = D4CLoveTrainManga.vesselStand();
+        return query.operation() == MutationOperation.REPLACE
+                && isVesselInitiated(query.target(), query.context())
+                && query.current().filter(current -> vesselStand.equals(current.getStandId())).isPresent()
+                && !vesselStand.equals(query.replacement().getStandId());
+    }
+
+    private static boolean isVesselInitiated(LivingEntity target, TransitionContext context) {
+        Entity actor = context.actor();
+        if (target == null || actor == null || !target.isAlive() || !D4CLoveTrainVessel.isCarrying(target)) {
+            return false;
+        }
+        if (MAID_IN_HEAVEN_MOD.equals(context.source().getNamespace())) {
+            // MiH also uses the maid as actor for automatic slot cleanup.
+            return target instanceof OwnableEntity owned && actor.getUUID().equals(owned.getOwnerUUID());
+        }
+        return actor == target;
     }
 
     private static boolean isProtected(LivingEntity target) {

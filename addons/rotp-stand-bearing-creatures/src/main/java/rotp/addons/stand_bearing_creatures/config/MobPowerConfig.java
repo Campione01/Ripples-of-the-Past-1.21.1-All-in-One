@@ -3,6 +3,7 @@ package rotp.addons.stand_bearing_creatures.config;
 import java.util.List;
 
 import net.neoforged.neoforge.common.ModConfigSpec;
+import rotp.addons.stand_bearing_creatures.util.MobStandTiers;
 
 public final class MobPowerConfig {
     public static final ModConfigSpec SPEC;
@@ -26,6 +27,13 @@ public final class MobPowerConfig {
     public static final ModConfigSpec.BooleanValue USE_WIP_COMBO_SYSTEM;
     public static final ModConfigSpec.BooleanValue
             REQUIRE_STAND_ADVANCEMENT_TO_SPAWN_MOBS_WITH_POWERS;
+    public static final ModConfigSpec.DoubleValue COMMON_STAND_WEIGHT;
+    public static final ModConfigSpec.DoubleValue UNCOMMON_STAND_WEIGHT;
+    public static final ModConfigSpec.DoubleValue RARE_STAND_WEIGHT;
+    public static final ModConfigSpec.DoubleValue VERY_RARE_STAND_WEIGHT;
+    public static final ModConfigSpec.ConfigValue<String> DEFAULT_STAND_TIER;
+    public static final ModConfigSpec.ConfigValue<List<? extends String>>
+            STAND_TIER_OVERRIDES;
 
     static {
         ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
@@ -87,7 +95,31 @@ public final class MobPowerConfig {
                         "rotp_zbc:bad_company",
                         "rotp_zgd:green_day"));
         USE_ADDON_STANDS = builder
-                .define("useAddonStands", false);
+                .define("useAddonStands", true);
+        COMMON_STAND_WEIGHT = builder
+                .comment("Weight of a COMMON Stand (a minor character's) in a mob's Stand roll.")
+                .defineInRange("commonStandWeight", 10.0D, 0.0D, 1000.0D);
+        UNCOMMON_STAND_WEIGHT = builder
+                .comment("Weight of an UNCOMMON Stand (a notable side character's or a mid-tier villain's).")
+                .defineInRange("uncommonStandWeight", 5.0D, 0.0D, 1000.0D);
+        RARE_STAND_WEIGHT = builder
+                .comment("Weight of a RARE Stand (the protagonist groups' and the main villains').")
+                .defineInRange("rareStandWeight", 2.0D, 0.0D, 1000.0D);
+        VERY_RARE_STAND_WEIGHT = builder
+                .comment("Weight of a VERY RARE Stand (time stop, time erase, Love Train and the like).")
+                .defineInRange("veryRareStandWeight", 0.5D, 0.0D, 1000.0D);
+        DEFAULT_STAND_TIER = builder
+                .comment("Tier of a Stand no mob_stand_pool file lists: common, uncommon, rare, very_rare or out.")
+                .define("defaultStandTier", "uncommon",
+                        value -> value instanceof String text
+                                && MobStandTiers.Tier.parse(text) != null);
+        STAND_TIER_OVERRIDES = builder
+                .comment("Tiers that replace the mob_stand_pool files', one \"namespace:path=tier\" per entry.")
+                .defineListAllowEmpty(
+                        "standTierOverrides",
+                        List.of(),
+                        () -> "",
+                        MobStandTiers::isOverrideEntry);
         SMALL_ANARCHY_WITH_STANDS = builder
                 .comment(
                         "Allows Stand entities to receive Stand and player-power "

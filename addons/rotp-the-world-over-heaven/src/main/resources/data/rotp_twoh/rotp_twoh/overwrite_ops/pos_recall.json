@@ -1,0 +1,20 @@
+{
+  "enabled": true,
+  "group": "position",
+  "handler": "position",
+  "kind": "event",
+  "wave": 2,
+  "targets": [
+    "self",
+    "living"
+  ],
+  "beneficial": false,
+  "base_cost": 30,
+  "options": [
+    "recall"
+  ],
+  "shapes": [],
+  "params": {},
+  "voice": "release",
+  "category": "living"
+}

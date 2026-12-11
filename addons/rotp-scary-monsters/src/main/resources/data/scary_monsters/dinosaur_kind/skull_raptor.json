@@ -1,0 +1,29 @@
+{
+  "list": "attack",
+  "body": "ground",
+  "sizes": [
+    "small"
+  ],
+  "model": "scary_monsters:dinosaur_skull_raptor",
+  "health": 0.6,
+  "attack": 1.0,
+  "speed": 1.2,
+  "armor": 0.0,
+  "rarity": "rare",
+  "habitat": "land",
+  "family": "biped_small",
+  "rideable": false,
+  "instinct": {
+    "hunts": [],
+    "targets": [],
+    "pack": false
+  },
+  "backpack": {
+    "small": 0
+  },
+  "crumbleBlock": "minecraft:bone_block",
+  "dimensions": [
+    0.5625,
+    1.6418
+  ]
+}

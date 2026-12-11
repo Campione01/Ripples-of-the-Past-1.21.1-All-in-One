@@ -26,7 +26,7 @@ public final class SpeedKingHeavyAbility extends StandEntityHeavyPunchAbility {
         setDefaultPhaseLength(ActionPhase.PERFORM, 1);
         if (finisher) {
             // 1.16 setFinisherVariation: the heavy punch's key gives the
-            // finisher from half a finisher meter; its own hotbar slot stays
+            // finisher from half a finisher meter; it has no hotbar slot
             initIsFinisher(HEAVY_NAME);
         }
     }

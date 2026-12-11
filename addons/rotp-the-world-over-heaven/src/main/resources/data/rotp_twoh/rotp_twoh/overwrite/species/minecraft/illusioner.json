@@ -1,0 +1,35 @@
+{
+    "entities":  [
+                     "minecraft:illusioner"
+                 ],
+    "traits":  [
+
+               ],
+    "weaknesses":  [
+
+                   ],
+    "relations":  {
+                      "allies":  [
+                                     "#minecraft:raiders"
+                                 ],
+                      "hostile_to_him":  [
+                                             "minecraft:iron_golem",
+                                             "minecraft:snow_golem"
+                                         ],
+                      "flee_from_him":  [
+                                            "minecraft:villager",
+                                            "minecraft:wandering_trader"
+                                        ]
+                  },
+    "abilities":  [
+                      {
+                          "slot":  "primary",
+                          "type":  "self_effect",
+                          "cooldown":  2400,
+                          "duration":  1200,
+                          "effects":  [
+                                          "minecraft:invisibility"
+                                      ]
+                      }
+                  ]
+}

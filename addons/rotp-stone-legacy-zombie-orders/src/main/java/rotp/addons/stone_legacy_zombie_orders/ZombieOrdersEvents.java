@@ -10,6 +10,7 @@ import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.powersystem.standpower.StandUtil;
+import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
 import rotp.core.impl.powers.vampirism.entity.HungryZombieEntity;
 import rotp.core.impl.powers.zombie.ZombieData;
 
@@ -284,7 +285,7 @@ public final class ZombieOrdersEvents {
                     armor.getEquipmentSlot());
             return;
         }
-        if (held.isEmpty() && player.isShiftKeyDown()) {
+        if (held.isEmpty() && StandManualInput.isShiftHeld(player)) {
             dropEquipment(zombie);
             return;
         }

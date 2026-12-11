@@ -542,7 +542,10 @@ abstract class AbstractKingCrimsonStrikeAbility
             if (strikeAbility.buildsFinisher) {
                 stand.addFinisherMeter(0.1F);
             }
-            if (admitted && strikeAbility.usesDetachedPrimaryKnockback()) {
+            // 1.16's second detached half pulse, also for a hit another rule refused; none for a blow a fate made him
+            // evade: an evaded blow is no hit at all, and pushes nothing (R3-12)
+            if (admitted && strikeAbility.usesDetachedPrimaryKnockback()
+                    && !rotp.core.api.fate.FateLedger.evadedThisTick(targetLiving)) {
                 strikeAbility.applyPrimaryKnockback(stand, targetLiving, strikeFactor);
             }
             if (hurt && strikeAbility.heavyAttack()) {

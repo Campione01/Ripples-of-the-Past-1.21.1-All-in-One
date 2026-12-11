@@ -11,6 +11,7 @@ import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.util.functions.JojoModUtil;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
@@ -18,6 +19,7 @@ import net.minecraft.tags.BlockTags;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.animal.Bee;
@@ -29,7 +31,23 @@ import net.minecraft.world.level.block.Blocks;
 // 1.16 TearsEffectEventHandler: the misfortunes of a marked entity, each run
 // on every update of it.
 public final class TearsHazardService {
+    // Stored on what a Tear spawns (primed TNT, a creeper, bees), so that a Stand nullification can tell it from the
+    // same vanilla entities and from another user's.
+    private static final String HAZARD_MARKER = "rotp_ttr.HazardMarker";
+
     private TearsHazardService() {}
+
+    public static void tagHazard(Entity hazard, @Nullable UUID marker) {
+        if (marker != null) {
+            hazard.getPersistentData().putUUID(HAZARD_MARKER, marker);
+        }
+    }
+
+    @Nullable
+    public static UUID hazardMarker(Entity entity) {
+        CompoundTag data = entity.getPersistentData();
+        return data.hasUUID(HAZARD_MARKER) ? data.getUUID(HAZARD_MARKER) : null;
+    }
 
     public static void tick(LivingEntity entity) {
         if (!(entity.level() instanceof ServerLevel level)
@@ -135,12 +153,14 @@ public final class TearsHazardService {
             }
             BlockPos at = pos.immutable();
             level.setBlock(at, Blocks.AIR.defaultBlockState(), 11);
-            level.addFreshEntity(new PrimedTnt(
+            PrimedTnt primed = new PrimedTnt(
                     level,
                     at.getX() + 0.5D,
                     at.getY() + 0.5D,
                     at.getZ() + 0.5D,
-                    entity));
+                    entity);
+            tagHazard(primed, TicketToRideAddon.woundState(entity).ownerUuid());
+            level.addFreshEntity(primed);
             level.playSound(null, at, SoundEvents.TNT_PRIMED,
                     SoundSource.BLOCKS, 1.0F, 1.0F);
         }
@@ -174,6 +194,7 @@ public final class TearsHazardService {
             bee.setRemainingPersistentAngerTime(400);
             bee.setAge(-1);
             bee.setHealth(10.0F);
+            tagHazard(bee, TicketToRideAddon.woundState(entity).ownerUuid());
             level.addFreshEntity(bee);
         }
         level.playSound(null, hive,

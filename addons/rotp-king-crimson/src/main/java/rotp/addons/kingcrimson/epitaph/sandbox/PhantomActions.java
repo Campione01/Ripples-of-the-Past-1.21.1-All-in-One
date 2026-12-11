@@ -193,6 +193,20 @@ public final class PhantomActions {
         return waits;
     }
 
+    // Whom a Stand's move is at: the target its task holds, else whom its user fights.
+    @Nullable
+    private static Entity aimOf(SandboxRoom room, EntityActionInstance action, StandEntity stand) {
+        if (!room.clipForm()) {
+            return null;
+        }
+        var target = action.getTaskTarget(stand.level());
+        Entity aimed = target.getType() == rotp.core.subsystems.target.ActionTarget.TargetType.ENTITY ? target.getEntity() : null;
+        if (aimed != null && !room.owns(aimed)) {
+            aimed = room.phantom(aimed.getId());
+        }
+        return aimed != null ? aimed : SandboxRoom.targetOf(stand.getUser());
+    }
+
     private static void note(SandboxRoom room, SandboxRoom.Phantom phantom, int slot, @Nullable LivingComponentAction component,
             boolean beforeItsTick) {
         if (component == null) {
@@ -211,6 +225,10 @@ public final class PhantomActions {
             }
         } else if (phase != phantom.phases[slot]) {
             due(room, phantom);
+        }
+        if (phase == ActionPhase.PERFORM && phantom.phases[slot] != ActionPhase.PERFORM && phantom.entity instanceof StandEntity stand) {
+            // A Stand's move comes out at a player: an attack, whether or not it finds him (manga form only).
+            room.attack(stand.getUser(), stand, aimOf(room, action, stand), RecordedOp.AttackKind.STAND, slot);
         }
         phantom.phases[slot] = phase;
         phantom.acting[slot] = acting;

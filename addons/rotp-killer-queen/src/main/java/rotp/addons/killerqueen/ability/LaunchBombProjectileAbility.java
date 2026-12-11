@@ -223,6 +223,11 @@ public final class LaunchBombProjectileAbility
                                     user, stand, level());
             projectile.setShootingPosOf(user);
             projectile.shootFromRotation(user, 0.25F, 1.0F);
+            // owner: the user steers his bubble with his crosshair while he holds the key that launched it (no steering
+            // in 1.16); this action is that press's held input
+            if (projectile instanceof BubbleBombEntity bubble) {
+                bubble.steerWhileHeld(this);
+            }
             level().addFreshEntity(projectile);
             if (kind == Kind.SNOW) {
                 level().playSound(

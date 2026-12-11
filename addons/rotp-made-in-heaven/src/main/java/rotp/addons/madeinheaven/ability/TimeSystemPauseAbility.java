@@ -6,6 +6,7 @@ import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
 import rotp.core.powersystem.ability.condition.ConditionCheck;
 
+import rotp.addons.madeinheaven.MadeInHeavenAddon;
 import rotp.addons.madeinheaven.MadeInHeavenClientConfig;
 import rotp.addons.madeinheaven.MadeInHeavenTimeSystemIcons;
 import rotp.addons.madeinheaven.state.TimeAccelerationService;
@@ -26,9 +27,11 @@ public final class TimeSystemPauseAbility extends Ability {
     }
 
     // An available variation owns its modifier's hold of the slot, so with no session of the user's the base hold must keep it.
+    // A catch-up has no pause: it is stopped by the clear, and its next acceleration grows from slow again.
     @Override
     public boolean isAbilityAvailable(Power<?> context) {
-        return super.isAbilityAvailable(context) && TimeAccelerationService.isSessionOwner(context.getUser());
+        return super.isAbilityAvailable(context) && TimeAccelerationService.isSessionOwner(context.getUser())
+                && !MadeInHeavenAddon.accelerationState(context.getUser().level()).isCatchUp();
     }
 
     @Override

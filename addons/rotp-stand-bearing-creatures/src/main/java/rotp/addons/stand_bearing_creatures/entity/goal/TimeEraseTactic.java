@@ -2,6 +2,7 @@ package rotp.addons.stand_bearing_creatures.entity.goal;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.creature.MobStandAI;
 import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.ability.controls.InputMethod;
 import rotp.core.powersystem.ability.input.AbilityInput;
@@ -10,6 +11,7 @@ import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.entity.StandEntityAbility;
+import rotp.core.subsystems.target.ActionTarget;
 
 import io.netty.buffer.Unpooled;
 import net.minecraft.network.FriendlyByteBuf;
@@ -83,8 +85,8 @@ final class TimeEraseTactic {
     /** Every tick of the creature's Stand goal, before the goal's own. */
     void tick(@Nullable StandPower power) {
         releaseWhenOver();
-        LivingEntity target = mob.getTarget();
         Ability erase = power != null && power.hasPower() ? MobPowerUtil.timeErase(power) : null;
+        LivingEntity target = erase == null ? null : MobStandAI.target(mob);
         if (erase == null || !(target instanceof Player) || !target.isAlive()) {
             pressedInThisFight = 0;
             wasNear = false;
@@ -123,7 +125,12 @@ final class TimeEraseTactic {
         if (!wants || erase instanceof StandEntityAbility standAbility && standAbility.wouldBufferInput(mob)) {
             return;
         }
-        mob.getLookControl().setLookAt(target, 30.0F, 30.0F);
+        if (MobStandAI.standOnly(mob)) {
+            AbstractPowerMobGoal.aimAlong(mob, new ActionTarget(target));
+        }
+        else {
+            mob.getLookControl().setLookAt(target, 30.0F, 30.0F);
+        }
         held = AbilityInput.keyPressMob(erase, mob, new FriendlyByteBuf(Unpooled.EMPTY_BUFFER), InputMethod.HOLD);
         // Taken or refused, this was its erase: the next one of this fight is a later one, and the goal picks again.
         wants = false;

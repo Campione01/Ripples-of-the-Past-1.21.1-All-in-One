@@ -9,12 +9,15 @@ import rotp.core.init.ModItems;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
 
 import rotp.addons.kraftwork.KraftWorkAddon;
 import rotp.addons.kraftwork.state.KraftWorkLockService;
 import net.minecraft.advancements.CriteriaTriggers;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.tags.TagKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundSource;
@@ -35,6 +38,7 @@ import net.minecraft.world.entity.projectile.ThrownPotion;
 import net.minecraft.world.entity.projectile.ThrownTrident;
 import net.minecraft.world.item.ArrowItem;
 import net.minecraft.world.item.DyeItem;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.ThrowablePotionItem;
@@ -43,6 +47,9 @@ import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.phys.Vec3;
 
 public final class KraftWorkProjectileFactory {
+    private static final TagKey<Item> STAND_PROOF = TagKey.create(Registries.ITEM,
+            ResourceLocation.fromNamespaceAndPath("jojo_ripples", "stand_proof"));
+
     private KraftWorkProjectileFactory() {}
 
     public static boolean isUseless(ItemStack source) {
@@ -86,6 +93,9 @@ public final class KraftWorkProjectileFactory {
         if (held.isEmpty()) {
             return 0;
         }
+        if (held.is(STAND_PROOF)) {
+            return moveProtectedItem(level, user, controller, held);
+        }
         int taken = placeFrom(level, user, controller, held).taken();
         if (!(user instanceof Player player)
                 || !player.getAbilities().instabuild) {
@@ -99,8 +109,39 @@ public final class KraftWorkProjectileFactory {
             LivingEntity user,
             StandEntity controller,
             ItemStack source) {
-        return !source.isEmpty()
+        return !source.isEmpty() && !source.is(STAND_PROOF)
                 && placeFrom(level, user, controller, source).placed() > 0;
+    }
+
+    private static int moveProtectedItem(ServerLevel level, LivingEntity user,
+            StandEntity controller, ItemStack held) {
+        if (held != user.getOffhandItem()
+                || held.is(Items.ENDER_EYE)
+                || isProjectileItem(held, user)
+                || !KraftWorkItemProjectile.canCarryProtectedItem(held)) {
+            return 0;
+        }
+        ItemStack original = held.copy();
+        ItemStack one = original.copyWithCount(1);
+        KraftWorkItemProjectile carrier = placedItem(level, user, controller, one);
+        prepareForPlacement(level, user, carrier, one, 0);
+        if (!level.addFreshEntity(carrier)) {
+            return 0;
+        }
+        // The entity-join event can change the offhand before the move commits.
+        if (!KraftWorkLockService.lockWhole(user, carrier)
+                || held != user.getOffhandItem() || !ItemStack.matches(original, held)
+                || !ItemStack.matches(one, carrier.getItem())
+                || !ItemStack.matches(one, carrier.getPickupItemStackOrigin())) {
+            carrier.discard();
+            return 0;
+        }
+        held.shrink(1);
+        carrier.markProtectedTransfer();
+        if (user instanceof Player player) {
+            player.getCooldowns().addCooldown(one.getItem(), cooldown(one, 1));
+        }
+        return 1;
     }
 
     // 1.16 :289-291: from Resolve 3 an unsneaking user threw up to 8 knives
@@ -169,21 +210,7 @@ public final class KraftWorkProjectileFactory {
         if (projectile == null) {
             return false;
         }
-        projectile.setOwner(user);
-        projectile.setPos(placedPosition(user, projectile));
-        projectile.shootFromRotation(
-                user,
-                user.getXRot(),
-                user.getYRot(),
-                0.0F,
-                initialSpeed(level, projectile, one),
-                inaccuracy(projectile, index));
-        // 1.16 :260, :304, :340, :355: a sixth of its base damage; a placed
-        // item takes its own (KraftWorkItemProjectile, :530)
-        if (projectile instanceof AbstractArrow arrow
-                && !(projectile instanceof KraftWorkItemProjectile)) {
-            arrow.setBaseDamage(arrow.getBaseDamage() / 6.0D);
-        }
+        prepareForPlacement(level, user, projectile, one, index);
         boolean inFlight = projectile instanceof KnifeEntity
                 && throwsKnivesInFlight(user);
         level.addFreshEntity(projectile);
@@ -210,6 +237,25 @@ public final class KraftWorkProjectileFactory {
         return true;
     }
 
+    private static void prepareForPlacement(ServerLevel level, LivingEntity user,
+            Projectile projectile, ItemStack one, int index) {
+        projectile.setOwner(user);
+        projectile.setPos(placedPosition(user, projectile));
+        projectile.shootFromRotation(
+                user,
+                user.getXRot(),
+                user.getYRot(),
+                0.0F,
+                initialSpeed(level, projectile, one),
+                inaccuracy(projectile, index));
+        // 1.16 :260, :304, :340, :355: a sixth of its base damage; a placed
+        // item takes its own (KraftWorkItemProjectile, :530)
+        if (projectile instanceof AbstractArrow arrow
+                && !(projectile instanceof KraftWorkItemProjectile)) {
+            arrow.setBaseDamage(arrow.getBaseDamage() / 6.0D);
+        }
+    }
+
     // 1.16 :486, :539-559: an eye of ender went as an EyeOfEnderEntity from
     // the user's middle to the nearest stronghold within 100, as the
     // vanilla eye, with its trigger, use, 3 ticks and level event 1003;
@@ -225,6 +271,9 @@ public final class KraftWorkProjectileFactory {
 
     public static boolean placeEyeTowards(ServerLevel level,
             LivingEntity user, ItemStack one, BlockPos stronghold) {
+        if (one.is(STAND_PROOF)) {
+            return false;
+        }
         EyeOfEnder eye = new EyeOfEnder(
                 level, user.getX(), user.getY(0.5D), user.getZ());
         eye.setItem(one);
@@ -340,7 +389,7 @@ public final class KraftWorkProjectileFactory {
 
     private static boolean throwsKnivesInFlight(LivingEntity user) {
         StandPower power = StandPower.get(user);
-        return !user.isShiftKeyDown()
+        return !StandManualInput.isShiftHeld(user)
                 && power != null
                 && power.getResolveLevel() >= 3;
     }

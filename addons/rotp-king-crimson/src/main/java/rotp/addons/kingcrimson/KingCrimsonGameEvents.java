@@ -3,7 +3,14 @@ package rotp.addons.kingcrimson;
 import java.util.LinkedHashSet;
 import java.util.Set;
 
+import rotp.core.api.fate.FateLedger;
 import rotp.core.api.time.event.RewindAppliedEvent;
+import rotp.core.api.temporal.TemporalSuspensionInvalidationEvent;
+import rotp.core.api.time.event.TimeEraseStartEvent;
+import rotp.core.api.time.event.TimeEraseRunningEvent;
+import rotp.addons.kingcrimson.epitaph.clip.EpitaphClipFates;
+import rotp.addons.kingcrimson.epitaph.clip.EpitaphClipSlowdown;
+import rotp.addons.kingcrimson.epitaph.sandbox.EpitaphSandbox;
 import rotp.core.init.ModParticles;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.StandUtil;
@@ -40,6 +47,7 @@ import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 import net.neoforged.neoforge.event.level.BlockEvent;
 import net.neoforged.neoforge.event.level.ExplosionEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
+import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
@@ -70,9 +78,13 @@ public final class KingCrimsonGameEvents {
             return;
         }
 
+        // A fated death is dealt in the name of the one it was recorded as the blow of: that is no blow of his now, so it
+        // neither ends his erase nor is stopped by his body, which would keep the passive from ever seeing it.
+        boolean fated = FateLedger.isFate(event.getSource());
+
         // Stand melee bypasses the vanilla player's AttackEntityEvent.
         // Already-flying projectiles retain their own timeline and do not end the erase.
-        if (event.getSource().getDirectEntity() instanceof LivingEntity direct
+        if (!fated && event.getSource().getDirectEntity() instanceof LivingEntity direct
                 && StandUtil.getStandUser(direct) instanceof ServerPlayer attacker) {
             KingCrimsonTemporalStateService.terminateOnInteraction(attacker);
         }
@@ -84,7 +96,7 @@ public final class KingCrimsonGameEvents {
             return;
         }
 
-        if (event.getSource().getEntity() instanceof Player attacker
+        if (!fated && event.getSource().getEntity() instanceof Player attacker
                 && attacker.hasEffect(
                         KingCrimsonAddon.MANGLED_BODY)) {
             event.setCanceled(true);
@@ -241,12 +253,44 @@ public final class KingCrimsonGameEvents {
     // A user frozen in a time stop gets no PlayerTickEvent, so the pause of his erase is counted here.
     @SubscribeEvent
     public static void onServerTick(ServerTickEvent.Post event) {
+        EpitaphClipFates.tick(event.getServer());
+        EpitaphClipSlowdown.tick(event.getServer());
+        // every level's players, not only the list's: a test's players are in a level alone
+        for (net.minecraft.server.level.ServerLevel level : event.getServer().getAllLevels()) {
+            for (ServerPlayer player : java.util.List.copyOf(level.players())) {
+                if (player.hasData(KingCrimsonAddon.TEMPORAL_STATE)) {
+                    KingCrimsonTemporalStateService.changeEffectsAfterTheWalk(player);
+                    KingCrimsonTemporalStateService.settleHarmfulEffectsLanded(player);
+                    KingCrimsonTemporalStateService.tickSuspension(player);
+                }
+            }
+        }
         for (ServerPlayer player
                 : event.getServer().getPlayerList().getPlayers()) {
             if (player.hasData(KingCrimsonAddon.TEMPORAL_STATE)) {
                 KingCrimsonTemporalStateService.tickTimeStopPause(player);
             }
         }
+    }
+
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public static void onTimeEraseStart(TimeEraseStartEvent event) {
+        if (!event.isCanceled() && EpitaphSandbox.depth == 0) {
+            EpitaphClipFates.exemptEraser(event.getEraser().getUUID());
+        }
+    }
+
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public static void onTimeEraseRunning(TimeEraseRunningEvent event) {
+        if (EpitaphSandbox.depth == 0) {
+            EpitaphClipFates.exemptEraser(event.getEraser().getUUID());
+        }
+    }
+
+    @SubscribeEvent
+    public static void onServerStopping(ServerStoppingEvent event) {
+        EpitaphClipSlowdown.clear(event.getServer());
+        EpitaphClipFates.clear();
     }
 
     @SubscribeEvent
@@ -256,8 +300,12 @@ public final class KingCrimsonGameEvents {
 
     @SubscribeEvent
     public static void onRewindApplied(RewindAppliedEvent event) {
-        KingCrimsonTemporalStateService.endErasesBegunAfter(
-                event.getLevel(), event.getRewindPoint(), event.getRegion());
+        KingCrimsonTemporalStateService.endErasesBegunAfter(event);
+    }
+
+    @SubscribeEvent
+    public static void onSuspensionInvalidated(TemporalSuspensionInvalidationEvent event) {
+        KingCrimsonTemporalStateService.invalidateSuspension(event.player());
     }
 
     @SubscribeEvent
@@ -301,7 +349,7 @@ public final class KingCrimsonGameEvents {
         if (event.getEntity() instanceof ServerPlayer player
                 && event.getEffect().is(
                         KingCrimsonAddon.TIME_ERASE)) {
-            KingCrimsonTemporalStateService.terminate(player);
+            KingCrimsonTemporalStateService.terminateInsideEffectEvent(player);
         }
     }
 
@@ -313,7 +361,7 @@ public final class KingCrimsonGameEvents {
                 && effect != null
                 && effect.getEffect().is(
                         KingCrimsonAddon.TIME_ERASE)) {
-            KingCrimsonTemporalStateService.terminate(player);
+            KingCrimsonTemporalStateService.terminateInsideEffectEvent(player);
         }
     }
 
@@ -321,9 +369,11 @@ public final class KingCrimsonGameEvents {
     public static void onPlayerDeath(
             net.neoforged.neoforge.event.entity.living.LivingDeathEvent
                     event) {
-        if (event.getEntity() instanceof ServerPlayer player
-                && player.hasData(KingCrimsonAddon.TEMPORAL_STATE)) {
-            KingCrimsonTemporalStateService.terminate(player);
+        if (event.getEntity() instanceof ServerPlayer player) {
+            EpitaphClipSlowdown.endFor(player.getUUID());
+            if (player.hasData(KingCrimsonAddon.TEMPORAL_STATE)) {
+                KingCrimsonTemporalStateService.terminate(player);
+            }
         }
     }
 
@@ -349,26 +399,35 @@ public final class KingCrimsonGameEvents {
             PlayerEvent.PlayerLoggedInEvent event) {
         if (event.getEntity() instanceof ServerPlayer player
                 && player.hasData(KingCrimsonAddon.TEMPORAL_STATE)) {
-            KingCrimsonTemporalStateService.terminate(player);
+            KingCrimsonTemporalStateService.endAtLogin(player);
             KingCrimsonAddon.syncTemporalState(player);
+        } else if (event.getEntity() instanceof ServerPlayer player) {
+            // the server's settings his client reads come with the state: an idle one for a player who never had one
+            net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(player,
+                    rotp.addons.kingcrimson.network.TemporalStateSyncPayload.idle(player));
         }
     }
 
     @SubscribeEvent
     public static void onPlayerChangedDimension(
             PlayerEvent.PlayerChangedDimensionEvent event) {
-        if (event.getEntity() instanceof ServerPlayer player
-                && player.hasData(KingCrimsonAddon.TEMPORAL_STATE)) {
-            KingCrimsonTemporalStateService.terminate(player);
+        if (event.getEntity() instanceof ServerPlayer player) {
+            EpitaphClipSlowdown.endFor(player.getUUID());
+            if (player.hasData(KingCrimsonAddon.TEMPORAL_STATE)) {
+                KingCrimsonTemporalStateService.terminate(player);
+            }
         }
     }
 
     @SubscribeEvent
     public static void onPlayerLogout(
             PlayerEvent.PlayerLoggedOutEvent event) {
-        if (event.getEntity() instanceof ServerPlayer player
-                && player.hasData(KingCrimsonAddon.TEMPORAL_STATE)) {
-            KingCrimsonTemporalStateService.terminate(player);
+        if (event.getEntity() instanceof ServerPlayer player) {
+            EpitaphClipSlowdown.endFor(player.getUUID());
+            if (player.hasData(KingCrimsonAddon.TEMPORAL_STATE)) {
+                // Before PlayerList.save.
+                KingCrimsonTemporalStateService.endAtLogout(player);
+            }
         }
     }
 

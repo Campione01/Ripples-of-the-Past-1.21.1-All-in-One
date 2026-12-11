@@ -1,0 +1,17 @@
+{
+  "enabled": true,
+  "group": "negation",
+  "handler": "negate_target",
+  "kind": "event",
+  "wave": 1,
+  "targets": [
+    "living"
+  ],
+  "beneficial": true,
+  "base_cost": 75,
+  "options": [],
+  "shapes": [],
+  "params": {},
+  "voice": "negate",
+  "category": "living"
+}

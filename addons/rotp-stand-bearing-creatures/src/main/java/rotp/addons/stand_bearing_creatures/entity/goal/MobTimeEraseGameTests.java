@@ -6,6 +6,7 @@ import java.util.UUID;
 
 import com.mojang.authlib.GameProfile;
 
+import rotp.core.api.creature.MobStandAI;
 import rotp.core.powersystem.entityaction.netcode.SyncType;
 import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.ability.EntityActionAbility;
@@ -17,6 +18,7 @@ import rotp.core.powersystem.standpower.type.StandType;
 
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.Entity;
@@ -47,6 +49,61 @@ public final class MobTimeEraseGameTests {
     private static final String ERASE = "kingcrimson_timeerase";
 
     private MobTimeEraseGameTests() {}
+
+    @GameTest(template = "empty", timeoutTicks = 20, batch = "mwp_time_erase_stand_only")
+    public static void aStandOnlyKingCrimsonPressesTimeEraseWithoutTurning(GameTestHelper helper) {
+        Scene scene = new Scene(helper, 9.0D, false);
+        ResourceLocation owner = ResourceLocation.fromNamespaceAndPath(MobsWithPowersAddon.MOD_ID, "time_erase_test");
+        scene.guarded(() -> {
+            try {
+                MobStandAI.setCombat(scene.mob, owner, MobStandAI.Combat.STAND_ONLY);
+                for (int tick = 0; tick <= 60; tick++) {
+                    scene.nextRollFails();
+                    scene.goal.timeErase.tick(scene.power);
+                }
+                helper.assertTrue(scene.goal.timeErase.pressedInThisFight() == 1, "The fixture did not press Time Erase");
+                helper.assertTrue(!scene.mob.getLookControl().isLookingAtTarget(),
+                        "Time Erase turned its Stand-only mob");
+            }
+            finally {
+                MobStandAI.clear(scene.mob, owner);
+                scene.close();
+            }
+            helper.succeed();
+        });
+    }
+
+    // UF4-CG-D08: a King Crimson mob that cannot use its Stand now (its summon refused, as D4C refuses an unconscious
+    // Love Train vessel's; a stun between two of its renewals) neither presses its Time Erase nor asks itself for it.
+    @GameTest(template = "empty", timeoutTicks = 20, batch = "mwp_time_erase_held")
+    public static void aKingCrimsonMobThatCannotUseItsStandErasesNoTime(GameTestHelper helper) {
+        Scene scene = new Scene(helper, 9.0D, false);
+        TimeEraseTactic tactic = scene.goal.timeErase;
+        scene.guarded(() -> {
+            try {
+                MobCreatureAIGameTests.refuseSummons(scene.mob, true, false);
+                for (int tick = 0; tick <= 60; tick++) {
+                    scene.nextRollFails();
+                    scene.goal.tick();
+                }
+                helper.assertTrue(tactic.askedNear() == 0 && tactic.pressedInThisFight() == 0,
+                        "A King Crimson mob that cannot use its Stand asked itself " + tactic.askedNear()
+                                + " times for its first erase and pressed it " + tactic.pressedInThisFight() + " times");
+                MobCreatureAIGameTests.refuseSummons(scene.mob, false, false);
+                for (int tick = 0; tick <= 60; tick++) {
+                    scene.nextRollFails();
+                    scene.goal.tick();
+                }
+                helper.assertTrue(tactic.pressedInThisFight() == 1,
+                        "Setup: once it may use its Stand the King Crimson mob did not press its first erase");
+            }
+            finally {
+                MobCreatureAIGameTests.refuseSummons(scene.mob, false, false);
+                scene.close();
+            }
+            helper.succeed();
+        });
+    }
 
     @GameTest(template = "empty", timeoutTicks = 200, batch = "mwp_time_erase_first")
     public static void aKingCrimsonMobErasesTimeSoonAfterItClosesToTenBlocksOfThePlayerItFights(GameTestHelper helper) {

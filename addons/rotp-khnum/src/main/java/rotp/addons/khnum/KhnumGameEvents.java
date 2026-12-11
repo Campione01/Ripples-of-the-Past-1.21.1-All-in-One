@@ -16,6 +16,7 @@ import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.entity.EntityAttributeCreationEvent;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.entity.living.LivingChangeTargetEvent;
+import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
@@ -46,6 +47,21 @@ public final class KhnumGameEvents {
                     mob,
                     player,
                     mob.level().getGameTime());
+        }
+    }
+
+    @SubscribeEvent
+    public static void onCreatureDisguiseDamage(LivingDamageEvent.Pre event) {
+        if (event.getEntity().level().isClientSide() || event.getNewDamage() <= 0.0F) {
+            return;
+        }
+        LivingEntity attacker = resolveLiving(event.getSource().getEntity());
+        if (attacker instanceof Mob && KhnumDisguiseState.of(attacker).isDisguised()) {
+            event.setNewDamage(event.getNewDamage() * 1.5F);
+            KhnumDisguiseState.clear(attacker);
+        }
+        if (event.getEntity() instanceof Mob victim && KhnumDisguiseState.of(victim).isDisguised()) {
+            KhnumDisguiseState.clear(victim);
         }
     }
 

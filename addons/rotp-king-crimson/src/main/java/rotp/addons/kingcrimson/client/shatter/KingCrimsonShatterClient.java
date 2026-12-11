@@ -11,10 +11,18 @@ import com.mojang.logging.LogUtils;
 
 import rotp.addons.kingcrimson.KingCrimsonAddon;
 import rotp.addons.kingcrimson.client.KingCrimsonTemporalClientState;
+import rotp.addons.kingcrimson.compat.render.KingCrimsonRenderHooks;
+import rotp.addons.kingcrimson.shatter.KingCrimsonShatterEntry;
 import rotp.addons.kingcrimson.shatter.KingCrimsonShatterPlan;
 import rotp.addons.kingcrimson.shatter.KingCrimsonShatterPackRoute;
 import rotp.addons.kingcrimson.state.KingCrimsonTemporalState;
 import rotp.core.api.client.render.ClientRenderCompatibility;
+import rotp.core.client.cosmos.CosmosFarTerrain;
+import rotp.core.client.cosmos.CosmosNearFootprint;
+import rotp.core.client.cosmos.CosmosPlateBuilder;
+import rotp.core.client.cosmos.CosmosPlateMesh;
+import rotp.core.client.cosmos.CosmosPlatePlan;
+import rotp.core.client.cosmos.CosmosPlateRenderer;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -33,10 +41,6 @@ public final class KingCrimsonShatterClient {
     private static final Logger LOGGER = LogUtils.getLogger();
     // The terrain comes off at last even if the background build got stuck.
     private static final int MAX_TERRAIN_HOLD_TICKS = 40;
-    // The timeline starts as the activation flash fades, about here: the wind must not run under it.
-    private static final int TICKS_UNDER_THE_FLASH = 4;
-    // A late build takes this much of its wait out of the first ticks, in which hardly anything has started to move yet.
-    private static final int MOST_CAUGHT_UP_TICKS = 2;
     // The first builds of a session take several times as long as the later ones, until the JVM has compiled them, and the
     // first line of that erase would start half a second late: a King Crimson user's client builds twice for nothing, unseen.
     private static final int WARM_UP_AFTER_TICKS = 100;
@@ -50,58 +54,22 @@ public final class KingCrimsonShatterClient {
 
     /**
      * What another mod may read of the erase whose ground is breaking on this client, on the render thread and read only: the
-     * far-terrain add-on follows the near plates with it. Its answers change from frame to frame.
+     * core's far-terrain seam ({@link CosmosFarTerrain}), through which the far-terrain add-on follows the near plates. Its answers
+     * change from frame to frame.
      */
-    public interface View {
-        /** The erase's start on the server clock: one erase, one value. */
-        long startedAt();
-
-        /** {@link System#nanoTime} when this client began the erase's ground. */
-        long createdAt();
-
-        /** Whether the plates are drawn through a shader pack. */
-        boolean iris();
-
-        /** Whether the breaking ground gave up: the erase goes on without plates. */
-        boolean failed();
-
-        /** Whether the plates are built and uploaded and have taken over from the real ground. */
-        boolean ready();
-
-        boolean paused();
-
-        /** Whether the timeline runs: {@link #ticks} counts from its start. */
-        boolean running();
-
-        int ticks();
-
-        long seed();
-
-        int originX();
-
-        int originY();
-
-        int originZ();
-
+    public interface View extends CosmosFarTerrain.Source {
         /** The yaw the user faced at the press: the plan's star of cuts is laid out around it. */
         float pressYaw();
-
-        /** The range of the near plan, which a far plan follows (see {@link KingCrimsonShatterPlan#createFar}). */
-        int nearRange();
-
-        /** The columns the near plates hold; null until the near mesh is built. */
-        rotp.addons.kingcrimson.shatter.KingCrimsonShatterFarSurface.NearFootprint footprint();
-
-        /** {@link System#nanoTime} at the start of this render frame, 0 before the first. */
-        long frameStartedAt();
-
-        /** Whether this frame uploaded plates. */
-        boolean bakedThisFrame();
     }
 
     /** The running erase's view, or null when none runs on this client. */
     public static View view() {
         return session;
+    }
+
+    /** At client setup: the far-terrain seam reads the running erase. */
+    public static void registerFarTerrain() {
+        CosmosFarTerrain.register(KingCrimsonAddon.id("time_erase"), KingCrimsonShatterClient::view);
     }
 
     private static int rangeOf(Minecraft minecraft) {
@@ -125,7 +93,7 @@ public final class KingCrimsonShatterClient {
         KingCrimsonShatterPlan plan =
                 KingCrimsonShatterPlan.create(player.getBlockX(), player.getBlockZ(), 1L, range, player.getYRot());
         if (ClientRenderCompatibility.snapshot().irisShaderPackInUse()) {
-            if (!KingCrimsonTemporalClientState.localTimeErase()) {
+            if (KingCrimsonRenderHooks.irisCompositeAvailable() && !KingCrimsonTemporalClientState.localTimeErase()) {
                 try {
                     irisWarmUp = new IrisWarmUp(level, player, plan, range);
                 } catch (RuntimeException | LinkageError failure) {
@@ -134,12 +102,12 @@ public final class KingCrimsonShatterClient {
             }
             return;
         }
-        KingCrimsonShatterBuilder first =
-                new KingCrimsonShatterBuilder(level, plan, player.getBlockY(), range, 1L, () -> false);
-        KingCrimsonShatterBuilder second =
-                new KingCrimsonShatterBuilder(level, plan, player.getBlockY(), range, 2L, () -> false);
+        CosmosPlateBuilder first =
+                KingCrimsonShatterBuilder.create(level, plan, player.getBlockY(), range, 1L, () -> false);
+        CosmosPlateBuilder second =
+                KingCrimsonShatterBuilder.create(level, plan, player.getBlockY(), range, 2L, () -> false);
         CompletableFuture.supplyAsync(
-                        () -> first.build().buildMillis + " and " + second.build().buildMillis, Util.backgroundExecutor())
+                        () -> first.build().buildMillis() + " and " + second.build().buildMillis(), Util.backgroundExecutor())
                 .whenComplete((built, failure) -> {
                     if (failure != null) {
                         LOGGER.warn("Time Erase could not warm up the breaking of the ground.", failure);
@@ -185,15 +153,14 @@ public final class KingCrimsonShatterClient {
         }
         current.heldTicks++;
         if (!current.iris) current.pollBuild();
-        if (current.ready() && !current.paused() && current.heldTicks > TICKS_UNDER_THE_FLASH) {
+        boolean settled = KingCrimsonShatterEntry.settled(KingCrimsonAddon.temporalState(current.player));
+        if (current.ready() && !current.paused() && current.heldTicks > KingCrimsonShatterEntry.waitTicks(settled)) {
             if (!current.running) {
                 current.timelineStartedAt = current.heldTicks;
                 current.timelineStartedNanos = System.nanoTime() - current.createdAt;
-                // Owner 2026-11-07, the passive's erase: "不做主動進入時刪時的地裂與漂浮等，直接把周圍景物覆蓋". Its timeline
-                // begins where the key's ends: every plate, crest and drifting block is gone and the void is all there is.
-                current.ticks = KingCrimsonAddon.temporalState(current.player).eraseKind().isPassive()
-                        ? (int) Math.ceil(KingCrimsonShatterPlan.END_TICK)
-                        : Math.min(MOST_CAUGHT_UP_TICKS, current.heldTicks - TICKS_UNDER_THE_FLASH - 1);
+                // Owner 2026-11-07, the passive's erase: "不做主動進入時刪時的地裂與漂浮等，直接把周圍景物覆蓋". Its timeline,
+                // and a Swift re-entry's, begins where the key's ends: the void is all there is.
+                current.ticks = KingCrimsonShatterEntry.firstTick(settled, current.heldTicks);
             }
             current.ticks++;
             current.running = true;
@@ -210,7 +177,7 @@ public final class KingCrimsonShatterClient {
     public static boolean holdsTerrain() {
         Session current = sync();
         if (current == null) {
-            return false;
+            return KingCrimsonTemporalClientState.localTimeErase() && irisCompositeUnavailable();
         }
         if (!current.iris) current.pollBuild();
         return !current.ready() && !current.failed && current.heldTicks < MAX_TERRAIN_HOLD_TICKS;
@@ -318,12 +285,17 @@ public final class KingCrimsonShatterClient {
                 && KingCrimsonTemporalClientState.localTimeErase();
     }
 
+    private static boolean irisCompositeUnavailable() {
+        return ClientRenderCompatibility.snapshot().irisShaderPackInUse()
+                && !KingCrimsonRenderHooks.irisCompositeAvailable();
+    }
+
     /** The shatter's timeline tick of this frame, the one its plates are drawn at; -1 while no breaking runs. */
     public static float shakeTick(float partial) {
         Session current = session;
         if (current == null || !current.running || current.paused() || !current.ready()
                 || !KingCrimsonTemporalClientState.localTimeErase()
-                || KingCrimsonAddon.temporalState(current.player).eraseKind().isPassive()) {
+                || KingCrimsonShatterEntry.settled(KingCrimsonAddon.temporalState(current.player))) {
             return -1.0F;
         }
         return current.ticks + partial;
@@ -341,6 +313,11 @@ public final class KingCrimsonShatterClient {
             return null;
         }
         stopIrisWarmUp();
+        if (irisCompositeUnavailable()) {
+            // The GUI fallback owns this erase; leave terrain and shader-pack state intact.
+            end();
+            return null;
+        }
         KingCrimsonShatterPackRoute route = KingCrimsonShatterPackRouter.current();
         long startedAt = KingCrimsonAddon.temporalState(player).startedAt();
         if (session == null || session.level != level || session.startedAt != startedAt || session.route != route) {
@@ -389,24 +366,24 @@ public final class KingCrimsonShatterClient {
         private final LocalPlayer player;
         private final KingCrimsonShatterPlan plan;
         private final AtomicBoolean cancelled = new AtomicBoolean();
-        private CompletableFuture<KingCrimsonShatterMesh> build;
-        private KingCrimsonShatterRenderer renderer;
+        private CompletableFuture<CosmosPlateMesh> build;
+        private CosmosPlateRenderer renderer;
 
         private IrisWarmUp(ClientLevel level, LocalPlayer player, KingCrimsonShatterPlan plan, int range) {
             this.level = level;
             this.player = player;
             this.plan = plan;
             int y = player.getBlockY();
-            KingCrimsonShatterBuilder first = new KingCrimsonShatterBuilder(level, plan, y, range, 1L, cancelled::get);
-            KingCrimsonShatterBuilder second = new KingCrimsonShatterBuilder(level, plan, y, range, 2L, cancelled::get);
+            CosmosPlateBuilder first = KingCrimsonShatterBuilder.create(level, plan, y, range, 1L, cancelled::get);
+            CosmosPlateBuilder second = KingCrimsonShatterBuilder.create(level, plan, y, range, 2L, cancelled::get);
             build = CompletableFuture.supplyAsync(() -> {
-                KingCrimsonShatterMesh mesh = first.build();
+                CosmosPlateMesh mesh = first.build();
                 if (mesh == null || cancelled.get()) return null;
-                long firstMillis = mesh.buildMillis;
+                long firstMillis = mesh.buildMillis();
                 mesh = null;
                 mesh = second.build();
                 if (mesh != null && !cancelled.get()) {
-                    LOGGER.info("King Crimson shatter Iris warm-up: built in {} and {} ms", firstMillis, mesh.buildMillis);
+                    LOGGER.info("King Crimson shatter Iris warm-up: built in {} and {} ms", firstMillis, mesh.buildMillis());
                 }
                 return mesh;
             }, Util.backgroundExecutor());
@@ -416,18 +393,18 @@ public final class KingCrimsonShatterClient {
         private boolean bakeNextSlice() {
             if (renderer == null) {
                 if (!build.isDone()) return true;
-                KingCrimsonShatterMesh mesh = build.join();
+                CosmosPlateMesh mesh = build.join();
                 build = null;
                 if (mesh == null) return false;
                 long gpuStart = System.nanoTime();
                 KingCrimsonShatterVoidTexture.fill(Util.getNanos() * 1.0E-9D);
                 KingCrimsonShatterVoidDepth.warmUp();
                 LOGGER.info("King Crimson shatter Iris warm-up: void texture/program setup {} ms", ms(System.nanoTime() - gpuStart));
-                renderer = new KingCrimsonShatterRenderer(plan, mesh, true);
+                renderer = KingCrimsonShatterRenderer.create(plan, mesh, true);
             }
             renderer.bakeIrisSlice();
             if (!renderer.ready()) return true;
-            KingCrimsonShatterRenderer.BakeTiming bake = renderer.bakeTiming();
+            CosmosPlateRenderer.BakeTiming bake = renderer.bakeTiming();
             LOGGER.info("King Crimson shatter Iris warm-up: {} slices, {} uploads, {} ms CPU, {} ms elapsed; "
                             + "vertex writes {} ms, upload {} ms, max slice {} ms",
                     bake.slices(), bake.uploads(), ms(bake.cpuNanos()), ms(bake.elapsedNanos()),
@@ -452,15 +429,15 @@ public final class KingCrimsonShatterClient {
         private final AtomicBoolean cancelled = new AtomicBoolean();
         private final int fpsAtPress;
         private final long createdAt = System.nanoTime();
-        private CompletableFuture<KingCrimsonShatterMesh> build;
-        private KingCrimsonShatterMesh mesh;
+        private CompletableFuture<CosmosPlateMesh> build;
+        private CosmosPlateMesh mesh;
         private final long seed;
         private final float pressYaw;
         private final int originX;
         private final int originY;
         private final int originZ;
         private final int nearRange;
-        private KingCrimsonShatterRenderer renderer;
+        private CosmosPlateRenderer renderer;
         private boolean failed;
         private boolean irisFailed;
         private boolean irisVoidDrawn;
@@ -481,7 +458,7 @@ public final class KingCrimsonShatterClient {
         private final FrameTiming frameIntervals = new FrameTiming();
         private final FrameTiming bakeFrameIntervals = new FrameTiming();
         private final FrameTiming irisEntitiesStage = new FrameTiming();
-        private KingCrimsonShatterRenderer.BakeTiming failedBake;
+        private CosmosPlateRenderer.BakeTiming failedBake;
         private long frames;
         private long drawNanos;
         private long maxDrawNanos;
@@ -516,8 +493,8 @@ public final class KingCrimsonShatterClient {
             // Read now, under the flash: the large strip would otherwise load on the wind's first frame.
             KingCrimsonShatterWind.prepare(minecraft);
             KingCrimsonShatterDiagnostics.nextErase();
-            KingCrimsonShatterBuilder builder =
-                    new KingCrimsonShatterBuilder(level, plan, y, range, seed, cancelled::get);
+            CosmosPlateBuilder builder =
+                    KingCrimsonShatterBuilder.create(level, plan, y, range, seed, cancelled::get);
             this.build = CompletableFuture.supplyAsync(builder::build, Util.backgroundExecutor());
         }
 
@@ -598,9 +575,19 @@ public final class KingCrimsonShatterClient {
         }
 
         @Override
-        public rotp.addons.kingcrimson.shatter.KingCrimsonShatterFarSurface.NearFootprint footprint() {
-            KingCrimsonShatterMesh built = mesh;
-            return built == null ? null : built.footprint;
+        public CosmosNearFootprint footprint() {
+            CosmosPlateMesh built = mesh;
+            return built == null ? null : built.footprint();
+        }
+
+        @Override
+        public CosmosPlatePlan farPlan(int range) {
+            return KingCrimsonShatterPlan.createFar(originX, originZ, seed, range, pressYaw, nearRange);
+        }
+
+        @Override
+        public int shellEntityId() {
+            return KingCrimsonShatterIrisConstants.VOID_EMISSIVE_ID;
         }
 
         @Override
@@ -646,7 +633,7 @@ public final class KingCrimsonShatterClient {
         }
 
         private void pollBuild() {
-            CompletableFuture<KingCrimsonShatterMesh> pending = build;
+            CompletableFuture<CosmosPlateMesh> pending = build;
             if (pending == null || !pending.isDone()) {
                 return;
             }
@@ -654,7 +641,7 @@ public final class KingCrimsonShatterClient {
             try {
                 mesh = pending.join();
                 if (mesh != null) {
-                    renderer = new KingCrimsonShatterRenderer(plan, mesh, iris);
+                    renderer = KingCrimsonShatterRenderer.create(plan, mesh, iris);
                 } else {
                     failed = true;
                 }
@@ -716,10 +703,10 @@ public final class KingCrimsonShatterClient {
 
         // How the plates of this erase ended: their last ticks are the plan's, so this reads what was drawn.
         private void logTheTears() {
-            int plates = mesh.plates.length;
+            int plates = mesh.plateCount();
             float[] ends = new float[plates];
             for (int i = 0; i < plates; i++) {
-                ends[i] = plan.retireTick(mesh.plates[i].id);
+                ends[i] = plan.retireTick(mesh.plateId(i));
             }
             Arrays.sort(ends);
             StringBuilder left = new StringBuilder();
@@ -753,14 +740,14 @@ public final class KingCrimsonShatterClient {
                 LOGGER.info(
                         "King Crimson shatter: {} plates, {}+{}+{} vertices, {} cells went coarse, {} small blocks, {} in view at tick 36, built in {} ms, baked in {} ms, timeline from held tick {}; pressed at {} fps; until the ground is gone {} fps, draw {} ms; "
                                 + "whole erase {} fps, draw {} ms, at most {} ms, at most {} ms after the first frames, at most {} vertices in a frame",
-                        mesh.plates.length,
-                        mesh.solidVertices,
-                        mesh.cutoutVertices,
-                        mesh.flatVertices,
-                        mesh.coarseCells,
-                        mesh.debrisLights.length,
+                        mesh.plateCount(),
+                        mesh.solidVertices(),
+                        mesh.cutoutVertices(),
+                        mesh.flatVertices(),
+                        mesh.coarseCells(),
+                        mesh.debrisCount(),
                         renderer.debrisInView(),
-                        mesh.buildMillis,
+                        mesh.buildMillis(),
                         renderer.bakeMillis(),
                         timelineStartedAt,
                         fpsAtPress,
@@ -781,7 +768,7 @@ public final class KingCrimsonShatterClient {
         }
 
         private void logIrisTiming() {
-            KingCrimsonShatterRenderer.BakeTiming bake = renderer != null ? renderer.bakeTiming() : failedBake;
+            CosmosPlateRenderer.BakeTiming bake = renderer != null ? renderer.bakeTiming() : failedBake;
             if (bake != null) {
                 LOGGER.info("King Crimson shatter Iris bake: {} slices, {} uploads, {} ms CPU, {} ms elapsed; "
                                 + "vertex writes {} ms, upload {} ms; max slice {} ms (max write {} ms, max upload {} ms); "

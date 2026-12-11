@@ -8,15 +8,18 @@ import java.util.Map;
 
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.MobCategory;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
+import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.entity.EntityAttributeCreationEvent;
 import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredRegister;
 import rotp.addons.tog.TowerOfGrayAbility.Move;
 import rotp.core.api.RotpAddonApi;
+import rotp.core.api.stand.StandNullificationEvent;
 import rotp.core.core.JojoRegistries;
 import rotp.core.powersystem.MovesetBuilder;
 import rotp.core.powersystem.ability.AbilityType;
@@ -67,6 +70,16 @@ public final class TowerOfGrayAddon {
         STANDS.register(bus);
         ENTITIES.register(bus);
         bus.addListener(TowerOfGrayAddon::registerAttributes);
+        NeoForge.EVENT_BUS.addListener(TowerOfGrayAddon::onStandNullification);
+    }
+
+    private static void onStandNullification(StandNullificationEvent.Others event) {
+        // A Needle Pursuit target can be in range while the beetle and its user are outside it.
+        for (Entity entity : event.getLevel().getAllEntities()) {
+            if (entity instanceof TowerOfGrayEntity stand && !stand.isRemoved() && !event.isCastersOwn(stand)) {
+                stand.onStandNullification(event);
+            }
+        }
     }
 
     private static void registerAttributes(EntityAttributeCreationEvent event) {

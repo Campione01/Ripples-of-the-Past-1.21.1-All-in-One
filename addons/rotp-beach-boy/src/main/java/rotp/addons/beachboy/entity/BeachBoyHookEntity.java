@@ -47,6 +47,7 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.ExperienceOrb;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
@@ -94,6 +95,7 @@ public class BeachBoyHookEntity extends ThrowableProjectile implements IEntityWi
     private static final EntityDataAccessor<Optional<BlockPos>> DATA_TRAP_POS =
             define(EntityDataSerializers.OPTIONAL_BLOCK_POS);
     private static final EntityDataAccessor<Boolean> DATA_FISHING_BITING = define(EntityDataSerializers.BOOLEAN);
+    private static final EntityDataAccessor<Boolean> DATA_CREATURE_LINE = define(EntityDataSerializers.BOOLEAN);
     private static final int MAX_PATH_POINTS = 512;
     private static final int STRAIN_COOLDOWN = 8;
 
@@ -192,6 +194,7 @@ public class BeachBoyHookEntity extends ThrowableProjectile implements IEntityWi
         builder.define(DATA_TRAP_ARMED, false);
         builder.define(DATA_TRAP_POS, Optional.empty());
         builder.define(DATA_FISHING_BITING, false);
+        builder.define(DATA_CREATURE_LINE, false);
     }
 
     @Override
@@ -220,12 +223,40 @@ public class BeachBoyHookEntity extends ThrowableProjectile implements IEntityWi
 
     @Override
     public void tick() {
+        if (isCreatureLine()) {
+            tickCreatureLine();
+            return;
+        }
         Vec3 linePrev = lastLineInteractPos;
         try {
             tickHook();
         }
         finally {
             finishLineInteract(linePrev);
+        }
+    }
+
+    public boolean isCreatureLine() {
+        return entityData.get(DATA_CREATURE_LINE);
+    }
+
+    public void setCreatureLine(boolean value) {
+        entityData.set(DATA_CREATURE_LINE, value);
+    }
+
+    private void tickCreatureLine() {
+        baseTick();
+        Entity owner = getOwner();
+        Entity target = getHookedEntity();
+        if (!level().isClientSide() && (!(owner instanceof Mob mob)
+                || !mob.isAlive() || !BeachBoyStandUtil.isBeachBoyUser(mob)
+                || target == null || !target.isAlive() || mob.getTarget() != target
+                || tickCount > 100 || mob.distanceToSqr(target) > getMaxLineLength() * getMaxLineLength())) {
+            discard();
+            return;
+        }
+        if (target != null) {
+            snapHookToHost(target);
         }
     }
 
@@ -631,7 +662,8 @@ public class BeachBoyHookEntity extends ThrowableProjectile implements IEntityWi
     }
 
     private void tryHookEntity() {
-        if (isTrapArmed() || getHookedEntity() != null || ignoreRehookTicks > 0) {
+        // The server owns attachment. A client may still overlap the target when the detach update arrives.
+        if (level().isClientSide() || isTrapArmed() || getHookedEntity() != null || ignoreRehookTicks > 0) {
             return;
         }
         Vec3 start = position();
@@ -2293,6 +2325,7 @@ public class BeachBoyHookEntity extends ThrowableProjectile implements IEntityWi
         nbt.putFloat("ThornsMul", getLineThornsMultiplier());
         nbt.putFloat("Thickness", getLineThickness());
         nbt.putInt("HookedId", entityData.get(DATA_HOOKED_ID));
+        nbt.putBoolean("CreatureLine", isCreatureLine());
         nbt.putBoolean("Remote", isRemoteControlled());
         nbt.putBoolean("Embedded", isEmbedded());
         nbt.putBoolean("Snagged", isSnagged());
@@ -2333,6 +2366,7 @@ public class BeachBoyHookEntity extends ThrowableProjectile implements IEntityWi
             setMaxLineLength(nbt.getFloat("MaxLength"));
         }
         setLineBlockCollision(nbt.getBoolean("BlockCollision"));
+        setCreatureLine(nbt.getBoolean("CreatureLine"));
         setLineThornsEnabled(!nbt.contains("Thorns") || nbt.getBoolean("Thorns"));
         if (nbt.contains("ThornsMul")) {
             setLineThornsMultiplier(nbt.getFloat("ThornsMul"));

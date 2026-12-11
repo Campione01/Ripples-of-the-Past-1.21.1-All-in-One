@@ -10,6 +10,7 @@ import rotp.addons.d4c.D4CPhase2BSpec;
 import rotp.addons.d4c.D4CSelectionPredicates;
 import rotp.addons.d4c.entity.D4CMinionEntity;
 import rotp.addons.d4c.item.D4CColtItem;
+import rotp.addons.d4c.item.SaintCorpseReplicaItem;
 import rotp.addons.d4c.network.D4CPayloads;
 import rotp.addons.d4c.travel.D4CParallelLevels;
 import net.minecraft.ChatFormatting;
@@ -66,6 +67,12 @@ public final class D4CClientEvents {
                     D4CAddon.id("shooting"),
                     (stack, level, entity, seed) ->
                             D4CColtItem.shootingProgress(stack));
+            // a replica shows the part it imitates
+            ItemProperties.register(
+                    D4CAddon.SAINT_CORPSE_REPLICA.get(),
+                    D4CAddon.id("replica_part"),
+                    (stack, level, entity, seed) ->
+                            SaintCorpseReplicaItem.partIndex(stack));
             for (var portal : new net.minecraft.world.level.block.Block[] {
                     D4CAddon.PARALLEL_WORLD_PORTAL.get(),
                     D4CAddon.NETHER_PORTAL.get(),
@@ -109,10 +116,14 @@ public final class D4CClientEvents {
         event.registerEntityRenderer(
                 D4CAddon.SUMMON_KICK_FLAG.get(),
                 D4CFlagRenderer::new);
+        event.registerEntityRenderer(
+                D4CAddon.CORPSE_REMAINS.get(),
+                D4CCorpseRemainsRenderer::new);
         D4CPayloads.installClientOpenHandler(
                 D4CClientPayloads::openDimensionSelector);
         D4CPayloads.installClientMinionAiSelectorHandler(
                 D4CClientPayloads::openMinionAiSelector);
+        D4CPayloads.installClientChargeSnapshotHandler(D4CLoveTrainClientPresentation::acceptChargeSnapshot);
         D4CPayloads.installClientLoveTrainHandler(
                 D4CLoveTrainClientPresentation::accept);
         D4CPayloads.installClientXrayGlowHandler(

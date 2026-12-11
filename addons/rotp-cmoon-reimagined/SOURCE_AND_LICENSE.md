@@ -2,9 +2,9 @@
 
 ## Public release
 
-- Module: `rotp-cmoon-reimagined`, mod id `cmoon_rm`, version `1.0.0-port.8`.
+- Module: `rotp-cmoon-reimagined`, mod id `cmoon_rm`, version `1.0.0-port.9`.
 - Original 1.16.5 add-on: `RotP-newcmoon.jar` (C-Moon Reimagined, mod id `cmoon_rm`), by silentevermore; declared license: GNU GPL v3.0; SHA-256 `176E7C48FDF4F2B311D8EFEC8786B29C7EFD8E90DB2E61601D8224B9A32DDA98`.
-- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-27 to 2026-11-14); it is a modified version of the original add-on, not the original.
+- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-27 to 2026-11-27); it is a modified version of the original add-on, not the original.
 - License of this module: GPL-3.0-only (see `LICENSE`).
 - The port record below is the one kept with the port; local file-system paths in it were reduced to file names, and links into the private port workspace to their titles.
 
@@ -36,9 +36,12 @@ and 256-UV Bedrock geometry by the deterministic tools in `migration/`.
 The migration does not include copied RotP core code. It consumes the shared
 core ABI for combat, input, Stand rendering, first-person arms, lifecycle
 alpha, charged-heavy, directional gravity, time stop, and post effects.
-`rotp_cm:cmoon` is a mandatory runtime prerequisite, but this alternate
-variant retains the legacy artifact's independent `cmoon_rm:cmoon` registry
-identity and does not mutate the base Stand.
+Like the donor, this alternate variant does not need the original C-Moon
+(`rotp_cm`): it keeps the legacy artifact's independent `cmoon_rm:cmoon`
+registry identity and never touches `rotp_cm:cmoon`. The port's earlier
+`rotp_cm` presence requirement was removed in R773, and the Stand is named
+"C-Moon (Reimagined)" / 新月（重制版） / 新月（重製版） so that players can tell
+the two apart.
 
 The prior audited core lock is
 `RipplesOfThePast-Unofficial-NeoForge:1.21.1-0.2.2.2-260128-a` with mod
@@ -51,9 +54,12 @@ implementation to become the sealed core pin. The addon owns only the
 per-Stand synchronized provider state and lifecycle binding.
 
 The six-frame transform repair, global-state repair, world/local boundary
-repair, Arms Inversion cadence repair, base-presence isolation, and joint 256
-art are retained private 1.21.1 improvements, not claims about canonical
-bytecode. The resolved implementation blocker, remaining final-pin gate, and
+repair, Arms Inversion cadence, and joint 256 art are retained private 1.21.1
+improvements, not claims about canonical bytecode. The donor's Arms Inversion
+never reached its damage branch. Since R773 it deals 1.0 generic damage, tried
+every tick as the original C-Moon's inversion, but it respects the hurt
+cooldown, so it lands about every 10 ticks, at most 10 per 100-tick
+application. The resolved implementation blocker, remaining final-pin gate, and
 all still-unexecuted live checks are recorded in
 `migration/blocker-ledger.json` and
 `migration/manual-runtime-matrix.json`.

@@ -78,5 +78,8 @@
   "user_bites_za_dust": {
     "subtitle": "rotp_zkq.subtitle.user_bites_za_dust",
     "sounds": ["rotp_zkq:stand_user/bites_za_dust"]
+  },
+  "void": {
+    "sounds": []
   }
 }

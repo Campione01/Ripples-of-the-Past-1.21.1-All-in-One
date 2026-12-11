@@ -1,0 +1,33 @@
+{
+  "list": "living",
+  "body": "ground",
+  "sizes": [
+    "small",
+    "medium"
+  ],
+  "model": "scary_monsters:dinosaur_pachycephalosaurus",
+  "health": 0.9,
+  "attack": 0.9,
+  "speed": 1.1,
+  "armor": 1.0,
+  "rarity": "common",
+  "habitat": "land",
+  "family": "ornithopod",
+  "rideable": false,
+  "instinct": {
+    "hunts": [],
+    "targets": [],
+    "pack": true
+  },
+  "backpack": {
+    "small": 0,
+    "medium": 3
+  },
+  "orders": [
+    "ram"
+  ],
+  "dimensions": [
+    0.8438,
+    2.4556
+  ]
+}

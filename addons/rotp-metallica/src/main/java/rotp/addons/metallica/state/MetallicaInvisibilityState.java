@@ -264,6 +264,7 @@ public final class MetallicaInvisibilityState {
         DIMENSION_CHANGE,
         OWNER_LOGOUT,
         EXTERNAL_EFFECT_WON,
-        EXTERNAL_EFFECT_REPLACED
+        EXTERNAL_EFFECT_REPLACED,
+        NULLIFIED
     }
 }

@@ -25,9 +25,8 @@ public final class TeaItem extends Item {
         super.finishUsingItem(stack, level, living);
         if (!level.isClientSide()
                 && living instanceof Player player
-                && TuskAddon.isTuskUser(player)
-                && TuskAddon.nailState(player).addNail(TuskAddon.nailRegenTicks(player))) {
-            TuskAddon.syncNailState(player);
+                && TuskAddon.isTuskUser(player)) {
+            TuskAddon.state(player).clearNailCooldowns();
         }
 
         if (living instanceof Player player

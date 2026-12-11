@@ -1,0 +1,8 @@
+{
+  "replace": false,
+  "values": [
+    {"id": "rotp_zbc:bad_soldier", "required": false},
+    {"id": "rotp_zbc:bad_tank", "required": false},
+    {"id": "rotp_zbc:bad_helicopter", "required": false}
+  ]
+}

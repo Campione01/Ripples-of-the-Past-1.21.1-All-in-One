@@ -16,6 +16,8 @@ import rotp.core.powersystem.standpower.StandUtil;
 
 import rotp.addons.kingcrimson.KingCrimsonAddon;
 import rotp.addons.kingcrimson.client.epitaph.EpitaphClientSession;
+import rotp.addons.kingcrimson.client.epitaph.EpitaphClipCountdown;
+import rotp.addons.kingcrimson.client.epitaph.EpitaphClipFilter;
 import rotp.addons.kingcrimson.client.epitaph.EpitaphNotice;
 import rotp.addons.kingcrimson.client.epitaph.EpitaphPhantomRenderer;
 import rotp.addons.kingcrimson.client.epitaph.PhantomContext;
@@ -124,6 +126,8 @@ public final class KingCrimsonClientEvents {
         event.registerBelowAll(
                 KingCrimsonAddon.id("time_erase_iris_sky"),
                 new KingCrimsonTimeEraseIrisOverlay());
+        // The crimson of a clip of Epitaph lies over the whole view, under every other layer of ours.
+        event.registerBelow(VanillaGuiLayers.CAMERA_OVERLAYS, KingCrimsonAddon.id("epitaph_clip_filter"), new EpitaphClipFilter());
         // 1.16 drew the half blindness in RenderGameOverlayEvent.Pre(ALL): under the hotbar, hearts and chat
         event.registerBelow(
                 VanillaGuiLayers.CAMERA_OVERLAYS,
@@ -138,6 +142,7 @@ public final class KingCrimsonClientEvents {
                 KingCrimsonAddon.id("temporal"),
                 new KingCrimsonTemporalOverlay());
         event.registerAboveAll(KingCrimsonAddon.id("epitaph_notice"), new EpitaphNotice());
+        event.registerAbove(VanillaGuiLayers.CROSSHAIR, KingCrimsonAddon.id("epitaph_countdown"), new EpitaphClipCountdown());
     }
 
     @SubscribeEvent
@@ -187,6 +192,7 @@ public final class KingCrimsonClientEvents {
                 query -> timeEraseTint(query.entity()));
         // Epitaph, one player online: the bodies held to their tracks live a quarter as fast, and so do their animations.
         ClientEntityClockRates.register(KingCrimsonAddon.id("epitaph_bodies"), EpitaphClientSession::bodyRate);
+        KingCrimsonShatterClient.registerFarTerrain();
     }
 
     private static LivingEntityMaterialTint timeEraseTint(

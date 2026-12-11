@@ -207,6 +207,9 @@ public final class SilverChariotRequiemAddon {
     public SilverChariotRequiemAddon(
             IEventBus modEventBus, ModContainer modContainer) {
         requireCoreApi();
+        if (!RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_STAND_NULLIFICATION_V1)) {
+            throw new IllegalStateException("RotP Silver Chariot Requiem requires the core's Stand nullification event (stand_nullification_v1).");
+        }
         ABILITY_TYPES.register(modEventBus);
         ENTITY_TYPES.register(modEventBus);
         MOB_EFFECTS.register(modEventBus);

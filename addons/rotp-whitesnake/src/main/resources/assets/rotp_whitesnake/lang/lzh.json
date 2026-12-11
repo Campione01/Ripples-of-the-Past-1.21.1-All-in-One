@@ -44,7 +44,7 @@
     "tooltip.rotp_whitesnake.disc.duration":  "時 %s",
     "tooltip.rotp_whitesnake.disc.effect_count":  "效果數：%s",
     "tooltip.rotp_whitesnake.disc.more":  "... 尚有 %s 效果",
-    "tooltip.rotp_whitesnake.disc.shift_hint":  "按Shift觀全",
+    "tooltip.rotp_whitesnake.disc.shift_hint":  "按住%1$s或%2$s以觀全效",
     "message.rotp_whitesnake.random_disc":  "光碟得隨機之效：%s",
     "message.rotp_whitesnake.no_buff_to_extract":  "無Buff可抽",
     "message.rotp_whitesnake.extracted_buff":  "已抽%s為光碟",

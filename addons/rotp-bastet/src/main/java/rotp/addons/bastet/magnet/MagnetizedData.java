@@ -11,6 +11,7 @@ import rotp.core.powersystem.standpower.StandPower;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
 
 /**
  * 1.16 MagnetizedData: who is magnetized and for how many more ticks, server side, by UUID. Not saved, as in 1.16
@@ -21,6 +22,7 @@ public final class MagnetizedData {
     /** 1.16 isWithinBastetRange: a Bastet user within 20 blocks keeps a creature magnetized. */
     public static final double MAX_RANGE = 20.0D;
 
+    private static final String CREATURE_SOURCE = "rotp_mwp:bastet_magnet_owner";
     private static final Map<UUID, Integer> MAGNETIZED = new HashMap<>();
 
     private MagnetizedData() {}
@@ -44,15 +46,20 @@ public final class MagnetizedData {
         MAGNETIZED.put(entity.getUUID(), MAX_DURATION);
     }
 
+    public static void rememberCreatureOutlet(LivingEntity entity, UUID owner) {
+        entity.getPersistentData().putUUID(CREATURE_SOURCE, owner);
+    }
+
     public static void clearMagnetization(LivingEntity entity) {
         MAGNETIZED.remove(entity.getUUID());
+        entity.getPersistentData().remove(CREATURE_SOURCE);
     }
 
     /** 1.16 MagnetizedData.onLivingTick, server side. */
     public static void tick(LivingEntity entity) {
         UUID uuid = entity.getUUID();
         if (!entity.isAlive()) {
-            MAGNETIZED.remove(uuid);
+            clearMagnetization(entity);
             return;
         }
         Integer ticks = MAGNETIZED.get(uuid);
@@ -60,7 +67,7 @@ public final class MagnetizedData {
             return;
         }
         if (ticks <= 0 || !isWithinBastetRange(entity)) {
-            MAGNETIZED.remove(uuid);
+            clearMagnetization(entity);
             return;
         }
         MAGNETIZED.put(uuid, ticks - 1);
@@ -76,7 +83,8 @@ public final class MagnetizedData {
         if (!(entity.level() instanceof ServerLevel level)) {
             return null;
         }
-        ServerPlayer nearest = null;
+        LivingEntity creature = creatureOutletOwner(level, entity);
+        LivingEntity nearest = creature != entity ? creature : null;
         for (ServerPlayer player : level.players()) {
             if (player != entity && player.distanceToSqr(entity) <= MAX_RANGE * MAX_RANGE && BastetAddon.isBastetUser(player)
                     && (nearest == null || player.distanceToSqr(entity) < nearest.distanceToSqr(entity))) {
@@ -90,11 +98,25 @@ public final class MagnetizedData {
         if (!(entity.level() instanceof ServerLevel level)) {
             return false;
         }
+        if (creatureOutletOwner(level, entity) != null) {
+            return true;
+        }
         for (ServerPlayer player : level.players()) {
             if (player.distanceToSqr(entity) <= MAX_RANGE * MAX_RANGE && BastetAddon.isBastetUser(player)) {
                 return true;
             }
         }
         return false;
+    }
+
+    @Nullable
+    private static Mob creatureOutletOwner(ServerLevel level, LivingEntity entity) {
+        var data = entity.getPersistentData();
+        if (data.hasUUID(CREATURE_SOURCE) && level.getEntity(data.getUUID(CREATURE_SOURCE)) instanceof Mob owner
+                && owner.isAlive() && owner.distanceToSqr(entity) <= MAX_RANGE * MAX_RANGE
+                && BastetAddon.isBastetUser(owner)) {
+            return owner;
+        }
+        return null;
     }
 }

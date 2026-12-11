@@ -211,6 +211,29 @@ public final class ZipperLeaseData extends SavedData {
         }
     }
 
+    /** A snapshot, for a caller that picks the leases to close one by one. */
+    public List<ZipperLeaseRecord> activeLeases() {
+        return List.copyOf(activeById.values());
+    }
+
+    /** Closes one lease and the lease it is linked to, and gives the original blocks back as a loss of the Stand does. */
+    public void closeLease(
+            ServerLevel level,
+            ZipperLeaseRecord record,
+            ZipperCloseReason reason) {
+        if (!activeById.containsKey(record.leaseId())) {
+            return;
+        }
+        ZipperLeaseRecord linked = linkedTo(record);
+        ZipperLeaseRecord closing = requestClose(
+                record, reason, level.getGameTime());
+        restoreIfLoaded(level, closing, true);
+        if (linked != null) {
+            restoreIfLoaded(
+                    level, activeById.get(linked.leaseId()), true);
+        }
+    }
+
     public void onChunkUnload(
             ServerLevel level, ChunkPos chunkPosition) {
         long chunkKey = chunkPosition.toLong();

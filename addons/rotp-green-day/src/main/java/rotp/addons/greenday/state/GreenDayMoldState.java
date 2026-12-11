@@ -5,6 +5,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Predicate;
 
 import javax.annotation.Nullable;
 
@@ -63,7 +64,7 @@ public final class GreenDayMoldState
                     for (int index = 0; index < count; index++) {
                         state.sources.put(
                                 buffer.readUUID(),
-                                buffer.readVarLong());
+                                new Exposure(buffer.readVarLong(), null));
                     }
                     if (!state.sources.isEmpty()) {
                         state.deathMoldTailTicks = 0;
@@ -81,23 +82,28 @@ public final class GreenDayMoldState
                     buffer.writeVarInt(state.ticksWithoutMold);
                     buffer.writeVarInt(state.deathMoldTailTicks);
                     buffer.writeVarInt(state.sources.size());
-                    state.sources.forEach((source, lastSeen) -> {
+                    state.sources.forEach((source, exposure) -> {
                         buffer.writeUUID(source);
-                        buffer.writeVarLong(lastSeen);
+                        buffer.writeVarLong(exposure.lastSeen());
                     });
                 }
             };
 
     private boolean moldActive;
+    @Nullable
+    private UUID moldFieldId;
     private int maxY;
     private int ticksInMold;
     private int ticksWithoutMold;
     private int deathMoldTailTicks;
-    private final Map<UUID, Long> sources =
+    private record Exposure(long lastSeen, @Nullable UUID fieldId) {}
+
+    private final Map<UUID, Exposure> sources =
             new LinkedHashMap<>();
-    // the last source of the mold, kept (not saved) for the user whose mold still kills after it ended
+    private final Map<UUID, UUID> releasedFields =
+            new LinkedHashMap<>();
     @Nullable
-    private UUID lastSource;
+    private UUID deathMoldTailSource;
 
     public static GreenDayMoldState get(LivingEntity entity) {
         return entity.getData(GreenDayAddon.MOLD_STATE);
@@ -105,6 +111,11 @@ public final class GreenDayMoldState
 
     public boolean moldActive() {
         return moldActive;
+    }
+
+    @Nullable
+    public UUID moldFieldId() {
+        return moldFieldId;
     }
 
     public int maxY() {
@@ -134,6 +145,7 @@ public final class GreenDayMoldState
             return;
         }
         moldActive = active;
+        moldFieldId = active ? UUID.randomUUID() : null;
         sync(owner);
     }
 
@@ -141,9 +153,23 @@ public final class GreenDayMoldState
             LivingEntity target,
             UUID source,
             long gameTime) {
+        markExposed(target, source, null, gameTime);
+    }
+
+    public void markExposed(
+            LivingEntity target,
+            UUID source,
+            @Nullable UUID fieldId,
+            long gameTime) {
         if (target.level().isClientSide()
                 || isImmune(target)) {
             return;
+        }
+        if (fieldId != null) {
+            if (fieldId.equals(releasedFields.get(source))) {
+                return;
+            }
+            releasedFields.remove(source);
         }
         boolean newSource = !sources.containsKey(source);
         if (newSource
@@ -155,8 +181,8 @@ public final class GreenDayMoldState
             ticksWithoutMold = 0;
         }
         deathMoldTailTicks = 0;
-        sources.put(source, gameTime);
-        lastSource = source;
+        deathMoldTailSource = null;
+        sources.put(source, new Exposure(gameTime, fieldId));
         target.addEffect(new MobEffectInstance(
                 GreenDayAddon.MOLD_UTIL,
                 SOURCE_TIMEOUT_TICKS,
@@ -220,6 +246,7 @@ public final class GreenDayMoldState
             else {
                 if (deathMoldTailTicks != 0) {
                     deathMoldTailTicks = 0;
+                    deathMoldTailSource = null;
                     changed = true;
                 }
                 if (target.hasEffect(GreenDayAddon.MOLD)) {
@@ -304,7 +331,7 @@ public final class GreenDayMoldState
     private StandPower moldsStand(
             ServerLevel level, LivingEntity target) {
         for (UUID source : sources.isEmpty()
-                ? (lastSource != null ? Set.of(lastSource) : Set.<UUID>of())
+                ? (deathMoldTailSource != null ? Set.of(deathMoldTailSource) : Set.<UUID>of())
                 : sources.keySet()) {
             if (level.getEntity(source) instanceof LivingEntity user
                     && user != target) {
@@ -337,6 +364,7 @@ public final class GreenDayMoldState
                     && !isImmune(target)
                     ? finiteMoldDuration(target)
                     : 0;
+            deathMoldTailSource = deathMoldTailTicks > 0 ? source : null;
             if (deathMoldTailTicks == 0) {
                 target.removeEffect(GreenDayAddon.MOLD);
             }
@@ -347,9 +375,33 @@ public final class GreenDayMoldState
         return true;
     }
 
+    public void releaseExternalExposure(
+            LivingEntity target, Predicate<UUID> protectedOwner) {
+        boolean changed = sources.entrySet().removeIf(entry -> {
+            UUID owner = entry.getKey();
+            if (protectedOwner.test(owner)) {
+                return false;
+            }
+            UUID field = entry.getValue().fieldId();
+            if (field != null) {
+                releasedFields.put(owner, field);
+            }
+            return true;
+        });
+        if (sources.isEmpty() && (changed
+                || (deathMoldTailTicks > 0 && deathMoldTailSource != null
+                        && !protectedOwner.test(deathMoldTailSource)))) {
+            clearExposure(target);
+        }
+        else if (changed) {
+            sync(target);
+        }
+    }
+
     public void clearExposure(LivingEntity target) {
         sources.clear();
         deathMoldTailTicks = 0;
+        deathMoldTailSource = null;
         maxY = target.blockPosition().getY();
         ticksInMold = 0;
         ticksWithoutMold = 0;
@@ -360,6 +412,8 @@ public final class GreenDayMoldState
 
     public void clearAll(LivingEntity entity) {
         moldActive = false;
+        moldFieldId = null;
+        releasedFields.clear();
         clearExposure(entity);
     }
 
@@ -381,8 +435,9 @@ public final class GreenDayMoldState
         for (Entity entity : level.getAllEntities()) {
             if (entity instanceof LivingEntity living
                     && living.hasData(GreenDayAddon.MOLD_STATE)) {
-                get(living).removeSource(
-                        living, sourceId, preserveDeathTail);
+                GreenDayMoldState state = get(living);
+                state.removeSource(living, sourceId, preserveDeathTail);
+                state.releasedFields.remove(sourceId);
             }
         }
     }
@@ -413,11 +468,11 @@ public final class GreenDayMoldState
 
     private boolean pruneSources(long gameTime) {
         boolean changed = false;
-        Iterator<Map.Entry<UUID, Long>> iterator =
-                sources.entrySet().iterator();
+        Iterator<Exposure> iterator =
+                sources.values().iterator();
         while (iterator.hasNext()) {
-            Map.Entry<UUID, Long> source = iterator.next();
-            if (gameTime - source.getValue()
+            Exposure exposure = iterator.next();
+            if (gameTime - exposure.lastSeen()
                     > SOURCE_TIMEOUT_TICKS) {
                 iterator.remove();
                 changed = true;
@@ -444,18 +499,37 @@ public final class GreenDayMoldState
             HolderLookup.Provider provider) {
         CompoundTag tag = new CompoundTag();
         tag.putBoolean("MoldActive", moldActive);
+        if (moldFieldId != null) {
+            tag.putUUID("MoldField", moldFieldId);
+        }
         tag.putInt("MaxY", maxY);
         tag.putInt("TicksInMold", ticksInMold);
         tag.putInt("TicksWithoutMold", ticksWithoutMold);
         tag.putInt("DeathMoldTailTicks", deathMoldTailTicks);
+        if (deathMoldTailTicks > 0 && deathMoldTailSource != null) {
+            tag.putUUID("DeathMoldTailSource", deathMoldTailSource);
+        }
         ListTag sourceList = new ListTag();
-        sources.forEach((source, lastSeen) -> {
+        sources.forEach((source, exposure) -> {
             CompoundTag sourceTag = new CompoundTag();
             sourceTag.putUUID("Id", source);
-            sourceTag.putLong("LastSeen", lastSeen);
+            sourceTag.putLong("LastSeen", exposure.lastSeen());
+            if (exposure.fieldId() != null) {
+                sourceTag.putUUID("Field", exposure.fieldId());
+            }
             sourceList.add(sourceTag);
         });
         tag.put("Sources", sourceList);
+        if (!releasedFields.isEmpty()) {
+            ListTag released = new ListTag();
+            releasedFields.forEach((source, field) -> {
+                CompoundTag entry = new CompoundTag();
+                entry.putUUID("Id", source);
+                entry.putUUID("Field", field);
+                released.add(entry);
+            });
+            tag.put("ReleasedFields", released);
+        }
         return tag;
     }
 
@@ -464,6 +538,9 @@ public final class GreenDayMoldState
             HolderLookup.Provider provider,
             CompoundTag tag) {
         moldActive = tag.getBoolean("MoldActive");
+        moldFieldId = moldActive
+                ? (tag.hasUUID("MoldField") ? tag.getUUID("MoldField") : UUID.randomUUID())
+                : null;
         maxY = tag.getInt("MaxY");
         ticksInMold = Math.max(
                 0, tag.getInt("TicksInMold"));
@@ -473,6 +550,8 @@ public final class GreenDayMoldState
                 tag.getInt("DeathMoldTailTicks"),
                 0,
                 MOLD_DURATION_TICKS);
+        deathMoldTailSource = deathMoldTailTicks > 0 && tag.hasUUID("DeathMoldTailSource")
+                ? tag.getUUID("DeathMoldTailSource") : null;
         sources.clear();
         ListTag sourceList =
                 tag.getList("Sources", Tag.TAG_COMPOUND);
@@ -484,11 +563,20 @@ public final class GreenDayMoldState
             if (sourceTag.hasUUID("Id")) {
                 sources.put(
                         sourceTag.getUUID("Id"),
-                        sourceTag.getLong("LastSeen"));
+                        new Exposure(sourceTag.getLong("LastSeen"),
+                                sourceTag.hasUUID("Field") ? sourceTag.getUUID("Field") : null));
             }
         }
         if (!sources.isEmpty()) {
             deathMoldTailTicks = 0;
+            deathMoldTailSource = null;
+        }
+        releasedFields.clear();
+        for (Tag saved : tag.getList("ReleasedFields", Tag.TAG_COMPOUND)) {
+            CompoundTag entry = (CompoundTag) saved;
+            if (entry.hasUUID("Id") && entry.hasUUID("Field")) {
+                releasedFields.put(entry.getUUID("Id"), entry.getUUID("Field"));
+            }
         }
     }
 }

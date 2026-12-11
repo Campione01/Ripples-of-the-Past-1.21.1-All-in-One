@@ -54,7 +54,7 @@
   "rotp_hd.page.current_player": "Информация в странице принадлежит: %s",
   "rotp_hd.page.no_current_player": "Страница не содержит никакой информации",
   "rotp_hd.page.player_name": "%s",
-  "message.rotp_hd.forgot_shift": "Ты забыл Shift",
+  "message.rotp_hd.forgot_shift": "Ты забыл, как красться",
   "message.rotp_hd.forgot_stand": "Ты забыл о Стенде",
   "gui.rotp_hd.player_selection.title": "Не можешь бить...",
   "gui.rotp_hd.player_selection.empty": "Нет доступных игроков",
@@ -74,5 +74,5 @@
   "effect.rotp_hd.forgot_craft": "Forgot craft",
   "effect.rotp_hd.forgot_stand": "Forgot stand",
   "effect.rotp_hd.forgot_containers": "Forgot containers",
-  "effect.rotp_hd.forgot_shift": "Forgot shift"
+  "effect.rotp_hd.forgot_shift": "Забыл, как красться"
 }

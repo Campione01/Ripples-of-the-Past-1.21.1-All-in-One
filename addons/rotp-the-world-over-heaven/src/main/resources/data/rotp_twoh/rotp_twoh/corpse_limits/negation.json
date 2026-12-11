@@ -1,0 +1,16 @@
+{
+  "negate_self": {"base": {}},
+  "restore_truth": {"base": {}},
+  "recall_stand": {
+    "base": {"lock_seconds": 3},
+    "parts": {"right_eye": {"lock_seconds": 10}}
+  },
+  "seal_ability": {
+    "base": {"duration_seconds": 60, "max_abilities": 1},
+    "parts": {"right_eye": {"duration_seconds": 0, "max_abilities": 3}}
+  },
+  "negate_field": {
+    "base": {"max": 4},
+    "parts": {"left_eye": {"max": 16}}
+  }
+}

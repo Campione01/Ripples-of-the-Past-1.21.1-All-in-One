@@ -86,8 +86,8 @@ public final class ShadowTimeStopAbility extends TimeStopAbility {
     @Override
     public Component getName(Power<?> context) {
         StandPower power = PowerClass.STAND.cast(context);
-        float seconds =
-                TimeStopLearning.getTimeStopTicks(power) / 20.0F;
+        float seconds = TimeStopLearning.getTimeStopTicks(
+                power, getLearningAbilityName()) / 20.0F;
         return Component.translatable(
                 "rotp_shadowtheworld.ability.time_stop",
                 String.format(Locale.ROOT, "%.2f", seconds));

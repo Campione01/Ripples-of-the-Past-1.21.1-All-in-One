@@ -1,35 +1,57 @@
 package rotp.addons.frosttraveler.gametest;
 
 import java.util.ArrayList;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import com.mojang.authlib.GameProfile;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Holder;
 import net.minecraft.core.SectionPos;
 import net.minecraft.core.component.DataComponents;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.tags.TagKey;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.effect.MobEffect;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.animal.Cow;
+import net.minecraft.world.food.FoodProperties;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.Rarity;
 import net.minecraft.world.item.alchemy.PotionContents;
 import net.minecraft.world.item.alchemy.Potions;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.common.util.FakePlayerFactory;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import net.neoforged.neoforge.registries.RegisterEvent;
 import rotp.addons.frosttraveler.FrostTravelerAddon;
+import rotp.addons.frosttraveler.FrostTravelerTags;
 import rotp.addons.frosttraveler.ability.CreamOperations;
 import rotp.addons.frosttraveler.ability.CreamStandActionAbility;
 import rotp.addons.frosttraveler.state.CreamStarterService;
+import rotp.core.api.stand.StandNullificationEvent;
+import rotp.core.init.ModEntityTypes;
 import rotp.core.init.ModItems;
+import rotp.core.init.ModStatusEffects;
+import rotp.core.mechanics.standarrow.StandArrowItem;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.controls.InputMethod;
 import rotp.core.powersystem.ability.input.AbilityInput;
@@ -39,12 +61,29 @@ import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
+@EventBusSubscriber(modid = FrostTravelerAddon.MOD_ID, bus = EventBusSubscriber.Bus.MOD)
 @GameTestHolder("frost_injection")
 @PrefixGameTestTemplate(false)
 public final class FrostInjectionGameTests {
     private static final short KEY = 71;
+    private static final ResourceLocation NULLIFICATION = FrostTravelerAddon.id("gametest_nullification");
+    private static final TagKey<Item> STAND_PROOF = TagKey.create(
+            Registries.ITEM, ResourceLocation.fromNamespaceAndPath("jojo_ripples", "stand_proof"));
+    private static final ResourceLocation PROTECTED_PAYLOAD = FrostTravelerAddon.id("gametest_protected_payload");
+    private static final ResourceLocation PROTECTED_ARROW = FrostTravelerAddon.id("gametest_protected_arrow");
 
     private FrostInjectionGameTests() {}
+
+    @SubscribeEvent
+    public static void registerFixtures(RegisterEvent event) {
+        if (Boolean.getBoolean("neoforge.gameTestServer")
+                && "frost_injection".equals(System.getProperty("neoforge.enabledGameTestNamespaces"))) {
+            event.register(Registries.ITEM, items -> {
+                items.register(PROTECTED_PAYLOAD, new Item(new Item.Properties()));
+                items.register(PROTECTED_ARROW, new StandArrowItem(StandArrowItem.properties(Rarity.RARE, 16)));
+            });
+        }
+    }
 
     @GameTest(template = "empty", templateNamespace = "frost_injection", required = true, timeoutTicks = 40)
     public static void flintAndSteelAdmissionAndCallbackCannotSpendInventoryOrStamina(GameTestHelper helper) {
@@ -113,6 +152,186 @@ public final class FrostInjectionGameTests {
         }
     }
 
+    @GameTest(template = "empty", templateNamespace = "frost_injection", required = true, timeoutTicks = 40)
+    public static void standProofMeatIsSkippedBeforeConsumingOrdinaryMeat(GameTestHelper helper) {
+        Runnable restoreTags = bindFixtureTags();
+        try (Fixture fixture = new Fixture(helper)) {
+            ItemStack protectedMeat = new ItemStack(BuiltInRegistries.ITEM.get(PROTECTED_PAYLOAD), 3);
+            ItemStack ordinaryMeat = new ItemStack(Items.LEATHER, 2);
+            helper.assertTrue(protectedMeat.is(STAND_PROOF) && protectedMeat.is(FrostTravelerTags.EXCELLENT_MEAT)
+                            && !ordinaryMeat.is(STAND_PROOF) && ordinaryMeat.is(FrostTravelerTags.GOOD_MEAT),
+                    "Fixture: meat tags did not select the protected and ordinary inputs");
+
+            var inventory = fixture.player.getInventory();
+            var cream = CreamStarterService.state(fixture.player);
+            int ammo = cream.ammo();
+            ItemStack sprayer = fixture.player.getMainHandItem().copy();
+            ItemStack protectedBefore = protectedMeat.copy();
+            inventory.setItem(1, protectedMeat);
+            boolean hasProtectedMeat = CreamOperations.hasMeatSource(fixture.player);
+            boolean usedProtectedMeat = CreamOperations.fillFromItem(fixture.player);
+            helper.assertTrue(!hasProtectedMeat && !usedProtectedMeat && cream.ammo() == ammo
+                            && ItemStack.matches(inventory.getItem(1), protectedBefore)
+                            && ItemStack.matches(fixture.player.getMainHandItem(), sprayer),
+                    "FROST_STAND_PROOF_MEAT: protected meat was selected, spent or converted to ammo");
+
+            inventory.setItem(2, ordinaryMeat);
+            helper.assertTrue(CreamOperations.hasMeatSource(fixture.player)
+                            && CreamOperations.fillFromItem(fixture.player)
+                            && cream.ammo() == ammo + 80
+                            && ItemStack.matches(inventory.getItem(1), protectedBefore)
+                            && ItemStack.matches(inventory.getItem(2), new ItemStack(Items.LEATHER)),
+                    "Item fill did not skip the higher-priority protected stack and consume one ordinary meat");
+        } finally {
+            restoreTags.run();
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", templateNamespace = "frost_injection", required = true, timeoutTicks = 40)
+    public static void standProofFoodCannotBeInjected(GameTestHelper helper) {
+        Runnable restoreTags = bindFixtureTags();
+        try (Fixture fixture = new Fixture(helper)) {
+            FoodProperties food = new FoodProperties.Builder().nutrition(2).saturationModifier(0.2F)
+                    .effect(new MobEffectInstance(MobEffects.REGENERATION, 100), 1.0F).build();
+            ItemStack ordinary = new ItemStack(Items.APPLE, 2);
+            ordinary.set(DataComponents.FOOD, food);
+            assertOrdinaryInjection(fixture, ordinary, MobEffects.REGENERATION, 1);
+
+            ItemStack protectedFood = new ItemStack(BuiltInRegistries.ITEM.get(PROTECTED_PAYLOAD), 2);
+            protectedFood.set(DataComponents.FOOD, food);
+            assertProtectedInjection(fixture, protectedFood, MobEffects.REGENERATION, "FROST_STAND_PROOF_FOOD");
+        } finally {
+            restoreTags.run();
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", templateNamespace = "frost_injection", required = true, timeoutTicks = 40)
+    public static void standProofPotionCannotBeInjected(GameTestHelper helper) {
+        Runnable restoreTags = bindFixtureTags();
+        try (Fixture fixture = new Fixture(helper)) {
+            PotionContents potion = new PotionContents(Potions.SWIFTNESS);
+            ItemStack ordinary = new ItemStack(Items.POTION);
+            ordinary.set(DataComponents.POTION_CONTENTS, potion);
+            assertOrdinaryInjection(fixture, ordinary, MobEffects.MOVEMENT_SPEED, 0);
+
+            ItemStack protectedPotion = new ItemStack(BuiltInRegistries.ITEM.get(PROTECTED_PAYLOAD), 2);
+            protectedPotion.set(DataComponents.POTION_CONTENTS, potion);
+            assertProtectedInjection(fixture, protectedPotion, MobEffects.MOVEMENT_SPEED, "FROST_STAND_PROOF_POTION");
+        } finally {
+            restoreTags.run();
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", templateNamespace = "frost_injection", required = true, timeoutTicks = 40)
+    public static void standProofStandArrowCannotBeInjected(GameTestHelper helper) {
+        Runnable restoreTags = bindFixtureTags();
+        try (Fixture fixture = new Fixture(helper)) {
+            ItemStack ordinaryArrow = new ItemStack(ModItems.STAND_ARROW.get());
+            fixture.prepare(ordinaryArrow);
+            helper.assertTrue(!ordinaryArrow.is(STAND_PROOF)
+                            && CreamOperations.injectionTarget(fixture.player) == fixture.target
+                            && fixture.injection.checkConditions(fixture.power).isPositive(),
+                    "Fixture: registered injection did not admit the ordinary Stand Arrow aimed at the cow");
+            // Use the cow for the existing aim check and a fresh Coco Jumbo for the arrow's real virus callback.
+            LivingEntity ordinaryRecipient = spawnArrowRecipient(fixture);
+            try {
+                helper.assertTrue(CreamOperations.injectOffhandItem(fixture.player, ordinaryRecipient)
+                                && fixture.player.getOffhandItem().isEmpty()
+                                && ordinaryRecipient.hasEffect(ModStatusEffects.STAND_VIRUS),
+                        "Ordinary Stand Arrow injection did not consume the arrow and apply the Stand Virus");
+            } finally {
+                ordinaryRecipient.discard();
+            }
+
+            ItemStack protectedArrow = new ItemStack(BuiltInRegistries.ITEM.get(PROTECTED_ARROW));
+            protectedArrow.setDamageValue(2);
+            helper.assertTrue(protectedArrow.getItem() instanceof StandArrowItem && protectedArrow.getDamageValue() == 2,
+                    "Fixture: the protected arrow lacks Stand Arrow behavior or durability");
+            LivingEntity protectedRecipient = spawnArrowRecipient(fixture);
+            try {
+                assertProtectedInjection(fixture, protectedRecipient, protectedArrow,
+                        ModStatusEffects.STAND_VIRUS, "FROST_STAND_PROOF_ARROW");
+            } finally {
+                protectedRecipient.discard();
+            }
+        } finally {
+            restoreTags.run();
+        }
+        helper.succeed();
+    }
+
+    private static LivingEntity spawnArrowRecipient(Fixture fixture) {
+        var turtle = ModEntityTypes.COCO_JUMBO_TURTLE.get().create(fixture.helper.getLevel());
+        fixture.helper.assertTrue(turtle != null, "Fixture: could not create Coco Jumbo");
+        turtle.setNoAi(true);
+        turtle.setNoGravity(true);
+        turtle.setPos(fixture.player.position().add(0.0D, 4.0D, 0.0D));
+        fixture.helper.assertTrue(fixture.helper.getLevel().addFreshEntity(turtle),
+                "Fixture: could not register Coco Jumbo");
+        return turtle;
+    }
+
+    private static void assertOrdinaryInjection(
+            Fixture fixture, ItemStack item, Holder<MobEffect> effect, int remaining) {
+        fixture.prepare(item);
+        fixture.helper.assertTrue(!item.is(STAND_PROOF) && CreamOperations.injectionTarget(fixture.player) == fixture.target,
+                "Fixture: ordinary injection lacks an untagged payload or real target");
+        float stamina = fixture.power.getStamina();
+        fixture.performHeld();
+        fixture.helper.assertTrue(fixture.player.getOffhandItem().getCount() == remaining
+                        && fixture.target.hasEffect(effect)
+                        && Math.abs(stamina - fixture.power.getStamina() - CreamOperations.ITEM_INJECTION_STAMINA) < 0.001F,
+                "Ordinary injection did not apply its payload and spend an item and stamina");
+    }
+
+    private static void assertProtectedInjection(
+            Fixture fixture, ItemStack item, Holder<MobEffect> effect, String assertion) {
+        assertProtectedInjection(fixture, fixture.target, item, effect, assertion);
+    }
+
+    private static void assertProtectedInjection(
+            Fixture fixture, LivingEntity recipient, ItemStack item, Holder<MobEffect> effect, String assertion) {
+        fixture.prepare(item);
+        fixture.helper.assertTrue(item.is(STAND_PROOF) && CreamOperations.injectionTarget(fixture.player) == fixture.target,
+                "Fixture: protected injection lacks a tagged payload or real target");
+        ItemStack before = item.copy();
+        float health = recipient.getHealth();
+        float stamina = fixture.power.getStamina();
+        int ammo = CreamStarterService.state(fixture.player).ammo();
+        boolean admitted = fixture.injection.checkConditions(fixture.power).isPositive();
+        boolean injected = CreamOperations.injectOffhandItem(fixture.player, recipient);
+        fixture.helper.assertTrue(!admitted && !injected && ItemStack.matches(fixture.player.getOffhandItem(), before)
+                        && recipient.getActiveEffects().isEmpty() && !recipient.hasEffect(effect)
+                        && recipient.getHealth() == health && fixture.power.getStamina() == stamina
+                        && CreamStarterService.state(fixture.player).ammo() == ammo,
+                assertion + ": cs_item admitted, spent or applied a protected payload");
+    }
+
+    private static Runnable bindFixtureTags() {
+        Map<TagKey<Item>, List<Holder<Item>>> original = new IdentityHashMap<>();
+        BuiltInRegistries.ITEM.getTags().forEach(pair -> original.put(pair.getFirst(), pair.getSecond().stream().toList()));
+        // An absent tag has no members. Restore its named set to empty if binding created it.
+        original.putIfAbsent(STAND_PROOF, List.of());
+        Item payload = BuiltInRegistries.ITEM.get(PROTECTED_PAYLOAD);
+        Item arrow = BuiltInRegistries.ITEM.get(PROTECTED_ARROW);
+        Map<TagKey<Item>, List<Holder<Item>>> tagged = new IdentityHashMap<>(original);
+        tagged.put(STAND_PROOF, withItems(original.get(STAND_PROOF), payload, arrow));
+        tagged.put(FrostTravelerTags.EXCELLENT_MEAT, withItems(original.get(FrostTravelerTags.EXCELLENT_MEAT), payload));
+        BuiltInRegistries.ITEM.bindTags(tagged);
+        return () -> BuiltInRegistries.ITEM.bindTags(original);
+    }
+
+    private static List<Holder<Item>> withItems(List<Holder<Item>> base, Item... items) {
+        List<Holder<Item>> members = new ArrayList<>(base);
+        for (Item item : items) {
+            members.add(item.builtInRegistryHolder());
+        }
+        return members;
+    }
+
     @GameTest(template = "empty", templateNamespace = "frost_injection", required = true, timeoutTicks = 20)
     public static void injectionFixtureStandsInItsStructuresChunk(GameTestHelper helper) {
         BlockPos base = helper.absolutePos(BlockPos.ZERO);
@@ -135,6 +354,93 @@ public final class FrostInjectionGameTests {
             }
         }
         helper.succeed();
+    }
+
+    @GameTest(template = "empty", templateNamespace = "frost_injection", required = true, timeoutTicks = 40)
+    public static void frostRangeNullificationPreservesOwnedAndOrdinaryLayers(GameTestHelper helper) {
+        try (Fixture attacker = new Fixture(helper); Fixture caster = new Fixture(helper)) {
+            Cow target = attacker.target;
+            Cow outside = caster.target;
+            outside.setPos(caster.player.position());
+
+            target.addEffect(new MobEffectInstance(MobEffects.GLOWING, 60, 0, true, false, false));
+            caster.injectInto(target, Items.ICE);
+            attacker.injectInto(target, Items.BLUE_ICE);
+            attacker.injectInto(target, Items.GLOWSTONE);
+            attacker.injectInto(outside, Items.BLUE_ICE);
+            MobEffectInstance frost = target.getEffect(ModStatusEffects.FREEZE);
+            MobEffectInstance glow = target.getEffect(MobEffects.GLOWING);
+            helper.assertTrue(frost != null && frost.getAmplifier() == 3 && glow != null && glow.getDuration() == 400,
+                    "Fixture: Cream Starter did not install the two overlapping effects");
+
+            StandNullificationEvent.post(caster.player, target.position(), 0.75D, NULLIFICATION);
+
+            MobEffectInstance protectedFrost = target.getEffect(ModStatusEffects.FREEZE);
+            helper.assertTrue(protectedFrost != null && protectedFrost.getAmplifier() == 1
+                            && protectedFrost.getDuration() == 200,
+                    "FROST_RANGE_OWNER: range nullification did not leave the caster's frost alone");
+            MobEffectInstance ordinaryGlow = target.getEffect(MobEffects.GLOWING);
+            helper.assertTrue(ordinaryGlow != null && ordinaryGlow.getDuration() == 60
+                            && ordinaryGlow.isAmbient() && !ordinaryGlow.isVisible() && !ordinaryGlow.showIcon(),
+                    "Range nullification lost the existing ordinary glow under the Stand's glow");
+            helper.assertTrue(outside.hasEffect(ModStatusEffects.FREEZE),
+                    "Range nullification removed the outside cow's frost");
+            helper.succeed();
+        }
+    }
+
+    @GameTest(template = "empty", templateNamespace = "frost_injection", required = true, timeoutTicks = 40)
+    public static void frostContactNullificationSelectsOnlyListedBodies(GameTestHelper helper) {
+        try (Fixture attacker = new Fixture(helper)) {
+            Cow target = attacker.target;
+            Cow bystander = spawnCow(helper, target.position());
+            Cow caster = spawnCow(helper, attacker.player.position());
+            try {
+                attacker.injectInto(target, Items.BLUE_ICE);
+                attacker.injectInto(bystander, Items.PACKED_ICE);
+                target.setRemainingFireTicks(40);
+                attacker.injectInto(target, Items.FIRE_CHARGE);
+                attacker.injectInto(target, Items.GLOWSTONE);
+                target.addEffect(new MobEffectInstance(MobEffects.GLOWING, 40, 0));
+                ItemStack mask = new ItemStack(FrostTravelerAddon.MEAT_DGS_ITEM.get());
+                target.setItemSlot(EquipmentSlot.HEAD, mask);
+                // Refresh the holder's fire from outside the Stand after the Stand extends it.
+                attacker.injectInto(caster, Items.FIRE_CHARGE);
+                caster.setRemainingFireTicks(180);
+                helper.assertTrue(target.hasEffect(ModStatusEffects.FREEZE)
+                                && bystander.hasEffect(ModStatusEffects.FREEZE)
+                                && target.getRemainingFireTicks() == 100
+                                && target.getBoundingBox().intersects(bystander.getBoundingBox()),
+                        "Fixture: target and bystander do not have overlapping frost, or the target was not ignited");
+
+                StandNullificationEvent.postContact(caster, List.of(target), NULLIFICATION);
+
+                helper.assertTrue(!target.hasEffect(ModStatusEffects.FREEZE),
+                        "FROST_CONTACT_TARGET: contact nullification did not clear the selected body's frost");
+                helper.assertTrue(bystander.hasEffect(ModStatusEffects.FREEZE),
+                        "FROST_CONTACT_EXACT: contact nullification leaked to an overlapping bystander");
+                helper.assertTrue(target.getRemainingFireTicks() == 40 && caster.getRemainingFireTicks() == 180,
+                        "Contact nullification did not preserve the ambient and independently refreshed fire");
+                MobEffectInstance ordinaryGlow = target.getEffect(MobEffects.GLOWING);
+                helper.assertTrue(ordinaryGlow != null && ordinaryGlow.getDuration() == 40
+                                && ItemStack.matches(mask, target.getItemBySlot(EquipmentSlot.HEAD)),
+                        "Contact nullification lost a later ordinary glow or an independently equipped mask");
+                helper.succeed();
+            } finally {
+                bystander.discard();
+                caster.discard();
+            }
+        }
+    }
+
+    private static Cow spawnCow(GameTestHelper helper, Vec3 position) {
+        Cow cow = EntityType.COW.create(helper.getLevel());
+        helper.assertTrue(cow != null, "Fixture: could not create the nullification cow");
+        cow.setNoAi(true);
+        cow.setNoGravity(true);
+        cow.setPos(position);
+        helper.assertTrue(helper.getLevel().addFreshEntity(cow), "Fixture: could not register the nullification cow");
+        return cow;
     }
 
     private record Placement(Vec3 user, float yaw, Vec3 targetOffset) {}
@@ -204,6 +510,12 @@ public final class FrostInjectionGameTests {
             helper.assertTrue(!power.isStaminaInfinite()
                             && power.getStamina() >= CreamOperations.ITEM_INJECTION_STAMINA,
                     "The cost control lacks finite usable stamina");
+        }
+
+        private void injectInto(LivingEntity receiver, Item item) {
+            player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(item));
+            helper.assertTrue(CreamOperations.injectOffhandItem(player, receiver),
+                    "Fixture: Cream Starter could not inject " + item + " into " + receiver);
         }
 
         // a world query (cs_item's aim) sees only entities of chunks whose entities are visible

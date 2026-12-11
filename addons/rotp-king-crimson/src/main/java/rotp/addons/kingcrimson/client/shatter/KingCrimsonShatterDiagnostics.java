@@ -1,5 +1,9 @@
 package rotp.addons.kingcrimson.client.shatter;
 
+import static rotp.addons.kingcrimson.compat.render.KingCrimsonRenderHooks.AR_ACCELERATED;
+import static rotp.addons.kingcrimson.compat.render.KingCrimsonRenderHooks.AR_ENTITY;
+import static rotp.addons.kingcrimson.compat.render.KingCrimsonRenderHooks.AR_STACK;
+
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
@@ -10,8 +14,9 @@ import org.slf4j.Logger;
 import com.mojang.logging.LogUtils;
 
 import net.minecraft.client.Minecraft;
-import net.neoforged.fml.ModList;
 import rotp.addons.kingcrimson.client.KingCrimsonTemporalClientState;
+import rotp.addons.kingcrimson.compat.render.KingCrimsonRenderHooks;
+import rotp.addons.kingcrimson.compat.render.KingCrimsonRenderHooks.AcceleratedStackOwners;
 
 public final class KingCrimsonShatterDiagnostics {
     private static final String PREFIX = "rotp.kingcrimson.shatter.";
@@ -25,9 +30,9 @@ public final class KingCrimsonShatterDiagnostics {
     private static final boolean RETURN_FADE_ALTERNATE = Boolean.getBoolean(PREFIX + "returnFadeAlternate");
     private static boolean returnFadeOff;
     private static final Logger LOGGER = LogUtils.getLogger();
-    private static int frames;
     private static String lastSample;
     private static boolean failed;
+    private static ArReadback readback;
 
     private KingCrimsonShatterDiagnostics() {}
 
@@ -52,47 +57,45 @@ public final class KingCrimsonShatterDiagnostics {
     }
 
     public static void afterLevel() {
-        if (!ENABLED || failed || !ModList.get().isLoaded("acceleratedrendering")) return;
+        var owners = KingCrimsonRenderHooks.acceleratedStackOwners();
+        if (owners == null || !ENABLED || failed) return;
         try {
+            if (readback == null) readback = ArReadback.bind(owners);
             boolean erase = KingCrimsonTemporalClientState.localTimeErase();
             String sample = erase + ":" + Minecraft.getInstance().smartCull + ":"
-                    + ArReadback.ENTITY.depth() + ":" + ArReadback.ITEM.depth() + ":" + ArReadback.TEXT.depth()
-                    + ":" + (boolean) ArReadback.ENTITY.accelerated.invokeExact();
-            if (!sample.equals(lastSample) || ++frames % 240 == 0) {
+                    + ArReadback.depth(readback.entityStack) + ":" + ArReadback.depth(readback.itemStack)
+                    + ":" + ArReadback.depth(readback.textStack) + ":" + (boolean) readback.accelerated.invokeExact();
+            if (!sample.equals(lastSample)) {
                 lastSample = sample;
                 LOGGER.info("King Crimson shatter AR probe [erase:smartCull:entity:item:text:accelerated]={}", sample);
             }
-        } catch (Exception | LinkageError failure) {
-            unavailable(failure);
         } catch (Throwable failure) {
-            if (failure instanceof Error fatal) throw fatal;
-            unavailable(failure);
+            if (failure instanceof Error fatal && !(fatal instanceof LinkageError)) throw fatal;
+            failed = true;
+            KingCrimsonRenderHooks.reportAcceleratedReadFailure(failure);
         }
     }
 
-    private static void unavailable(Throwable failure) {
-        failed = true;
-        LOGGER.warn("King Crimson shatter AR probe unavailable; stack depth unmeasured.", failure);
-    }
-
-    private record ArReadback(MethodHandle stack, MethodHandle accelerated) {
-        private static final ArReadback ENTITY = find("entities.AcceleratedEntityRenderingFeature");
-        private static final ArReadback ITEM = find("items.AcceleratedItemRenderingFeature");
-        private static final ArReadback TEXT = find("text.AcceleratedTextRenderingFeature");
-
-        private static ArReadback find(String name) {
-            try {
-                Class<?> type = KingCrimsonShatterDiagnostics.class.getClassLoader().loadClass(
-                        "com.github.argon4w.acceleratedrendering.features." + name);
-                var lookup = MethodHandles.privateLookupIn(type, MethodHandles.lookup());
-                return new ArReadback(lookup.findStaticGetter(type, "PIPELINE_CONTROLLER_STACK", Deque.class),
-                        lookup.findStatic(type, "shouldUseAcceleratedPipeline", MethodType.methodType(boolean.class)));
-            } catch (ReflectiveOperationException exception) {
-                throw new IllegalStateException("AR probe cannot bind " + name, exception);
-            }
+    private record ArReadback(MethodHandle entityStack, MethodHandle itemStack, MethodHandle textStack,
+            MethodHandle accelerated) {
+        private static ArReadback bind(AcceleratedStackOwners owners) throws ReflectiveOperationException {
+            var entity = lookup(AR_ENTITY);
+            return new ArReadback(stack(owners.entity()), stack(owners.item()), stack(owners.text()),
+                    entity.findStatic(entity.lookupClass(), AR_ACCELERATED, MethodType.methodType(boolean.class)));
         }
 
-        int depth() throws Throwable {
+        private static MethodHandles.Lookup lookup(String owner) throws ReflectiveOperationException {
+            Class<?> type = KingCrimsonShatterDiagnostics.class.getClassLoader().loadClass(owner.replace('/', '.'));
+            return MethodHandles.privateLookupIn(type, MethodHandles.lookup());
+        }
+
+        private static MethodHandle stack(String owner) throws ReflectiveOperationException {
+            // The lookup needs private access to the declaring class found in the raw bytes.
+            var lookup = lookup(owner);
+            return lookup.findStaticGetter(lookup.lookupClass(), AR_STACK, Deque.class);
+        }
+
+        private static int depth(MethodHandle stack) throws Throwable {
             return ((Deque<?>) stack.invokeExact()).size();
         }
     }

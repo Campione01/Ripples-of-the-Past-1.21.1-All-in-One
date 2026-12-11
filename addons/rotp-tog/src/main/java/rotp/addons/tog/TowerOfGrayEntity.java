@@ -11,11 +11,16 @@ import net.minecraft.world.item.enchantment.EnchantmentHelper;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.network.PacketDistributor;
 import rotp.addons.tog.TowerOfGrayAbility.Move;
 import rotp.core.JojoModConfig;
+import rotp.core.api.stand.StandNullificationEvent;
 import rotp.core.customobjects.DamageSourceModified;
+import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.ModDamageTypes;
+import rotp.core.network.s2c.TrAbilityUsePacket;
 import rotp.core.powersystem.entityaction.ActionPhase;
+import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.util.functions.DamageUtil;
@@ -74,6 +79,61 @@ public final class TowerOfGrayEntity extends StandEntity {
         pursuitTarget = target != this && target != getUser() ? target : null;
         if (pursuitTarget != null) {
             velocity(directionTo(pursuitTarget).scale(TRAVEL_SPEED));
+        }
+    }
+
+    void onStandNullification(StandNullificationEvent.Others event) {
+        if (event.isInRange(getUser())) {
+            EntityActionInstance action = getCurStandAction();
+            boolean hasMove = action != null && !action.isOver() && action.ability instanceof TowerOfGrayAbility;
+            if (hasMove) {
+                interruptMove(action);
+            }
+            if (hasMove || pursuitTarget != null || flyTicks > 0 || orbitTicks > 0 || dashTicks > 0) {
+                pursuitTarget = null;
+                flyTicks = 0;
+                orbitTicks = 0;
+                dashTicks = 0;
+                velocity(Vec3.ZERO);
+            }
+            dashDamage = 0;
+        } else if (event.isInRange(pursuitTarget)) {
+            EntityActionInstance action = getCurStandAction();
+            if (action != null && !action.isOver() && action.ability instanceof TowerOfGrayAbility move
+                    && move.isNeedlePursuit()) {
+                interruptMove(action);
+            }
+            pursuitTarget = null;
+            velocity(Vec3.ZERO);
+        }
+    }
+
+    private static void interruptMove(EntityActionInstance action) {
+        action.forceStop();
+        action.syncPhaseChanges();
+        revokeHeldInput(action);
+    }
+
+    private static void revokeHeldInput(EntityActionInstance action) {
+        LivingEntity user = action.getPowerUser();
+        if (user == null || user.level().isClientSide()) {
+            return;
+        }
+        var input = user.getExistingData(ModDataAttachmentTypes.ENTITY_ABILITY_INPUT).orElse(null);
+        if (input == null) {
+            return;
+        }
+        // Drop only this action's hold, without running the release that can fire Needle Pursuit.
+        var holds = input.heldKeys.values().iterator();
+        while (holds.hasNext()) {
+            var hold = holds.next();
+            if (hold.action == action) {
+                holds.remove();
+                if (hold.generation > 0L) {
+                    PacketDistributor.sendToPlayersTrackingEntityAndSelf(user,
+                            TrAbilityUsePacket.releaseHold(user.getId(), hold.keyId, hold.generation));
+                }
+            }
         }
     }
 

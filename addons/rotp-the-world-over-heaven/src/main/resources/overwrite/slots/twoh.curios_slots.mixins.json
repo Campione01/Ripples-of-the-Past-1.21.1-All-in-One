@@ -1,0 +1,9 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "rotp.addons.twoh.overwrite.slots.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "plugin": "rotp.addons.twoh.overwrite.slots.mixin.CuriosSlotsMixinGuard",
+  "mixins": ["CuriosSlotResizeMixin"],
+  "injectors": { "defaultRequire": 1 }
+}

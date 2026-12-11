@@ -1,6 +1,8 @@
 package rotp.addons.stand_bearing_creatures.event;
 
 import rotp.core.JojoModConfig;
+import rotp.core.api.creature.CreatureBonds;
+import rotp.core.api.stand.StandUniquenessApi.MobStandSource;
 import rotp.core.init.ModEntityTypes;
 import rotp.core.mechanics.standdisc.StandDiscItem;
 import rotp.core.powersystem.standpower.StandPower;
@@ -91,12 +93,14 @@ public final class MobPowerEvents {
         addPowerGoals(mob);
 
         if (mob.getType() == ModEntityTypes.RPS_KID.get()) {
-            MobPowerUtil.grantStand(
-                    mob,
-                    rotp.core.init.power.ModStands
-                            .BOY_II_MAN
-                            .get(),
-                    true);
+            if (MobPowerUtil.boyIIManFree(mob)) {
+                MobPowerUtil.grantStand(
+                        mob,
+                        rotp.core.init.power.ModStands
+                                .BOY_II_MAN
+                                .get(),
+                        true);
+            }
             mob.getPersistentData().putBoolean(
                     MobPowerUtil.PROCESSED_TAG,
                     true);
@@ -131,8 +135,10 @@ public final class MobPowerEvents {
                 .get()
                 / 100.0F;
         if (mob.getRandom().nextFloat() < chance) {
-            if (MobPowerUtil.convertBabyVillager(mob) == null) {
-                StandType stand = MobPowerUtil.randomStand(mob);
+            if (MobPowerUtil.convertBabyVillager(mob) == null
+                    && !MobPowerUtil.keptFromBoyIIMan(mob)) {
+                StandType stand = MobPowerUtil.randomStand(
+                        mob, MobStandSource.SPAWN);
                 if (MobPowerUtil.grantStand(mob, stand, false)) {
                     StandPower power = StandPower.get(mob);
                     if (power != null) {
@@ -238,6 +244,7 @@ public final class MobPowerEvents {
                     new PlayerPowerMobGoal(mob));
         }
         if (mob instanceof PathfinderMob pathfinder
+                && !CreatureBonds.isBonded(mob)
                 && mob.targetSelector
                         .getAvailableGoals()
                         .stream()
