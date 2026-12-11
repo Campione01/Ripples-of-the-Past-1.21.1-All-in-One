@@ -274,17 +274,11 @@ public class RotpAnimDefinition {
 							appliedPhaseAnim = true;
 						}
 						case LOOP_BACK -> {
-							float loopLen = nextPhaseTime - curPhase.getValue().loopBackTo;
-							float phaseSecs = clock.elapsed(entityAction.phaseTime);
-							if (curPhase.getValue().loopBackTo <= curPhaseTime) {
-								animSeconds = curPhaseTime + phaseSecs % loopLen;
-							}
-							else if (phaseSecs < nextPhaseTime - curPhaseTime) {
-								animSeconds = curPhaseTime + phaseSecs;
-							}
-							else {
-								animSeconds = curPhase.getValue().loopBackTo + (phaseSecs - (curPhase.getValue().loopBackTo - curPhaseTime)) % loopLen;
-							}
+							// A clip may play its windup at the start of the real PERFORM phase. Afterimages sample the loop directly.
+							boolean visualWindup = taskPhase == ActionPhase.PERFORM && entityAction.phaseLength > 0
+									&& instructionTimelines.getNumericTimelineVal("visual_windup", 0) > 0;
+							animSeconds = ActionAnimationTiming.loopPhase(entityAction.phaseTime, clock.speed, curPhaseTime,
+									nextPhaseTime, curPhase.getValue().loopBackTo, visualWindup);
 							appliedPhaseAnim = true;
 						}
 					}

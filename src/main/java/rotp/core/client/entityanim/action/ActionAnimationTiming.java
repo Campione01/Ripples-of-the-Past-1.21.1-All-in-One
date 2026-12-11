@@ -6,13 +6,14 @@ import rotp.core.powersystem.entityaction.ActionPhase;
 /** Samples a clip against the action's clock without changing any action phase. */
 public final class ActionAnimationTiming {
 	private static final float BLEND_TICKS = 0.8F;
+	private static final float STRIKE_CAP = 2F;
 	private static final float RECOVERY_CAP = 2.25F;
 
 	private ActionAnimationTiming() {}
 
 	public static float fitPhase(ActionPhase phase, float start, float end, float lengthTicks, float completion) {
 		float cap = switch (phase) {
-			case WINDUP, PERFORM -> 2F;
+			case WINDUP, PERFORM -> STRIKE_CAP;
 			case RECOVERY -> RECOVERY_CAP;
 			default -> Float.POSITIVE_INFINITY;
 		};
@@ -23,6 +24,22 @@ public final class ActionAnimationTiming {
 			return phase == ActionPhase.WINDUP ? end - playableSeconds + elapsed : start + elapsed;
 		}
 		return Mth.lerp(completion, start, end);
+	}
+
+	public static float loopPhase(float phaseTicks, float clipSpeed, float start, float end, float loopBack, boolean visualWindup) {
+		float windupTicks = visualWindup ? start * 20F / STRIKE_CAP : 0F;
+		if (visualWindup && phaseTicks < windupTicks) {
+			return Math.max(phaseTicks, 0F) * STRIKE_CAP / 20F;
+		}
+		float seconds = (phaseTicks - windupTicks) * clipSpeed / 20F;
+		float loopLength = end - loopBack;
+		if (loopBack <= start) {
+			return start + seconds % loopLength;
+		}
+		if (seconds < end - start) {
+			return start + seconds;
+		}
+		return loopBack + (seconds - (loopBack - start)) % loopLength;
 	}
 
 	public static float recoveryIdleBlend(float clipSeconds, float lengthTicks, float completion) {

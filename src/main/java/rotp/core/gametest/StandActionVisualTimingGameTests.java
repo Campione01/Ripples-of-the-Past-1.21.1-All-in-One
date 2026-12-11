@@ -53,6 +53,19 @@ public final class StandActionVisualTimingGameTests {
 		helper.succeed();
 	}
 
+	@GameTest(template = "empty")
+	public static void barrageWindupRunsOnTheVisualClock(GameTestHelper helper) {
+		near(helper, ActionAnimationTiming.loopPhase(0, 1, 0.25F, 2.25F, 0.25F, true), 0,
+				"The visual windup starts on the first PERFORM frame");
+		near(helper, ActionAnimationTiming.loopPhase(2, 1, 0.25F, 2.25F, 0.25F, true), 0.2F,
+				"Tick two is still in windup at 2x");
+		near(helper, ActionAnimationTiming.loopPhase(2.5F, 1, 0.25F, 2.25F, 0.25F, true), 0.25F,
+				"The last windup frame meets the first loop pose");
+		near(helper, ActionAnimationTiming.loopPhase(42.5F, 1, 0.25F, 2.25F, 0.25F, true), 0.25F,
+				"The loop returns to its start without replaying windup");
+		helper.succeed();
+	}
+
 	private static void near(GameTestHelper helper, float actual, float expected, String message) {
 		helper.assertTrue(Math.abs(actual - expected) < 0.0001F, message + ": expected " + expected + ", got " + actual);
 	}
