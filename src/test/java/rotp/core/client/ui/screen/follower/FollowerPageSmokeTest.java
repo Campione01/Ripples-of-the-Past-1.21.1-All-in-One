@@ -11,6 +11,11 @@ import org.joml.Vector2i;
 
 import rotp.core.api.creature.FollowerMode;
 import rotp.core.api.creature.FollowerRow;
+import rotp.core.api.creature.OrderGroup;
+import rotp.core.api.creature.OrderParam;
+import rotp.core.api.creature.OrderResult;
+import rotp.core.api.creature.OrderView;
+import rotp.core.client.creature.ClientFollowerRoster;
 import rotp.core.client.ui.utils.SearchQuery;
 import rotp.core.client.ui.utils.tooltip.TooltipParams;
 import rotp.core.config.client.screen.PaperKit;
@@ -35,6 +40,7 @@ public final class FollowerPageSmokeTest {
 		CHECKS.put("verifyPageText", FollowerPageSmokeTest::verifyPageText);
 		CHECKS.put("verifyRosterLine", FollowerPageSmokeTest::verifyRosterLine);
 		CHECKS.put("verifyOrderModes", FollowerPageSmokeTest::verifyOrderModes);
+		CHECKS.put("verifyOrderChipRefresh", FollowerPageSmokeTest::verifyOrderChipRefresh);
 		CHECKS.put("verifyRosterStand", FollowerPageSmokeTest::verifyRosterStand);
 		CHECKS.put("verifyRosterSearch", FollowerPageSmokeTest::verifyRosterSearch);
 		CHECKS.put("verifyRowTooltip", FollowerPageSmokeTest::verifyRowTooltip);
@@ -215,6 +221,31 @@ public final class FollowerPageSmokeTest {
 		check(key(FollowerControls.modeTooltip(null, true)).equals("jojo_ripples.followers.mode_default"),
 				"a default mode without a description still says it is the default");
 		check(FollowerControls.modeTooltip(null, false) == null, "no description, not the default: no tooltip");
+	}
+
+	private static void verifyOrderChipRefresh() {
+		UUID creature = new UUID(5, 6);
+		FollowerControls controls = new FollowerControls(() -> {});
+		try {
+			ClientFollowerRoster.receive(false, List.of(poseRow(creature, "on_approach")), null, false);
+			String displayedKey = controls.key(List.of(ClientFollowerRoster.row(creature)));
+			ClientFollowerRoster.receive(false, List.of(poseRow(creature, "on_order")), OrderResult.ordered(1).message(), false);
+			String acknowledgedKey = controls.key(List.of(ClientFollowerRoster.row(creature)));
+			check(!displayedKey.equals(acknowledgedKey),
+					"the acknowledged on_order mode must invalidate the open follower page's on_approach chip");
+		}
+		finally {
+			ClientFollowerRoster.clear();
+		}
+	}
+
+	private static FollowerRow poseRow(UUID id, String mode) {
+		ResourceLocation pose = ResourceLocation.fromNamespaceAndPath("scary_monsters", "pose_as_source");
+		OrderView order = new OrderView(pose, OrderGroup.MOVEMENT, new UUID(5, 7), pose.withPath("dinosaurs"),
+				200, 200, OrderParam.mode(mode), false, false, 1L);
+		return new FollowerRow(id, 42, pose.withPath("dinosaur"), null, null, 40F, 40F,
+				ResourceLocation.withDefaultNamespace("overworld"), Vec3.ZERO, true, false, FollowerMode.IDLE, null,
+				List.of(order), List.of(pose), 0);
 	}
 
 	// The overall panel's rows show a follower's Stand: the gene copy's time and points as the lifeform menu says them, a

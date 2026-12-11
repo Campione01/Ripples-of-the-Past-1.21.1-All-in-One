@@ -82,10 +82,14 @@ final class FollowerControls {
 			key.append('|').append(ClientFollowerRoster.aimed());
 		}
 		for (FollowerRow row : picked) {
-			key.append('|').append(row.id()).append(row.rules()).append(row.offered()).append(row.orders().isEmpty())
+			key.append('|').append(row.id()).append(row.rules()).append(row.offered())
 					.append(row.follow()).append(row.mode());
-			if (choosing != null && !choosing.modes().isEmpty()) {
-				key.append('|').append(modeOf(row, chosenId));
+			for (OrderView order : row.orders()) {
+				key.append('|').append(order.id());
+				String mode = order.param().mode();
+				if (mode != null) {
+					key.append('=').append(mode);
+				}
 			}
 		}
 		return key.toString();
