@@ -285,8 +285,26 @@ public class PowerHudControlsElement extends HudElement {
 		}
 		ExtraRowUI row = this.extraRow;
 		if (row != null) {
-			bounds.add(new ScreenRectangle(getX(), getY() + row.y,
-					row.keybindWidth + row.active.row().slots().size() * SLOT_WIDTH + 4, SLOT_HEIGHT + 2 + lineHeight + 2));
+			int rowWidth = row.keybindWidth + row.active.row().slots().size() * SLOT_WIDTH + 4;
+			Minecraft mc = Minecraft.getInstance();
+			Font font = mc != null ? mc.font : null;
+			if (row.selecting) {
+				InputHandler input = InputHandler.getInstance();
+				if (font != null && input != null) {
+					int labelX = 18;
+					for (int numberKey : row.numberKeys) {
+						String label = input.hotbarNumberKeyLabel(numberKey);
+						if (label != null) {
+							rowWidth = Math.max(rowWidth, labelX + font.width(label));
+						}
+						labelX += SLOT_WIDTH;
+					}
+				}
+			}
+			else if (font != null) {
+				rowWidth = Math.max(rowWidth, font.width(fitted(font, row.active.row().title(), EXTRA_ROW_TITLE_WIDTH)));
+			}
+			bounds.add(new ScreenRectangle(getX(), getY() + row.y, rowWidth, SLOT_HEIGHT + 2 + lineHeight + 2));
 		}
 		return bounds;
 	}
@@ -578,7 +596,17 @@ public class PowerHudControlsElement extends HudElement {
 		for (var hotbarUI : this.hotbars) {
 			hotbarUI.keybindWidth = maxHotbarKeybindWidth;
 			hotbarUI.width = hotbarUI.keybindWidth + hotbarUI.slots.size() * SLOT_WIDTH + 4;
-			if (hotbarUI.switchHint != null) {
+			if (hotbarUI.isSelectingAbility) {
+				int labelX = 18;
+				for (HotbarSlotUI slot : hotbarUI.slots) {
+					String numberKeyLabel = modInput.hotbarNumberKeyLabel(slot.numberKey);
+					if (numberKeyLabel != null) {
+						hotbarUI.width = Math.max(hotbarUI.width, labelX + font.width(numberKeyLabel));
+					}
+					labelX += SLOT_WIDTH;
+				}
+			}
+			else if (hotbarUI.switchHint != null) {
 				hotbarUI.width = Math.max(font.width(hotbarUI.switchHint), hotbarUI.width);
 			}
 		}

@@ -1054,7 +1054,18 @@ tasks.register('cosmosGlSupportSmokeTest', JavaExec) {
     workingDir projectDir
 }
 
+tasks.register('wheelSkillBarLayoutSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks ability selection wheel and HUD skill bar layout bounds from 320x240 upward across GUI scales 1..6.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'rotp.core.client.ui.WheelSkillBarLayoutSmokeTest'
+    maxHeapSize = '128m'
+    workingDir projectDir
+}
+
 tasks.named('check').configure {
+    dependsOn tasks.named('wheelSkillBarLayoutSmokeTest')
     dependsOn tasks.named('ironSpellReturnContractTest')
     dependsOn tasks.named('standAfterimageRuleSmokeTest')
     dependsOn tasks.named('suspiciousArrowParticleSmokeTest')
