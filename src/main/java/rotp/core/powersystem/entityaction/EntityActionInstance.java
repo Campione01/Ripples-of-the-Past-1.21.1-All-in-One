@@ -1192,6 +1192,7 @@ public class EntityActionInstance implements HeldInput {
 		animVariables.time = getAnimFullTicksPassed(partialTick);
 		animVariables.actionPhase = getPhase();
 		animVariables.phaseTime = getAnimPhaseTick(partialTick);
+		animVariables.phaseLength = getAnimPhaseLength();
 		// A phase held at its end keeps its tick at the phase length, so the ratio would run past 1 by the partial tick
 		// and the timeline would lerp into the next phase's keyframes every frame (a twitching fully charged pose).
 		animVariables.phaseCompletion = Math.min(getAnimPhaseRatio(partialTick), 1.0F);

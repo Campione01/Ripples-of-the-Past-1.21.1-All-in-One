@@ -14,6 +14,7 @@ import net.minecraft.client.model.geom.PartPose;
 import net.minecraft.util.Mth;
 
 public class AnimFramePose {
+	private static final Vector3f ZERO_OFFSET = new Vector3f();
 	protected Map<String, ModelPartFrame> modelPartCache = new HashMap<>();
 	public Map<String, ModelPartFrame> pose = new HashMap<>();
 	public float blendWeight = 1;
@@ -57,6 +58,24 @@ public class AnimFramePose {
 			copy.pose.put(modelPartEntry.getKey(), modelPartEntry.getValue().deepCopy());
 		}
 		return copy;
+	}
+
+	/** Blends bone offsets, treating a bone absent from either pose as its unanimated pivot. */
+	public void blendToward(AnimFramePose target, float weight) {
+		for (String bone : target.pose.keySet()) {
+			getForModelPart(bone);
+		}
+		for (var entry : pose.entrySet()) {
+			ModelPartFrame from = entry.getValue();
+			ModelPartFrame to = target.getIfPresent(entry.getKey());
+			from.positionOffset.lerp(to != null ? to.positionOffset : ZERO_OFFSET, weight);
+			from.scaleOffset.lerp(to != null ? to.scaleOffset : ZERO_OFFSET, weight);
+			Vector3f destRot = to != null ? to.rotationOffset : ZERO_OFFSET;
+			from.rotationOffset.add(
+					MathUtil.wrapRadians(destRot.x - from.rotationOffset.x) * weight,
+					MathUtil.wrapRadians(destRot.y - from.rotationOffset.y) * weight,
+					MathUtil.wrapRadians(destRot.z - from.rotationOffset.z) * weight);
+		}
 	}
 	
 	

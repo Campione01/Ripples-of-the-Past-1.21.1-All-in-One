@@ -13,6 +13,7 @@ import javax.annotation.Nullable;
 import org.joml.Vector3f;
 
 import rotp.core.client.entityanim.PreFrameEntityAnimCalc.LivingAnimState;
+import rotp.core.client.entityanim.action.ActionAnimationTiming;
 import rotp.core.client.entityanim.action.AnimActionPhase;
 import rotp.core.client.entityanim.action.AnimInstructionTimelines;
 import rotp.core.client.entityanim.action.AnimObjTimeline;
@@ -222,6 +223,7 @@ public class RotpAnimDefinition {
 	 */
 	public float getAnimTime(LivingAnimState entityAction) {
 		float animSeconds = 0;
+		entityAction.recoveryIdleBlend = 0;
 
 		boolean appliedPhaseAnim = false;
 		boolean usePhaseTime = entityAction.actionPhase != null && this.instructionTimelines.phases != null;
@@ -255,7 +257,12 @@ public class RotpAnimDefinition {
 					float nextPhaseTime = nextPhase != null ? nextPhase.getFloatKey() : this.lengthInSeconds;
 					switch (curPhase.getValue().timeAnimMode) {
 						case FIT_PHASE_LENGTH -> {
-							animSeconds = Mth.lerp(entityAction.phaseCompletion, curPhaseTime, nextPhaseTime);
+							animSeconds = ActionAnimationTiming.fitPhase(entityAction.actionPhase, curPhaseTime, nextPhaseTime,
+									entityAction.phaseLength, entityAction.phaseCompletion);
+							if (entityAction.actionPhase == ActionPhase.RECOVERY) {
+								entityAction.recoveryIdleBlend = ActionAnimationTiming.recoveryIdleBlend(nextPhaseTime - curPhaseTime,
+										entityAction.phaseLength, entityAction.phaseCompletion);
+							}
 							appliedPhaseAnim = true;
 						}
 						case CONSTANT_LENGTH -> {

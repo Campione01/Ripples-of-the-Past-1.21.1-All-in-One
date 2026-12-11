@@ -2,10 +2,13 @@ package rotp.core.client.entityanim;
 
 import javax.annotation.Nullable;
 
+import org.joml.Vector3f;
+
 import rotp.core.api.client.animation.AddonPlayerAnimations;
 import rotp.core.api.client.animation.AddonPlayerAnimations.PlayerAnimationState;
 import rotp.core.api.client.animation.AddonStandAnimations;
 import rotp.core.client.entityanim.RotpAnimDefinition.AnimWithId;
+import rotp.core.client.entityanim.action.ActionAnimationTiming;
 import rotp.core.client.entityanim.barrage.BarrageSwings;
 import rotp.core.client.entityanim.molang.AnimMolangQuery.AnimMolangVariables;
 import rotp.core.client.entityanim.playerbend.ArmsFollowPitch;
@@ -65,7 +68,9 @@ public class PreFrameEntityAnimCalc {
 		public float time;
 		@Nullable public ActionPhase actionPhase;
 		public float phaseTime;
+		public float phaseLength = -1;
 		public float phaseCompletion;
+		public float recoveryIdleBlend;
 		
 		public void reset() {
 			this.animSet = null;
@@ -73,6 +78,7 @@ public class PreFrameEntityAnimCalc {
 			this.time = -1;
 			this.actionPhase = null;
 			this.phaseTime = -1;
+			this.phaseLength = -1;
 			this.phaseCompletion = -1;
 		}
 		
@@ -85,6 +91,8 @@ public class PreFrameEntityAnimCalc {
 	private static final ActionAnimIdentifier GRAB_ANIM = ActionAnimIdentifier.getOrCreate("grab", false);
 	private static final ActionAnimIdentifier GRAB_MISS_ANIM = ActionAnimIdentifier.getOrCreate("grab_miss", false);
 	private static final ActionAnimIdentifier GENERIC_BARRAGE_ANIM = ActionAnimIdentifier.getOrCreate("barrage", false);
+	private static final AnimFramePose RECOVERY_IDLE_POSE = new AnimFramePose();
+	private static final Vector3f RECOVERY_IDLE_TARGET = new Vector3f();
 
 	public static void onBeforeEntitiesRender(ClientLevel level) {
 		Minecraft mc = Minecraft.getInstance();
@@ -235,12 +243,11 @@ public class PreFrameEntityAnimCalc {
 			}
 
 			RotpAnimDefinition anim;
+			StandSkin standSkin = stand != null ? StandSkinsLoader.getInstance().getSkin(stand) : null;
+			ActionAnimIdentifier idleAnim = stand != null ? selectStandIdleAnim(stand, StandEntityRenderer.IDLE_ANIM) : null;
 			@Nullable float[] headLookLimit = null;
 			if (stand != null) {
-				StandSkin standSkin = StandSkinsLoader.getInstance().getSkin(stand);
 				headLookLimit = standSkin != null ? standSkin.getHeadLookLimit() : null;
-				ActionAnimIdentifier idleAnim = StandEntityRenderer.IDLE_ANIM;
-				idleAnim = selectStandIdleAnim(stand, idleAnim);
 				boolean grabHold = false;
 				String idleRequest = action != null && animVariables.animId != null && animVariables.animId.isIdle()
 						? AnimationSet.requestedIdleKey(animVariables.animId.name(), idleAnim.name()) : null;
@@ -336,15 +343,32 @@ public class PreFrameEntityAnimCalc {
 				AnimMolangVariables molangVariables = AnimMolangVariables.extract(living,
 						rebuffTail != null ? rebuffPartialTick : partialTick);
 				float lookXRot = molangVariables.xRot;
-				pose = anim.calcAnimPose(molangVariables,
-						performPose == null && actionComponent != null ? actionComponent.clPrevPunchPose : null, timeSeconds, 1);
+				AnimFramePose previousPunch = performPose == null && actionComponent != null ? actionComponent.clPrevPunchPose : null;
+				boolean zeroWindup = previousPunch != null && action instanceof StandEntityPunch
+						&& action.phasesLength.getFloat(ActionPhase.WINDUP) == 0;
+				AnimFramePose windupPose = zeroWindup ? null : previousPunch;
+				pose = anim.calcAnimPose(molangVariables, windupPose, timeSeconds, 1);
 				if (action instanceof JojoPoseAction.PosingInstance) {
 					// pose clips are made on the official player rig; other clips may name a real part head_rot
 					OfficialRigPose.remap(pose);
 				}
 				if (headLookLimit != null) {
-					anim.limitHeadLook(pose, molangVariables, headLookLimit,
-							performPose == null && actionComponent != null ? actionComponent.clPrevPunchPose : null, timeSeconds, 1);
+					anim.limitHeadLook(pose, molangVariables, headLookLimit, windupPose, timeSeconds, 1);
+				}
+				if (zeroWindup) {
+					float blend = ActionAnimationTiming.skippedWindupBlend(animVariables.actionPhase, animVariables.phaseTime);
+					if (blend < 1F) pose.blendToward(previousPunch, 1F - blend);
+				}
+				if (animVariables.recoveryIdleBlend > 0) {
+					RotpAnimDefinition idle = stand != null ? getStandAnim(standSkin, idleAnim, idleAnim, stand.isArmsOnlyMode()).anim : null;
+					if (idle != null) {
+						idle.calcAnimPose(molangVariables, null, 0, 1, RECOVERY_IDLE_POSE, RECOVERY_IDLE_TARGET);
+						if (headLookLimit != null) idle.limitHeadLook(RECOVERY_IDLE_POSE, molangVariables, headLookLimit, null, 0, 1);
+						pose.blendToward(RECOVERY_IDLE_POSE, animVariables.recoveryIdleBlend);
+					}
+					else {
+						pose.blendWeight = 1F - animVariables.recoveryIdleBlend;
+					}
 				}
 				if (rebuffTail != null) pose.blendWeight = rebuffTail.blendWeight(tailElapsed);
 				if (stand != null && animVariables.animId != null && animVariables.animId.isIdle()
