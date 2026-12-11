@@ -8,16 +8,20 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.concurrent.locks.Lock;
 import javax.annotation.Nullable;
 
 import com.electronwill.nightconfig.core.UnmodifiableConfig;
 import com.google.gson.JsonElement;
+import net.neoforged.fml.config.ModConfig;
+import net.neoforged.fml.config.ModConfigs;
 import net.neoforged.neoforge.common.ModConfigSpec;
 import rotp.core.JojoModConfig;
 import rotp.core.config.editor.ConfigEditResult.Status;
 import rotp.core.config.editor.ConfigEntry.Bounds;
 import rotp.core.config.editor.ConfigEntry.Kind;
 import rotp.core.config.editor.ConfigEntry.Side;
+import rotp.core.core.JojoMod;
 import rotp.core.subsystems.creature.LifeClassification;
 import rotp.core.subsystems.history.HistorySettings;
 
@@ -76,7 +80,8 @@ public final class CommonConfigEditor {
 		});
 		defaults.putAll(AddonConfigCatalog.groupDefaults(AddonConfigCatalog.server(), group));
 		defaults.putAll(StandConfigCatalog.groupDefaults(group));
-		return defaults.isEmpty() ? ConfigEditResult.error(Status.UNKNOWN_GROUP, group) : edit(defaults, save);
+		if (defaults.isEmpty()) return ConfigEditResult.error(Status.UNKNOWN_GROUP, group);
+		return save ? apply(defaults) : preview(defaults);
 	}
 
 	public static ConfigEditResult preview(Map<String, JsonElement> replacements) {
@@ -84,7 +89,35 @@ public final class CommonConfigEditor {
 	}
 
 	public static ConfigEditResult apply(Map<String, JsonElement> replacements) {
-		return edit(replacements, true);
+		if (!replacements.containsKey(StandConfigCatalog.BANNED_STANDS) && replacements.keySet().stream().noneMatch(key ->
+				StandConfigKeys.isStandKey(key) && StandConfigCatalog.OBTAINABLE.equals(StandConfigKeys.field(key)))) {
+			return edit(replacements, true);
+		}
+		Lock lock = commonConfigReloadLock();
+		if (lock == null) return ConfigEditResult.error(Status.UNAVAILABLE, StandConfigCatalog.BANNED_STANDS);
+		lock.lock();
+		try {
+			return edit(replacements, true);
+		}
+		finally {
+			lock.unlock();
+		}
+	}
+
+	private static @Nullable Lock commonConfigReloadLock() {
+		ModConfig config = ModConfigs.getModConfigs(JojoMod.MOD_ID).stream()
+				.filter(candidate -> candidate.getSpec() == JojoModConfig.COMMON_SPEC).findFirst().orElse(null);
+		if (config == null) return null;
+		try {
+			// FML's watcher holds this lock while replacing the loaded config. Its save locks only the reload notification.
+			var field = ModConfig.class.getDeclaredField("lock");
+			if (field.trySetAccessible() && field.get(config) instanceof Lock lock) return lock;
+			JojoMod.getLogger().error("Could not access the common config reload lock");
+		}
+		catch (ReflectiveOperationException | SecurityException error) {
+			JojoMod.getLogger().error("Could not access the common config reload lock", error);
+		}
+		return null;
 	}
 
 	/**

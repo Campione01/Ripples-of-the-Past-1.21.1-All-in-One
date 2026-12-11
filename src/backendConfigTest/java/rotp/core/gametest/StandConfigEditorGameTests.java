@@ -3,16 +3,27 @@ package rotp.core.gametest;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.LockSupport;
+import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Supplier;
 
+import com.electronwill.nightconfig.core.CommentedConfig;
+import com.electronwill.nightconfig.core.file.FileWatcher;
+import com.electronwill.nightconfig.toml.TomlWriter;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -28,7 +39,10 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.players.ServerOpListEntry;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.fml.config.IConfigSpec.ILoadedConfig;
 import net.neoforged.fml.config.ModConfig;
+import net.neoforged.fml.config.ModConfigs;
+import net.neoforged.fml.loading.FMLConfig;
 import net.neoforged.neoforge.common.ModConfigSpec;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -241,12 +255,13 @@ public final class StandConfigEditorGameTests {
 	}
 
 	@GameTest(template = "empty", templateNamespace = NAMESPACE, timeoutTicks = 60, batch = "standcfg_obtain")
-	public static void obtainingIsTheBannedListSeenPerStand(GameTestHelper helper) {
+	public static void obtainingIsTheBannedListSeenPerStand(GameTestHelper helper) throws Exception {
 		String banned = StandConfigCatalog.BANNED_STANDS;
 		JsonElement original = StandConfigTestKit.entry(banned).value();
 		var kit = new StandConfigTestKit(helper, StandConfigTestKit.SP, StandConfigTestKit.ADDON);
 		try {
-			ConfigEditResult off = kit.set(StandConfigTestKit.SP, "obtainable", new JsonPrimitive(false));
+			ConfigEditResult off = withCommonConfigReloadDuringSave(() ->
+					kit.set(StandConfigTestKit.SP, "obtainable", new JsonPrimitive(false)));
 			helper.assertTrue(off.changes().stream().anyMatch(change -> change.key().equals(banned))
 					&& changedTo(off, StandConfigTestKit.key(StandConfigTestKit.SP, "obtainable"), false),
 					"obtaining is bannedStands: both rows change at once: " + off.changes());
@@ -269,6 +284,76 @@ public final class StandConfigEditorGameTests {
 			CommonConfigEditor.set(banned, original);
 		}
 		helper.succeed();
+	}
+
+	private static ConfigEditResult withCommonConfigReloadDuringSave(Supplier<ConfigEditResult> edit) throws Exception {
+		var spec = JojoModConfig.COMMON_SPEC;
+		ModConfig config = ModConfigs.getModConfigs(JojoMod.MOD_ID).stream()
+				.filter(candidate -> candidate.getSpec() == spec).findFirst().orElseThrow();
+		Path path = config.getFullPath();
+		var lockField = ModConfig.class.getDeclaredField("lock");
+		lockField.setAccessible(true);
+		var lock = (ReentrantLock) lockField.get(config);
+		var watcherType = Class.forName("net.neoforged.fml.config.ConfigWatcher", false, ModConfig.class.getClassLoader());
+		var constructor = watcherType.getDeclaredConstructor(ModConfig.class, Path.class, ClassLoader.class);
+		constructor.setAccessible(true);
+		var watcher = (Runnable) constructor.newInstance(config, path, Thread.currentThread().getContextClassLoader());
+		var reload = new FutureTask<Void>(watcher, null);
+		Thread thread = Thread.ofPlatform().daemon(true).name("Stand config watcher test").unstarted(reload);
+		boolean watching = !FMLConfig.getBoolConfigValue(FMLConfig.ConfigValue.DISABLE_CONFIG_WATCHER);
+		var files = FileWatcher.defaultInstance();
+		try {
+			if (watching) {
+				// A marker on the same watcher thread drains earlier file events before the forced reload.
+				var drained = new CompletableFuture<Void>();
+				files.setWatchFuture(path, () -> drained.complete(null)).get(5, TimeUnit.SECONDS);
+				Files.setLastModifiedTime(path, FileTime.fromMillis(Files.getLastModifiedTime(path).toMillis() - 2000));
+				drained.get(5, TimeUnit.SECONDS);
+			}
+			ILoadedConfig loaded = config.getLoadedConfig();
+			var loadedConstructor = loaded.getClass().getDeclaredConstructor(CommentedConfig.class, Path.class, ModConfig.class);
+			loadedConstructor.setAccessible(true);
+			CommentedConfig delegate = loaded.config();
+			var stack = StackWalker.getInstance(StackWalker.Option.RETAIN_CLASS_REFERENCE);
+			var watched = (CommentedConfig) Proxy.newProxyInstance(CommentedConfig.class.getClassLoader(),
+					new Class<?>[] {CommentedConfig.class}, (proxy, method, args) -> {
+						if (method.getName().equals("entrySet") && thread.getState() == Thread.State.NEW
+								&& stack.walk(frames -> frames.anyMatch(frame -> frame.getDeclaringClass() == TomlWriter.class))) {
+							// The real save is serializing the new list while the original file still holds the old list.
+							thread.start();
+							long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+							while (!reload.isDone() && !(lock.isHeldByCurrentThread() && lock.hasQueuedThread(thread))) {
+								if (System.nanoTime() >= deadline) throw new GameTestAssertException("the config watcher did not reach the reload");
+								LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(1));
+							}
+							JojoMod.getLogger().info("Stand editor test: config watcher {}",
+									reload.isDone() ? "reloaded before the save" : "queued behind the edit");
+						}
+						try {
+							return method.invoke(delegate, args);
+						}
+						catch (InvocationTargetException failure) {
+							throw failure.getCause();
+						}
+					});
+			spec.acceptConfig((ILoadedConfig) loadedConstructor.newInstance(watched, path, config));
+			ConfigEditResult result = edit.get();
+			if (thread.getState() == Thread.State.NEW) throw new GameTestAssertException("the edit did not reach the watched save");
+			return result;
+		}
+		finally {
+			try {
+				if (thread.getState() != Thread.State.NEW) reload.get(5, TimeUnit.SECONDS);
+			}
+			finally {
+				try {
+					spec.acceptConfig(config.getLoadedConfig());
+				}
+				finally {
+					if (watching) files.setWatchFuture(path, watcher).get(5, TimeUnit.SECONDS);
+				}
+			}
+		}
 	}
 
 	@GameTest(template = "empty", templateNamespace = NAMESPACE, timeoutTicks = 60, batch = "standcfg_op")
