@@ -36,6 +36,7 @@ import rotp.core.powersystem.standpower.slots.StandSlotScope;
 import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.effect.UserStandEffects;
 import rotp.core.powersystem.standpower.entity.StandUserGuard;
+import rotp.core.powersystem.standpower.type.StandType;
 import rotp.core.subsystems.timestop.TimeStopState;
 import rotp.core.subsystems.timestop.TimeStopTravel;
 import rotp.core.util.functions.JojoModUtil;
@@ -248,9 +249,13 @@ public class EventHandler {
 
 	private static void dropStandDiscOnDeath(LivingEntity dead, StandPower standPower) {
 		JojoModConfig.Common config = JojoModConfig.getCommonConfigInstance(false);
+		StandType type = standPower.getPowerType();
 		// during a temporary loan the Stand on hand is borrowed: its one disc is in escrow and comes back at the restore
-		if (config.dropStandDisc.get() && !config.keepStandOnDeath.get() && standPower.hasPower()
-				&& standPower.temporaryLoanId() == null) {
+		if (!config.dropStandDisc.get() || type == null || standPower.temporaryLoanId() != null) {
+			return;
+		}
+		boolean keepsStand = dead instanceof Player ? type.keepOnDeath(standPower) : config.keepStandOnDeath.get();
+		if (!keepsStand) {
 			standPower.getStandInstance().ifPresent(stand -> dead.spawnAtLocation(StandDiscItem.withStand(stand)));
 		}
 	}
