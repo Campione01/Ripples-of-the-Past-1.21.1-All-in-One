@@ -70,11 +70,11 @@ public class StandTogglesScreen extends Screen implements IJojoMenuScreen {
 			int lineY = y + PaperKit.CONTROL_HEIGHT + 4;
 			PinBox pin = addRenderableWidget(new PinBox(x, lineY, width - KEY_BUTTON_WIDTH - 4, toggle));
 			hoverOffers.add(() -> hoverTip.offer(pin, mouseX, mouseY,
-					() -> List.of(Component.translatable("jojo_ripples.stand_toggles.pin.hover"))));
+					() -> List.of(Component.translatable("jojo_ripples.stand_toggles.pin_hint"))));
 			PaperKit.Action key = addRenderableWidget(new PaperKit.Action(x + width - KEY_BUTTON_WIDTH, lineY, KEY_BUTTON_WIDTH,
 					PaperKit.CONTROL_HEIGHT, keyMessage(toggle), () -> minecraft.setScreen(new KeyBindsScreen(this, minecraft.options))));
 			hoverOffers.add(() -> hoverTip.offer(key, mouseX, mouseY,
-					() -> List.of(Component.translatable("jojo_ripples.stand_toggles.key.hover"))));
+					() -> List.of(Component.translatable("jojo_ripples.stand_toggles.key_hint"))));
 		}
 	}
 

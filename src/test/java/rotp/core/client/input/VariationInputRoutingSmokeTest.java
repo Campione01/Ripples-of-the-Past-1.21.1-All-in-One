@@ -83,7 +83,8 @@ public final class VariationInputRoutingSmokeTest {
 		scheme.moveGroups.put(group.internalName, group);
 		group.binds.add(new ClientControlScheme.Bind(
 				ClientInputBind.toClientInput(InputKey.LMB.withModifier(InputKey.Modifier.SHIFT)), InputMethod.CLICK, variation));
-		var custom = new ClientControlScheme.Bind(AllControlSchemes.toInput(button.getName(), "ALT"), InputMethod.CLICK, chord);
+		// the Key overload of the saved-bind loader: parsing the saved key name would load the GLFW natives
+		var custom = new ClientControlScheme.Bind(AllControlSchemes.toInput(button, KeyModifier.ALT), InputMethod.CLICK, chord);
 		custom.custom = true;
 		group.binds.add(custom);
 		ClientKey lmb = ClientKey.make(button.getType(), button.getValue());

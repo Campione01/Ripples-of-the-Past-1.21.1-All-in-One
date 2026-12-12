@@ -3,6 +3,7 @@ package rotp.core.client.input.controlscheme;
 import javax.annotation.Nullable;
 
 import org.jetbrains.annotations.ApiStatus;
+import org.lwjgl.glfw.GLFW;
 
 import com.mojang.blaze3d.platform.InputConstants;
 
@@ -39,12 +40,17 @@ public final class VariationKey {
 
 	@ApiStatus.Internal
 	public static boolean matches(InputConstants.Key key) {
-		if (key.equals(InputConstants.UNKNOWN)) {
+		if (isUnknown(key)) {
 			return false;
 		}
 		KeyModifier physical = physicalModifier();
 		return (mapping != null && key.equals(mapping.getKey()))
 				|| (physical != KeyModifier.NONE && KeyModifier.getKeyModifier(key) == physical);
+	}
+
+	/** InputConstants.UNKNOWN without loading InputConstants, whose static setup needs the GLFW natives. */
+	static boolean isUnknown(InputConstants.Key key) {
+		return key.getType() == InputConstants.Type.KEYSYM && key.getValue() == GLFW.GLFW_KEY_UNKNOWN;
 	}
 
 	@ApiStatus.Internal

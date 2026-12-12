@@ -287,7 +287,7 @@ public class AllControlSchemes {
 	}
 
 	public static ClientInputBind toInput(@Nullable InputConstants.Key key, KeyModifier modifier) {
-		if (key == null || key.equals(InputConstants.UNKNOWN)) {
+		if (key == null || VariationKey.isUnknown(key)) {
 			return new ClientInputBind((ClientKey) null);
 		}
 		return new ClientInputBind(ClientKey.make(key.getType(), key.getValue()), modifier);

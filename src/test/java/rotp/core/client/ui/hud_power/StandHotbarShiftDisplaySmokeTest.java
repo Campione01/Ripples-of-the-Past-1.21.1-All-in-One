@@ -12,6 +12,7 @@ import com.mojang.blaze3d.platform.InputConstants;
 
 import net.minecraft.client.KeyMapping;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.contents.PlainTextContents;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.neoforged.neoforge.client.settings.KeyConflictContext;
 import net.neoforged.neoforge.client.settings.KeyModifier;
@@ -66,19 +67,36 @@ public final class StandHotbarShiftDisplaySmokeTest {
 			String altKey = ((TranslatableContents) KeyModifier.ALT.getCombinedName(key.getVanillaKey(), Component::empty)
 					.getContents()).getKey();
 			check(alt.getContents() instanceof TranslatableContents contents && contents.getKey().equals(altKey)
-					&& !alt.getString().contains("V"), "a saved Alt chord must read Alt, not the Variation key: " + alt.getString());
+					&& !literals(alt).contains("V"), "a saved Alt chord must read Alt, not the Variation key: " + literals(alt));
 			Component variation = PowerHudControlsElement.getKeyName(key, Component.literal("R"), InputModifier.VARIATION);
-			check(variation.getString().equals("V + R"), "the Variation route must read the Variation key: " + variation.getString());
+			check(literals(variation).equals("V + R"), "the Variation route must read the Variation key: " + literals(variation));
 			check(PowerHudControlsElement.getModifierName(InputModifier.ALT) != null
-					&& !PowerHudControlsElement.getModifierName(InputModifier.ALT).getString().equals("V"),
+					&& !literals(PowerHudControlsElement.getModifierName(InputModifier.ALT)).contains("V"),
 					"the short name of a physical Alt chord must not be the Variation key");
-			check(PowerHudControlsElement.getKeyName(key, Component.literal("R"), InputModifier.NONE).getString().equals("R"),
+			check(literals(PowerHudControlsElement.getKeyName(key, Component.literal("R"), InputModifier.NONE)).equals("R"),
 					"a key with no chord is named as it is");
 		}
 		finally {
 			VariationKey.useMapping(null);
 			VariationKeyName.use(() -> Component.translatable("jojo_ripples.key.variation"));
 		}
+	}
+
+	// getString() on a translatable text loads the vanilla language file, which this JavaExec does not have
+	private static String literals(Component component) {
+		StringBuilder text = new StringBuilder();
+		if (component.getContents() instanceof PlainTextContents plain) {
+			text.append(plain.text());
+		}
+		else if (component.getContents() instanceof TranslatableContents translatable) {
+			for (Object arg : translatable.getArgs()) {
+				text.append(arg instanceof Component nested ? literals(nested) : String.valueOf(arg));
+			}
+		}
+		for (Component sibling : component.getSiblings()) {
+			text.append(literals(sibling));
+		}
+		return text.toString();
 	}
 
 	private static String read(String relativePath) {

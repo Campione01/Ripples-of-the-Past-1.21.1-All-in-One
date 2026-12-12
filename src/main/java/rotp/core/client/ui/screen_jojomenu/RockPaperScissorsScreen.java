@@ -253,9 +253,9 @@ public class RockPaperScissorsScreen extends Screen {
     /** What the cheat of the player's power does: a Vampire's makes the opponent play Rock, every other reads them. */
     private String cheatHoverKey() {
         if (minecraft != null && minecraft.player != null && currentCheatPower() == PowerClass.PLAYER_POWER) {
-            PlayerPower playerPower = PlayerPower.get(minecraft.player);
-            if (playerPower != null && RpsCheatRegistrations.findPlayerPower(playerPower).isEmpty()
-                    && playerPower.getPowerType() == ModPlayerPowers.VAMPIRISM.get()) {
+            PlayerPower power = PlayerPower.get(minecraft.player);
+            if (power != null && RpsCheatRegistrations.findPlayerPower(power).isEmpty()
+                    && power.getPowerType() == ModPlayerPowers.VAMPIRISM.get()) {
                 return "jojo.rps.cheat_button.force_rock";
             }
         }
